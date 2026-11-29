@@ -32,6 +32,7 @@ import { registerEdtFeature } from '../features/edt/registerEdtFeature';
 import { registerLaunchFeature } from '../features/launch/launchFeature';
 import { registerPlatformServerFeature } from '../features/launch/platformServerFeature';
 import { registerDiagnosticsFeature } from '../features/diagnostics/registerDiagnosticsFeature';
+import { registerHolidayGreeting } from '../features/holiday/holidayGreeting';
 import { SourceTerminalLinkProvider } from '../features/tools/terminalLinks';
 import { registerTasksFeature } from '../features/tasks/registerTasksFeature';
 import { registerClustersFeature } from '../features/clusters/registerClustersFeature';
@@ -176,5 +177,6 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Pl
 		...commandDisposables
 	);
 
+	registerHolidayGreeting(context);
 	return createExtensionApi(windowRegistration);
 }

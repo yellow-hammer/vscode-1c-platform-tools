@@ -446,6 +446,7 @@ suite('настройки, которые задают программу или
 	/** Настройки под проверкой, которые программу не задают и доступа не открывают. */
 	const NOT_RUNNING: Record<string, string> = {
 		'notifications.onCommandFinish': 'уведомление о завершении команды',
+		'holidayGreeting.enabled': 'показ новогодней сцены в редакторе',
 		'vrunner.path.initSettings': 'файл настроек инициализации, не программа',
 		'path.out': 'каталог сборки',
 		'path.onescriptTasks': 'каталог задач',
