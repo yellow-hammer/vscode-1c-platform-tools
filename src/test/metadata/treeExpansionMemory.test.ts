@@ -5,8 +5,12 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { MetadataSourceTreeItem, MetadataTreeDataProvider } from '../../features/metadata/metadataTreeView';
 import { OneScriptGroupTreeItem, OneScriptTasksGroupTreeItem } from '../../features/metadata/oneScriptPackageTree';
+import type { OneScriptLibrary } from '../../features/metadata/oneScriptLibrary';
 import { METADATA_EXPANDED_SOURCES_STATE, projectMemento } from '../../shared/projectState';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
+
+/** Раскрытию групп состав загрузчика не нужен: md-sparrow в этих тестах не запускается. */
+const NO_LIBRARY: OneScriptLibrary = { members: [], inputs: [] };
 
 /** Корень проекта, которого больше ни один тест не касается: состояние проектов общее на весь файл. */
 function projectRoot(name: string): string {
@@ -17,7 +21,7 @@ function providerAt(root: string, saved?: string[]): MetadataTreeDataProvider {
 	if (saved) {
 		void projectMemento(root).update(METADATA_EXPANDED_SOURCES_STATE, saved);
 	}
-	const provider = new MetadataTreeDataProvider(createMockExtensionContext());
+	const provider = new MetadataTreeDataProvider(createMockExtensionContext(), undefined, async () => NO_LIBRARY);
 	(provider as unknown as { _workspaceRoot: string })._workspaceRoot = root;
 	return provider;
 }

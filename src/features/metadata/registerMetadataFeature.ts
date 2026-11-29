@@ -1596,7 +1596,7 @@ export function registerMetadataFeature(
 			if (arg instanceof OneScriptTasksGroupTreeItem) {
 				return 'task';
 			}
-			if (arg instanceof OneScriptGroupTreeItem) {
+			if (arg instanceof OneScriptGroupTreeItem && arg.kind !== 'controller') {
 				return arg.kind;
 			}
 		}
@@ -1734,7 +1734,7 @@ export function registerMetadataFeature(
 			const member = item instanceof OneScriptMemberTreeItem ? item : undefined;
 			const task = item instanceof OneScriptTaskTreeItem ? item : undefined;
 			const target = member ?? task;
-			if (!target || typeof target.label !== 'string') {
+			if (!target || typeof target.label !== 'string' || (member && !member.declared)) {
 				return;
 			}
 			const answer = await vscode.window.showWarningMessage(`Удалить «${target.label}»?`, { modal: true }, 'Удалить');
@@ -1748,7 +1748,7 @@ export function registerMetadataFeature(
 			if (target.resourceUri) {
 				await fs.promises.unlink(target.resourceUri.fsPath).catch(() => undefined);
 			}
-			if (member) {
+			if (member && member.kind !== 'controller') {
 				const packagedefPath = path.join(root, PROJECT_FILE);
 				try {
 					const source = await fs.promises.readFile(packagedefPath, 'utf8');
@@ -3315,7 +3315,11 @@ export function registerMetadataFeature(
 				'1c-platform-tools.components.autoload.java',
 			];
 			const componentsChanged = components.some((section) => e.affectsConfiguration(section));
-			if (!componentsChanged && !e.affectsConfiguration('1c-platform-tools.metadata')) {
+			if (!componentsChanged && ![
+				'1c-platform-tools.metadata',
+				'1c-platform-tools.path.onescriptTasks',
+				'1c-platform-tools.test.path.onescriptTests',
+			].some((section) => e.affectsConfiguration(section))) {
 				return;
 			}
 			// Дерево перечитывается уже процессом новой сборки
