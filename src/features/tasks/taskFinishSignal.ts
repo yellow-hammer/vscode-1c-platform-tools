@@ -68,6 +68,14 @@ let grouped = false;
 
 /** Наблюдатели за исходами команд. */
 const listeners = new Set<(outcome: TaskFinishOutcome) => void>();
+const successfulCommand = new vscode.EventEmitter<void>();
+
+/** Успех отдельной команды или всей автоматизации, независимо от настроек уведомлений. */
+export const onCommandSucceeded = successfulCommand.event;
+
+export function signalCommandSucceeded(): void {
+	successfulCommand.fire();
+}
 
 /**
  * Подписывает наблюдателя на исходы завершившихся команд: так автоматизация собирает исходы
@@ -126,6 +134,9 @@ export function signalTaskFinished(outcome: TaskFinishOutcome): void {
 	if (grouped) {
 		return;
 	}
+	if (outcome.exitCode === 0) {
+		signalCommandSucceeded();
+	}
 	const mode = notifyMode();
 	if (!shouldNotify(mode, outcome.exitCode)) {
 		return;
@@ -140,6 +151,9 @@ function signalGroupFinished(
 	failed?: boolean
 ): void {
 	const withError = failed ?? outcomes.some((item) => item.exitCode !== 0);
+	if (!withError && (failed === false || outcomes.length > 0)) {
+		signalCommandSucceeded();
+	}
 	if (!shouldNotify(notifyMode(), withError ? 1 : 0)) {
 		return;
 	}

@@ -2470,6 +2470,11 @@
         "icon": "$(lightbulb)"
       },
       {
+        "command": "1c-platform-tools.help.showHolidayGreeting",
+        "title": "Новогоднее настроение",
+        "category": "1С: Помощь и поддержка"
+      },
+      {
         "command": "1c-platform-tools.help.openDocs",
         "title": "Документация",
         "category": "1С: Помощь и поддержка",
@@ -2710,6 +2715,10 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "1c-platform-tools.help.showHolidayGreeting",
+          "when": "config.1c-platform-tools.holidayGreeting.enabled"
+        },
         {
           "command": "1c-platform-tools.clusters.properties",
           "when": "false"
@@ -4977,6 +4986,12 @@
             "type": "boolean",
             "default": true,
             "description": "Звук по завершении команды: успех и ошибка звучат по-разному. На Windows берутся звуки системной схемы, на macOS и Linux - системные звуки рабочего окружения."
+          },
+          "1c-platform-tools.holidayGreeting.enabled": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "Разрешить новогоднюю сцену. С 28 декабря по 3 января она показывается один раз после первой успешной задачи, пайплайна или прогона тестов 1cpt. Отключение также запрещает запуск из палитры команд."
           },
           "1c-platform-tools.vrunner.path.initSettings": {
             "type": "string",

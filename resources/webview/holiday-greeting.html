@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}';">
+<title>Новогоднее настроение</title>
+<style nonce="{{NONCE}}">
+	:root { color-scheme: dark; }
+	body { margin: 0; overflow: hidden; }
+	main {
+		position: fixed;
+		inset: 0;
+		background:
+			radial-gradient(ellipse at 50% 79%, #203e54a0, transparent 51%),
+			linear-gradient(180deg, #040710 0%, #080f1c 73%, #0d1b2b 100%);
+	}
+	canvas { display: block; width: 100%; height: 100%; }
+	h1 {
+		position: absolute;
+		bottom: 4.1%;
+		inset-inline: 4%;
+		margin: 0;
+		color: #ffe1a0;
+		font: 600 clamp(13px, 3.8vmin, 30px)/1.2 "Cascadia Mono", Consolas, monospace;
+		text-align: center;
+		letter-spacing: .18em;
+		text-shadow: 0 0 12px #ffce7c90, 0 2px 12px #050910;
+	}
+</style>
+</head>
+<body>
+<main>
+	<canvas role="img" aria-label="На фоне падающего снега вращается символьная ёлка с гирляндой, звездой и подарками."></canvas>
+	<h1 aria-label="С Новым годом!"><span aria-hidden="true"></span></h1>
+</main>
+<script nonce="{{NONCE}}" src="{{SCRIPT}}" defer></script>
+</body>
+</html>

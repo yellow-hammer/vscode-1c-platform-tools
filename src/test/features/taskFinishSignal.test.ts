@@ -6,6 +6,7 @@ import { buildProcessCommand } from '../../utils/commandUtils';
 import {
 	finishMessage,
 	formatDuration,
+	onCommandSucceeded,
 	onTaskFinished,
 	groupFinishMessage,
 	shouldNotify,
@@ -83,6 +84,32 @@ suite('taskFinishSignal', () => {
 		});
 
 		assert.deepStrictEqual(order, ['внешняя старт', 'внутренняя', 'внешняя конец']);
+	});
+
+	test('успех приходит после задачи или целого успешного пайплайна', async () => {
+		let successes = 0;
+		const subscription = onCommandSucceeded(() => { successes += 1; });
+		const ok = { name: 'Задача', exitCode: 0, durationMs: 10 };
+		try {
+			signalTaskFinished({ ...ok, exitCode: 1 });
+			assert.strictEqual(successes, 0);
+			await withGroupedFinishSignals('Упавший пайплайн', async () => {
+				signalTaskFinished(ok);
+				return { success: false };
+			}, (result) => result.success);
+			assert.strictEqual(successes, 0);
+			await withGroupedFinishSignals('Успешный пайплайн', async () => {
+				signalTaskFinished(ok);
+				signalTaskFinished(ok);
+				assert.strictEqual(successes, 0);
+				return { success: true };
+			}, (result) => result.success);
+			assert.strictEqual(successes, 1);
+			signalTaskFinished(ok);
+			assert.strictEqual(successes, 2);
+		} finally {
+			subscription.dispose();
+		}
 	});
 
 	test('после ошибки автоматизации группа закрывается', async () => {

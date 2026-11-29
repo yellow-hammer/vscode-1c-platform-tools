@@ -10,6 +10,17 @@ export interface CommandNameAndTitle {
 }
 
 /**
+ * Получить название и заголовок для команды новогодней сцены
+ */
+export function getHolidayGreetingCommandName(): CommandNameAndTitle {
+	return {
+		id: '1c-platform-tools.help.showHolidayGreeting',
+		name: 'Новогоднее настроение',
+		title: 'Новогоднее настроение'
+	};
+}
+
+/**
  * Получить название и заголовок для команды создания пустой информационной базы
  */
 export function getCreateEmptyInfobaseCommandName(): CommandNameAndTitle {
