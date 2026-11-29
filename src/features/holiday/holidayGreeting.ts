@@ -135,7 +135,7 @@ export function registerHolidayGreeting(
 	};
 
 	context.subscriptions.push(
-		vscode.commands.registerCommand(command.id, () => show(false)),
+		vscode.commands.registerCommand('1c-platform-tools.help.showHolidayGreeting', () => show(false)),
 		vscode.window.onDidCloseTerminal((terminal) => {
 			if (terminal === scene?.terminal) {
 				closeScene();
