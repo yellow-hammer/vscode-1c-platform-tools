@@ -410,6 +410,18 @@ body {
 	min-width: 0;
 }
 
+.edit-control:has(> [data-inherit-field]) {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: start;
+	gap: 6px;
+}
+
+.edit-control > [data-inherit-field] {
+	padding: 3px 8px;
+	border-radius: 4px;
+}
+
 .edit-row:has(.edit-ref-list) {
 	align-items: start;
 }

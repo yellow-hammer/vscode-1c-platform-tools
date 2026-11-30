@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { applyEditedScalars, buildCatalogEditTabs } from '../../features/metadata/metadataObjectEditSpec';
+import { applyEditedScalars, buildCatalogEditTabs, projectInheritedProperties } from '../../features/metadata/metadataObjectEditSpec';
 import {
 	buildMetadataObjectPropertiesEditableForTest,
 	buildMetadataObjectPropertiesTabsForTest,
@@ -29,6 +29,28 @@ function catalogProps(): Record<string, unknown> {
 		},
 	};
 }
+
+suite('свойства заимствованного объекта', () => {
+	test('показывает унаследованное значение и оставляет сброс доступным только для переопределений', () => {
+		const props = { synonym: 'Синоним расширения', comment: 'Комментарий расширения',
+			register: { informationRegisterPeriodicity: 'DAY' }, propertyStates: { synonym: 'Extended', informationRegisterPeriodicity: 'Checked' } };
+		const base = { synonym: 'Синоним конфигурации', comment: 'Комментарий конфигурации', register: { informationRegisterPeriodicity: 'MONTH' } };
+		const field = (path: string, readonly = false) => ({ path, label: path, control: 'text' as const, readonly });
+		const tabs = [{ id: 'main', title: 'Основные', groups: [{ title: 'Основные',
+			fields: [field('synonym'), field('comment'), field('register.informationRegisterPeriodicity', true)] }] }];
+		const projected = projectInheritedProperties(props, tabs, {
+			base, present: ['synonym', 'comment', 'informationRegisterPeriodicity'], resettable: { synonym: 'generation' },
+		});
+		assert.strictEqual(projected.props.comment, props.comment);
+		assert.strictEqual(projected.props.synonym, props.synonym);
+		assert.strictEqual(projected.props.register.informationRegisterPeriodicity, 'MONTH');
+		assert.strictEqual(props.register.informationRegisterPeriodicity, 'DAY');
+		assert.deepStrictEqual(projected.tabs[0].groups[0].fields[0].inheritance, {
+			key: 'synonym', generation: 'generation', value: base.synonym,
+		});
+		assert.strictEqual(projected.tabs[0].groups[0].fields[2].inheritance, undefined);
+	});
+});
 
 suite('metadataObjectEditSpec', () => {
 	test('catalog edit tabs cover EDT layout', () => {

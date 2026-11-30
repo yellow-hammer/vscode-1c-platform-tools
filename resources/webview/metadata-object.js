@@ -32,6 +32,7 @@
 
 	const vscodeApi = typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : null;
 	const editable = model.editable && typeof model.editable === 'object' ? model.editable : null;
+	const pendingInheritanceResets = new Set();
 	let editedProps = editable ? deepClone(editable.props) : null;
 	let editedStructure =
 		model.structureLists && structureEditable(model.structureLists)
@@ -335,6 +336,9 @@
 			current = current[part];
 		}
 		current[parts[parts.length - 1]] = value;
+		if (target === editedProps) {
+			pendingInheritanceResets.delete(path);
+		}
 	}
 
 	function editableFields() {
@@ -609,6 +613,7 @@
 			return false;
 		}
 		if (
+			pendingInheritanceResets.size > 0 ||
 			dataEditors.isDirty() ||
 			editedSubsystems.size > 0 ||
 			editedContent.size > 0 ||
@@ -633,6 +638,12 @@
 		return normalizeForCompare(getPath(editedProps, field.path)) !== normalizeForCompare(getPath(editable.props, field.path));
 	}
 
+	function returnsToInherited(field) {
+		return field.inheritance && (pendingInheritanceResets.has(field.path) ||
+			(fieldEdited(field) && normalizeForCompare(getPath(editedProps, field.path)) ===
+				normalizeForCompare(field.inheritance.value)));
+	}
+
 	/**
 	 * Правленые поля: запись кладёт их поверх того, что сейчас в файле, остальные
 	 * свойства остаются как в файле.
@@ -640,7 +651,7 @@
 	function editedFieldValues() {
 		const out = {};
 		for (const field of editableFields()) {
-			if (!fieldEdited(field)) {
+			if (!fieldEdited(field) || returnsToInherited(field)) {
 				continue;
 			}
 			putPath(out, field.path, getPath(editedProps, field.path));
@@ -2651,6 +2662,24 @@
 
 	if (contentRoot) {
 		contentRoot.addEventListener('click', function (event) {
+			const inherit = event.target.closest?.('[data-inherit-field]');
+			if (inherit) {
+				const spec = editable?.tabs.find((tab) => tab.id === activeTabId);
+				const field = spec && fieldByPath(spec, inherit.dataset.inheritField);
+				if (field?.inheritance && !field.readonly && !editable.readonly) {
+					const undo = returnsToInherited(field);
+					putPath(editedProps, field.path, deepClone(undo
+						? getPath(editable.props, field.path) : field.inheritance.value));
+					if (undo) {
+						pendingInheritanceResets.delete(field.path);
+					} else {
+						pendingInheritanceResets.add(field.path);
+					}
+					renderEditTab(activeTabId);
+					renderSaveBar();
+				}
+				return;
+			}
 			const open = event.target.closest ? event.target.closest('[data-form-open]') : null;
 			if (open) {
 				vscodeApi.postMessage({ type: 'openObjectForm', name: open.dataset.formOpen });
@@ -2693,9 +2722,14 @@
 						const state = field.state
 							? `<span class="edit-state${field.state.changed ? ' edit-state-changed' : ''}" title="${escapeHtml(field.state.hint)}">${escapeHtml(field.state.label)}</span>`
 							: '';
+						const reset = field.inheritance && !editable.readonly && !field.readonly && fieldEnabled(field)
+							? `<button type="button" class="ghost-btn" data-inherit-field="${escapeHtml(field.path)}"
+								title="${returnsToInherited(field) ? 'Отменить возврат' : 'Вернуть унаследованное значение'}"
+								aria-label="${returnsToInherited(field) ? 'Отменить возврат' : 'Вернуть унаследованное значение'}">↩</button>`
+							: '';
 						return `<div class="edit-row${changed}">
 							<label class="edit-label" title="${escapeHtml(field.path)}">${escapeHtml(field.label)}${state}</label>
-							<div class="edit-control">${control}</div>
+							<div class="edit-control">${control}${reset}</div>
 						</div>`;
 					})
 					.join('');
@@ -2801,7 +2835,7 @@
 		const before = getPath(editable.props, path);
 		const after = getPath(editedProps, path);
 		const norm = (value) => (value === null || value === undefined ? '' : JSON.stringify(value));
-		return norm(before) !== norm(after);
+		return pendingInheritanceResets.has(path) || norm(before) !== norm(after);
 	}
 
 	function markRowChanged(input, path) {
@@ -3115,9 +3149,13 @@
 			saveError = '';
 			savedFlash = false;
 			renderSaveBar();
+			const inheritanceResets = editableFields().filter(returnsToInherited).map((field) => ({
+				path: field.path, generation: field.inheritance.generation,
+			}));
 			vscodeApi.postMessage({
 				type: 'save',
 				payload: editedFieldValues(),
+				...(inheritanceResets.length ? { inheritanceResets } : {}),
 				...dataEditors.edits(),
 				structure: serializeStructureEdits(),
 				subsystems: [...editedSubsystems.entries()].map(([xmlPath, member]) => ({ xmlPath, member })),
@@ -3177,6 +3215,7 @@
 				return;
 			}
 			editedProps = deepClone(editable.props);
+			pendingInheritanceResets.clear();
 			editedStructure = model.structureLists ? structureEditsFromLists(model.structureLists) : null;
 			structBaselineOrderKey = structOrderKey(editedStructure);
 			dataEditors.reset();
@@ -3198,6 +3237,7 @@
 		window.addEventListener('message', function (event) {
 			const msg = event.data;
 			if (msg && msg.type === 'modelUpdated') {
+				pendingInheritanceResets.clear();
 				dataEditors.reload();
 				model.commonAttributes = msg.commonAttributes;
 				model.standardAttributes = msg.standardAttributes;

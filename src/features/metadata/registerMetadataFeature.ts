@@ -43,11 +43,11 @@ import type { MetadataFilterViewProvider } from './metadataFilterView';
 import { MetadataSearchViewProvider } from './metadataSearchView';
 import { computeSubsystemFilter, findSubsystemByName, loadSubsystemTrees } from './metadataSubsystemFilter';
 import {
-	mdObjectKindLabel,
+	mdObjectKindLabels,
 	openMetadataObjectPropertiesEditor,
 	runMdSparrowJson,
 } from './metadataObjectPropertiesPanel';
-import { PRIMITIVE_TYPES, refTypeName } from './metadataObjectEditSpec';
+import { pickChildTypes } from '../properties/childNodeTypePicker';
 import { childNodeDtoList } from '../properties/childNodePropertiesSpec';
 import { openFormViewer } from './formViewerPanel';
 import {
@@ -800,6 +800,7 @@ export function registerMetadataFeature(
 		await openMetadataObjectPropertiesEditor(context, {
 			objectXmlFsPath: node.resourceUri.fsPath,
 			cfgPath: node.configurationXmlAbs,
+			mainCfgPath: metadataTreeProvider.configurationXml,
 			schemaFlag: schemaFlagFallback,
 			cwd: node.metadataRootAbs ?? path.dirname(node.resourceUri.fsPath),
 			objectType: node.objectType,
@@ -1498,21 +1499,17 @@ export function registerMetadataFeature(
 			return;
 		}
 		const current = typeListOf(target.type);
-		const options = await typePickItems(runtime, node, schema, cwd, current);
-		const picked = await vscode.window.showQuickPick(options, {
-			title: `Тип: ${node.name}`,
-			placeHolder: 'Отметьте типы; несколько отмеченных дают составной тип',
-			canPickMany: true,
-			matchOnDescription: true,
-		});
-		if (!picked) {
+		const referenceTypes = node.owner.configurationXmlAbs
+			? await runMdSparrowJson<Record<string, unknown>>(
+				runtime, { op: 'cf-list-ref-types', configurationXml: node.owner.configurationXmlAbs, schemaVersion: schema }, cwd
+			) : undefined;
+		if (referenceTypes && !referenceTypes.ok) {
+			void vscode.window.showWarningMessage(`Не удалось прочитать ссылочные типы. ${referenceTypes.error}`.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
+		}
+		const next = await pickChildTypes(node.name, current, referenceTypes?.ok ? referenceTypes.value : {}, mdObjectKindLabels());
+		if (!next) {
 			return;
 		}
-		if (picked.length === 0) {
-			void vscode.window.showWarningMessage('Тип обязателен: платформа не примет узел без типа.');
-			return;
-		}
-		const next = picked.map((option) => option.value);
 		if (next.length === current.length && next.every((type, index) => type === current[index])) {
 			return;
 		}
@@ -1560,57 +1557,6 @@ export function registerMetadataFeature(
 	function typeListOf(type: unknown): string[] {
 		const types = (type as { types?: unknown })?.types;
 		return Array.isArray(types) ? types.filter((item): item is string => typeof item === 'string') : [];
-	}
-
-	/** Кандидаты в тип: примитивы платформы и ссылочные типы конфигурации. */
-	async function typePickItems(
-		runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
-		node: MutatableChildNode,
-		schema: string,
-		cwd: string,
-		current: readonly string[]
-	): Promise<(vscode.QuickPickItem & { value: string })[]> {
-		const items: (vscode.QuickPickItem & { value: string })[] = PRIMITIVE_TYPES.map((option) => ({
-			label: option.label,
-			description: option.value,
-			value: option.value,
-			picked: current.includes(option.value),
-		}));
-		const configurationXml = node.owner.configurationXmlAbs;
-		if (!configurationXml) {
-			return items;
-		}
-		const refTypes = await runMdSparrowJson<Record<string, string[]>>(
-			runtime,
-			{ op: 'cf-list-ref-types', configurationXml, schemaVersion: schema },
-			cwd
-		);
-		if (!refTypes.ok) {
-			void vscode.window.showWarningMessage(`Не удалось прочитать ссылочные типы: ${refTypes.error}`.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
-			return items;
-		}
-		for (const [objectType, types] of Object.entries(refTypes.value)) {
-			const kind = mdObjectKindLabel(objectType) ?? objectType;
-			for (const type of types) {
-				items.push({
-					label: refTypeName(type),
-					description: kind,
-					value: type,
-					picked: current.includes(type),
-				});
-			}
-		}
-		// Выбранное наверх: в конфигурации сотни типов, и без этого не видно, что стоит сейчас
-		const chosen = items.filter((item) => item.picked);
-		const rest = items.filter((item) => !item.picked);
-		return chosen.length === 0
-			? items
-			: [
-					{ label: 'Выбрано', kind: vscode.QuickPickItemKind.Separator, value: '' },
-					...chosen,
-					{ label: 'Остальные типы', kind: vscode.QuickPickItemKind.Separator, value: '' },
-					...rest,
-				];
 	}
 
 	async function runChildNodeMutation(
