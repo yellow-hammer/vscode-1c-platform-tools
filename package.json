@@ -1162,18 +1162,18 @@
       },
       {
         "command": "1c-platform-tools.metadata.openDcs",
-        "title": "Открыть схему компоновки",
+        "title": "Открыть",
         "category": "1С: Метаданные"
       },
       {
         "command": "1c-platform-tools.metadata.dcsTemplateAdd",
-        "title": "Создать схему компоновки данных…",
+        "title": "Добавить СКД…",
         "icon": "$(add)",
         "category": "1С: Метаданные"
       },
       {
         "command": "1c-platform-tools.metadata.dcsTemplateRemove",
-        "title": "Удалить схему компоновки данных",
+        "title": "Удалить",
         "icon": "$(trash)",
         "category": "1С: Метаданные"
       },

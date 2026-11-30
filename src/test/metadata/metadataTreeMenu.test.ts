@@ -156,8 +156,8 @@ suite('контекстное меню дерева метаданных', () =>
 		// Без вида макета команд открытия нет: схема и табличный документ — разные пункты
 		assert.deepStrictEqual(menuFor(NODES.readonlyChild), ['Свойства']);
 		assert.ok(menuFor('metadataChild_template mdSpreadsheet').includes('Открыть макет'));
-		assert.ok(!menuFor('metadataChild_template mdSpreadsheet').includes('Открыть схему компоновки'));
-		assert.ok(menuFor('metadataChild_template mdDcs').includes('Открыть схему компоновки'));
+		assert.ok(!menuFor('metadataChild_template mdSpreadsheet').includes('Открыть'));
+		assert.ok(menuFor('metadataChild_template mdDcs').includes('Открыть'));
 		assert.ok(!menuFor('metadataChild_template mdDcs').includes('Открыть макет'));
 	});
 
@@ -171,15 +171,15 @@ suite('контекстное меню дерева метаданных', () =>
 	test('схема компоновки: создание на разделе макетов и группе общих, удаление на самом макете', () => {
 		// Общего «Добавить» нет: макеты других видов md-sparrow с нуля не создаёт
 		const templatesSection = 'metadataObjectSection mdDcsTemplateAdd mdDesigner';
-		assert.ok(menuFor(templatesSection).includes('Создать схему компоновки данных…'), menuFor(templatesSection).join(' → '));
+		assert.ok(menuFor(templatesSection).includes('Добавить СКД…'), menuFor(templatesSection).join(' → '));
 		assert.ok(!menuFor(templatesSection).includes('Добавить'), menuFor(templatesSection).join(' → '));
 		for (const subgroup of ['metadataSubgroup_common_common_commontemplate', 'metadataSubgroupExt_common_common_commontemplate']) {
-			assert.ok(menuFor(subgroup).includes('Создать схему компоновки данных…'), `нет создания у ${subgroup}`);
+			assert.ok(menuFor(subgroup).includes('Добавить СКД…'), `нет создания у ${subgroup}`);
 		}
-		assert.ok(menuFor('metadataChild_template mdDcs').includes('Удалить схему компоновки данных'));
+		assert.ok(menuFor('metadataChild_template mdDcs').includes('Удалить'));
 		// Табличный документ удаляется средствами платформы
-		assert.ok(!menuFor('metadataChild_template mdSpreadsheet').includes('Удалить схему компоновки данных'));
-		assert.ok(!menuFor(NODES.readonlyChild).includes('Удалить схему компоновки данных'));
+		assert.ok(!menuFor('metadataChild_template mdSpreadsheet').includes('Удалить'));
+		assert.ok(!menuFor(NODES.readonlyChild).includes('Удалить'));
 	});
 
 	test('у формы два XML: описание и содержимое', () => {

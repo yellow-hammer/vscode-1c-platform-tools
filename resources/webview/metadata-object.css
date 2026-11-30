@@ -1461,3 +1461,258 @@ body.split-view .content > .list-filter {
 .warning-item-readonly {
 	color: var(--vscode-descriptionForeground);
 }
+
+.composition-table {
+	overflow: auto;
+	max-height: 55vh;
+	border: 1px solid var(--vscode-panel-border);
+}
+
+.composition-table table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.composition-table th,
+.composition-table td {
+	padding: 5px 8px;
+	text-align: left;
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.composition-table th {
+	position: sticky;
+	top: 0;
+	background: var(--vscode-editor-background);
+}
+
+.composition-target {
+	width: 100%;
+	padding: 4px 6px;
+	padding-inline-start: calc(6px + 14px * var(--item-depth));
+	border: 0;
+	text-align: left;
+	color: inherit;
+	background: transparent;
+	cursor: pointer;
+}
+
+.composition-target:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.composition-target[aria-pressed='true'] {
+	color: var(--vscode-list-activeSelectionForeground);
+	background: var(--vscode-list-activeSelectionBackground);
+}
+
+.standard-attribute-fields {
+	max-width: 650px;
+	margin-top: 16px;
+}
+
+.composition-layout {
+	display: grid;
+	grid-template-columns: minmax(150px, 1fr) minmax(240px, 2fr);
+	gap: 12px;
+	align-items: start;
+}
+
+.composition-targets {
+	max-height: 55vh;
+	overflow: auto;
+	border: 1px solid var(--vscode-panel-border);
+}
+
+@media (max-width: 540px) {
+	.composition-layout {
+		grid-template-columns: 1fr;
+	}
+}
+
+.predefined-list {
+	--predefined-columns: minmax(120px, 1fr) minmax(70px, 0.5fr) minmax(130px, 1.4fr);
+	overflow-x: auto;
+}
+
+.predefined-hierarchy {
+	--predefined-columns: minmax(120px, 1fr) minmax(70px, 0.5fr) minmax(130px, 1.4fr) minmax(112px, 1fr);
+}
+
+.predefined-folders {
+	--predefined-columns: minmax(120px, 1fr) minmax(70px, 0.5fr) minmax(130px, 1.4fr) minmax(112px, 1fr) auto;
+}
+
+.predefined-accounts {
+	--predefined-columns: minmax(140px, 1fr) minmax(70px, .45fr) minmax(135px, 1fr)
+		minmax(125px, .8fr) 105px minmax(70px, .5fr) minmax(115px, .8fr);
+}
+
+.predefined-hierarchy.predefined-accounts > .struct-item {
+	min-width: 890px;
+}
+
+.predefined-special .struct-ts-body {
+	padding-block: 6px;
+}
+
+.predefined-flags,
+.predefined-subconto {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 12px;
+}
+
+.predefined-item,
+.predefined-row-head {
+	display: grid;
+	grid-template-columns: var(--predefined-columns) 22px;
+	min-width: 400px;
+}
+
+.predefined-hierarchy > .struct-item {
+	min-width: 520px;
+}
+
+.predefined-folders > .struct-item {
+	min-width: 575px;
+}
+
+.predefined-row-head {
+	font-weight: 600;
+}
+
+.predefined-row-head span {
+	padding-inline-start: 6px;
+}
+
+.predefined-item .struct-input {
+	width: 100%;
+}
+
+.predefined-name {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	padding-inline-start: calc(var(--item-depth, 0) * 10px);
+}
+
+.predefined-name .struct-input-name {
+	flex: 1 1 auto;
+}
+
+.predefined-item .edit-check {
+	justify-self: start;
+	margin-inline-start: 8px;
+}
+
+.characteristics-table {
+	table-layout: fixed;
+	width: 100%;
+	min-width: 960px;
+	font-size: 12px;
+}
+
+.characteristics-table th {
+	position: static;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	text-align: left;
+}
+
+.characteristics-table td {
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+
+.characteristic-actions-col {
+	width: 34px;
+}
+
+.characteristic-sources td {
+	background: var(--vscode-input-background);
+	font-weight: 500;
+}
+
+.characteristic-field {
+	width: 100%;
+	text-align: left;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+.index-layout {
+	display: grid;
+	grid-template-columns: minmax(124px, 0.8fr) minmax(160px, 1fr) auto minmax(160px, 1fr);
+	gap: 10px;
+	align-items: start;
+}
+
+.index-transfer {
+	display: grid;
+	gap: 4px;
+	margin-top: 31px;
+}
+
+.index-layout:not(:has(.index-transfer)) {
+	grid-template-columns: minmax(124px, 0.8fr) repeat(2, minmax(160px, 1fr));
+}
+
+.index-layout .struct-list {
+	max-height: min(60vh, 540px);
+	overflow: auto;
+}
+
+.index-layout .struct-input-name {
+	flex: 1 1 auto;
+}
+
+.index-option {
+	width: 100%;
+	padding: 2px 6px;
+	border: 0;
+	border-radius: 3px;
+	background: transparent;
+	color: inherit;
+	text-align: left;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+.index-option:disabled {
+	cursor: default;
+}
+
+.index-current,
+.index-option[aria-pressed='true'] {
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+}
+
+@media (max-width: 720px) {
+	.index-layout,
+	.index-layout:not(:has(.index-transfer)) {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.index-transfer {
+		display: flex;
+		margin-top: 0;
+	}
+
+	.index-layout .struct-list {
+		max-height: 38vh;
+	}
+}
+
+.standard-link {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 6px;
+}
+
+.standard-link .edit-input {
+	flex: 1 1 140px;
+	width: auto;
+}

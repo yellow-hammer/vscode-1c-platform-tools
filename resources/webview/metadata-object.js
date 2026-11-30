@@ -609,6 +609,7 @@
 			return false;
 		}
 		if (
+			dataEditors.isDirty() ||
 			editedSubsystems.size > 0 ||
 			editedContent.size > 0 ||
 			editedCommandVisibility.size > 0 ||
@@ -857,6 +858,19 @@
 				return;
 			case 'roleRights':
 				renderRoleRightsTab();
+				return;
+			case 'composition':
+				contentRoot.textContent = '';
+				dataEditors.renderComposition(contentRoot, tab.id, tab.data);
+				return;
+			case 'additionalIndexes':
+				dataEditors.renderAdditionalIndexes(tab.data || []);
+				return;
+			case 'characteristics':
+				dataEditors.renderCharacteristics();
+				return;
+			case 'predefined':
+				dataEditors.renderPredefinedTab();
 				return;
 			case 'objectRights':
 				renderObjectRightsTab(tab.data || {});
@@ -2200,54 +2214,19 @@
 			rerenderSelected.push(renderSelected);
 
 			function refRow(ref, name) {
-				const row = document.createElement('div');
-				row.className = 'subsys-node';
-				row.dataset.name = String(name).toLowerCase();
-				const inner = document.createElement('div');
-				inner.className = 'subsys-row';
-				const pad = document.createElement('span');
-				pad.className = 'subsys-twist';
-				inner.appendChild(pad);
-				const label = document.createElement('label');
-				label.className = 'subsys-label';
-				const box = document.createElement('input');
-				box.type = 'checkbox';
-				box.checked = contentChecked(section, ref);
-				box.disabled = readonly;
-				label.appendChild(box);
-				label.appendChild(document.createTextNode(' ' + name));
-				inner.appendChild(label);
-				let modeSelect = null;
-				if (section.modes) {
-					// Режим участника: у общего реквизита это использование
-					modeSelect = document.createElement('select');
-					modeSelect.className = 'subsys-mode';
-					for (const option of section.modes.options) {
-						const el = document.createElement('option');
-						el.value = option.value;
-						el.textContent = option.label;
-						modeSelect.appendChild(el);
-					}
-					const current = contentEdit(section, ref);
-					modeSelect.value = current.mode;
-					modeSelect.disabled = readonly || !current.member;
-					modeSelect.addEventListener('change', function () {
-						setContentEdit(section, ref, true, modeSelect.value);
+				const current = contentEdit(section, ref);
+				const row = createMembershipRow({
+					name,
+					member: current.member,
+					mode: current.mode,
+					modeOptions: section.modes?.options,
+					readonly,
+					onChange(member, mode) {
+						setContentEdit(section, ref, member, mode);
 						renderSelected();
 						renderSaveBar();
-					});
-					inner.appendChild(modeSelect);
-				}
-				box.addEventListener('change', function () {
-					const mode = modeSelect ? modeSelect.value : '';
-					setContentEdit(section, ref, box.checked, mode);
-					if (modeSelect) {
-						modeSelect.disabled = readonly || !box.checked;
-					}
-					renderSelected();
-					renderSaveBar();
+					},
 				});
-				row.appendChild(inner);
 				rowByRef.set(ref, row);
 				return row;
 			}
@@ -2750,11 +2729,13 @@
 			bindEditInputs(spec);
 			bindStructEditInputs(spec);
 			bindEditFilter();
+			dataEditors.renderDataSections(tabId);
 			return;
 		}
 		contentRoot.innerHTML = `${filterHtml}<div class="edit-columns">${groupsHtml}</div>`;
 		bindEditInputs(spec);
 		bindEditFilter();
+		dataEditors.renderDataSections(tabId);
 	}
 
 	function bindEditFilter() {
@@ -3007,7 +2988,7 @@
 			return;
 		}
 		const dirty = isDirty();
-		const structError = structValidationError();
+		const structError = structValidationError() || dataEditors.validationError();
 		// Пока объект изменён вне панели, полоса остаётся и без правок: «Отменить» перечитывает объект
 		const visible = Boolean(editable) && (dirty || saving || Boolean(saveError) || savedFlash || externalStale);
 		bar.classList.toggle('hidden', !visible);
@@ -3046,7 +3027,7 @@
 	function renderExternalChange() {
 		// Пока объект перечитывается, правки некуда класть: новая модель их заменит
 		if (contentRoot) {
-			contentRoot.toggleAttribute('inert', reloading);
+			contentRoot.toggleAttribute('inert', reloading || saving);
 		}
 		const bar = document.getElementById('externalChange');
 		const text = document.getElementById('externalChangeText');
@@ -3127,7 +3108,7 @@
 			}
 		});
 		saveBtn.addEventListener('click', function () {
-			if (saving || reloading || !isDirty() || structValidationError()) {
+			if (saving || reloading || !isDirty() || structValidationError() || dataEditors.validationError()) {
 				return;
 			}
 			saving = true;
@@ -3137,6 +3118,7 @@
 			vscodeApi.postMessage({
 				type: 'save',
 				payload: editedFieldValues(),
+				...dataEditors.edits(),
 				structure: serializeStructureEdits(),
 				subsystems: [...editedSubsystems.entries()].map(([xmlPath, member]) => ({ xmlPath, member })),
 				commandVisibility:
@@ -3197,6 +3179,7 @@
 			editedProps = deepClone(editable.props);
 			editedStructure = model.structureLists ? structureEditsFromLists(model.structureLists) : null;
 			structBaselineOrderKey = structOrderKey(editedStructure);
+			dataEditors.reset();
 			editedSubsystems.clear();
 			editedContent.clear();
 			editedCommandVisibility.clear();
@@ -3215,6 +3198,9 @@
 		window.addEventListener('message', function (event) {
 			const msg = event.data;
 			if (msg && msg.type === 'modelUpdated') {
+				dataEditors.reload();
+				model.commonAttributes = msg.commonAttributes;
+				model.standardAttributes = msg.standardAttributes;
 				externalStale = false;
 				externalNotice = '';
 				reloading = false;
@@ -3322,6 +3308,65 @@
 		return ts;
 	}
 
+	function createMembershipRow({ name, member, mode, modeOptions, modeLabel = 'Режим', readonly, onChange }) {
+		const row = document.createElement('div');
+		row.className = 'subsys-node';
+		row.dataset.name = String(name).toLowerCase();
+		const inner = document.createElement('div');
+		inner.className = 'subsys-row';
+		const pad = document.createElement('span');
+		pad.className = 'subsys-twist';
+		const label = document.createElement('label');
+		label.className = 'subsys-label';
+		const box = document.createElement('input');
+		box.type = 'checkbox';
+		box.checked = member;
+		box.disabled = readonly;
+		label.append(box, ' ' + name);
+		inner.append(pad, label);
+		let modeSelect;
+		if (modeOptions) {
+			modeSelect = document.createElement('select');
+			modeSelect.className = 'subsys-mode';
+			modeSelect.setAttribute('aria-label', name + ', ' + modeLabel.toLowerCase());
+			modeSelect.title = modeLabel;
+			for (const option of modeOptions) {
+				const item = document.createElement('option');
+				item.value = option.value;
+				item.textContent = option.label;
+				modeSelect.append(item);
+			}
+			modeSelect.value = mode;
+			modeSelect.disabled = readonly || !member;
+			modeSelect.addEventListener('change', () => onChange(true, modeSelect.value));
+			inner.append(modeSelect);
+		}
+		box.addEventListener('change', function () {
+			if (modeSelect) {
+				modeSelect.disabled = readonly || !box.checked;
+			}
+			onChange(box.checked, modeSelect?.value ?? '');
+		});
+		row.append(inner);
+		return row;
+	}
+
+	function structInputHtml(value, label, attributes, classes = '') {
+		return '<input class="edit-input struct-input' + classes + '" value="' + escapeHtml(value) +
+			'" aria-label="' + escapeHtml(label) + '" placeholder="' + escapeHtml(label) + '" ' + attributes + '>';
+	}
+
+	function structAddButton(label, attributes) {
+		return '<button type="button" class="struct-add-btn" ' + attributes + '>' + escapeHtml(label) + '</button>';
+	}
+
+	function structDeleteButton(deleted, attributes, blocked = '') {
+		const label = deleted ? 'Вернуть' : 'Удалить';
+		return '<button type="button" class="struct-btn' + (deleted ? '' : ' struct-btn-danger') + '" ' +
+			attributes + ' title="' + escapeHtml(blocked || label) + '" aria-label="' + label + '"' +
+			(blocked ? ' disabled' : '') + '>' + (deleted ? '↩' : '×') + '</button>';
+	}
+
 	function structEditRowHtml(row, spath, options) {
 		const deleted = row.deleted;
 		const invalid = !deleted && !structNameValid(row.name) ? ' struct-input-invalid' : '';
@@ -3331,12 +3376,12 @@
 			? `<button type="button" class="struct-btn" data-command-open="${escapeHtml(row.originalName)}" title="Открыть модуль команды">⌘</button>`
 			: '';
 		return `<div class="struct-item${deleted ? ' struct-item-deleted' : ''}"${row.comment ? ` title="${escapeHtml(row.comment)}"` : ''}>
-			<input class="edit-input struct-input struct-input-name${invalid}" data-spath="${spath}" data-sfield="name" value="${escapeHtml(row.name)}" placeholder="Имя" spellcheck="false"${dis} />
-			<input class="edit-input struct-input" data-spath="${spath}" data-sfield="synonym" value="${escapeHtml(row.synonym)}" placeholder="Синоним"${dis} />
+			${structInputHtml(row.name, 'Имя', `data-spath="${spath}" data-sfield="name" spellcheck="false"${dis}`, ' struct-input-name' + invalid)}
+			${structInputHtml(row.synonym, 'Синоним', `data-spath="${spath}" data-sfield="synonym"${dis}`)}
 			<span class="struct-actions-inline">${moduleButton}
 				<button type="button" class="struct-btn" data-smove="${spath}" data-smove-dir="-1" title="Вверх"${dis}>↑</button>
 				<button type="button" class="struct-btn" data-smove="${spath}" data-smove-dir="1" title="Вниз"${dis}>↓</button>
-				<button type="button" class="struct-btn${deleted ? '' : ' struct-btn-danger'}" data-sdel="${spath}" title="${deleted ? 'Вернуть' : 'Удалить'}">${deleted ? '↩' : '×'}</button>
+				${structDeleteButton(deleted, `data-sdel="${spath}"`)}
 			</span>
 		</div>`;
 	}
@@ -3400,9 +3445,7 @@
 			.map((row, idx) => structEditRowHtml(row, `l.${listIdx}.${idx}`, { commandModule }))
 			.join('');
 		return `<div class="struct-list">${rows || '<div class="edit-ref-empty">(пусто)</div>'}</div>
-			<div class="struct-add-row"><button type="button" class="struct-add-btn" data-sadd="l.${listIdx}">${escapeHtml(
-				list.addLabel || '+ Строка…'
-			)}</button></div>`;
+			<div class="struct-add-row">${structAddButton(list.addLabel || '+ Строка…', `data-sadd="l.${listIdx}"`)}</div>`;
 	}
 
 	function structEditTsHtml() {
@@ -3742,8 +3785,15 @@
 		EnumValue: 'Значение',
 	};
 
-	function humanizeMetadataReference(value) {
+	function humanizeMetadataReference(value, fullPath = false) {
 		const parts = value.split('.');
+		if (fullPath && parts.length % 2 === 0 && objectKindLabel(parts[0])) {
+			const labels = [objectKindLabel(parts[0]) + ' ' + parts[1]];
+			for (let i = 2; i < parts.length; i += 2) {
+				labels.push([memberKindLabels[parts[i]], parts[i + 1]].filter(Boolean).join(' '));
+			}
+			return labels.join(' / ');
+		}
 		if (parts.length === 4 && memberKindLabels[parts[2]]) {
 			return `${memberKindLabels[parts[2]]}: ${parts[3]}`;
 		}
@@ -3770,6 +3820,24 @@
 			.replaceAll('"', '&quot;')
 			.replaceAll("'", '&#39;');
 	}
+
+	const dataEditors = window.createMetadataObjectDataEditors({
+		vscodeApi,
+		contentRoot,
+		model,
+		editable,
+		activeTab: () => activeTabId,
+		renderContent,
+		renderSaveBar,
+		deepClone,
+		escapeHtml,
+		selectOptionsHtml,
+		humanizeMetadataReference,
+		structInputHtml,
+		structAddButton,
+		structDeleteButton,
+		createMembershipRow,
+	});
 
 	renderOriginBadges();
 	renderWarnings();
