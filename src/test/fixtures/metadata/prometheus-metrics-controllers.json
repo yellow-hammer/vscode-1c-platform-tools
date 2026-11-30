@@ -1,0 +1,31 @@
+{
+  "members": [
+    {
+      "kind": "controller",
+      "name": "КонтролКорень",
+      "file": "src/Controls/КонтролКорень.os"
+    },
+    {
+      "kind": "controller",
+      "name": "КонтролМетрик",
+      "file": "src/Controls/КонтролМетрик.os"
+    }
+  ],
+  "inputs": [
+    {
+      "file": "autumn-properties.json",
+      "kind": "file",
+      "modified": 0
+    },
+    {
+      "file": "src/Controls/КонтролКорень.os",
+      "kind": "file",
+      "modified": 0
+    },
+    {
+      "file": "src/Controls/КонтролМетрик.os",
+      "kind": "file",
+      "modified": 0
+    }
+  ]
+}

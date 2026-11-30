@@ -194,6 +194,7 @@ export type MdSparrowOp =
 	// пакет операций (apply-mutation, поле operations)
 	| 'batch'
 	| 'project-metadata-tree'
+	| 'onescript-library'
 	| 'cf-md-graph'
 	| 'cf-validate-dump';
 
@@ -223,6 +224,7 @@ export interface MdSparrowParams {
 	/** Назначение расширения: patch, customization или add-on. */
 	purpose?: string;
 	projectRoot?: string;
+	oneScriptExcludedDirs?: string[];
 	/** Каталоги исходников относительно projectRoot; пусто — стандартные src/cf, src/cfe, src/epf, src/erf. */
 	cfDir?: string;
 	cfeDir?: string;

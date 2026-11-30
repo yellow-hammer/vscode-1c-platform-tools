@@ -1,0 +1,121 @@
+{
+  "members": [
+    {
+      "kind": "class",
+      "name": "CollectorRegistry",
+      "file": "src/Классы/CollectorRegistry.os"
+    },
+    {
+      "kind": "module",
+      "name": "Prometheus",
+      "file": "src/Модули/Prometheus.os"
+    },
+    {
+      "kind": "module",
+      "name": "PrometheusMetrics",
+      "file": "src/Модули/PrometheusMetrics.os"
+    },
+    {
+      "kind": "module",
+      "name": "PrometheusRegistry",
+      "file": "src/Модули/PrometheusRegistry.os"
+    },
+    {
+      "kind": "module",
+      "name": "PrometheusTextFormat",
+      "file": "src/Модули/PrometheusTextFormat.os"
+    },
+    {
+      "kind": "module",
+      "name": "PrometheusVec",
+      "file": "src/Модули/PrometheusVec.os"
+    }
+  ],
+  "inputs": [
+    {
+      "file": ".",
+      "kind": "directory",
+      "modified": 1790691534506
+    },
+    {
+      "file": "src",
+      "kind": "directory",
+      "modified": 1773048437809
+    },
+    {
+      "file": "src/Классы",
+      "kind": "directory",
+      "modified": 1790691534520
+    },
+    {
+      "file": "src/Модули",
+      "kind": "directory",
+      "modified": 1790691534528
+    },
+    {
+      "file": "build",
+      "kind": "directory",
+      "modified": 1793894638347
+    },
+    {
+      "file": "build/ibsrv",
+      "kind": "directory",
+      "modified": 1790584592444
+    },
+    {
+      "file": "build/out",
+      "kind": "directory",
+      "modified": 1793894638347
+    },
+    {
+      "file": "build/out/ospx",
+      "kind": "directory",
+      "modified": 1793895132180
+    },
+    {
+      "file": "docs",
+      "kind": "directory",
+      "modified": 1790691534508
+    },
+    {
+      "file": "docs/api",
+      "kind": "directory",
+      "modified": 1773670343335
+    },
+    {
+      "file": "docs/api/Классы",
+      "kind": "directory",
+      "modified": 1790691534510
+    },
+    {
+      "file": "docs/api/Модули",
+      "kind": "directory",
+      "modified": 1790691534517
+    },
+    {
+      "file": "docs/product",
+      "kind": "directory",
+      "modified": 1790691534519
+    },
+    {
+      "file": "examples",
+      "kind": "directory",
+      "modified": 1772980539819
+    },
+    {
+      "file": "out",
+      "kind": "directory",
+      "modified": 1790691708422
+    },
+    {
+      "file": "tasks",
+      "kind": "directory",
+      "modified": 1772980539831
+    },
+    {
+      "file": "tests",
+      "kind": "directory",
+      "modified": 1790691534537
+    }
+  ]
+}
