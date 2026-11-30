@@ -120,7 +120,8 @@
 		opacity: 0.8;
 	}
 	.row-value input[type="text"],
-	.row-value select {
+	.row-value select,
+	.row-value .list-button {
 		width: 100%;
 		box-sizing: border-box;
 		padding: 1px 3px;
@@ -132,8 +133,13 @@
 		font-size: inherit;
 	}
 	.row-value input[type="text"]:hover,
-	.row-value select:hover {
+	.row-value select:hover,
+	.row-value .list-button:hover {
 		border-color: var(--vscode-input-border, var(--vscode-panel-border));
+	}
+	.row-value .list-button {
+		text-align: left;
+		cursor: pointer;
 	}
 	.row-value input[type="text"]:focus,
 	.row-value select:focus {
@@ -236,6 +242,8 @@
 		let alphabetical = false;
 		// Правки копятся до кнопки: в конфигураторе свойство тоже применяется не по каждому нажатию.
 		const draft = new Map();
+		const listSummaries = new Map();
+		const initialValues = new Map();
 
 		function element(tag, className, text) {
 			const el = document.createElement(tag);
@@ -278,7 +286,7 @@
 		 * Перерисовки нет намеренно - иначе редактор терял бы фокус на каждом изменении.
 		 */
 		function edit(row, line, value) {
-			if (value === (row.value || '')) {
+			if (value === (initialValues.get(row.key) ?? row.value ?? '')) {
 				draft.delete(row.key);
 			} else {
 				draft.set(row.key, value);
@@ -292,6 +300,15 @@
 		}
 
 		function editor(row, line) {
+			if (row.kind === 'list') {
+				const button = element('button', 'list-button', listSummaries.get(row.key) ?? row.summary ?? '…');
+				button.type = 'button';
+				button.title = row.label;
+				button.addEventListener('click', () => vscode.postMessage({
+					type: 'editList', key: row.key, value: draftValue(row)
+				}));
+				return button;
+			}
 			if (row.kind === 'boolean') {
 				const box = element('input');
 				box.type = 'checkbox';
@@ -341,7 +358,7 @@
 			if (editable && !row.readonly) {
 				value.append(editor(row, line));
 			} else {
-				value.textContent = displayText(row);
+				value.textContent = row.kind === 'list' ? row.summary : displayText(row);
 			}
 			line.append(value);
 			// Выделение переставляем классом: перерисовка вырвала бы фокус из редактора под курсором.
@@ -419,6 +436,11 @@
 			current = state;
 			editable = canEdit;
 			draft.clear();
+			listSummaries.clear();
+			initialValues.clear();
+			for (const group of state?.groups ?? []) {
+				for (const row of group.rows) { initialValues.set(row.key, row.value); }
+			}
 			selectedKey = undefined;
 			showHint(undefined);
 			syncSaveBar();
@@ -431,6 +453,21 @@
 			if (message.type === 'state') {
 				reset(message.state, message.editable === true);
 				saveStatus.textContent = '';
+			} else if (message.type === 'listEdited') {
+				const row = current?.groups.flatMap((group) => group.rows).find((item) => item.key === message.key);
+				if (row?.kind !== 'list' || row.readonly) { return; }
+				if (message.value === (initialValues.get(row.key) ?? row.value ?? '')) {
+					draft.delete(row.key);
+					listSummaries.delete(row.key);
+				} else {
+					draft.set(row.key, message.value);
+					listSummaries.set(row.key, message.summary);
+				}
+				render();
+				syncSaveBar();
+				if (row.rebuilds) {
+					vscode.postMessage({ type: 'preview', edits: Object.fromEntries(draft) });
+				}
 			} else if (message.type === 'rebuilt') {
 				// Черновик держим: пересобрался только состав строк
 				current = message.state;

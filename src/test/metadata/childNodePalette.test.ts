@@ -80,7 +80,7 @@ suite('свойства палитры у узла состава', () => {
 		const fields = childNodeTabs(true, node, [{ value: 'xs:string', label: 'Строка' }])[0].groups[0].fields;
 		assert.deepStrictEqual(
 			fields.filter((f) => f.path.startsWith('type')).map((f) => f.label),
-			['Тип', 'Длина', 'Допустимая длина']
+			['Тип', 'Длина строки', 'Допустимая длина']
 		);
 	});
 
@@ -97,6 +97,27 @@ suite('свойства палитры у узла состава', () => {
 		const fields = childNodeTabs(true, node, [{ value: 'cfg:CatalogRef.Контрагенты', label: 'Справочник: Контрагенты' }])[0]
 			.groups[0].fields;
 		assert.deepStrictEqual(fields.filter((f) => f.path.startsWith('type')).map((f) => f.label), ['Тип']);
+	});
+
+	test('реквизит табличной части сохраняет составной тип при правке синонима и квалификаторов', () => {
+		const original = {
+			types: ['xs:string', 'xs:decimal'],
+			stringQualifiers: { length: '25', allowedLength: 'VARIABLE' },
+			numberQualifiers: { digits: '10', fractionDigits: '2', allowedSign: 'ANY' },
+		};
+		const dto = { tabularSections: [{ name: 'Товары', attributes: [{ name: 'Количество', type: original }] }] };
+		const next = applyChildNodeEdits(dto, 'attributes', 'Количество',
+			{ synonym: 'Количество товара', typeFractionDigits: '3' }, 'Товары') as typeof dto;
+		assert.deepStrictEqual(next.tabularSections[0].attributes[0], {
+			name: 'Количество', synonym: 'Количество товара',
+			type: { ...original, numberQualifiers: { ...original.numberQualifiers, fractionDigits: '3' } },
+		});
+		const selected = applyChildNodeEdits(next, 'attributes', 'Количество',
+			{ types: JSON.stringify(['xs:dateTime', 'xs:string']) }, 'Товары') as typeof dto;
+		assert.deepStrictEqual(selected.tabularSections[0].attributes[0].type, {
+			types: ['xs:dateTime', 'xs:string'], stringQualifiers: original.stringQualifiers,
+			dateQualifiers: { dateFractions: 'DATE' },
+		});
 	});
 
 	test('правка длины меняет квалификатор, не трогая остальное', () => {

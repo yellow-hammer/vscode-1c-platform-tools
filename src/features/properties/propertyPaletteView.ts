@@ -18,7 +18,7 @@ export const PROPERTY_PALETTE_VIEW_ID = '1c-platform-tools-properties-palette';
 export const PROPERTY_PALETTE_FOCUSED = '1c-platform-tools.propertiesPaletteFocused';
 
 /** Вид редактора значения. */
-export type PropertyControlKind = 'text' | 'multiline' | 'number' | 'boolean' | 'select' | 'reference';
+export type PropertyControlKind = 'text' | 'multiline' | 'number' | 'boolean' | 'select' | 'reference' | 'list';
 
 /** Одно свойство: путь в модели источника, подпись и значение. */
 export interface PropertyRow {
@@ -26,6 +26,8 @@ export interface PropertyRow {
 	readonly label: string;
 	readonly kind: PropertyControlKind;
 	readonly value?: string;
+	/** Подпись состава для редактора, который открывается по кнопке. */
+	readonly summary?: string;
 	readonly options?: readonly { readonly value: string; readonly label: string }[];
 	/** Свойство только для чтения: источник его не записывает. */
 	readonly readonly?: boolean;
@@ -58,6 +60,8 @@ export type PropertyApplyHandler = (edits: PropertyEdits) => Promise<PropertyPal
  */
 export type PropertyPreviewHandler = (edits: PropertyEdits) => Promise<PropertyPaletteState | undefined>;
 
+export type PropertyListEditor = (key: string, value: string) => Promise<{ value: string; summary: string } | undefined>;
+
 /** Группа свойств: заголовок и строки в порядке источника. */
 export interface PropertyGroup {
 	readonly title: string;
@@ -82,6 +86,8 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	private _ownerId: string | undefined;
 	private _onApply: PropertyApplyHandler | undefined;
 	private _onPreview: PropertyPreviewHandler | undefined;
+	private _previewRevision = 0;
+	private _onEditList: PropertyListEditor | undefined;
 	private readonly _onDidChangeVisibility = new vscode.EventEmitter<void>();
 	/** Фокус в этой панели. */
 	private _inputFocused = false;
@@ -115,13 +121,15 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		};
 		view.webview.html = await this.html();
 		view.webview.onDidReceiveMessage((message: unknown) => {
-			const msg = message as { type?: string; edits?: PropertyEdits } | null;
+			const msg = message as { type?: string; edits?: PropertyEdits; key?: string; value?: string } | null;
 			if (msg?.type === 'ready') {
 				this.push();
 			} else if (msg?.type === 'apply') {
 				void this.apply(msg.edits ?? {});
 			} else if (msg?.type === 'preview') {
 				void this.preview(msg.edits ?? {});
+			} else if (msg?.type === 'editList' && typeof msg.key === 'string' && typeof msg.value === 'string') {
+				void this.editList(msg.key, msg.value);
 			} else if (msg?.type === 'focus') {
 				this.setInputFocused(true);
 			} else if (msg?.type === 'blur') {
@@ -149,12 +157,14 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		ownerId: string,
 		state: PropertyPaletteState,
 		onApply?: PropertyApplyHandler,
-		onPreview?: PropertyPreviewHandler
+		onPreview?: PropertyPreviewHandler,
+		onEditList?: PropertyListEditor
 	): void {
 		this._ownerId = ownerId;
 		this._state = state;
 		this._onApply = onApply;
 		this._onPreview = onPreview;
+		this._onEditList = onEditList;
 		this.push();
 		this.syncHeader();
 	}
@@ -183,6 +193,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		this._state = undefined;
 		this._onApply = undefined;
 		this._onPreview = undefined;
+		this._onEditList = undefined;
 		this.push();
 		this.syncHeader();
 	}
@@ -195,14 +206,33 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		if (!handler) {
 			return;
 		}
+		const revision = ++this._previewRevision;
 		try {
 			const state = await handler(edits);
-			if (state) {
+			if (state && handler === this._onPreview && revision === this._previewRevision) {
 				this._state = state;
 				void this._view?.webview.postMessage({ type: 'rebuilt', state, edits });
 			}
 		} catch {
 			// Пересборка показа не критична: панель останется с прежним составом строк
+		}
+	}
+
+	private async editList(key: string, value: string): Promise<void> {
+		const editor = this._onEditList;
+		const row = this._state?.groups.flatMap((group) => group.rows).find((item) => item.key === key);
+		if (!editor || row?.kind !== 'list' || row.readonly) {
+			return;
+		}
+		try {
+			const result = await editor(key, value);
+			if (result && editor === this._onEditList) {
+				void this._view?.webview.postMessage({ type: 'listEdited', key, ...result });
+			}
+		} catch (error) {
+			if (editor === this._onEditList) {
+				void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+			}
 		}
 	}
 
@@ -213,14 +243,21 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 			void this._view?.webview.postMessage({ type: 'applied', ok: false, error: 'Свойства только для чтения' });
 			return;
 		}
+		this._previewRevision++;
 		try {
 			const state = await handler(edits);
+			if (handler !== this._onApply) {
+				return;
+			}
 			if (state) {
 				this._state = state;
 			}
 			void this._view?.webview.postMessage({ type: 'applied', ok: true, state: this._state });
 			this.syncHeader();
 		} catch (e) {
+			if (handler !== this._onApply) {
+				return;
+			}
 			void this._view?.webview.postMessage({
 				type: 'applied',
 				ok: false,

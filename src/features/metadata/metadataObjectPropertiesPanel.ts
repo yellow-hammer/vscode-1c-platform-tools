@@ -85,7 +85,9 @@ import {
 } from './metadataObjectPropertyProfiles';
 import { notifyQuiet } from '../../shared/notify';
 import { isAdopted } from './objectBelonging';
-import { extendableOf, propertyStatesOf, withPropertyStates } from './metadataObjectEditSpec';
+import {
+	extendableOf, projectInheritedProperties, propertyStatesOf, withPropertyStates, type ObjectPropertyInheritance,
+} from './metadataObjectEditSpec';
 
 const log = logger.scope('metadata');
 
@@ -548,6 +550,7 @@ interface OpenMetadataObjectPropertiesParams {
 	objectXmlFsPath: string;
 	cwd: string;
 	cfgPath?: string;
+	mainCfgPath?: string;
 	schemaFlag?: string;
 	objectType?: string;
 	/** Вкладка, открываемая первой: по умолчанию первая в списке. */
@@ -2136,13 +2139,17 @@ function buildViewModel(
 	roleRights?: MetadataPanelRoleRightsModel,
 	origin?: MetadataPanelOriginModel,
 	refTypes: MetadataRefTypeDictionary = {},
-	schema = ''
+	schema = '',
+	inheritance?: ObjectPropertyInheritance
 ): MetadataPanelViewModel {
 	const declaredObjectType = normalizeObjectType(params.objectType ?? '');
 	const internalName = props?.internalName || structure?.internalName || path.parse(params.objectXmlFsPath).name;
 	const objectKind = props?.kind || structure?.kind || declaredObjectType || 'object';
 	const objectType = declaredObjectType || normalizeObjectType(objectTypeFromKind(objectKind));
 	const editable = buildEditableModel(props, structure, internalName, candidates, enums, origin, refTypes);
+	if (editable && inheritance) {
+		Object.assign(editable, projectInheritedProperties(editable.props, editable.tabs, inheritance, editable.readonly));
+	}
 	const structureLists = editable ? buildStructureLists(props, structure) : undefined;
 	const configured = Boolean(params.cfgPath && props);
 	const tabs = buildTabs(
@@ -2920,6 +2927,22 @@ export async function openMetadataObjectPropertiesEditor(
 	}
 }
 
+async function readObjectInheritance(
+	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	params: OpenMetadataObjectPropertiesParams,
+	schema: string,
+	props: MdObjectPropertiesDto | null
+): Promise<ObjectPropertyInheritance | undefined> {
+	if (!params.mainCfgPath || !propsIsAdopted(props)) {
+		return undefined;
+	}
+	const result = await runMdSparrowJson<ObjectPropertyInheritance | null>(runtime, {
+		op: 'cf-md-object-inheritance-get', objectXml: params.objectXmlFsPath,
+		configurationXml: params.mainCfgPath, schemaVersion: schema,
+	}, params.cwd);
+	return result.ok ? result.value ?? undefined : undefined;
+}
+
 async function openMetadataObjectPropertiesEditorInner(
 	context: vscode.ExtensionContext,
 	params: OpenMetadataObjectPropertiesParams
@@ -2971,6 +2994,7 @@ async function openMetadataObjectPropertiesEditorInner(
 	const roleRights = await loadRoleRightsModel(runtime, params, schema, propsDto);
 	const origin = await loadOriginModel(runtime, params, propsDto);
 	const refTypes = await readRefTypes(runtime, params.cfgPath ?? '', schema, params.cwd);
+	const inheritance = await readObjectInheritance(runtime, params, schema, propsDto);
 	const viewModel = buildViewModel(
 		params,
 		propsDto,
@@ -2984,7 +3008,8 @@ async function openMetadataObjectPropertiesEditorInner(
 		roleRights,
 		origin,
 		refTypes,
-		schema
+		schema,
+		inheritance
 	);
 	const title = panelTitleForKind(viewModel.objectKind, viewModel.internalName);
 	const webviewRoot = vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview');
@@ -3377,6 +3402,7 @@ interface MetadataPanelSaveMessage {
 	type?: string;
 	/** Правленые поля объекта по их путям: остальных свойств в нём нет. */
 	payload?: unknown;
+	inheritanceResets?: unknown;
 	structure?: unknown;
 	module?: string;
 	/** Имя формы для открытия или удаления с вкладки «Формы». */
@@ -4183,6 +4209,7 @@ function registerEditableSaveHandler(
 		const roleRights = await loadRoleRightsModel(runtime, params, schema, propsResult.value);
 		const origin = await loadOriginModel(runtime, params, propsResult.value);
 		const refTypes = await readRefTypes(runtime, params.cfgPath ?? '', schema, params.cwd);
+		const inheritance = await readObjectInheritance(runtime, params, schema, propsResult.value);
 		const vm = buildViewModel(
 			params,
 			propsResult.value,
@@ -4196,7 +4223,8 @@ function registerEditableSaveHandler(
 			roleRights,
 			origin,
 			refTypes,
-			schema
+			schema,
+			inheritance
 		);
 		if (vm.editable) {
 			editable.props = vm.editable.props;
@@ -4426,6 +4454,24 @@ function registerEditableSaveHandler(
 			}
 		} else if (objectPropsNeedWrite(before, after)) {
 			add('cf-md-object-set', after);
+		}
+		if (msg.inheritanceResets !== undefined) {
+			const available = new Map(editable.tabs.flatMap((tab) => tab.groups.flatMap((group) => group.fields))
+				.filter((field) => field.inheritance && !field.readonly)
+				.map((field) => [field.path, field.inheritance]));
+			if (!Array.isArray(msg.inheritanceResets) || editable.readonly || !propsIsAdopted(read.value)) {
+				throw new Error('Сброс переопределений для этого объекта недоступен.');
+			}
+			const entries = msg.inheritanceResets.map((entry) => {
+				const field = isRecord(entry) && typeof entry.path === 'string' ? available.get(entry.path) : undefined;
+				if (!field || !isRecord(entry) || entry.generation !== field.generation) {
+					throw new Error('Переопределение изменилось на диске. Перечитайте свойства.');
+				}
+				return [field.key, field.generation];
+			});
+			if (entries.length > 0) {
+				add('cf-md-object-inheritance-reset', Object.fromEntries(entries));
+			}
 		}
 		if (msg.standardAttributes !== undefined) {
 			if (!isRecord(msg.standardAttributes)) {
