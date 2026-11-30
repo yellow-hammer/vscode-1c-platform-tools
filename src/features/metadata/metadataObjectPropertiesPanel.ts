@@ -130,6 +130,8 @@ interface MdObjectStructureDto {
 	standardAttributes?: unknown[];
 	/** Подписи стандартных реквизитов: имя → подпись. */
 	standardAttributeSynonyms?: Record<string, string>;
+	commandSynonyms?: Record<string, string>;
+	childSynonyms?: Record<string, string>;
 	/** Стандартные табличные части: имя, подпись и подписи их стандартных реквизитов. */
 	standardTabularSections?: unknown[];
 	operations?: unknown[];
@@ -157,6 +159,10 @@ interface MetadataPanelTab {
 		| 'commandInterface'
 		| 'roleRights'
 		| 'objectRights'
+		| 'predefined'
+		| 'additionalIndexes'
+		| 'characteristics'
+		| 'composition'
 		| 'edit';
 	data?: unknown;
 }
@@ -318,6 +324,192 @@ interface MetadataPanelObjectRightsModel {
 	}>;
 }
 
+interface PredefinedSubconto {
+	type: string;
+	turnover: boolean;
+	flags: string[];
+}
+
+interface PredefinedAccount {
+	type: string;
+	offBalance: boolean;
+	order: string;
+	flags: string[];
+	subconto: PredefinedSubconto[];
+}
+
+interface PredefinedCalculation {
+	actionPeriodIsBase: boolean;
+	displaced: string[];
+	base: string[];
+	leading: string[];
+}
+
+interface PredefinedItem {
+	id: string;
+	parentId: string;
+	name: string;
+	code: string;
+	description: string;
+	folder: boolean;
+	account?: PredefinedAccount;
+	calculation?: PredefinedCalculation;
+}
+
+interface PredefinedDraft {
+	generation: string;
+	items: PredefinedItem[];
+}
+
+interface PredefinedModel extends PredefinedDraft {
+	hierarchy: 'none' | 'folders' | 'items';
+	numericCode: boolean;
+	options?: {
+		accountFlags: string[];
+		subcontoFlags: string[];
+		subcontoTypes: string[];
+		maxSubconto: number;
+		calculationTypes: string[];
+		baseCalculationPlans: string[];
+	};
+}
+
+const PREDEFINED_KINDS = new Set(['catalog', 'chartOfCharacteristicTypes', 'chartOfAccounts', 'chartOfCalculationTypes']);
+
+const COMPOSITION_SECTIONS = ['functionalOptions', 'commonAttributes', 'exchangePlans'] as const;
+type CompositionSection = (typeof COMPOSITION_SECTIONS)[number];
+
+const EXCHANGE_TYPES = [
+	'Constant', 'Catalog', 'Document', 'ChartOfCharacteristicTypes', 'ChartOfAccounts',
+	'ChartOfCalculationTypes', 'InformationRegister', 'AccumulationRegister', 'AccountingRegister',
+	'CalculationRegister', 'BusinessProcess', 'Task', 'Sequence',
+] as const;
+
+function isCompositionSection(value: unknown): value is CompositionSection {
+	return typeof value === 'string' && COMPOSITION_SECTIONS.some((section) => section === value);
+}
+
+interface CompositionEdit {
+	section: CompositionSection;
+	name: string;
+	ref: string;
+	value: string;
+}
+
+interface CompositionTarget {
+	suffix: string;
+	label: string;
+	depth: number;
+}
+
+function compositionTargets(structure: MdObjectStructureDto | null): CompositionTarget[] {
+	const targets: CompositionTarget[] = [{ suffix: '', label: structure?.internalName || 'Объект', depth: 0 }];
+	function addRows(rows: unknown, type: string, depth: number, parent = ''): void {
+		for (const item of Array.isArray(rows) ? rows : []) {
+			const row = typeof item === 'string' ? { name: item, synonym: undefined, attributes: undefined } : item;
+			if (!isRecord(row) || typeof row.name !== 'string') {
+				continue;
+			}
+			const suffix = parent + '.' + type + '.' + row.name;
+			const labels = type === 'Command' ? structure?.commandSynonyms : structure?.childSynonyms;
+			targets.push({
+				suffix,
+				label: typeof row.synonym === 'string' && row.synonym ? row.synonym : labels?.[row.name] || row.name,
+				depth,
+			});
+			if (type === 'TabularSection') {
+				addRows(row.attributes, 'Attribute', depth + 1, suffix);
+			}
+		}
+	}
+	addRows(structure?.attributes, 'Attribute', 1);
+	addRows(structure?.tabularSections, 'TabularSection', 1);
+	addRows(structure?.commands, 'Command', 1);
+	addRows(structure?.dimensions, 'Dimension', 1);
+	addRows(structure?.resources, 'Resource', 1);
+	return targets;
+}
+
+const ADDITIONAL_INDEX_TYPES: ReadonlySet<string> = new Set([
+	...EXCHANGE_TYPES.filter((type) => type !== 'Constant'), 'DocumentJournal', 'ExchangePlan',
+]);
+
+function supportsAdditionalIndexes(objectType: string, schema: string, objectPath: string): boolean {
+	const format = /^V2_(\d+)$/.exec(schema);
+	return ADDITIONAL_INDEX_TYPES.has(objectType) &&
+		(objectPath.endsWith('.mdo') || (format !== null && Number(format[1]) >= 19));
+}
+
+interface IndexTable {
+	value: string;
+	label: string;
+	fields: Array<{ value: string; label: string }>;
+}
+
+interface IndexQueryTables {
+	tables: Array<{
+		kind: string;
+		fields: Array<{ kind: string; name: string; nameEn: string; synonym: string }>;
+	}>;
+}
+
+function indexTables(structure: MdObjectStructureDto | null, reference: string): IndexTable[] {
+	function fields(rows: unknown[], standard: unknown[], names: Record<string, string>) {
+		return [
+			...standard.filter((name): name is string => typeof name === 'string').map((name) => ({
+				value: name, label: names[name] || name,
+			})),
+			...rows.flatMap((row) => {
+				if (typeof row === 'string') {
+					return [{ value: row, label: structure?.childSynonyms?.[row] || row }];
+				}
+				return isRecord(row) && typeof row.name === 'string'
+					? [{ value: row.name, label: row.synonym ? String(row.synonym) : row.name }]
+					: [];
+			}),
+		];
+	}
+	const tables = [{
+		value: reference,
+		label: structure?.internalName || reference,
+		fields: fields(
+			[...structure?.attributes ?? [], ...structure?.dimensions ?? [], ...structure?.resources ?? [], ...structure?.columns ?? []],
+			structure?.standardAttributes ?? [],
+			structure?.standardAttributeSynonyms ?? {}
+		),
+	}];
+	const childTables = [...recordsOf(structure?.tabularSections), ...recordsOf(structure?.standardTabularSections)];
+	for (const child of childTables) {
+		if (typeof child.name !== 'string') {
+			continue;
+		}
+		const synonyms = isRecord(child.standardAttributeSynonyms) ? child.standardAttributeSynonyms : {};
+		const labels = Object.fromEntries(Object.entries(synonyms).map(([name, value]) => [name, String(value)]));
+		const standard = new Set([...Object.keys(labels), ...(
+			Array.isArray(child.standardAttributes) ? child.standardAttributes : []
+		)]);
+		if (structure?.standardAttributeSynonyms?.Ref) {
+			standard.add('Ref');
+			labels.Ref ||= structure.standardAttributeSynonyms.Ref;
+		}
+		tables.push({
+			value: reference + '.TabularSection.' + child.name,
+			label: String(child.synonym || child.name),
+			fields: fields(Array.isArray(child.attributes) ? child.attributes : [], [...standard], labels),
+		});
+	}
+	return tables;
+}
+
+const CHARACTERISTIC_TYPES: ReadonlySet<string> = new Set([
+	'BusinessProcess', 'Catalog', 'ChartOfAccounts', 'ChartOfCalculationTypes', 'ChartOfCharacteristicTypes',
+	'Document', 'Enum', 'ExchangePlan', 'Task',
+]);
+
+interface CharacteristicOption extends vscode.QuickPickItem {
+	value: string;
+}
+
 interface MetadataPanelViewModel {
 	objectKind: string;
 	objectKindLabel: string;
@@ -340,6 +532,8 @@ interface MetadataPanelViewModel {
 	origin?: MetadataPanelOriginModel;
 	/** Подписи платформы от md-sparrow: права, группы команд, виды объектов. */
 	labels?: MetadataPanelLabels;
+	commonAttributes?: boolean;
+	standardAttributes?: boolean;
 }
 
 /** Словари подписей для вкладок: своих копий панель не держит. */
@@ -1253,6 +1447,12 @@ const TAB_IDS_REPLACED_BY_EDIT = new Set<string>([
 	...Object.keys(METADATA_SECTION_TITLE_BY_SOURCE).map((source) => `section_${source}`),
 ]);
 
+interface MetadataObjectDataContext {
+	objectXmlPath: string;
+	schema: string;
+	internalName: string;
+}
+
 function buildTabs(
 	props: MdObjectPropertiesDto | null,
 	structure: MdObjectStructureDto | null,
@@ -1262,7 +1462,8 @@ function buildTabs(
 	refContent?: MetadataPanelRefContentModel,
 	commandInterface?: MetadataPanelCommandInterfaceModel,
 	roleRights?: MetadataPanelRoleRightsModel,
-	objectRights = false
+	objectRights = false,
+	dataContext?: MetadataObjectDataContext
 ): MetadataPanelTab[] {
 	const profileTabs = buildProfileTabs(objectType, props, structure).filter(
 		// Дерево состава с флажками замещает вкладку-просмотр состава
@@ -1274,6 +1475,23 @@ function buildTabs(
 				...profileTabs.filter((tab) => !TAB_IDS_REPLACED_BY_EDIT.has(tab.id)),
 			]
 		: [...profileTabs];
+	if (dataContext) {
+		const dataTabs: MetadataPanelTab[] = [];
+		if (CHARACTERISTIC_TYPES.has(objectType)) {
+			dataTabs.push({ id: 'characteristics', title: 'Характеристики', render: 'characteristics' });
+		}
+		if (supportsAdditionalIndexes(objectType, dataContext.schema, dataContext.objectXmlPath)) {
+			dataTabs.push({
+				id: 'additionalIndexes',
+				title: 'Дополнительные индексы',
+				render: 'additionalIndexes',
+				data: indexTables(structure, objectType + '.' + dataContext.internalName),
+			});
+		}
+		const dataIndex = out.findIndex((tab) => tab.id === 'edit_data');
+		const formsIndex = out.findIndex((tab) => tab.id === 'edit_forms' || tab.id === 'section_forms');
+		out.splice(dataIndex >= 0 ? dataIndex + 1 : formsIndex >= 0 ? formsIndex : out.length, 0, ...dataTabs);
+	}
 	if (subsystems && subsystems.nodes.length > 0) {
 		// Как в конфигураторе: подсистемы сразу после «Основных»
 		out.splice(Math.min(1, out.length), 0, { id: 'subsystems', title: 'Подсистемы', render: 'subsystems' });
@@ -1290,6 +1508,13 @@ function buildTabs(
 	if (objectRights) {
 		// Права ролей панель запрашивает, когда вкладку открыли
 		out.push({ id: 'objectRights', title: 'Права', render: 'objectRights', data: objectRightsCaptions(structure) });
+	}
+	if (props && PREDEFINED_KINDS.has(props.kind)) {
+		out.push({
+			id: 'predefined',
+			title: props.kind === 'chartOfAccounts' ? 'Предопределенные счета' : 'Предопределенные данные',
+			render: 'predefined',
+		});
 	}
 	return out;
 }
@@ -1877,7 +2102,8 @@ export function buildMetadataObjectPropertiesTabsForTest(
 	objectType: string,
 	props: unknown,
 	structure: unknown,
-	labels: EnumValueLabels = {}
+	labels: EnumValueLabels = {},
+	dataSource?: Omit<MetadataObjectDataContext, 'internalName'>
 ): MetadataPanelTab[] {
 	const normalizedType = normalizeObjectType(objectType);
 	const propsDto = isRecord(props) ? (props as unknown as MdObjectPropertiesDto) : null;
@@ -1892,7 +2118,8 @@ export function buildMetadataObjectPropertiesTabsForTest(
 		undefined,
 		undefined,
 		undefined,
-		hasObjectRights(normalizedType, labels)
+		hasObjectRights(normalizedType, labels),
+		dataSource && { ...dataSource, internalName: propsDto?.internalName ?? '' }
 	);
 }
 
@@ -1908,7 +2135,8 @@ function buildViewModel(
 	commandInterface?: MetadataPanelCommandInterfaceModel,
 	roleRights?: MetadataPanelRoleRightsModel,
 	origin?: MetadataPanelOriginModel,
-	refTypes: MetadataRefTypeDictionary = {}
+	refTypes: MetadataRefTypeDictionary = {},
+	schema = ''
 ): MetadataPanelViewModel {
 	const declaredObjectType = normalizeObjectType(params.objectType ?? '');
 	const internalName = props?.internalName || structure?.internalName || path.parse(params.objectXmlFsPath).name;
@@ -1916,6 +2144,33 @@ function buildViewModel(
 	const objectType = declaredObjectType || normalizeObjectType(objectTypeFromKind(objectKind));
 	const editable = buildEditableModel(props, structure, internalName, candidates, enums, origin, refTypes);
 	const structureLists = editable ? buildStructureLists(props, structure) : undefined;
+	const configured = Boolean(params.cfgPath && props);
+	const tabs = buildTabs(
+		props,
+		structure,
+		objectType,
+		editable,
+		subsystems,
+		refContent,
+		commandInterface,
+		roleRights,
+		hasObjectRights(objectType),
+		configured ? { objectXmlPath: params.objectXmlFsPath, schema, internalName } : undefined
+	);
+	if (configured && objectType !== 'FunctionalOption' && objectType !== 'FunctionalOptionsParameter') {
+		const index = tabs.findIndex((tab) => tab.id === 'subsystems');
+		tabs.splice(index >= 0 ? index + 1 : 1, 0, {
+			id: 'functionalOptions',
+			title: 'Функциональные опции',
+			render: 'composition',
+			data: compositionTargets(structure),
+		});
+	}
+	if (configured && EXCHANGE_TYPES.some((type) => type === objectType)) {
+		tabs.push({ id: 'exchangePlans', title: 'Обмен данными', render: 'composition' });
+	}
+
+	const commonAttributes = configured && objectType !== 'CommonAttribute' && tabs.some((tab) => tab.id === 'edit_data');
 	return {
 		objectKind,
 		objectKindLabel: kindLabel(objectKind, objectType),
@@ -1925,17 +2180,10 @@ function buildViewModel(
 		comment: props?.comment ?? '',
 		objectXmlPath: params.objectXmlFsPath,
 		warnings,
-		tabs: buildTabs(
-			props,
-			structure,
-			objectType,
-			editable,
-			subsystems,
-			refContent,
-			commandInterface,
-			roleRights,
-			hasObjectRights(objectType)
-		),
+		tabs,
+		commonAttributes,
+		standardAttributes: tabs.some((tab) => tab.id === 'edit_data') &&
+			Object.keys(structure?.standardAttributeSynonyms ?? {}).length > 0,
 		editable,
 		structureLists,
 		subsystems,
@@ -2150,21 +2398,7 @@ const REF_CONTENT_BY_KIND: Readonly<Record<string, { title: string; sections: re
 			{
 				key: 'exchangeContent',
 				title: 'Состав',
-				tags: [
-					'Constant',
-					'Catalog',
-					'Document',
-					'ChartOfCharacteristicTypes',
-					'ChartOfAccounts',
-					'ChartOfCalculationTypes',
-					'InformationRegister',
-					'AccumulationRegister',
-					'AccountingRegister',
-					'CalculationRegister',
-					'BusinessProcess',
-					'Task',
-					'Sequence',
-				],
+				tags: EXCHANGE_TYPES,
 				modes: {
 					options: [
 						{ value: 'Allow', label: 'Разрешить' },
@@ -2665,7 +2899,7 @@ function parseSubsystemEdits(raw: unknown): Array<{ xmlPath: string; member: boo
 }
 
 /**
- * Открывает read-only панель свойств объекта метаданных.
+ * Открывает панель свойств объекта метаданных.
  */
 export async function openMetadataObjectPropertiesEditor(
 	context: vscode.ExtensionContext,
@@ -2749,7 +2983,8 @@ async function openMetadataObjectPropertiesEditorInner(
 		commandInterface,
 		roleRights,
 		origin,
-		refTypes
+		refTypes,
+		schema
 	);
 	const title = panelTitleForKind(viewModel.objectKind, viewModel.internalName);
 	const webviewRoot = vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview');
@@ -2761,7 +2996,100 @@ async function openMetadataObjectPropertiesEditorInner(
 	registerFormPanel(panel);
 	trackOpenPanel('objectProperties', params.objectXmlFsPath, panel);
 	panel.webview.onDidReceiveMessage(
-		async (msg: { type?: string } | null) => {
+		async (msg: { type?: string; request?: number; section?: unknown; source?: string } | null) => {
+			if (msg?.type === 'loadStandardAttributes' && viewModel.standardAttributes) {
+				const result = await runMdSparrowJson<unknown>(
+					runtime,
+					{ op: 'cf-md-standard-attributes-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
+					params.cwd
+				);
+				void panel.webview.postMessage({
+					type: 'standardAttributes',
+					request: msg.request,
+					...(result.ok
+						? { model: result.value }
+						: { error: toUserFacingReadError(result.error).slice(0, ERR_PREVIEW) }),
+				});
+			}
+			if (msg?.type === 'loadCharacteristics' && viewModel.tabs.some((tab) => tab.id === 'characteristics')) {
+				const result = await runMdSparrowJson<unknown>(
+					runtime,
+					{ op: 'cf-md-characteristics-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
+					params.cwd
+				);
+				void panel.webview.postMessage({
+					type: 'characteristics',
+					request: msg.request,
+					...(result.ok
+						? { model: result.value }
+						: { error: toUserFacingReadError(result.error).slice(0, ERR_PREVIEW) }),
+				});
+			}
+			if (msg?.type === 'pickCharacteristicRef' && viewModel.tabs.some((tab) => tab.id === 'characteristics')) {
+				const option = await pickCharacteristicRef(runtime, params, schema, msg.source);
+				void panel.webview.postMessage({
+					type: 'characteristicRef', request: msg.request, value: option?.value, label: option?.label,
+				});
+			}
+			const indexTab = viewModel.tabs.find((tab) => tab.id === 'additionalIndexes');
+			if (msg?.type === 'loadAdditionalIndexes' && indexTab) {
+				const object = { objectXml: params.objectXmlFsPath, schemaVersion: schema };
+				const [result, query] = await Promise.all([
+					runMdSparrowJson<unknown>(runtime, { op: 'cf-md-additional-indexes-get', ...object }, params.cwd),
+					runMdSparrowJson<IndexQueryTables>(runtime, { op: 'cf-md-query-tables', ...object }, params.cwd),
+				]);
+				const tables = indexTab.data as IndexTable[];
+				// Индекс использует поля таблицы объекта. Поля виртуальных таблиц запроса сюда не попадают.
+				const commonFields = query.ok ? query.value.tables.find((table) => table.kind === 'main')?.fields
+					.filter((field) => field.kind === 'commonAttribute')
+					.map((field) => ({ value: field.nameEn, label: field.synonym || field.name })) ?? [] : [];
+				const tablesWithCommonFields = tables.map((table, index) => index === 0
+					? { ...table, fields: [...table.fields, ...commonFields] }
+					: table);
+				void panel.webview.postMessage({
+					type: 'additionalIndexes',
+					request: msg.request,
+					...(result.ok
+						? { model: result.value, tables: tablesWithCommonFields }
+						: { error: toUserFacingReadError(result.error).slice(0, ERR_PREVIEW) }),
+				});
+			}
+			if (msg?.type === 'loadPredefined' && PREDEFINED_KINDS.has(viewModel.objectKind)) {
+				const result = await runMdSparrowJson<PredefinedModel>(
+					runtime,
+					{ op: 'cf-md-predefined-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
+					params.cwd
+				);
+				void panel.webview.postMessage(
+					result.ok
+						? { type: 'predefined', request: msg.request, model: result.value }
+						: {
+								type: 'predefined',
+								request: msg.request,
+								error: toUserFacingReadError(result.error).slice(0, ERR_PREVIEW),
+							}
+				);
+			}
+			if (msg?.type === 'loadComposition' && params.cfgPath && isCompositionSection(msg.section)) {
+				const result = await runMdSparrowJson<unknown>(
+					runtime,
+					{
+						op: 'cf-object-composition-get',
+						objectXml: params.objectXmlFsPath,
+						schemaVersion: schema,
+						tag: msg.section,
+					},
+					params.cwd
+				);
+				void panel.webview.postMessage({
+					type: 'composition',
+					section: msg.section,
+					request: msg.request,
+					...(result.ok
+						? { model: result.value }
+						: { error: toUserFacingReadError(result.error).slice(0, ERR_PREVIEW) }),
+				});
+			}
 			if (msg?.type === 'loadObjectRights') {
 				void panel.webview.postMessage(await loadObjectRights(runtime, params));
 			}
@@ -2772,7 +3100,24 @@ async function openMetadataObjectPropertiesEditorInner(
 
 	if (viewModel.editable) {
 		const watch = watchMetadataFile(params.objectXmlFsPath, version);
-		panel.onDidDispose(() => watch.dispose());
+		const source = path.parse(params.objectXmlFsPath);
+		const relatedFiles: string[] = [];
+		const designerExt = path.join(source.dir, source.name, 'Ext');
+		if (PREDEFINED_KINDS.has(viewModel.objectKind) && source.ext.toLowerCase() === '.xml') {
+			relatedFiles.push(path.join(designerExt, 'Predefined.xml'));
+		}
+		if (viewModel.tabs.some((tab) => tab.id === 'additionalIndexes')) {
+			relatedFiles.push(source.ext === '.mdo'
+				? path.join(source.dir, 'AdditionalIndexes.aindex')
+				: path.join(designerExt, 'AdditionalIndexes.xml'));
+		}
+		const relatedWatches = await Promise.all(relatedFiles.map(async (file) =>
+			watchMetadataFile(file, await metadataFileVersion(file), undefined, source.dir)
+		));
+		panel.onDidDispose(() => {
+			watch.dispose();
+			relatedWatches.forEach((related) => related.dispose());
+		});
 		registerEditableSaveHandler(
 			context,
 			panel,
@@ -2783,7 +3128,8 @@ async function openMetadataObjectPropertiesEditorInner(
 			candidates,
 			enums,
 			watch,
-			subsystems
+			subsystems,
+			relatedWatches
 		);
 	}
 
@@ -2794,6 +3140,63 @@ async function openMetadataObjectPropertiesEditorInner(
 		void vscode.window.showErrorMessage('Не удалось загрузить панель свойств.');
 		panel.dispose();
 	}
+}
+
+async function pickCharacteristicRef(
+	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	params: OpenMetadataObjectPropertiesParams,
+	schema: string,
+	source?: string
+): Promise<CharacteristicOption | undefined> {
+	async function options(name?: string, variant?: string): Promise<CharacteristicOption[] | undefined> {
+		const result = await runMdSparrowJson<CharacteristicOption[]>(
+			runtime,
+			{
+				op: 'cf-md-characteristics-options',
+				objectXml: params.objectXmlFsPath,
+				schemaVersion: schema,
+				name,
+				variant,
+			},
+			params.cwd
+		);
+		if (!result.ok) {
+			void vscode.window.showErrorMessage(toUserFacingReadError(result.error).slice(0, ERR_PREVIEW));
+			return undefined;
+		}
+		return result.value.map((item) => {
+			const [kind, object, , member] = item.value.split('.');
+			const objectLabel = [mdObjectKindLabel(kind), object].filter(Boolean).join(' ');
+			const description = variant === 'fields' ? item.value.split('.').at(-1) :
+				name ? [objectLabel, member].filter(Boolean).join(' / ') : mdObjectKindLabel(kind);
+			return { ...item, description };
+		});
+	}
+	if (source) {
+		const fields = await options(source, 'fields');
+		const picked = fields && await vscode.window.showQuickPick(
+			[{ label: 'По умолчанию', value: '' }, ...fields],
+			{ title: 'Поле характеристики', matchOnDescription: true }
+		);
+		return picked;
+	}
+	const sources = await options();
+	const object = sources && await vscode.window.showQuickPick(sources, {
+		title: 'Источник характеристики',
+		matchOnDescription: true,
+	});
+	if (!object) {
+		return undefined;
+	}
+	const tables = await options(object.value);
+	if (tables?.length === 1) {
+		return tables[0];
+	}
+	const table = tables && await vscode.window.showQuickPick(tables, {
+		title: 'Таблица источника характеристики',
+		matchOnDescription: true,
+	});
+	return table;
 }
 
 /**
@@ -2998,6 +3401,11 @@ interface MetadataPanelSaveMessage {
 	roleRightsFlags?: unknown;
 	/** Изменённые права ролей на объект. */
 	objectRights?: unknown;
+	predefined?: unknown;
+	additionalIndexes?: unknown;
+	characteristics?: unknown;
+	standardAttributes?: unknown;
+	composition?: unknown;
 }
 
 const IDENTIFIER_RE = /^[A-Za-zА-ЯЁа-яё_][A-Za-zА-ЯЁа-яё0-9_]*$/;
@@ -3504,6 +3912,56 @@ export function structReorderOps(
 	return ops;
 }
 
+/** Имена после переименований, удалений и добавлений, которые уже стоят в пакете. */
+export function projectStructNames(
+	edits: MetadataStructureEdits,
+	dto: Record<string, unknown>
+): Record<string, unknown> {
+	function project<T>(current: readonly T[], rows: readonly MetadataStructRowEdit[], nameOf: (row: T) => string) {
+		const changed = new Map(rows.map((row) => [row.originalName, row]));
+		return [
+			...current.flatMap((row) => {
+				const name = nameOf(row);
+				const edit = changed.get(name);
+				return edit?.deleted ? [] : [{ name: edit?.name || name, original: row }];
+			}),
+			...rows.filter((row) => !row.originalName && !row.deleted).map((row) => ({ name: row.name, original: undefined })),
+		];
+	}
+	const result = { ...dto };
+	for (const list of edits.lists) {
+		result[list.kind] = project(namesOf(dto[list.kind]) ?? [], list.rows, (name) => name)
+			.map(({ name }) => ({ name }));
+	}
+	const sections = recordsOf(dto.tabularSections);
+	const changes = new Map(edits.tabularSections.map((section) => [section.name, section.attributes]));
+	result.tabularSections = project(sections, edits.tabularSections, (section) => String(section.name))
+		.map(({ name, original }) => ({
+			name,
+			attributes: project(namesOf(original?.attributes) ?? [], changes.get(name) ?? [], (name) => name)
+				.map(({ name }) => ({ name })),
+		}));
+	return result;
+}
+
+function structureSynonyms(edits: MetadataStructureEdits): Array<{ kind: string; name: string; synonym: string }> {
+	const lists = [...edits.lists, { kind: 'tabularSections', rows: edits.tabularSections }];
+	return lists.flatMap(({ kind, rows }) => rows.flatMap(({ name, synonym, deleted }) =>
+		!deleted && synonym !== undefined ? [{ kind, name, synonym }] : []
+	));
+}
+
+/** Только изменённые поля: прочие могут быть обновлены операциями состава. */
+function changedObjectFields(before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown> {
+	return Object.fromEntries(Object.entries(after).flatMap(([key, value]) => {
+		const old = before[key];
+		if (!objectPropsNeedWrite(old, value)) {
+			return [];
+		}
+		return [[key, isRecord(old) && isRecord(value) ? changedObjectFields(old, value) : value]];
+	}));
+}
+
 function setEditedSynonyms(list: unknown, rows: readonly MetadataStructRowEdit[]): void {
 	const synonyms = new Map<string, string>();
 	for (const row of rows) {
@@ -3582,6 +4040,86 @@ export function objectPropsNeedWrite(current: unknown, dto: unknown): boolean {
 	return JSON.stringify(dto) !== JSON.stringify(current);
 }
 
+/** Разбирает черновик закладки. Семантику дерева проверяет md-sparrow перед записью. */
+export function parsePredefinedDraft(raw: unknown): PredefinedDraft | undefined {
+	if (!isRecord(raw) || typeof raw.generation !== 'string' || !Array.isArray(raw.items)) {
+		return undefined;
+	}
+	const items: PredefinedItem[] = [];
+	for (const item of raw.items) {
+		if (
+			!isRecord(item) ||
+			typeof item.id !== 'string' ||
+			typeof item.parentId !== 'string' ||
+			typeof item.name !== 'string' ||
+			typeof item.code !== 'string' ||
+			typeof item.description !== 'string' ||
+			typeof item.folder !== 'boolean'
+		) {
+			return undefined;
+		}
+		const { id, parentId, name, code, description, folder, account, calculation } = item;
+		const row: PredefinedItem = { id, parentId, name, code, description, folder };
+		if (account !== undefined) {
+			const parsed = parsePredefinedAccount(account);
+			if (!parsed) {
+				return undefined;
+			}
+			row.account = parsed;
+		}
+		if (calculation !== undefined) {
+			if (!isRecord(calculation) || typeof calculation.actionPeriodIsBase !== 'boolean' ||
+				!isStringArray(calculation.displaced) || !isStringArray(calculation.base) || !isStringArray(calculation.leading)) {
+				return undefined;
+			}
+			const { actionPeriodIsBase, displaced, base, leading } = calculation;
+			row.calculation = { actionPeriodIsBase, displaced, base, leading };
+		}
+		items.push(row);
+	}
+	return { generation: raw.generation, items };
+}
+
+function isStringArray(raw: unknown): raw is string[] {
+	return Array.isArray(raw) && raw.every((entry) => typeof entry === 'string');
+}
+
+function parsePredefinedAccount(raw: unknown): PredefinedAccount | undefined {
+	if (!isRecord(raw) || typeof raw.type !== 'string' || typeof raw.offBalance !== 'boolean' ||
+		typeof raw.order !== 'string' || !isStringArray(raw.flags) || !Array.isArray(raw.subconto)) {
+		return undefined;
+	}
+	const subconto: PredefinedSubconto[] = [];
+	for (const value of raw.subconto) {
+		if (!isRecord(value) || typeof value.type !== 'string' || typeof value.turnover !== 'boolean' ||
+			!isStringArray(value.flags)) {
+			return undefined;
+		}
+		const { type, turnover, flags } = value;
+		subconto.push({ type, turnover, flags });
+	}
+	return { type: raw.type, offBalance: raw.offBalance, order: raw.order, flags: raw.flags, subconto };
+}
+
+function parseCompositionEdits(raw: unknown): CompositionEdit[] {
+	if (raw === undefined) {
+		return [];
+	}
+	if (!Array.isArray(raw)) {
+		throw new Error('Некорректные правки состава.');
+	}
+	return raw.map((row) => {
+		if (
+			!isRecord(row) || !isCompositionSection(row.section) || typeof row.name !== 'string' ||
+			typeof row.ref !== 'string' || typeof row.value !== 'string'
+		) {
+			throw new Error('Некорректные правки состава.');
+		}
+		const { section, name, ref, value } = row;
+		return { section, name, ref, value };
+	});
+}
+
 function registerEditableSaveHandler(
 	context: vscode.ExtensionContext,
 	panel: vscode.WebviewPanel,
@@ -3592,25 +4130,31 @@ function registerEditableSaveHandler(
 	candidates: MetadataEditCandidates,
 	enums: MetadataEnumDictionary,
 	watch: MetadataFileWatch,
-	subsystemsModel?: MetadataPanelSubsystemsModel
+	subsystemsModel?: MetadataPanelSubsystemsModel,
+	relatedWatches: MetadataFileWatch[] = []
 ): void {
+	const watches = [watch, ...relatedWatches];
 	const enqueue = params.enqueueMutation ?? (<T,>(fn: () => Promise<T>): Promise<T> => fn());
 	let saving = false;
 	let queue: Promise<unknown> = Promise.resolve();
 
 	/** Операции панели над объектом идут по очереди, события его файла на это время откладываются. */
 	function inTurn<T>(operation: () => Promise<T>): Promise<T> {
-		const next = queue.then(() => watch.run(operation));
+		const run = watches.reduceRight((inner, watcher) => () => watcher.run(inner), operation);
+		const next = queue.then(run);
 		queue = next.catch(() => undefined);
 		return next;
 	}
 
 	// Страница перечитывает объект сразу либо спрашивает, если в ней есть несохранённые правки
-	watch.onDidChange(() => void panel.webview.postMessage({ type: 'externalChange' }));
+	const externalChange = (): void => { void panel.webview.postMessage({ type: 'externalChange' }); };
+	for (const watcher of watches) {
+		watcher.onDidChange(externalChange);
+	}
 
 	/** Перечитывает объект и отдаёт модель странице; при неудаче возвращает причину. */
 	async function rereadAndPushModel(): Promise<string | undefined> {
-		await watch.remember();
+		await Promise.all(watches.map((watcher) => watcher.remember()));
 		const [propsResult, structureResult, subsystemNodes] = await Promise.all([
 			runMdSparrowJson<MdObjectPropertiesDto>(
 				runtime,
@@ -3651,7 +4195,8 @@ function registerEditableSaveHandler(
 			commandInterface,
 			roleRights,
 			origin,
-			refTypes
+			refTypes,
+			schema
 		);
 		if (vm.editable) {
 			editable.props = vm.editable.props;
@@ -3667,6 +4212,8 @@ function registerEditableSaveHandler(
 			refContent: vm.refContent,
 			commandInterface: vm.commandInterface,
 			roleRights: vm.roleRights,
+			commonAttributes: vm.commonAttributes,
+			standardAttributes: vm.standardAttributes,
 			origin: vm.origin,
 			tabsChanged: true,
 		});
@@ -3711,10 +4258,10 @@ function registerEditableSaveHandler(
 		return null;
 	}
 
-	/** Правит состав подсистемы: объект добавляется в неё или уходит из неё. */
-	async function applySubsystemMembership(edit: { xmlPath: string; member: boolean }): Promise<string | null> {
+	/** Читает актуальный состав подсистемы и готовит изменение для общей записи. */
+	async function subsystemMutation(edit: { xmlPath: string; member: boolean }): Promise<MdSparrowParams | undefined> {
 		if (!subsystemsModel) {
-			return 'вкладка подсистем не загружена';
+			throw new Error('Вкладка подсистем не загружена.');
 		}
 		const read = await runMdSparrowJson<MdObjectPropertiesDto>(
 			runtime,
@@ -3722,36 +4269,37 @@ function registerEditableSaveHandler(
 			params.cwd
 		);
 		if (!read.ok) {
-			return read.error.slice(0, ERR_PREVIEW);
+			throw new Error(toUserFacingReadError(read.error).slice(0, ERR_PREVIEW));
 		}
-		const dto = read.value;
-		const refs = Array.isArray(dto.contentRefs) ? [...dto.contentRefs] : [];
-		const has = refs.includes(subsystemsModel.objectRef);
-		if (has === edit.member) {
-			return null;
+		const refs = new Set(read.value.contentRefs ?? []);
+		const ref = subsystemsModel.objectRef;
+		if (refs.has(ref) === edit.member) {
+			return undefined;
 		}
-		dto.contentRefs = edit.member
-			? [...refs, subsystemsModel.objectRef]
-			: refs.filter((ref) => ref !== subsystemsModel.objectRef);
-		return runOneMutation({
+		if (edit.member) {
+			refs.add(ref);
+		} else {
+			refs.delete(ref);
+		}
+		return {
 			op: 'cf-md-object-set',
 			objectXml: edit.xmlPath,
 			schemaVersion: schema,
-			payloadJson: JSON.stringify(dto),
-		});
+			payloadJson: JSON.stringify({ ...read.value, contentRefs: [...refs] }),
+		};
 	}
 
-	/** Пишет состав плана обмена: текущий файл, правки поверх, своя операция записи. */
-	async function applyExchangeContentEdits(
+	/** Читает актуальный состав плана обмена и готовит изменение для общей записи. */
+	async function exchangeContentMutation(
 		edits: Array<{ ref: string; member: boolean; mode?: string }>
-	): Promise<string | null> {
+	): Promise<MdSparrowParams> {
 		const read = await runMdSparrowJson<Array<{ ref: string; mode: string }>>(
 			runtime,
 			{ op: 'cf-md-exchange-plan-content-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
 			params.cwd
 		);
 		if (!read.ok) {
-			return read.error.slice(0, ERR_PREVIEW);
+			throw new Error(toUserFacingReadError(read.error).slice(0, ERR_PREVIEW));
 		}
 		const members = new Map(read.value.map((member) => [member.ref, member.mode]));
 		for (const edit of edits) {
@@ -3761,229 +4309,182 @@ function registerEditableSaveHandler(
 				members.delete(edit.ref);
 			}
 		}
-		return runOneMutation({
+		return {
 			op: 'cf-md-exchange-plan-content-set',
 			objectXml: params.objectXmlFsPath,
 			schemaVersion: schema,
 			payloadJson: JSON.stringify([...members.entries()].map(([ref, mode]) => ({ ref, mode }))),
-		});
+		};
 	}
 
-	/** Свойства объекта в том виде, в каком они сейчас в файле. */
-	async function readCurrent(): Promise<{ dto?: Record<string, unknown>; error?: string }> {
+	async function saveOperations(msg: MetadataPanelSaveMessage): Promise<MdSparrowParams[]> {
+		const predefined = parsePredefinedDraft(msg.predefined);
+		if (msg.predefined !== undefined && (!predefined || !PREDEFINED_KINDS.has(editable.props.kind))) {
+			throw new Error('Некорректные предопределённые данные.');
+		}
+		const structureEdits = parseStructureEdits(msg.structure);
+		const structureError = structureEdits && validateStructureEdits(structureEdits);
+		if (structureError) {
+			throw new Error(structureError);
+		}
 		const read = await runMdSparrowJson<MdObjectPropertiesDto>(
 			runtime,
 			{ op: 'cf-md-object-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
 			params.cwd
 		);
-		return read.ok
-			? { dto: read.value as unknown as Record<string, unknown> }
-			: { error: toUserFacingReadError(read.error).slice(0, ERR_PREVIEW) };
-	}
-
-	async function handleSave(msg: MetadataPanelSaveMessage): Promise<void> {
-		// Состав сверяется с файлом до первой записи: при расхождении не пишется ничего
-		const structureEdits = parseStructureEdits(msg.structure);
-		if (structureEdits) {
-			const before = await readCurrent();
-			const error =
-				validateStructureEdits(structureEdits) ??
-				(before.dto ? structConflict(structureEdits, before.dto) : before.error);
-			if (error) {
-				void panel.webview.postMessage({ type: 'saved', ok: false, error });
-				return;
-			}
+		if (!read.ok) {
+			throw new Error(toUserFacingReadError(read.error).slice(0, ERR_PREVIEW));
 		}
+		const before = read.value as unknown as Record<string, unknown>;
+		const conflict = structureEdits && structConflict(structureEdits, before);
+		if (conflict) {
+			throw new Error(conflict);
+		}
+
+		const operations: MdSparrowParams[] = [];
+		const base = { objectXml: params.objectXmlFsPath, schemaVersion: schema };
+		const add = (op: MdSparrowParams['op'], payload: unknown): void => {
+			operations.push({ ...base, op, payloadJson: JSON.stringify(payload) });
+		};
 		const roleRightsEdits = parseRoleRightsEdits(msg.roleRights);
 		const roleRightsFlags = parseRoleRightsFlags(msg.roleRightsFlags);
 		if (roleRightsEdits.length > 0 || Object.keys(roleRightsFlags).length > 0) {
-			const error = await runOneMutation({
-				op: 'cf-role-rights-set',
-				objectXml: params.objectXmlFsPath,
-				schemaVersion: schema,
-				payloadJson: JSON.stringify({ edits: roleRightsEdits, flags: roleRightsFlags }),
-			});
-			if (error) {
-				void panel.webview.postMessage({ type: 'saved', ok: false, error: `Права: ${error}` });
-				return;
-			}
+			add('cf-role-rights-set', { edits: roleRightsEdits, flags: roleRightsFlags });
 		}
 		const objectRightsEdits = parseObjectRightsEdits(msg.objectRights);
 		if (objectRightsEdits.length > 0) {
-			const error = await runOneMutation({
-				op: 'cf-object-rights-set',
-				objectXml: params.objectXmlFsPath,
-				payloadJson: JSON.stringify({ edits: objectRightsEdits }),
-			});
-			if (error) {
-				void panel.webview.postMessage({ type: 'saved', ok: false, error: `Права: ${error}` });
-				return;
+			add('cf-object-rights-set', { edits: objectRightsEdits });
+		}
+		const commandInterface = [
+			{ edits: parseCommandVisibilityEdits(msg.commandVisibility), op: 'cf-md-subsystem-command-visibility-set' },
+			{ edits: parseCommandPlacement(msg.commandPlacement), op: 'cf-md-subsystem-command-placement-set' },
+			{ edits: parseCommandOrder(msg.commandOrder), op: 'cf-md-subsystem-command-order-set' },
+			{ edits: parseRefOrder(msg.subsystemsOrder), op: 'cf-md-subsystem-subsystems-order-set' },
+			{ edits: parseRefOrder(msg.groupsOrder), op: 'cf-md-subsystem-groups-order-set' },
+		] as const;
+		for (const { edits, op } of commandInterface) {
+			if (edits) {
+				add(op, edits);
 			}
 		}
-		const visibilityEdits = parseCommandVisibilityEdits(msg.commandVisibility);
-		if (visibilityEdits) {
-			const error = await runOneMutation({
-				op: 'cf-md-subsystem-command-visibility-set',
-				objectXml: params.objectXmlFsPath,
-				schemaVersion: schema,
-				payloadJson: JSON.stringify(visibilityEdits),
-			});
-			if (error) {
-				void panel.webview.postMessage({ type: 'saved', ok: false, error: `Командный интерфейс: ${error}` });
-				return;
-			}
-		}
-		const placementEdits = parseCommandPlacement(msg.commandPlacement);
-		if (placementEdits) {
-			const error = await runOneMutation({
-				op: 'cf-md-subsystem-command-placement-set',
-				objectXml: params.objectXmlFsPath,
-				schemaVersion: schema,
-				payloadJson: JSON.stringify(placementEdits),
-			});
-			if (error) {
-				void panel.webview.postMessage({ type: 'saved', ok: false, error: `Размещение: ${error}` });
-				return;
-			}
-		}
-		const orderEdits = parseCommandOrder(msg.commandOrder);
-		if (orderEdits) {
-			const error = await runOneMutation({
-				op: 'cf-md-subsystem-command-order-set',
-				objectXml: params.objectXmlFsPath,
-				schemaVersion: schema,
-				payloadJson: JSON.stringify(orderEdits),
-			});
-			if (error) {
-				void panel.webview.postMessage({ type: 'saved', ok: false, error: `Порядок команд: ${error}` });
-				return;
-			}
-		}
-		for (const section of [
-			{ raw: msg.subsystemsOrder, op: 'cf-md-subsystem-subsystems-order-set' as const, title: 'Порядок подсистем' },
-			{ raw: msg.groupsOrder, op: 'cf-md-subsystem-groups-order-set' as const, title: 'Порядок групп' },
-		]) {
-			const refs = parseRefOrder(section.raw);
-			if (!refs) {
-				continue;
-			}
-			const error = await runOneMutation({
-				op: section.op,
-				objectXml: params.objectXmlFsPath,
-				schemaVersion: schema,
-				payloadJson: JSON.stringify(refs),
-			});
-			if (error) {
-				void panel.webview.postMessage({ type: 'saved', ok: false, error: `${section.title}: ${error}` });
-				return;
-			}
-		}
-		const subsystemEdits = parseSubsystemEdits(msg.subsystems);
-		for (const edit of subsystemEdits) {
-			const error = await applySubsystemMembership(edit);
-			if (error) {
-				void panel.webview.postMessage({ type: 'saved', ok: false, error: `Подсистемы: ${error}` });
-				return;
-			}
-		}
-		let structApplied = false;
-		/** Отказ записи; после части операций состава страница получает объект из файла. */
-		async function fail(error: string): Promise<void> {
-			void panel.webview.postMessage({ type: 'saved', ok: false, error });
-			if (structApplied) {
-				await rereadAndPushModel();
-				void vscode.commands.executeCommand('1c-platform-tools.metadata.refresh');
-			}
-		}
-		const ops = structureEdits ? structOpsFromEdits(structureEdits, params.objectXmlFsPath, schema) : [];
-		for (const opParams of ops) {
-			const error = await runOneMutation(opParams);
-			if (error) {
-				await fail(`${opParams.op}: ${error}`);
-				return;
-			}
-			structApplied = true;
-		}
-		// Порядок строится по файлу после своих операций: строки, добавленные вне панели,
-		// остаются на своих местах
-		if (structureEdits && structOrderEdited(structureEdits)) {
-			const afterOps = await readCurrent();
-			if (!afterOps.dto) {
-				await fail(afterOps.error ?? '');
-				return;
-			}
-			for (const opParams of structReorderOps(structureEdits, afterOps.dto, params.objectXmlFsPath, schema)) {
-				const error = await runOneMutation(opParams);
-				if (error) {
-					await fail(`${opParams.op}: ${error}`);
-					return;
-				}
-				structApplied = true;
+		for (const edit of parseSubsystemEdits(msg.subsystems)) {
+			const mutation = await subsystemMutation(edit);
+			if (mutation) {
+				operations.push(mutation);
 			}
 		}
 
-		// Страница присылает только правленые поля, они ложатся на то, что сейчас в файле:
-		// состав и прочие свойства могли измениться после чтения панелью
-		const current = await readCurrent();
-		if (!current.dto) {
-			await fail(current.error ?? '');
-			return;
-		}
-		const dto = applyEditedScalars(current.dto, msg.payload, editable.tabs);
-		if (structureEdits) {
-			applySynonymEdits(dto, structureEdits);
-		}
+		const after = applyEditedScalars(before, msg.payload, editable.tabs);
 		const contentEdits = parseContentEdits(msg.content);
 		const exchangeEdits = contentEdits.filter((edit) => edit.key === 'exchangeContent');
 		if (exchangeEdits.length > 0) {
-			const error = await applyExchangeContentEdits(exchangeEdits);
-			if (error) {
-				void panel.webview.postMessage({ type: 'saved', ok: false, error: `Состав: ${error}` });
-				return;
-			}
+			operations.push(await exchangeContentMutation(exchangeEdits));
 		}
 		for (const edit of contentEdits) {
 			if (edit.key === 'exchangeContent') {
 				continue;
 			}
 			if (edit.key === 'contentMembers') {
-				// Состав с режимами: у существующего участника меняется режим,
-				// новый добавляется с выбранным, снятый уходит
-				const members = (Array.isArray(dto.contentMembers) ? dto.contentMembers : []).filter(isRecord);
-				const rest = members.filter((member) => String(member.ref) !== edit.ref);
-				if (edit.member) {
-					const current = members.find((member) => String(member.ref) === edit.ref);
-					rest.push({
-						...(current ?? { conditionalSeparation: '' }),
-						ref: edit.ref,
-						mode: edit.mode ?? (current ? current.mode : 'USE'),
-					});
+				const members = recordsOf(after.contentMembers);
+				const index = members.findIndex((member) => member.ref === edit.ref);
+				if (edit.member && index >= 0) {
+					members[index] = { ...members[index], mode: edit.mode ?? members[index].mode };
+				} else if (edit.member) {
+					members.push({ ref: edit.ref, mode: edit.mode ?? 'USE', conditionalSeparation: '' });
+				} else if (index >= 0) {
+					members.splice(index, 1);
 				}
-				dto.contentMembers = rest;
-				continue;
-			}
-			const refs = new Set(Array.isArray(dto[edit.key]) ? (dto[edit.key] as unknown[]).map(String) : []);
-			if (edit.member) {
-				refs.add(edit.ref);
+				after.contentMembers = members;
 			} else {
-				refs.delete(edit.ref);
-			}
-			dto[edit.key] = [...refs];
-		}
-		if (objectPropsNeedWrite(current.dto, dto)) {
-			const error = await runOneMutation({
-				op: 'cf-md-object-set',
-				objectXml: params.objectXmlFsPath,
-				schemaVersion: schema,
-				payloadJson: JSON.stringify(dto),
-			});
-			if (error) {
-				await fail(error);
-				return;
+				const refs = new Set(Array.isArray(after[edit.key]) ? (after[edit.key] as unknown[]).map(String) : []);
+				if (edit.member) {
+					refs.add(edit.ref);
+				} else {
+					refs.delete(edit.ref);
+				}
+				after[edit.key] = [...refs];
 			}
 		}
+
+		if (structureEdits) {
+			const structural = structOpsFromEdits(structureEdits, base.objectXml, schema);
+			const reorder = structOrderEdited(structureEdits)
+				? structReorderOps(structureEdits, projectStructNames(structureEdits, before), base.objectXml, schema)
+				: [];
+			operations.push(...structural, ...reorder);
+			if (structural.length + reorder.length > 0) {
+				const fields = changedObjectFields(before, after);
+				const synonyms = structureSynonyms(structureEdits);
+				if (Object.keys(fields).length > 0 || synonyms.length > 0) {
+					add('cf-md-object-patch', { fields, synonyms });
+				}
+			} else {
+				applySynonymEdits(after, structureEdits);
+				if (objectPropsNeedWrite(before, after)) {
+					add('cf-md-object-set', after);
+				}
+			}
+		} else if (objectPropsNeedWrite(before, after)) {
+			add('cf-md-object-set', after);
+		}
+		if (msg.standardAttributes !== undefined) {
+			if (!isRecord(msg.standardAttributes)) {
+				throw new Error('Некорректные свойства стандартных реквизитов.');
+			}
+			add('cf-md-standard-attributes-set', msg.standardAttributes);
+		}
+		if (msg.characteristics !== undefined) {
+			if (!CHARACTERISTIC_TYPES.has(objectTypeFromKind(editable.props.kind)) || !isRecord(msg.characteristics)) {
+				throw new Error('Некорректные настройки характеристик.');
+			}
+			add('cf-md-characteristics-set', msg.characteristics);
+		}
+		if (msg.additionalIndexes !== undefined) {
+			if (
+				!supportsAdditionalIndexes(objectTypeFromKind(editable.props.kind), schema, params.objectXmlFsPath) ||
+				!isRecord(msg.additionalIndexes)
+			) {
+				throw new Error('Некорректные дополнительные индексы.');
+			}
+			add('cf-md-additional-indexes-set', msg.additionalIndexes);
+		}
+		const compositionEdits = parseCompositionEdits(msg.composition);
+		for (const section of COMPOSITION_SECTIONS) {
+			const edits = compositionEdits.filter((edit) => edit.section === section);
+			if (edits.length > 0) {
+				operations.push({
+					...base,
+					op: 'cf-object-composition-set',
+					tag: section,
+					payloadJson: JSON.stringify(edits.map(({ name, ref, value }) => ({ name, ref, value }))),
+				});
+			}
+		}
+		if (predefined) {
+			add('cf-md-predefined-set', predefined);
+		}
+		return operations;
+	}
+
+	async function handleSave(msg: MetadataPanelSaveMessage): Promise<void> {
+		try {
+			const operations = await saveOperations(msg);
+			if (operations.length > 0) {
+				const error = await runOneMutation(operations.length === 1 ? operations[0] : { op: 'batch', operations });
+				if (error) {
+					throw new Error(error);
+				}
+			}
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			void panel.webview.postMessage({ type: 'saved', ok: false, error: message });
+			return;
+		}
+		const refreshError = await rereadAndPushModel();
 		void panel.webview.postMessage({ type: 'saved', ok: true });
-		await rereadAndPushModel();
+		if (refreshError) {
+			void panel.webview.postMessage({ type: 'reloadFailed', error: refreshError });
+		}
 		void vscode.commands.executeCommand('1c-platform-tools.metadata.refresh');
 	}
 
@@ -4104,12 +4605,14 @@ async function loadMetadataObjectHtml(
 	const bytes = await vscode.workspace.fs.readFile(templateUri);
 	const template = new TextDecoder('utf-8').decode(bytes);
 	const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.css'));
+	const dataJsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object-data.js'));
 	const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.js'));
 	const initialJson = JSON.stringify(viewModel).replaceAll('<', String.raw`\u003c`);
 	return template
 		.replaceAll('{{CSP_SOURCE}}', () => webview.cspSource)
 		.replaceAll('{{CSS_URI}}', () => cssUri.toString())
 		.replaceAll('{{JS_URI}}', () => jsUri.toString())
+		.replaceAll('{{DATA_JS_URI}}', () => dataJsUri.toString())
 		.replaceAll('{{INITIAL_JSON}}', () => initialJson)
 		.replaceAll('{{KIND_LABEL}}', () => escapeHtml(viewModel.objectKindLabel))
 		.replaceAll('{{OBJECT_NAME}}', () => escapeHtml(viewModel.internalName));

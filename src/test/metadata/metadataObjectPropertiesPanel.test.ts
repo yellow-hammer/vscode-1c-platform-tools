@@ -6,6 +6,8 @@ import {
 	buildMetadataObjectPropertiesTabsForTest,
 	buildStructureListsForTest,
 	objectPropsNeedWrite,
+	parsePredefinedDraft,
+	projectStructNames,
 	withEditLanguage,
 } from '../../features/metadata/metadataObjectPropertiesPanel';
 
@@ -32,6 +34,25 @@ suite('metadataObjectPropertiesPanel tabs', () => {
 			'сводка должна покрывать весь состав'
 		);
 		assert.ok(data.summary.length > 0, 'сводка должна содержать хотя бы один тип');
+	});
+
+	test('характеристики и дополнительные индексы идут между данными и формами', () => {
+		const props = { kind: 'catalog', internalName: 'СтраныМира', catalog: {}, attributes: [] };
+		const structure = { kind: 'catalog', forms: [{ name: 'ФормаЭлемента' }] };
+		for (const [objectXmlPath, schema, supported] of [
+			['Catalogs/СтраныМира.xml', 'V2_19', true],
+			['Catalogs/СтраныМира/СтраныМира.mdo', '', true],
+			['Catalogs/СтраныМира.xml', 'V2_18', false],
+		] as const) {
+			const tabs = buildMetadataObjectPropertiesTabsForTest('Catalog', props, structure, {}, { objectXmlPath, schema });
+			const ids = tabs.map((tab) => tab.id);
+			const dataIndex = ids.indexOf('edit_data');
+			const formsIndex = ids.indexOf('edit_forms');
+			assert.ok(dataIndex >= 0 && formsIndex > dataIndex, ids.join(', '));
+			assert.deepStrictEqual(ids.slice(dataIndex + 1, formsIndex),
+				supported ? ['characteristics', 'additionalIndexes'] : ['characteristics']);
+			assert.strictEqual(ids.includes('additionalIndexes'), supported);
+		}
 	});
 
 	test('tabular sections are merged with structure attributes', () => {
@@ -640,5 +661,57 @@ suite('metadataObjectPropertiesPanel: права ролей на объект', 
 		assert.strictEqual(objectPropsNeedWrite(language, rightsOnly), false);
 		assert.strictEqual(objectPropsNeedWrite(language, same), false);
 		assert.strictEqual(objectPropsNeedWrite(language, edited), true);
+	});
+});
+
+
+suite('Редактируемые данные метаданных', () => {
+	test('предопределённые данные доступны только у поддерживаемых видов', () => {
+		for (const kind of ['catalog', 'chartOfCharacteristicTypes', 'chartOfAccounts', 'chartOfCalculationTypes']) {
+			const tabs = buildMetadataObjectPropertiesTabsForTest('', { kind, internalName: 'Объект' }, null);
+			assert.ok(tabs.some((tab) => tab.render === 'predefined'), kind);
+		}
+		const documentTabs = buildMetadataObjectPropertiesTabsForTest('Document', { kind: 'document', internalName: 'Заказ' }, null);
+		assert.ok(!documentTabs.some((tab) => tab.render === 'predefined'));
+	});
+
+	test('пустое дерево передаётся для удаления последнего элемента', () => {
+		const draft = { generation: 'прочитанная версия', items: [] };
+		assert.deepStrictEqual(parsePredefinedDraft(draft), draft);
+		assert.strictEqual(parsePredefinedDraft({ ...draft, items: [{ name: 'НекорректнаяСтрока' }] }), undefined);
+	});
+
+	test('черновик сохраняет признаки счёта, субконто и связи расчёта', () => {
+		const item = { id: 'id', parentId: '', name: 'Элемент', code: '19', description: '', folder: false };
+		const account = {
+			type: 'Passive', order: '19', offBalance: true, flags: ['Флаг'],
+			subconto: [{ type: 'Контрагенты', turnover: true, flags: ['Суммовой'] }],
+		};
+		const calculation = { actionPeriodIsBase: true, displaced: [], base: ['id:другой'], leading: [] };
+		const draft = { generation: 'g', items: [{ ...item, account }, { ...item, calculation }] };
+		assert.deepStrictEqual(parsePredefinedDraft(draft), draft);
+		assert.strictEqual(parsePredefinedDraft({ ...draft, items: [{ ...item, account: { ...account, flags: [1] } }] }),
+			undefined);
+	});
+
+	test('порядок вычисляется после правок состава с сохранением возникших снаружи строк', () => {
+		const row = (originalName: string, name = originalName, deleted = false) => ({ originalName, name, deleted });
+		const projected = projectStructNames(
+			{
+				lists: [{ kind: 'attributes', rows: [row('Старый', 'Новый'), row('Удалить', 'Удалить', true), row('', 'Добавить')] }],
+				tabularSections: [{
+					...row('Товары', 'Позиции'),
+					attributes: [row('Цена', 'Стоимость'), row('', 'Единица')],
+				}],
+			},
+			{
+				attributes: [{ name: 'Старый' }, { name: 'Удалить' }, { name: 'Снаружи' }],
+				tabularSections: [{ name: 'Товары', attributes: [{ name: 'Цена' }] }],
+			}
+		);
+		assert.deepStrictEqual(projected, {
+			attributes: [{ name: 'Новый' }, { name: 'Снаружи' }, { name: 'Добавить' }],
+			tabularSections: [{ name: 'Позиции', attributes: [{ name: 'Стоимость' }, { name: 'Единица' }] }],
+		});
 	});
 });

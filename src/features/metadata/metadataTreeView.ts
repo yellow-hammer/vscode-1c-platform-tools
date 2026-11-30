@@ -951,7 +951,7 @@ export class MetadataObjectNodeTreeItem extends vscode.TreeItem {
 			}
 			this.command = {
 				command: token === 'mdDcs' ? '1c-platform-tools.metadata.openDcs' : '1c-platform-tools.metadata.openTemplate',
-				title: token === 'mdDcs' ? 'Открыть схему компоновки' : 'Открыть макет',
+				title: token === 'mdDcs' ? 'Открыть' : 'Открыть макет',
 				arguments: [this],
 			};
 		}
