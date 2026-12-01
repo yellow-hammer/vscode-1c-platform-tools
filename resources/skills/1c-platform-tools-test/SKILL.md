@@ -1,6 +1,6 @@
 ---
 name: 1c-platform-tools-test
-description: Тестирование 1С и OneScript. Используй, когда пользователь просит запустить тесты xUnit, Vanessa, YAxUnit, OneScript (OneUnit, 1testrunner), мутационное тестирование, синтаксический контроль, проверку проекта EDT, собрать тестовые обработки или построить отчёт Allure.
+description: Тестирование 1С и OneScript. Используй, когда пользователь просит запустить тесты xUnit, Vanessa, YAxUnit, OneScript (OneUnit, 1testrunner), повторить сценарий в открытом сеансе Vanessa Automation, мутационное тестирование, синтаксический контроль, проверку проекта EDT, собрать тестовые обработки или построить отчёт Allure.
 ---
 
 # Тестирование: команды и MCP
@@ -13,6 +13,11 @@ description: Тестирование 1С и OneScript. Используй, ко
 |---|---|---|---|
 | xUnit | `1c-platform-tools.test.xunit` | `test_xunit` | результат |
 | Vanessa | `1c-platform-tools.test.vanessa` | `test_vanessa` | результат |
+| Добавить MCP Vanessa Automation | `1c-platform-tools.test.addVanessaMcp` | `test_addVanessaMcp` | результат |
+| Открыть сеанс Vanessa Automation | `1c-platform-tools.test.vanessaSessionStart` | `test_vanessaSessionStart` | результат |
+| Выполнить фичу в сеансе | `1c-platform-tools.test.vanessaSessionRun` | `test_vanessaSessionRun` | результат |
+| Состояние сеанса | `1c-platform-tools.test.vanessaSessionStatus` | `test_vanessaSessionStatus` | результат |
+| Остановить сценарии сеанса | `1c-platform-tools.test.vanessaSessionStop` | `test_vanessaSessionStop` | результат |
 | YAxUnit | `1c-platform-tools.test.yaxunit` | `test_yaxunit` | результат |
 | OneScript тесты | `1c-platform-tools.test.onescript` | `test_onescript` | результат |
 | Мутационное тестирование | `1c-platform-tools.test.mutatos` | `test_mutatos` | результат |
@@ -30,6 +35,17 @@ description: Тестирование 1С и OneScript. Используй, ко
 | Разобрать тестовые расширения | `1c-platform-tools.test.decompileExtensions` | `test_decompileExts` | результат |
 | Добавить YAxUnit | `1c-platform-tools.test.addYaxunit` | `test_addYaxunit` | результат |
 | Запустить EPF в Предприятии | `1c-platform-tools.epf.run` | `epf_run` | результат |
+
+## Сеанс Vanessa Automation
+
+Для цикла «поправил шаг, перезапустил сценарий». Сеанс открывается один раз, дальше файл или сценарий выполняется за секунды без запуска 1С.
+
+1. `test_vanessaSessionStart` открывает 1С в режиме менеджера тестирования с Vanessa Automation и сервером MCP и ждёт ответа. Открытый сеанс второй раз не открывается. Нужны vanessa-runner 3.1, обработка Vanessa Automation в профиле (bddrunner-path) и расширение MCP Vanessa Automation в базе, в конфигураторе client_mcp. Исходники добавляет `test_addVanessaMcp`, в базу загружает `test_loadExts`. Настройки сеанса: копия vanessasettings проекта без автозапуска сценариев и закрытия 1С.
+2. `test_vanessaSessionRun` с featurePath, при необходимости со scenario. Сначала выполни файл целиком: одиночный сценарий идёт без Контекста, клиент тестирования к этому времени должен быть подключён. В data ответ vanessa-runner: runId, results.status, results.failedStep (name, lineNumber, error.message), results.steps. В tests сводка отчёта, который сеанс пишет по своим настройкам. Упавший прогон приходит ошибкой вызова: правь шаг по lineNumber и повтори.
+3. `test_vanessaSessionStatus` с runId возвращает итог прогона. Сеанс хранит только последний прогон, более ранний вызов отклоняет.
+4. `test_vanessaSessionStop` останавливает выполнение, сеанс остаётся открытым. Закрывает сеанс человек.
+
+Если сеанс не отвечает, в клиенте 1С открыто модальное окно: попроси пользователя закрыть его и повтори вызов.
 
 ## OneScript тесты
 
@@ -49,7 +65,7 @@ description: Тестирование 1С и OneScript. Используй, ко
 
 `test_configure` с `frameworks`: `vanessa`, `xunit`, `yaxunit`, `onescript`, `onebdd`. Перечисленные включаются, остальные выключаются, недостающие каталоги создаются без вопроса. Без `frameworks` агентный вызов возвращает «Настройка тестов без параметра frameworks требует выбора в UI; передайте frameworks (vanessa, xunit, yaxunit, onescript, onebdd)», окно не открывается. Неизвестное имя возвращает список доступных ключей.
 
-Тестовые расширения лежат под каталогом из настройки `1c-platform-tools.test.directoryName` (по умолчанию `tests`), собранные `*.cfe` — в каталоге сборки. Команды расширений решения их не трогают. Перед YAxUnit расширения должны быть в базе: `test_loadExts`. Параметр `extensions` есть у `test_loadExts`, `test_dumpExts`, `test_compileExts`, `test_decompileExts`. Явный список окно не открывает и сохранённый выбор не меняет. Без параметра сначала берётся непустая настройка `1c-platform-tools.test.cfe.selected`, иначе сохранённый выбор проекта, а если он пуст или уже не подходит составу — все тестовые расширения. У `test_addYaxunit` параметра `extensions` нет: команда скачивает релиз YAxUnit и разбирает его в исходники.
+Тестовые расширения лежат под каталогом из настройки `1c-platform-tools.test.directoryName` (по умолчанию `tests`), собранные `*.cfe` — в каталоге сборки. Команды расширений решения их не трогают. Перед YAxUnit расширения должны быть в базе: `test_loadExts`. Параметр `extensions` есть у `test_loadExts`, `test_dumpExts`, `test_compileExts`, `test_decompileExts`. Явный список окно не открывает и сохранённый выбор не меняет. Без параметра сначала берётся непустая настройка `1c-platform-tools.test.cfe.selected`, иначе сохранённый выбор проекта, а если он пуст или уже не подходит составу — все тестовые расширения. У `test_addYaxunit` и `test_addVanessaMcp` параметра `extensions` нет: команда скачивает релиз и разбирает его в исходники.
 
 `test_compileEpf` и `test_decompileEpf` собирают и разбирают тестовые обработки. Исходники — выгрузка конфигуратора или проект 1С:EDT под каталогом тестов, собранные `.epf` лежат в каталоге сборки и в git не входят. Обе команды возвращают результат. Там же скриптовые `.os`-тесты OneScript. Дымовые наборы Vanessa-ADD приходят пакетом add в каталоге oscript_modules.
 
@@ -69,7 +85,7 @@ epf_run { "execute": "./build/out/epf/ЗагрузкаФикстур.epf", "comm
 
 Панель показывает отдельные тесты. Команды этого навыка гоняют набор целиком и узел панели не принимают.
 
-- Vanessa: файлы `.feature`. Отдельный сценарий команда не режет, выполняется файл или каталог.
+- Vanessa: файлы `.feature`. `test_vanessa` выполняет файл или каталог, один сценарий выполняет `test_vanessaSessionRun` в открытом сеансе. Панель запускает выбранные сценарии и умеет прогон в сеансе.
 - xUnit: обработки. Отдельный метод не запускается. `test_xunit` путь к обработке не принимает.
 - YAxUnit: панель фильтрует выбранные модули и тесты. `test_yaxunit` берёт секцию профиля целиком.
 - OneScript: `.os` в каталоге тестов. OneUnit умеет один метод и теги, 1testrunner гоняет файл. `test_onescript` гоняет каталог. Отбора по тегам в MCP нет.
@@ -81,4 +97,5 @@ epf_run { "execute": "./build/out/epf/ЗагрузкаФикстур.epf", "comm
 
 - Синтаксический контроль текущего проекта: `syntaxCheck_run`.
 - Vanessa на файле `tools/vrunner.init.json`: `test_vanessa` с `settingsFile: "tools/vrunner.init.json"`.
+- Повторить упавший сценарий: `test_vanessaSessionStart`, затем `test_vanessaSessionRun` с featurePath = features/Справочники/Валюты.feature, после правки шага `test_vanessaSessionRun` с тем же featurePath и scenario = Открытие списка валют.
 - xUnit: `test_xunit`.

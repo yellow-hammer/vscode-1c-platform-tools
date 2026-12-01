@@ -2,6 +2,7 @@ import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { singlePathForSelection } from '../../features/testing/adapters/vanessaAdapter';
+import { runsVanessaAutomation } from '../../features/testing/vanessaSession';
 
 /** Фичи проекта: две в «Смоук», три в «Справочники» — как в ssl_3_1. */
 const root = path.join('C:', 'проект', 'features');
@@ -46,5 +47,22 @@ suite('vanessa: состав прогона по выбору', () => {
 
 	test('пустой список обнаруженных не выдаёт прогон всего набора', () => {
 		assert.strictEqual(singlePathForSelection(units(catalogs), []), path.dirname(catalogs[0].fsPath));
+	});
+});
+
+suite('vanessa: отбор сценариев', () => {
+	test('обработка Vanessa Automation принимает --scenario', () => {
+		assert.strictEqual(runsVanessaAutomation('./oscript_modules/vanessa-automation-single/vanessa-automation-single.epf'), true);
+		assert.strictEqual(runsVanessaAutomation('C:\\tools\\VA\\vanessa-automation.epf'), true);
+	});
+
+	test('bddRunner.epf из Vanessa-ADD отбора не знает', () => {
+		assert.strictEqual(runsVanessaAutomation('./oscript_modules/add/bddRunner.epf'), false);
+		assert.strictEqual(runsVanessaAutomation('C:\\add\\BDDRUNNER.EPF'), false);
+	});
+
+	test('без пути vanessa-runner берёт bddRunner.epf', () => {
+		assert.strictEqual(runsVanessaAutomation(undefined), false);
+		assert.strictEqual(runsVanessaAutomation('  '), false);
 	});
 });

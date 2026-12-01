@@ -72,7 +72,7 @@ const guides = [
 	{ text: 'Автоматизация', link: '/automation' },
 	{ text: 'Docker и ibcmd', link: '/docker' },
 	{ text: 'Внешние компоненты', link: '/components' },
-	{ text: 'AI-агенты', link: '/ai-mcp' },
+	{ text: 'Навыки и AI', link: '/ai-mcp' },
 	{ text: 'Сочетания клавиш', link: '/keyboard' },
 ];
 

@@ -1,0 +1,13 @@
+---
+description: Шаги по коду 1С через DebugMCP
+globs: "**/*.bsl"
+alwaysApply: false
+---
+
+# Отладка модулей 1С
+
+Точки останова, шаги и значения переменных в модуле `.bsl` бери у сервера DebugMCP: `add_breakpoint` (`fileFullPath`, `line`), `start_debugging` (`fileFullPath`, `workingDirectory`, `configurationName`), `get_debug_status` (`waitForPauseSeconds`), `step_over`, `step_into`, `step_out`, `continue_execution`, `list_variable_names`, `get_variables_values` (`variableNames`), `evaluate_expression`.
+
+У mcp-1c-platform-tools этих инструментов нет. Отладку выводом в журнал не заменяй. Если DebugMCP в наборе нет, попроси включить сервер и остановись.
+
+Сеанс запускает конфигурация `launch.json` с типом `1c-platform-tools`: в `start_debugging` передай её `name` как `configurationName`, корень проекта как `workingDirectory`, модуль с точкой как `fileFullPath`. Код сам не выполняется: к точке приведи клиент через сеанс Vanessa Automation и жди останов через `get_debug_status`. Порядок вызовов в навыке `1c-platform-tools-debug`.

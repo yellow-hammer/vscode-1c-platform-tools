@@ -80,6 +80,10 @@ function sourceOf(relPath: string): Source | undefined {
 			const id = VRUNNER_VARIANT.exec(name)?.[1];
 			return id ? { kind: 'json', value: (schema) => vrunnerVariantDocument(schema, id) } : undefined;
 		}
+		case 'bsl': {
+			const template = getServiceFileSpec('bsl')?.templateName;
+			return template ? { kind: 'template', template } : undefined;
+		}
 		case 'vanessa':
 		case 'xunit':
 		case 'yaxunit':

@@ -26,6 +26,8 @@ import { askGithubToken, forgetGithubToken } from '../shared/githubToken';
 import { showWorkspaceRequired } from '../shared/configurationWriteTarget';
 import { withWorkspaceTrust } from '../shared/workspaceTrust';
 import { inCurrentProject, inProjectOf, inProjectRoot } from './projectScope';
+import { currentRoot } from '../shared/workspaceProjects';
+import { enableBslMcp } from '../features/serviceFiles/bslMcp';
 
 const log = logger.scope('commands');
 
@@ -167,6 +169,14 @@ export function registerCommands(
 	// Команды навыков для AI
 	const skillsCommands = [
 		registerMcpConfigCommand('1c-platform-tools.mcp.configureCursor', 'mcp-1c-platform-tools.configureCursor'),
+		registerProjectCommand('1c-platform-tools.mcp.configureBslLanguageServer', async () => {
+			const root = currentRoot();
+			if (!root) {
+				showWorkspaceRequired();
+				return;
+			}
+			await enableBslMcp(root);
+		}),
 		registerProjectCommand('1c-platform-tools.skills.addDevSkills', (destination?: unknown) => {
 			if (isAgentOptions(destination)) {
 				return agentInteractiveError('Передайте назначение строкой: claude, cursor, copilot или путь к папке.');
@@ -525,6 +535,21 @@ export function registerCommands(
 		),
 		registerVRunnerCommand('1c-platform-tools.test.vanessa', (opts) =>
 			commands.test.runVanessa('normal', opts)
+		),
+		registerVRunnerCommand('1c-platform-tools.test.addVanessaMcp', (opts) =>
+			commands.extensions.addVanessaMcp(opts)
+		),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStart', (opts) =>
+			commands.test.startVanessaSession(opts)
+		),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionRun', (opts) =>
+			commands.test.runVanessaSession(opts)
+		),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStatus', (opts) =>
+			commands.test.vanessaSessionStatus(opts)
+		),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStop', (opts) =>
+			commands.test.stopVanessaSession(opts)
 		),
 		registerVRunnerCommand('1c-platform-tools.test.yaxunit', (opts) =>
 			commands.test.runYAxUnit(opts)

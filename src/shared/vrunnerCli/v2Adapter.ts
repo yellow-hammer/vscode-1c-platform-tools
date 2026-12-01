@@ -110,6 +110,9 @@ export class V2CliAdapter implements VRunnerCliAdapter {
 				return [[...args, ...common(intent)]];
 			}
 			case 'cfe.loadFromCfeFile':
+				if (intent.active) {
+					throw new Error('vanessa-runner 2.x не включает расширение при загрузке: опция --active есть в 3.x.');
+				}
 				return [['loadext', '--file', intent.file, '--extension', intent.extensionName, ...common(intent)]];
 			case 'cfe.dumpIbToSrc':
 				return [['decompileext', intent.extensionName, intent.out, ...common(intent)]];
@@ -178,6 +181,14 @@ export class V2CliAdapter implements VRunnerCliAdapter {
 				}
 				return [[...args, ...common(intent)]];
 			}
+			case 'test.vanessaSessionStart':
+			case 'test.vanessaSessionRun':
+			case 'test.vanessaSessionStatus':
+			case 'test.vanessaSessionStop':
+				throw new Error(
+					'vanessa-runner 2.x не работает с открытым сеансом Vanessa Automation: ' +
+					'команда test vanessa-mcp есть в 3.x.'
+				);
 			case 'test.yaxunit': {
 				// В 2.x YAxUnit запускается предприятием с готовым конфигом:
 				// фильтр и отчёт задаются в нём
@@ -255,10 +266,9 @@ export class V2CliAdapter implements VRunnerCliAdapter {
 			}
 
 			case 'session.list':
-				// Список сеансов появился в 3.x; в 2.x подкоманды нет
 				throw new Error(
-					'vanessa-runner 2.x не умеет показывать список сеансов: ' +
-					'действие cluster session list появилось в 3.x.'
+					'vanessa-runner 2.x не показывает список сеансов: ' +
+					'команда cluster session list есть в 3.x.'
 				);
 
 			case 'validate.edt': {

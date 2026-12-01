@@ -40,7 +40,8 @@ suite('установка версии внешних объектов', () => {
 			const modules = Object.entries(example.modules);
 			window.showQuickPick = async (items, options) => {
 				assert.equal(options.canPickMany, true);
-				assert.equal(options.matchOnDescription, true);
+				assert.ok(items.every((item) => item.picked === true));
+				assert.ok(items.every((item) => item.description === undefined));
 				assert.deepEqual(items.map(({ label }) => label).sort(), modules.map(([name]) => name).sort());
 				return modules.map(([name]) => {
 					const item = items.find(({ label }) => label === name);
