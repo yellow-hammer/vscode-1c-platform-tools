@@ -186,7 +186,7 @@ async function createProfile(vrunner: VRunnerManager, refresh: () => void): Prom
 	let created = false;
 	if (!fsSync.existsSync(fullPath)) {
 		const content = schema === 'v3'
-			? await buildAutumnPropertiesWithSections()
+			? await buildAutumnPropertiesWithSections(workspaceRoot)
 			: await buildEnvJsonWithSections();
 		if (content === undefined) {
 			return;
