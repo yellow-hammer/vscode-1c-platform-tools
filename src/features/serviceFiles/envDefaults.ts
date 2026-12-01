@@ -32,36 +32,45 @@ export const ENV_DEFAULTS = {
 	},
 };
 
+/** Рабочие области 1С:EDT раннера: там же, где рабочая область команд EDT проекта. */
+const AUTUMN_EDT_WORKSPACE = './build/out/edt-workspace';
+
 /**
  * Канонический дефолт autumn-properties.json (формат vanessa-runner 3.0).
  *
  * Рукописный v3-шаблон (не конвертация env.json): каскад `vrunner.<команда>.<опция>`,
  * глобальные опции на `vrunner.<опция>`. Перенос с 2.x — зона vanessa-runner, не расширения.
+ *
+ * @param edtProjectRoot - Корень профиля сам является проектом 1С:EDT: рабочую область
+ * внутри своего проекта EDT не принимает, раннер возьмёт временную
  */
-export const AUTUMN_DEFAULTS = {
-	vrunner: {
-		ibconnection: '/F./build/ib',
-		'db-user': '',
-		'db-pwd': '',
-		root: '.',
-		workspace: '.',
-		v8version: DEFAULT_PLATFORM,
-		locale: 'ru',
-		language: 'ru',
-		additional: LAUNCH_ADDITIONAL,
-		ordinaryapp: '-1',
-		cf: {
-			compile: {
-				'temp-db': true,
+export function autumnDefaults(edtProjectRoot: boolean) {
+	return {
+		vrunner: {
+			ibconnection: '/F./build/ib',
+			'db-user': '',
+			'db-pwd': '',
+			root: '.',
+			workspace: '.',
+			v8version: DEFAULT_PLATFORM,
+			locale: 'ru',
+			language: 'ru',
+			additional: LAUNCH_ADDITIONAL,
+			ordinaryapp: '-1',
+			...(edtProjectRoot ? {} : { 'edt-workspace': AUTUMN_EDT_WORKSPACE }),
+			cf: {
+				compile: {
+					'temp-db': true,
+				},
+			},
+			cfe: {
+				compile: {
+					'temp-db': true,
+				},
 			},
 		},
-		cfe: {
-			compile: {
-				'temp-db': true,
-			},
-		},
-	},
-};
+	};
+}
 
 /** Канонический дефолт tools/vrunner.json */
 export const VRUNNER_DEFAULTS = {

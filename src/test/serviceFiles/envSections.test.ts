@@ -1,4 +1,5 @@
 import * as assert from 'node:assert';
+import * as path from 'node:path';
 import {
 	ENV_OPTIONAL_SECTIONS,
 	mergeEnvSections,
@@ -6,7 +7,10 @@ import {
 	mergeAutumnSections,
 } from '../../features/serviceFiles/envSections';
 import { syntaxCheckJUnitPathFromEnv } from '../../features/testing/projectTestConfig';
-import { AUTUMN_DEFAULTS } from '../../features/serviceFiles/envDefaults';
+import { autumnDefaults } from '../../features/serviceFiles/envDefaults';
+import { buildAutumnPropertiesWithSections } from '../../features/serviceFiles/envJsonBuilder';
+
+const LAYOUTS = path.resolve(__dirname, '../../../src/test/fixtures/projectLayout');
 
 suite('serviceFiles/envSections', () => {
 	const base = { $schema: 'x', default: { '--v8version': '8.3' } };
@@ -52,12 +56,21 @@ suite('serviceFiles/envSections', () => {
 	});
 
 	test('новый autumn-профиль собирает cf и cfe во временной базе', () => {
-		const vrunner = AUTUMN_DEFAULTS.vrunner;
+		const vrunner = autumnDefaults(false).vrunner;
 		assert.strictEqual(vrunner.cf.compile['temp-db'], true);
 		assert.strictEqual(vrunner.cfe.compile['temp-db'], true);
 		assert.strictEqual('decompile' in vrunner.cf, false);
 		assert.strictEqual('decompile' in vrunner.cfe, false);
 		assert.strictEqual('temp-db' in vrunner, false);
+	});
+
+	test('новый autumn-профиль хранит рабочие области EDT в каталоге сборки, кроме проекта EDT в корне', async () => {
+		const read = async (root: string): Promise<Record<string, unknown>> =>
+			JSON.parse((await buildAutumnPropertiesWithSections(root, true)) ?? '{}').vrunner;
+
+		assert.strictEqual((await read(path.join(LAYOUTS, 'designer')))['edt-workspace'], './build/out/edt-workspace');
+		assert.strictEqual((await read(path.join(LAYOUTS, 'edt-workspace')))['edt-workspace'], './build/out/edt-workspace');
+		assert.strictEqual('edt-workspace' in (await read(path.join(LAYOUTS, 'edt-workspace', 'ssl31'))), false);
 	});
 
 	suite('autumn (v3)', () => {

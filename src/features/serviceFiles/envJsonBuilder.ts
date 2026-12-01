@@ -8,7 +8,8 @@
  */
 
 import * as vscode from 'vscode';
-import { ENV_DEFAULTS, AUTUMN_DEFAULTS } from './envDefaults';
+import { isEdtProject } from '../../shared/projectLayout';
+import { ENV_DEFAULTS, autumnDefaults } from './envDefaults';
 import {
 	ENV_OPTIONAL_SECTIONS,
 	AUTUMN_OPTIONAL_SECTIONS,
@@ -51,9 +52,10 @@ export async function buildEnvJsonWithSections(nonInteractive = false): Promise<
  * Спрашивает секции команд и формирует содержимое autumn-properties.json (3.0):
  * базовые настройки + выбранные секции в каскаде vrunner.
  *
+ * @param root - Корень проекта, в который пишется файл
  * @returns Текст файла (JSON) или undefined при отмене выбора
  */
-export async function buildAutumnPropertiesWithSections(nonInteractive = false): Promise<string | undefined> {
+export async function buildAutumnPropertiesWithSections(root: string, nonInteractive = false): Promise<string | undefined> {
 	// агентный вызов: все секции без окна выбора
 	const selected = nonInteractive
 		? AUTUMN_OPTIONAL_SECTIONS.map((option) => option.id)
@@ -61,6 +63,6 @@ export async function buildAutumnPropertiesWithSections(nonInteractive = false):
 	if (selected === undefined) {
 		return undefined;
 	}
-	const obj = mergeAutumnSections(AUTUMN_DEFAULTS as Record<string, unknown>, selected);
+	const obj = mergeAutumnSections(autumnDefaults(isEdtProject(root)), selected);
 	return `${JSON.stringify(obj, null, 4)}\n`;
 }

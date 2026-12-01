@@ -291,7 +291,7 @@ export class ServiceFilesCommands extends BaseCommand {
 	 * @returns true, если файл создан
 	 */
 	private async createAutumnWithSections(fullPath: string, nonInteractive = false): Promise<boolean> {
-		const content = await buildAutumnPropertiesWithSections(nonInteractive);
+		const content = await buildAutumnPropertiesWithSections(path.dirname(fullPath), nonInteractive);
 		if (content === undefined) {
 			return false;
 		}
@@ -400,7 +400,7 @@ export class ServiceFilesCommands extends BaseCommand {
 			profilePath = path.join(workspaceRoot, profileName);
 			if (!fsSync.existsSync(profilePath)) {
 				profileContent = schema === 'v3'
-					? await buildAutumnPropertiesWithSections(true)
+					? await buildAutumnPropertiesWithSections(workspaceRoot, true)
 					: await buildEnvJsonWithSections(true);
 			}
 		}
