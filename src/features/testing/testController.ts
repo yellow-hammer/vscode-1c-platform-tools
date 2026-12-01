@@ -63,6 +63,17 @@ function frameworkTag(adapterId: TestFrameworkId): vscode.TestTag {
 }
 
 /**
+ * Файлы Vanessa Automation запроса для прогона в открытом сеансе.
+ *
+ * @param units - Файлы запроса
+ * @returns Те же файлы Vanessa с признаком сеанса; undefined, если таких нет
+ */
+function inVanessaSession(units: readonly RequestUnit[]): RequestUnit[] | undefined {
+	const vanessa = units.filter((unit) => unit.entry.adapter.id === 'vanessa').map((unit) => ({ ...unit, session: true }));
+	return vanessa.length > 0 ? vanessa : undefined;
+}
+
+/**
  * Сегменты пути, исключаемые при поиске тестовых файлов
  *
  * Берутся из настройки test.exclude проекта (по аналогии с artifacts.exclude
@@ -168,6 +179,8 @@ interface RequestUnit {
 	caseNames?: string[];
 	/** Теги OneUnit, которыми отобраны тесты файла */
 	tags?: string[];
+	/** Прогон в открытом сеансе Vanessa Automation */
+	session?: boolean;
 }
 
 /**
@@ -280,6 +293,13 @@ export class TestingController implements vscode.Disposable {
 			(request, token) => this.runHandler(request, token, (units, root) => this.selectByTags(units, root)),
 			false,
 			frameworkTag('onescript')
+		);
+		this.controller.createRunProfile(
+			'Запуск в сеансе Vanessa Automation',
+			vscode.TestRunProfileKind.Run,
+			(request, token) => this.runHandler(request, token, async (units) => inVanessaSession(units)),
+			false,
+			frameworkTag('vanessa')
 		);
 
 		this.disposables.push(
@@ -979,7 +999,7 @@ export class TestingController implements vscode.Disposable {
 
 		for (const unit of units) {
 			const uri = unit.entry.item.uri;
-			if (!unit.caseNames && unit.entry.adapter.buildBatchRunPlan && uri) {
+			if (!unit.caseNames && !unit.session && unit.entry.adapter.buildBatchRunPlan && uri) {
 				const groupKey = unit.entry.adapter.batchGroupKey?.(uri) ?? path.dirname(uri.fsPath);
 				const key = `${unit.entry.adapter.id} ${groupKey}`;
 				const group = batches.get(key);
@@ -1348,7 +1368,7 @@ export class TestingController implements vscode.Disposable {
 		token: vscode.CancellationToken,
 		root: string
 	): Promise<TestRunOutcome> {
-		const { entry, caseNames, tags } = unit;
+		const { entry, caseNames, tags, session } = unit;
 		const adapter = entry.adapter;
 		const leaves = this.leafItems(entry.item);
 		const suite = this.suiteNode(entry.item);
@@ -1381,7 +1401,7 @@ export class TestingController implements vscode.Disposable {
 		let result: CancellableProcessResult;
 		let plan: AdapterRunPlan;
 		try {
-			const runUnit: RunUnit = { fileUri, caseNames, ...(tags ? { tags } : {}) };
+			const runUnit: RunUnit = { fileUri, caseNames, ...(tags ? { tags } : {}), ...(session ? { session } : {}) };
 			plan = await adapter.buildRunPlan(runUnit, reportDir);
 
 			// Чистим прошлые отчёты в настроенной цели, чтобы не прочитать устаревшие
@@ -1424,7 +1444,7 @@ export class TestingController implements vscode.Disposable {
 				}
 			}
 
-			result = await this.executeStep(plan.tool, plan.args, plan.env, token, onOutput, root);
+			result = await this.executeStep(plan.tool, plan.args, plan.env, token, onOutput, root, plan.onThisMachine);
 		} catch (error) {
 			this.markAll(run, leaves, 'errored', `Ошибка запуска: ${(error as Error).message}`, suite ? [suite] : undefined);
 			await this.cleanupReportDir(reportDir);
@@ -1472,13 +1492,13 @@ export class TestingController implements vscode.Disposable {
 		env: NodeJS.ProcessEnv | undefined,
 		token: vscode.CancellationToken,
 		onOutput: (chunk: string) => void,
-		root: string
+		root: string,
+		onThisMachine = false
 	): Promise<CancellableProcessResult> {
 		if (tool === 'vrunner') {
 			// Планы адаптеров тестирования финальные (параметры профиля уже в них)
-			return runWithProject(root, () =>
-				this.vrunner.executeVRunnerCancellable(args, { env, token, onOutput, appendOverrides: false })
-			);
+			const execute = () => this.vrunner.executeVRunnerCancellable(args, { env, token, onOutput, appendOverrides: false });
+			return runWithProject(root, () => (onThisMachine ? this.vrunner.runOnThisMachine(execute) : execute()));
 		}
 		// Обёртки раннеров запускают oscript по имени: движок задаёт PATH
 		const processEnv = await runWithProject(root, () => this.vrunner.oneScriptEnv(env));

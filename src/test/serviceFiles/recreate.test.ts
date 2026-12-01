@@ -29,6 +29,7 @@ suite('служебные файлы: пересоздание', () => {
 			'tools/xUnitParams.json',
 			'tools/yaxunit.json',
 			'tools/syntax-check-excludes.txt',
+			'.bsl-language-server.json',
 		]) {
 			assert.strictEqual(canRecreateServiceFile(relPath, false), true, relPath);
 		}
@@ -66,6 +67,21 @@ suite('служебные файлы: пересоздание', () => {
 		} finally {
 			await fs.rm(created, { recursive: true, force: true });
 			await fs.rm(recreated, { recursive: true, force: true });
+		}
+	});
+
+	test('конфиг BSL Language Server пересоздаётся из шаблона', async () => {
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), 'svc-bsl-'));
+		try {
+			await fs.writeFile(path.join(root, '.bsl-language-server.json'), '{}', 'utf8');
+			const written = await recreateServiceFile(root, '.bsl-language-server.json', { schema: 'v3', oneScript: false, extensionPath });
+			assert.strictEqual(written, true);
+			assert.strictEqual(
+				await fs.readFile(path.join(root, '.bsl-language-server.json'), 'utf8'),
+				await fs.readFile(path.join(extensionPath, 'resources', 'templates', 'bsl-language-server.json.template'), 'utf8')
+			);
+		} finally {
+			await fs.rm(root, { recursive: true, force: true });
 		}
 	});
 

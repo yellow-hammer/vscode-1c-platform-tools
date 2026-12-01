@@ -1,0 +1,139 @@
+{
+	"runId": "22a60db5-9cfc-4b43-a075-0c1eba3fbe52",
+	"isRunning": false,
+	"state": {
+		"schemaVersion": "1.1",
+		"mcpVersion": "1.97",
+		"vaVersion": "ver 1.2.043.52",
+		"runId": "22a60db5-9cfc-4b43-a075-0c1eba3fbe52",
+		"isRunning": false,
+		"ok": true,
+		"stateAvailable": true,
+		"stateReason": "",
+		"testClientConnected": true,
+		"testClientProfile": "Этот клиент",
+		"featureDirectory": "C:\\project\\features\\Справочники\\Валюты.feature",
+		"projectDirectory": "C:\\project",
+		"currentFeature": {
+			"name": "Справочник Валюты",
+			"fullPath": "C:\\project\\features\\Справочники\\Валюты.feature",
+			"language": "ru",
+			"tags": [
+				"tree",
+				"Справочники"
+			]
+		},
+		"currentScenario": {
+			"name": "Открытие списка валют",
+			"index": 0,
+			"retryNumber": 1,
+			"tags": [],
+			"scenarioId": 5,
+			"treeRowId": 5,
+			"scenarioName": "Открытие списка валют",
+			"featureName": "Справочник Валюты",
+			"featurePath": "C:\\project\\features\\Справочники\\Валюты.feature",
+			"status": "success",
+			"statusRaw": "Success",
+			"resultKind": "scenario",
+			"isComplete": true,
+			"startedAt": "2026-12-01T18:50:24",
+			"finishedAt": "2026-12-01T18:50:24",
+			"durationMs": 222,
+			"error": {
+				"message": ""
+			},
+			"failedStep": "",
+			"counters": {
+				"total": 3,
+				"success": 3,
+				"failed": 0,
+				"broken": 0,
+				"pending": 0,
+				"running": 0,
+				"skipped": 0,
+				"other": 0
+			}
+		},
+		"currentStep": {
+			"name": "И я закрываю окно 'Валюты'",
+			"lineNumber": 17,
+			"id": 8,
+			"status": "success",
+			"statusRaw": "Success"
+		}
+	},
+	"results": {
+		"schemaVersion": "1.1",
+		"mcpVersion": "1.97",
+		"vaVersion": "ver 1.2.043.52",
+		"runId": "22a60db5-9cfc-4b43-a075-0c1eba3fbe52",
+		"isRunning": false,
+		"ok": true,
+		"requestedScenarioId": "",
+		"scenarioId": 5,
+		"treeRowId": 5,
+		"scenarioName": "Открытие списка валют",
+		"featureName": "Справочник Валюты",
+		"featurePath": "C:\\project\\features\\Справочники\\Валюты.feature",
+		"status": "success",
+		"statusRaw": "Success",
+		"resultKind": "scenario",
+		"isComplete": true,
+		"startedAt": "2026-12-01T18:50:24",
+		"finishedAt": "2026-12-01T18:50:24",
+		"durationMs": 222,
+		"error": {
+			"message": ""
+		},
+		"failedStep": "",
+		"steps": [
+			{
+				"index": 1,
+				"id": 6,
+				"lineNumber": 15,
+				"name": "Когда я открываю навигационную ссылку \"e1cib/list/Справочник.Валюты\"",
+				"status": "success",
+				"statusRaw": "Success",
+				"durationMs": 30,
+				"error": {
+					"message": ""
+				}
+			},
+			{
+				"index": 2,
+				"id": 7,
+				"lineNumber": 16,
+				"name": "Тогда открылось окно 'Валюты'",
+				"status": "success",
+				"statusRaw": "Success",
+				"durationMs": 137,
+				"error": {
+					"message": ""
+				}
+			},
+			{
+				"index": 3,
+				"id": 8,
+				"lineNumber": 17,
+				"name": "И я закрываю окно 'Валюты'",
+				"status": "success",
+				"statusRaw": "Success",
+				"durationMs": 20,
+				"error": {
+					"message": ""
+				}
+			}
+		],
+		"counters": {
+			"total": 3,
+			"success": 3,
+			"failed": 0,
+			"broken": 0,
+			"pending": 0,
+			"running": 0,
+			"skipped": 0,
+			"other": 0
+		}
+	}
+}

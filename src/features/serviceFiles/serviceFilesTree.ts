@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { VRunnerManager } from '../../shared/vrunnerManager';
-import { currentRoot, isOneScriptProject, onDidChangeCurrentProject, onDidChangeProjects, projectByRoot } from '../../shared/workspaceProjects';
+import { currentRoot, isOneScriptProject, onDidChangeCurrentProject, onDidChangeProjects, projectByRoot, workspaceFolderOf } from '../../shared/workspaceProjects';
 import { isOneCProjectKind, type ProjectKind } from '../../shared/projectKind';
 import { projectStructureDirectories } from '../../shared/projectStructure';
 import { SERVICE_FILES_EXPANDED_GROUPS_STATE, projectMemento } from '../../shared/projectState';
@@ -41,15 +41,21 @@ import {
 	type ServiceFileKind,
 	type ServiceFileRow,
 } from './catalog';
+import { CURSOR_MCP, VSCODE_MCP, bslMcpState } from './bslMcp';
+
+/** Группа дерева: вид файла или сборная группа. */
+type ServiceGroupId = ServiceFileKind | 'repo' | 'automation' | 'skills';
 
 /** Группа или файл в дереве. */
 class ServiceNode extends vscode.TreeItem {
-	readonly group: ServiceFileKind | 'repo' | 'automation' | undefined;
+	readonly group: ServiceGroupId | undefined;
 	readonly row: ServiceFileRow | undefined;
+	/** Команда, которую повторяет «Пересоздать» у навыков и MCP. */
+	recreateCommand?: string;
 
 	constructor(
 		label: string,
-		group: ServiceFileKind | 'repo' | 'automation' | undefined,
+		group: ServiceGroupId | undefined,
 		row: ServiceFileRow | undefined,
 		collapsible: vscode.TreeItemCollapsibleState,
 		readonly recreateTemplates?: vscode.Command
@@ -63,11 +69,12 @@ class ServiceNode extends vscode.TreeItem {
 	}
 }
 
-const GROUPS: { id: ServiceFileKind | 'repo' | 'automation'; label: string; icon: string }[] = [
+const GROUPS: { id: ServiceGroupId; label: string; icon: string }[] = [
 	{ id: 'profile', label: 'Профиль запуска', icon: 'rocket' },
 	{ id: 'environment', label: 'Окружение', icon: 'variable-group' },
 	{ id: 'repo', label: 'Репозиторий', icon: 'source-control' },
 	{ id: 'automation', label: 'Автоматизация', icon: 'run-all' },
+	{ id: 'skills', label: 'Навыки и AI', icon: 'sparkle' },
 	{ id: 'vrunner', label: 'Vanessa Runner', icon: 'rocket' },
 	{ id: 'vanessa', label: 'Vanessa Automation', icon: 'beaker' },
 	{ id: 'xunit', label: 'xUnit', icon: 'beaker' },
@@ -119,6 +126,11 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 			}),
 			vscode.workspace.onDidRenameFiles((event) => {
 				if (event.files.some((entry) => this.affectsTree(entry.oldUri) || this.affectsTree(entry.newUri))) {
+					this.scheduleRefresh();
+				}
+			}),
+			vscode.workspace.onDidChangeConfiguration((event) => {
+				if (event.affectsConfiguration('language-1c-bsl')) {
 					this.scheduleRefresh();
 				}
 			}),
@@ -215,7 +227,10 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		return children;
 	}
 
-	private async groupNodes(group: ServiceFileKind | 'repo' | 'automation', root: string): Promise<ServiceNode[]> {
+	private async groupNodes(group: ServiceGroupId, root: string): Promise<ServiceNode[]> {
+		if (group === 'skills') {
+			return skillsNodes(root);
+		}
 		if (group === 'repo') {
 			const structure = new ServiceNode('Структура проекта', undefined, undefined, vscode.TreeItemCollapsibleState.None);
 			structure.iconPath = new vscode.ThemeIcon(this.missingStructure.length === 0 ? 'check' : 'add');
@@ -224,6 +239,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 			return [
 				...this.fileNodes('gitignore', 'repo'),
 				...this.fileNodes('gitattributes', 'repo'),
+				...this.fileNodes('bsl', 'repo'),
 				...(isOneScriptProject(root) ? [] : this.fileNodes('objlist', 'repo')),
 				...this.fileNodes('packagedef', 'repo'),
 				structure,
@@ -282,7 +298,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 			});
 	}
 
-	private fileNodes(kind: ServiceFileKind, parent: ServiceFileKind | 'repo' | 'automation'): ServiceNode[] {
+	private fileNodes(kind: ServiceFileKind, parent: ServiceGroupId): ServiceNode[] {
 		const schema = this.vrunner.getActiveSettingsSchema();
 		const rows = kind === 'profile'
 			? profileFileRows(this.discovered, schema)
@@ -294,7 +310,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		return sortServiceRows(rows).map((row) => this.fileNode(row, schema, parent));
 	}
 
-	private fileNode(row: ServiceFileRow, schema: SettingsSchema, parent: ServiceFileKind | 'repo' | 'automation'): ServiceNode {
+	private fileNode(row: ServiceFileRow, schema: SettingsSchema, parent: ServiceGroupId): ServiceNode {
 		const node = new ServiceNode(fileLabel(row, schema), parent, row, vscode.TreeItemCollapsibleState.None);
 		this.files.set(row.relPath, node);
 		const marks = marksOf(row, selectionOf(this.vrunner), this.linkedFiles, this.profileLabel);
@@ -343,7 +359,8 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 			return false;
 		}
 		const rel = path.relative(root, uri.fsPath).replace(/\\/g, '/');
-		return rel === '.1cpt' || rel.startsWith('.1cpt/') || STRUCTURE_DIRECTORIES.has(rel) || classifyServiceFile(rel) !== undefined;
+		return rel === '.1cpt' || rel.startsWith('.1cpt/') || STRUCTURE_DIRECTORIES.has(rel) || classifyServiceFile(rel) !== undefined
+			|| AGENT_CONFIG_FILES.has(rel) || skillMarkerPath(rel);
 	}
 
 	private watch(root: string | undefined): void {
@@ -354,7 +371,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		}
 		const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(
 			root,
-			`{**/vrunner*.json,**/VAParams*.json,**/xUnitParams*.json,**/yaxunit*.json,**/vanessaConf.json,**/syntax-check*.txt,**/.env*,**/env*.json,**/autumn-properties*.json,.gitignore,.gitattributes,packagedef,.1cpt,**/.1cpt/**,${[...STRUCTURE_DIRECTORIES].join(',')}}`
+			`{**/vrunner*.json,**/VAParams*.json,**/xUnitParams*.json,**/yaxunit*.json,**/vanessaConf.json,**/syntax-check*.txt,**/.env*,**/env*.json,**/autumn-properties*.json,.gitignore,.gitattributes,.bsl-language-server.json,packagedef,.1cpt,**/.1cpt/**,.cursor/skills/**/SKILL.md,.github/skills/**/SKILL.md,.github/copilot/skills/**/SKILL.md,.claude/skills/**/SKILL.md,${[...AGENT_CONFIG_FILES, ...STRUCTURE_DIRECTORIES].join(',')}}`
 		));
 		const refresh = (): void => this.scheduleRefresh();
 		const taskWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(
@@ -385,6 +402,9 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 }
 
 const BASE_SET_READY = '1c-platform-tools.serviceFiles.baseSetReady';
+
+/** Конфиги MCP агентов: в них записан сервер BSL LS. */
+const AGENT_CONFIG_FILES = new Set([CURSOR_MCP.relPath, VSCODE_MCP.relPath]);
 
 /** Каталоги шаблона у проектов всех видов: их появление и удаление меняет отметку структуры. */
 const STRUCTURE_DIRECTORIES = new Set([...projectStructureDirectories('designer'), ...projectStructureDirectories('onescript')]);
@@ -421,18 +441,97 @@ function baseSetReady(root: string, schema: SettingsSchema): boolean {
 		});
 }
 
-function parentGroupOf(relPath: string): ServiceFileKind | 'repo' | 'automation' | undefined {
+function parentGroupOf(relPath: string): ServiceGroupId | undefined {
 	const kind = classifyServiceFile(relPath);
 	if (!kind) {
 		return undefined;
 	}
-	if (kind === 'gitignore' || kind === 'gitattributes' || kind === 'packagedef' || kind === 'objlist') {
+	if (kind === 'gitignore' || kind === 'gitattributes' || kind === 'bsl' || kind === 'packagedef' || kind === 'objlist') {
 		return 'repo';
 	}
 	if (kind === 'hooks' || kind === 'pipelines') {
 		return 'automation';
 	}
 	return kind;
+}
+
+/** Каталоги навыков агентов в папке рабочей области. */
+const SKILL_PLACES = ['.cursor/skills', '.github/skills', '.github/copilot/skills', '.claude/skills'];
+
+/** Команды группы «Навыки и AI»: MCP и навыки для агента. */
+function skillsNodes(root: string): ServiceNode[] {
+	const oneScript = isOneScriptProject(root);
+	const nodes = [
+		commandNode('Настроить MCP для Cursor', '1c-platform-tools.mcp.configureCursor', cursorMcpReady(root)),
+		bslMcpNode(root),
+		commandNode('Добавить навыки расширения (команды и MCP)', '1c-platform-tools.skills.add1cpt', skillReady(root, '1c-platform-tools')),
+	];
+	if (!oneScript) {
+		nodes.push(commandNode('Добавить навыки разработки 1С (cc-1c-skills)', '1c-platform-tools.skills.addDevSkills', skillReady(root, 'cf-edit')));
+	}
+	nodes.push(commandNode('Добавить навыки OneScript', '1c-platform-tools.skills.addOnescript', skillReady(root, 'onescript')));
+	if (!oneScript) {
+		nodes.push(
+			commandNode('Добавить навыки Vanessa Automation', '1c-platform-tools.skills.addVanessaAutomation', skillReady(root, 'vanessa-automation')),
+			commandNode('Добавить навыки YAxUnit', '1c-platform-tools.skills.addYaxunit', skillReady(root, 'yaxunit')),
+			commandNode('Добавить навыки xUnit', '1c-platform-tools.skills.addXunit', skillReady(root, 'xunit')),
+		);
+	}
+	return nodes;
+}
+
+/** Навык уже лежит в каталоге агента. */
+function skillReady(root: string, folder: string): boolean {
+	const base = workspaceFolderOf(root)?.uri.fsPath ?? root;
+	return SKILL_PLACES.some((place) => fs.existsSync(path.join(base, place, folder, 'SKILL.md')));
+}
+
+/** В конфиге Cursor уже записан сервер 1c-platform-tools. */
+function cursorMcpReady(root: string): boolean {
+	const folder = workspaceFolderOf(root);
+	if (!folder) {
+		return false;
+	}
+	try {
+		const doc = readSettingsJsonSync(path.join(folder.uri.fsPath, CURSOR_MCP.relPath));
+		const servers = doc !== null && typeof doc === 'object' ? (doc as { mcpServers?: unknown }).mcpServers : undefined;
+		return servers !== null && typeof servers === 'object' && 'mcp-1c-platform-tools' in servers;
+	} catch {
+		return false;
+	}
+}
+
+/** Путь SKILL.md в каталоге агента: его появление меняет отметку строки. */
+function skillMarkerPath(rel: string): boolean {
+	return /^(?:\.cursor\/skills|\.claude\/skills|\.github\/skills|\.github\/copilot\/skills)\/[^/]+\/SKILL\.md$/i.test(rel);
+}
+
+/** Строка команды: щелчок выполняет её, у уже подключённого есть «Пересоздать». */
+function commandNode(label: string, command: string, ready: boolean): ServiceNode {
+	const node = new ServiceNode(label, undefined, undefined, vscode.TreeItemCollapsibleState.None);
+	node.iconPath = new vscode.ThemeIcon(ready ? 'check' : 'add');
+	node.command = { command, title: label };
+	if (ready) {
+		node.contextValue = 'serviceFileRecreatable';
+		node.recreateCommand = command;
+	}
+	return node;
+}
+
+/** Строка MCP для BSL Language Server: настроенный сервер открывает конфиг, иначе щелчок настраивает. */
+function bslMcpNode(root: string): ServiceNode {
+	const state = bslMcpState(root);
+	const node = new ServiceNode('Настроить MCP для BSL Language Server', undefined, undefined, vscode.TreeItemCollapsibleState.None);
+	node.iconPath = new vscode.ThemeIcon(state.enabled ? 'check' : 'add');
+	node.tooltip = state.enabled ? state.url : undefined;
+	node.command = state.enabled && state.configPath
+		? { command: 'vscode.open', title: 'Открыть', arguments: [vscode.Uri.file(state.configPath)] }
+		: { command: '1c-platform-tools.mcp.configureBslLanguageServer', title: 'Настроить' };
+	if (state.enabled) {
+		node.contextValue = 'serviceFileRecreatable';
+		node.recreateCommand = '1c-platform-tools.mcp.configureBslLanguageServer';
+	}
+	return node;
 }
 
 function addNode(kind: ServiceFileKind): ServiceNode {
@@ -474,6 +573,7 @@ function addCommand(kind: ServiceFileKind): vscode.Command {
 		case 'hooks':
 		case 'pipelines':
 		case 'syntax':
+		case 'bsl':
 			return { command: '1c-platform-tools.serviceFiles.addVariant', title: addLabel(kind) };
 		default: {
 			const unknown: never = kind;
@@ -511,6 +611,7 @@ function fileLabel(row: ServiceFileRow, schema: SettingsSchema): string {
 		case 'xunit':
 		case 'yaxunit':
 		case 'syntax':
+		case 'bsl':
 			return serviceFileLabel(name);
 		default: {
 			const neverKind: never = row.kind;
@@ -631,6 +732,15 @@ export function serviceRowOf(element: unknown): ServiceFileRow | undefined {
 /** Команда пересоздания для строки установленных шаблонов. */
 export function templateRecreationOf(element: unknown): vscode.Command | undefined {
 	return element instanceof ServiceNode ? element.recreateTemplates : undefined;
+}
+
+/** Команда «Пересоздать» у уже подключённого навыка или MCP. */
+export function recreateCommandOf(element: unknown): { command: string; title: string } | undefined {
+	if (!(element instanceof ServiceNode) || !element.recreateCommand) {
+		return undefined;
+	}
+	const title = typeof element.label === 'string' ? element.label : element.recreateCommand;
+	return { command: element.recreateCommand, title };
 }
 
 /**

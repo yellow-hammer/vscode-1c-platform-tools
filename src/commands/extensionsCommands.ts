@@ -15,9 +15,11 @@ import {
 	getDumpTestExtensionsCommandName,
 	getDecompileTestExtensionsCommandName,
 	getAddYaxunitCommandName,
+	getAddVanessaMcpCommandName,
 	getLoadTestExtensionsCommandName,
 	getDecompileExtensionCommandName,
-	getUpdateExtensionsInInfobaseCommandName
+	getUpdateExtensionsInInfobaseCommandName,
+	type CommandNameAndTitle
 } from '../features/tools/commandNames';
 import { vanessaRunnerEpf, EPF_NAMES, EPF_COMMANDS } from '../shared/constants';
 import { logger } from '../shared/logger';
@@ -63,31 +65,39 @@ import { EDT_NOT_FOUND_MESSAGE, readEdtSettings, resolveEdt } from '../features/
 import { readSourceProperty } from '../features/metadata/sourceProperties';
 import { fetchJson, githubHeaders, resolveGithubToken, showStatus, streamDownload } from '../shared/githubReleaseLoader';
 import {
-	latestYaxunitRelease,
-	parseYaxunitReleases,
-	YAXUNIT_EXTENSION,
-	yaxunitReleasesUrl,
-	type YaxunitRelease
-} from '../features/testing/yaxunitReleases';
+	latestExtensionRelease,
+	parseExtensionReleases,
+	releasesUrl,
+	VANESSA_MCP,
+	YAXUNIT,
+	type ExtensionRelease,
+	type ReleasedExtension
+} from '../features/testing/extensionReleases';
 
 /** Цель выгрузки, у которой каталог уже известен. */
 type PlacedDumpTarget = ExtensionDumpTarget & { dir: string };
 
 const log = logger.scope('commands');
 
-/** Подсказка, когда релизы YAxUnit недоступны. */
-const YAXUNIT_OFFLINE_HINT =
-	'YAxUnit не загружен: GitHub недоступен. Скачайте YAxUnit-<версия>.cfe из https://github.com/bia-technologies/yaxunit/releases, ' +
-	'положите в каталог сборки тестовых расширений и выполните «Разобрать тестовые расширения».';
+/** Подсказка, когда релизы расширения недоступны. */
+function offlineHint(extension: ReleasedExtension): string {
+	return `${extension.label} не загружен: GitHub недоступен. Скачайте файл расширения из ` +
+		`https://github.com/${extension.owner}/${extension.repo}/releases, положите его в каталог сборки ` +
+		'тестовых расширений и выполните «Разобрать тестовые расширения».';
+}
 
 /**
- * Выбор версии YAxUnit: последний стабильный релиз первым, остальные от новых к старым.
+ * Выбор версии расширения: последний стабильный релиз первым, остальные от новых к старым.
  *
+ * @param extension - Расширение
  * @param releases - Релизы с файлом расширения
  * @returns Выбранный релиз либо undefined при отмене
  */
-async function pickYaxunitRelease(releases: readonly YaxunitRelease[]): Promise<YaxunitRelease | undefined> {
-	const latest = latestYaxunitRelease(releases);
+async function pickExtensionRelease(
+	extension: ReleasedExtension,
+	releases: readonly ExtensionRelease[]
+): Promise<ExtensionRelease | undefined> {
+	const latest = latestExtensionRelease(releases);
 	const ordered = latest ? [latest, ...releases.filter((release) => release !== latest)] : [...releases];
 	const picked = await vscode.window.showQuickPick(
 		ordered.map((release) => ({
@@ -96,7 +106,7 @@ async function pickYaxunitRelease(releases: readonly YaxunitRelease[]): Promise<
 			detail: release.assetName,
 			release,
 		})),
-		{ title: 'Версия YAxUnit', placeHolder: 'Релиз, который добавить в тестовые расширения' }
+		{ title: `Версия ${extension.label}`, placeHolder: 'Релиз, который добавить в тестовые расширения' }
 	);
 	return picked?.release;
 }
@@ -1439,15 +1449,45 @@ export class ExtensionsCommands extends BaseCommand {
 	}
 
 	/**
-	 * Добавляет YAxUnit в тестовые расширения: скачивает файл расширения из релиза в каталог
-	 * сборки тестовых расширений и разбирает его в исходный код, как «Разобрать тестовые расширения».
-	 *
-	 * Версию выбирают из списка релизов; вызов агентом берёт последний стабильный релиз.
+	 * Добавляет YAxUnit в тестовые расширения.
 	 *
 	 * @param opts - Опции выполнения
 	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
 	 */
-	async addYaxunit(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+	addYaxunit(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		return this.addReleasedExtension(YAXUNIT, getAddYaxunitCommandName(), opts);
+	}
+
+	/**
+	 * Добавляет MCP Vanessa Automation в тестовые расширения.
+	 *
+	 * Скачивает client_mcp.cfe из релиза и разбирает в исходники, как YAxUnit.
+	 * В базу расширение загружает «Загрузить тестовые расширения».
+	 *
+	 * @param opts - Опции выполнения
+	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
+	 */
+	addVanessaMcp(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		return this.addReleasedExtension(VANESSA_MCP, getAddVanessaMcpCommandName(), opts);
+	}
+
+	/**
+	 * Скачивает файл расширения из релиза в каталог сборки тестовых расширений и
+	 * разбирает его в исходный код, как «Разобрать тестовые расширения». В базу
+	 * расширение загружает «Загрузить тестовые расширения».
+	 *
+	 * Версию выбирают из списка релизов; вызов агентом берёт последний стабильный релиз.
+	 *
+	 * @param extension - Расширение и его репозиторий
+	 * @param commandName - Команда, от имени которой идёт разборка
+	 * @param opts - Опции выполнения
+	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
+	 */
+	private async addReleasedExtension(
+		extension: ReleasedExtension,
+		commandName: CommandNameAndTitle,
+		opts?: CommandExecutionOptions
+	): Promise<StructuredCommandResult | void> {
 		const cwd = this.getExecutionCwd(opts);
 		if (!cwd) {
 			if (opts?.wait === true) {
@@ -1471,7 +1511,7 @@ export class ExtensionsCommands extends BaseCommand {
 			}
 		}
 
-		const cfeFile = `${YAXUNIT_EXTENSION}.cfe`;
+		const cfeFile = `${extension.extensionName}.cfe`;
 		// Место проверяется до загрузки: без него скачанный файл некуда разобрать
 		const target = await this.cfeTarget(cwd, cfeFile, await this.layoutExtensions('tests'), 'tests');
 		if (target === undefined) {
@@ -1479,17 +1519,17 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const headers = githubHeaders(resolveGithubToken());
-		let releases: YaxunitRelease[];
+		let releases: ExtensionRelease[];
 		try {
-			releases = parseYaxunitReleases(await fetchJson(yaxunitReleasesUrl(), headers));
+			releases = parseExtensionReleases(await fetchJson(releasesUrl(extension), headers), extension);
 		} catch (error) {
-			log.warn(`Список релизов YAxUnit не получен: ${String(error)}`);
-			return this.reportExportPrepareFailure(YAXUNIT_OFFLINE_HINT, opts, 'error');
+			log.warn(`Список релизов ${extension.label} не получен: ${String(error)}`);
+			return this.reportExportPrepareFailure(offlineHint(extension), opts, 'error');
 		}
 		if (releases.length === 0) {
-			return this.reportExportPrepareFailure('В релизах YAxUnit не найден файл расширения *.cfe.', opts, 'error');
+			return this.reportExportPrepareFailure(`В релизах ${extension.label} не найден файл расширения *.cfe.`, opts, 'error');
 		}
-		const release = opts === undefined ? await pickYaxunitRelease(releases) : latestYaxunitRelease(releases);
+		const release = opts === undefined ? await pickExtensionRelease(extension, releases) : latestExtensionRelease(releases);
 		if (release === undefined) {
 			return;
 		}
@@ -1498,20 +1538,19 @@ export class ExtensionsCommands extends BaseCommand {
 		const cfePath = path.join(cwd, buildPath, BUILD_SUBDIRS.testsCfe, cfeFile);
 		// Файл заменяется только скачанным целиком: оборванная загрузка не портит прежний
 		const partPath = `${cfePath}.part`;
-		const status = showStatus(`Загрузка YAxUnit ${release.tag}…`);
+		const status = showStatus(`Загрузка ${extension.label} ${release.tag}…`);
 		try {
 			await streamDownload(release.assetUrl, partPath, { ...headers, Accept: 'application/octet-stream' });
 			await fs.rename(partPath, cfePath);
 		} catch (error) {
 			await fs.rm(partPath, { force: true }).catch(() => undefined);
-			log.warn(`YAxUnit ${release.tag} не загружен: ${String(error)}`);
-			return this.reportExportPrepareFailure(YAXUNIT_OFFLINE_HINT, opts, 'error');
+			log.warn(`${extension.label} ${release.tag} не загружен: ${String(error)}`);
+			return this.reportExportPrepareFailure(offlineHint(extension), opts, 'error');
 		} finally {
 			status.dispose();
 		}
-		log.info(`YAxUnit ${release.tag} загружен в ${cfePath}`);
+		log.info(`${extension.label} ${release.tag} загружен в ${cfePath}`);
 
-		const commandName = getAddYaxunitCommandName();
 		const intent: VRunnerIntent = {
 			kind: 'cfe.decompileCfeFile',
 			file: this.pathForCmd(path.join(buildPath, BUILD_SUBDIRS.testsCfe, cfeFile)),

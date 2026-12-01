@@ -13,8 +13,13 @@ import {
 	getAllureReportCommandName,
 	getBuildTestEpfCommandName,
 	getDecompileTestEpfCommandName,
-	getYAxUnitTestsCommandName
+	getYAxUnitTestsCommandName,
+	getVanessaSessionStartCommandName,
+	getVanessaSessionRunCommandName,
+	getVanessaSessionStatusCommandName,
+	getVanessaSessionStopCommandName
 } from '../features/tools/commandNames';
+import { parseSessionOutput, prepareVanessaSession, sessionReportSettings } from '../features/testing/vanessaSession';
 import { uniqueResultDirs, type DeclaredResultDir } from '../utils/allureResults';
 import { configurationScope } from '../shared/activeConfiguration';
 import { VRUNNER_FEATURES, isAtLeast } from '../shared/vrunnerVersion';
@@ -49,6 +54,18 @@ interface RunReportTarget {
 /** Убирает BOM в начале JSON-файла. */
 function stripBom(text: string): string {
 	return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
+/** Файл .feature активного редактора. */
+function activeFeaturePath(): string | undefined {
+	const file = vscode.window.activeTextEditor?.document.uri;
+	return file?.scheme === 'file' && file.fsPath.toLowerCase().endsWith('.feature') ? file.fsPath : undefined;
+}
+
+/** Ответ команды сеанса с разобранным итогом vanessa-runner в data. */
+function withSessionData(result: StructuredCommandResult): StructuredCommandResult {
+	const data = parseSessionOutput(`${result.stdout}\n${result.stderr}`);
+	return data ? { ...result, data } : result;
 }
 
 /**
@@ -133,7 +150,19 @@ export class TestCommands extends BaseCommand {
 			const junitRel = reportsXunit ? extractJUnitPathFromReportsXunit(reportsXunit) : undefined;
 			return junitRel ? { path: resolveConfigPath(junitRel, workspaceRoot), format: 'junit' } : undefined;
 		}
-		const vaSettingsRel = vanessaSettingsPathFromEnv(settings, schema);
+		return this.vanessaReportTargetOf(vanessaSettingsPathFromEnv(settings, schema), workspaceRoot);
+	}
+
+	/**
+	 * Отчёт, который Vanessa Automation пишет по файлу настроек.
+	 *
+	 * @param vaSettingsRel - Файл настроек, как он записан в профиле
+	 * @param workspaceRoot - Корень проекта
+	 */
+	private async vanessaReportTargetOf(
+		vaSettingsRel: string | undefined,
+		workspaceRoot: string
+	): Promise<RunReportTarget | undefined> {
 		if (!vaSettingsRel) {
 			return undefined;
 		}
@@ -453,6 +482,131 @@ export class TestCommands extends BaseCommand {
 			{ preface: await this.launchPreface(['vanessa']) }
 		);
 		return this.withRunReport(result, 'vanessa', startedAtMs, opts, reportTarget);
+	}
+
+	/**
+	 * Открывает сеанс Vanessa Automation с сервером MCP. Сценарии потом выполняются в
+	 * нём без запуска 1С.
+	 *
+	 * @param opts - Опции выполнения; при wait: true ответ приходит, когда Vanessa Automation ответила
+	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
+	 */
+	async startVanessaSession(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const problem = await this.vanessaSessionProblem(workspaceRoot);
+		if (problem || !workspaceRoot) {
+			return this.sessionRefusal(opts, problem);
+		}
+		let launch;
+		try {
+			const { settings } = await this.readRunSettings(opts);
+			const outDir = resolveConfigPath(this.vrunner.getOutPath(), workspaceRoot);
+			launch = await prepareVanessaSession(settings, this.vrunner.launchEnv(), workspaceRoot, outDir);
+		} catch (error) {
+			return this.sessionRefusal(opts, error instanceof Error ? error.message : String(error));
+		}
+		const commandName = getVanessaSessionStartCommandName();
+		return this.vrunner.runOnThisMachine(() => this.runIntent(
+			{ kind: 'test.vanessaSessionStart', ...launch },
+			opts, commandName.title, undefined, commandName.id
+		));
+	}
+
+	/**
+	 * Выполняет файл .feature или один его сценарий в открытом сеансе Vanessa Automation.
+	 *
+	 * Без featurePath берётся файл активного редактора. Ответ дополняется итогом
+	 * vanessa-runner и сводкой отчёта, который сеанс пишет по своим настройкам.
+	 *
+	 * @param opts - Опции выполнения: featurePath, scenario; при wait: true синхронный режим
+	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
+	 */
+	async runVanessaSession(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const problem = await this.vanessaSessionProblem(workspaceRoot);
+		if (problem || !workspaceRoot) {
+			return this.sessionRefusal(opts, problem);
+		}
+		const featurePath = opts?.featurePath?.trim() || activeFeaturePath();
+		if (!featurePath) {
+			return this.sessionRefusal(opts, opts?.wait === true ? 'Передайте featurePath: файл .feature.' : 'Откройте файл .feature.');
+		}
+		const scenario = opts?.scenario?.trim() || undefined;
+		const { settings } = await this.readRunSettings(opts);
+		const reportTarget = await this.vanessaReportTargetOf(sessionReportSettings(settings), workspaceRoot);
+		await this.ensureReportDir('vanessa', reportTarget);
+		const startedAtMs = Date.now();
+		const commandName = getVanessaSessionRunCommandName();
+		const result = await this.vrunner.runOnThisMachine(() => this.runIntent(
+			{ kind: 'test.vanessaSessionRun', featurePath, ...(scenario ? { scenario } : {}) },
+			opts, commandName.title, undefined, commandName.id
+		));
+		if (result === undefined) {
+			return undefined;
+		}
+		const stats = reportTarget ? await readRunSummary(reportTarget.path, startedAtMs, reportTarget.format) : undefined;
+		return {
+			...withSessionData(result),
+			...(stats ? { stdout: [result.stdout, formatRunSummary(stats)].filter(Boolean).join(NL), tests: stats } : {}),
+		};
+	}
+
+	/**
+	 * Состояние открытого сеанса Vanessa Automation и результаты последнего прогона.
+	 *
+	 * @param opts - Опции выполнения: runId; при wait: true синхронный режим
+	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
+	 */
+	async vanessaSessionStatus(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		const problem = await this.vanessaSessionProblem(this.vrunner.getWorkspaceRoot());
+		if (problem) {
+			return this.sessionRefusal(opts, problem);
+		}
+		const runId = opts?.runId?.trim() || undefined;
+		const commandName = getVanessaSessionStatusCommandName();
+		const result = await this.vrunner.runOnThisMachine(() => this.runIntent(
+			{ kind: 'test.vanessaSessionStatus', ...(runId ? { runId } : {}) },
+			opts, commandName.title, undefined, commandName.id
+		));
+		return result === undefined ? undefined : withSessionData(result);
+	}
+
+	/**
+	 * Останавливает выполнение сценариев в открытом сеансе Vanessa Automation.
+	 *
+	 * @param opts - Опции выполнения; при wait: true синхронный режим
+	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
+	 */
+	async stopVanessaSession(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		const problem = await this.vanessaSessionProblem(this.vrunner.getWorkspaceRoot());
+		if (problem) {
+			return this.sessionRefusal(opts, problem);
+		}
+		const commandName = getVanessaSessionStopCommandName();
+		return this.vrunner.runOnThisMachine(() => this.runIntent(
+			{ kind: 'test.vanessaSessionStop' },
+			opts, commandName.title, undefined, commandName.id
+		));
+	}
+
+	/** Почему сеанс Vanessa Automation недоступен; undefined, если доступен. */
+	private async vanessaSessionProblem(workspaceRoot: string | undefined): Promise<string | undefined> {
+		if (!workspaceRoot) {
+			return 'Откройте рабочую область с проектом 1С';
+		}
+		const version = await this.vrunner.getVRunnerVersion();
+		if (version === undefined || !isAtLeast(version, VRUNNER_FEATURES.vanessaSession)) {
+			return 'Открытый сеанс Vanessa Automation есть в vanessa-runner 3.1.';
+		}
+		return undefined;
+	}
+
+	/** Отказ команды сеанса: агенту ошибкой в ответе, человеку сообщением. */
+	private sessionRefusal(opts: CommandExecutionOptions | undefined, message = 'Откройте рабочую область с проектом 1С'): StructuredCommandResult | void {
+		if (opts?.wait === true) {
+			return this.executionError(message);
+		}
+		void vscode.window.showErrorMessage(message);
 	}
 
 	/**

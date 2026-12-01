@@ -42,9 +42,9 @@ suite('служебные файлы: группа «Репозиторий»', 
 		const provider = new ServiceFilesTreeProvider(VRunnerManager.getInstance());
 		try {
 			const rows = await runWithProject(root, () => repoRows(provider));
-			assert.deepStrictEqual(rows.map((row) => String(row.label)), ['.gitignore', '.gitattributes', 'objlist.txt', 'packagedef', 'Структура проекта']);
-			assert.strictEqual(rows[2].description, '');
-			const structure = rows[4];
+			assert.deepStrictEqual(rows.map((row) => String(row.label)), ['.gitignore', '.gitattributes', '.bsl-language-server.json', 'objlist.txt', 'packagedef', 'Структура проекта']);
+			assert.strictEqual(rows[3].description, '');
+			const structure = rows[5];
 			assert.strictEqual(structure.command?.command, '1c-platform-tools.dependencies.initializeProjectStructure');
 		} finally {
 			provider.dispose();

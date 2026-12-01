@@ -1894,37 +1894,42 @@
       {
         "command": "1c-platform-tools.mcp.configureCursor",
         "title": "Настроить MCP для Cursor",
-        "category": "1С: Навыки для AI"
+        "category": "1С: Навыки и AI"
+      },
+      {
+        "command": "1c-platform-tools.mcp.configureBslLanguageServer",
+        "title": "Настроить MCP для BSL Language Server",
+        "category": "1С: Навыки и AI"
       },
       {
         "command": "1c-platform-tools.skills.addDevSkills",
         "title": "Добавить навыки разработки 1С (cc-1c-skills)",
-        "category": "1С: Навыки для AI"
+        "category": "1С: Навыки и AI"
       },
       {
         "command": "1c-platform-tools.skills.add1cpt",
         "title": "Добавить навыки расширения (команды и MCP)",
-        "category": "1С: Навыки для AI"
+        "category": "1С: Навыки и AI"
       },
       {
         "command": "1c-platform-tools.skills.addOnescript",
         "title": "Добавить навыки OneScript",
-        "category": "1С: Навыки для AI"
+        "category": "1С: Навыки и AI"
       },
       {
         "command": "1c-platform-tools.skills.addVanessaAutomation",
         "title": "Добавить навыки Vanessa Automation",
-        "category": "1С: Навыки для AI"
+        "category": "1С: Навыки и AI"
       },
       {
         "command": "1c-platform-tools.skills.addYaxunit",
         "title": "Добавить навыки YAxUnit",
-        "category": "1С: Навыки для AI"
+        "category": "1С: Навыки и AI"
       },
       {
         "command": "1c-platform-tools.skills.addXunit",
         "title": "Добавить навыки xUnit",
-        "category": "1С: Навыки для AI"
+        "category": "1С: Навыки и AI"
       },
       {
         "command": "1c-platform-tools.run.enterprise",
@@ -2275,6 +2280,31 @@
       {
         "command": "1c-platform-tools.test.vanessa",
         "title": "Vanessa тесты",
+        "category": "1С: Тестирование"
+      },
+      {
+        "command": "1c-platform-tools.test.addVanessaMcp",
+        "title": "Добавить MCP Vanessa Automation",
+        "category": "1С: Тестирование"
+      },
+      {
+        "command": "1c-platform-tools.test.vanessaSessionStart",
+        "title": "Открыть сеанс Vanessa Automation",
+        "category": "1С: Тестирование"
+      },
+      {
+        "command": "1c-platform-tools.test.vanessaSessionRun",
+        "title": "Выполнить фичу в сеансе Vanessa Automation",
+        "category": "1С: Тестирование"
+      },
+      {
+        "command": "1c-platform-tools.test.vanessaSessionStatus",
+        "title": "Состояние сеанса Vanessa Automation",
+        "category": "1С: Тестирование"
+      },
+      {
+        "command": "1c-platform-tools.test.vanessaSessionStop",
+        "title": "Остановить сценарии в сеансе Vanessa Automation",
         "category": "1С: Тестирование"
       },
       {
@@ -4950,8 +4980,8 @@
           },
           {
             "id": "step16-ai",
-            "title": "AI-агенты",
-            "description": "Навыки подсказывают агенту команды. MCP запускает их из чата.\n\n[Добавить навыки разработки 1С (cc-1c-skills)](command:1c-platform-tools.skills.addDevSkills)\n[Добавить навыки расширения (команды и MCP)](command:1c-platform-tools.skills.add1cpt)",
+            "title": "Навыки и AI",
+            "description": "Навыки подсказывают агенту команды. MCP запускает их из чата.\n\n[Открыть панель «1С: Служебные файлы»](command:workbench.view.extension.1c-platform-tools-service-files)\n[Добавить навыки расширения (команды и MCP)](command:1c-platform-tools.skills.add1cpt)",
             "media": {
               "markdown": "walkthrough/step16-ai.md"
             }
@@ -5687,7 +5717,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src --max-warnings 0",
     "test": "vscode-test && npm run test:node",
-    "test:node": "node --test out/test/shared/skillMcpNames.node.js out/test/shared/gitHead.node.js out/test/shared/launchConfigurations.node.js out/test/shared/workspaceScope.node.js out/test/shared/dotEnv.node.js out/test/shared/environments.node.js out/test/shared/codeEnvironmentVariables.node.js out/test/shared/ovmPaths.node.js out/test/shared/packagedef.node.js out/test/shared/oneScriptEngine.node.js out/test/shared/processOutput.node.js out/test/shared/processTermination.node.js out/test/shared/ibsrvDataLock.node.js out/test/shared/channelLocation.node.js out/test/shared/windowRegistry.node.js out/test/utils/shellArgvRoundtrip.node.js out/test/shared/executableLookup.node.js out/test/shared/oneScriptModules.node.js out/test/testing/mutatosRun.node.js out/test/testing/mutatosSources.node.js out/test/testing/mutatosReport.node.js out/test/spreadsheet/spreadsheetHtml.node.js out/test/features/odata.node.js out/test/metadata/erTheme.node.js out/test/metadata/jarJavaVersion.node.js out/test/testing/yaxunitReleases.node.js out/test/metadata/erExport.node.js out/test/metadata/dcsFixture.node.js out/test/metadata/dcsSettingsFixture.node.js out/test/metadata/dcsTargets.node.js out/test/metadata/dcsAgentOps.node.js out/test/metadata/dcsHighlight.node.js out/test/metadata/dcsComplete.node.js out/test/metadata/dcsPanelMessages.node.js out/test/metadata/dcsDialogs.node.js out/test/metadata/dcsTypes.node.js out/test/metadata/dcsPlatformRules.node.js out/test/metadata/dcsSettingsWizard.node.js out/test/metadata/dcsBatch.node.js out/test/metadata/dcsQueryModel.node.js out/test/metadata/dcsQueryEdit.node.js out/test/metadata/dcsFieldTypes.node.js out/test/metadata/dcsFormat.node.js out/test/metadata/dcsQueryHost.node.js out/test/metadata/dcsQueryCommand.node.js out/test/metadata/dcsSchemaTabs.node.js out/test/metadata/dcsSettingsTab.node.js out/test/metadata/dcsDragDrop.node.js out/test/features/dependencyModel.node.js",
+    "test:node": "node --test out/test/shared/skillMcpNames.node.js out/test/shared/gitHead.node.js out/test/shared/launchConfigurations.node.js out/test/shared/workspaceScope.node.js out/test/shared/dotEnv.node.js out/test/shared/environments.node.js out/test/shared/codeEnvironmentVariables.node.js out/test/shared/ovmPaths.node.js out/test/shared/packagedef.node.js out/test/shared/oneScriptEngine.node.js out/test/shared/processOutput.node.js out/test/shared/processTermination.node.js out/test/shared/ibsrvDataLock.node.js out/test/shared/channelLocation.node.js out/test/shared/windowRegistry.node.js out/test/utils/shellArgvRoundtrip.node.js out/test/shared/executableLookup.node.js out/test/shared/oneScriptModules.node.js out/test/testing/mutatosRun.node.js out/test/testing/mutatosSources.node.js out/test/testing/mutatosReport.node.js out/test/spreadsheet/spreadsheetHtml.node.js out/test/features/odata.node.js out/test/metadata/erTheme.node.js out/test/metadata/jarJavaVersion.node.js out/test/testing/extensionReleases.node.js out/test/metadata/erExport.node.js out/test/metadata/dcsFixture.node.js out/test/metadata/dcsSettingsFixture.node.js out/test/metadata/dcsTargets.node.js out/test/metadata/dcsAgentOps.node.js out/test/metadata/dcsHighlight.node.js out/test/metadata/dcsComplete.node.js out/test/metadata/dcsPanelMessages.node.js out/test/metadata/dcsDialogs.node.js out/test/metadata/dcsTypes.node.js out/test/metadata/dcsPlatformRules.node.js out/test/metadata/dcsSettingsWizard.node.js out/test/metadata/dcsBatch.node.js out/test/metadata/dcsQueryModel.node.js out/test/metadata/dcsQueryEdit.node.js out/test/metadata/dcsFieldTypes.node.js out/test/metadata/dcsFormat.node.js out/test/metadata/dcsQueryHost.node.js out/test/metadata/dcsQueryCommand.node.js out/test/metadata/dcsSchemaTabs.node.js out/test/metadata/dcsSettingsTab.node.js out/test/metadata/dcsDragDrop.node.js out/test/features/dependencyModel.node.js",
     "package": "vsce package",
     "changelog": "git-cliff --config cliff.toml --output CHANGELOG.md",
     "docs:dev": "vitepress dev docs",
