@@ -5695,7 +5695,7 @@
     "@vscode/debugadapter": "^1.68.0",
     "cytoscape": "^3.35.0",
     "cytoscape-elk": "^2.4.0",
-    "elkjs": "^0.12.1",
+    "elkjs": "^0.12.2",
     "fast-xml-parser": "^5.12.1",
     "glob": "^14.0.6",
     "jsonc-parser": "^3.3.1",
