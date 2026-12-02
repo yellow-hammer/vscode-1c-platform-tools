@@ -60,3 +60,7 @@ cliff.toml
 package-lock.json.bak
 yarn.lock
 pnpm-lock.yaml
+
+# Навыки и инструкции для разработки расширения (не пользовательские resources/skills)
+.agents/**
+AGENTS.md
