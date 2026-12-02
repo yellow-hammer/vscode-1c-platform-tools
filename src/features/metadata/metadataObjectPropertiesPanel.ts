@@ -9,12 +9,10 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { registerFormPanel } from '../editors/formPanels';
 import { beginOpenPanel, endOpenPanel, revealOpenPanel, trackOpenPanel } from '../editors/openPanels';
-import { openFormViewer } from './formViewerPanel';
+import { openObjectFormViewer, type OpenFormViewerParams } from './formViewerPanel';
 import { ensureBslModuleFile } from './bslModuleFile';
 import {
 	commandModuleFileOf,
-	formContentFileOf,
-	formModuleNextTo,
 	formatOfFile,
 	moduleFileOf,
 	type ModuleKind,
@@ -83,6 +81,10 @@ import {
 	type MetadataObjectPropertyProfile,
 	type MetadataPropertySpecialSection,
 } from './metadataObjectPropertyProfiles';
+import { childKindAddedMessage, childKindTitle, childMutationOp } from './metadataChildMutations';
+import { askChildName, askDcsTemplate, confirmChildDelete } from './metadataChildDialogs';
+import { dcsTemplateMutationParams, metadataObjectTypeHasMainDcs } from './dcsTargets';
+import { openMetadataTemplate } from './metadataTemplateEditor';
 import { notifyQuiet } from '../../shared/notify';
 import { isAdopted } from './objectBelonging';
 import {
@@ -555,6 +557,7 @@ interface OpenMetadataObjectPropertiesParams {
 	objectType?: string;
 	/** Вкладка, открываемая первой: по умолчанию первая в списке. */
 	initialTabId?: string;
+	propertyPalette?: OpenFormViewerParams['propertyPalette'];
 	/** Общая очередь мутаций md-sparrow; без неё сохранение выполняется вне очереди. */
 	enqueueMutation?: <T>(fn: () => Promise<T>) => Promise<T>;
 }
@@ -1384,7 +1387,7 @@ function buildProfileTabs(
 	const tabs: MetadataPanelTab[] = [{ id: 'overview', title: 'Общее', render: 'overview' }];
 	const propsRecord = isRecord(props) ? props : null;
 	const rawScalars = collectRawScalarMap(propsRecord);
-	const consumedScalarKeys = new Set<string>(['kind', 'internalName', 'synonym', 'comment']);
+	const consumedScalarKeys = new Set<string>(['kind', 'internalName', 'synonym', 'comment', 'languageCode']);
 
 	for (const group of profile.scalarGroups) {
 		const data = collectScalarPropertiesByKeys(propsRecord, group.keys);
@@ -1456,6 +1459,10 @@ interface MetadataObjectDataContext {
 	internalName: string;
 }
 
+function isFileChildDescriptor(objectType: string): boolean {
+	return objectType === 'Form' || objectType === 'Template';
+}
+
 function buildTabs(
 	props: MdObjectPropertiesDto | null,
 	structure: MdObjectStructureDto | null,
@@ -1499,6 +1506,16 @@ function buildTabs(
 		// Как в конфигураторе: подсистемы сразу после «Основных»
 		out.splice(Math.min(1, out.length), 0, { id: 'subsystems', title: 'Подсистемы', render: 'subsystems' });
 	}
+	if (dataContext && !isFileChildDescriptor(objectType) &&
+		objectType !== 'FunctionalOption' && objectType !== 'FunctionalOptionsParameter') {
+		const index = out.findIndex((tab) => tab.id === 'subsystems');
+		out.splice(index >= 0 ? index + 1 : 1, 0, {
+			id: 'functionalOptions',
+			title: 'Функциональные опции',
+			render: 'composition',
+			data: compositionTargets(structure),
+		});
+	}
 	if (refContent) {
 		out.push({ id: 'refContent', title: refContent.title, render: 'refContent' });
 	}
@@ -1518,6 +1535,9 @@ function buildTabs(
 			title: props.kind === 'chartOfAccounts' ? 'Предопределенные счета' : 'Предопределенные данные',
 			render: 'predefined',
 		});
+	}
+	if (dataContext && EXCHANGE_TYPES.some((type) => type === objectType)) {
+		out.push({ id: 'exchangePlans', title: 'Обмен данными', render: 'composition' });
 	}
 	return out;
 }
@@ -2164,19 +2184,6 @@ function buildViewModel(
 		hasObjectRights(objectType),
 		configured ? { objectXmlPath: params.objectXmlFsPath, schema, internalName } : undefined
 	);
-	if (configured && objectType !== 'FunctionalOption' && objectType !== 'FunctionalOptionsParameter') {
-		const index = tabs.findIndex((tab) => tab.id === 'subsystems');
-		tabs.splice(index >= 0 ? index + 1 : 1, 0, {
-			id: 'functionalOptions',
-			title: 'Функциональные опции',
-			render: 'composition',
-			data: compositionTargets(structure),
-		});
-	}
-	if (configured && EXCHANGE_TYPES.some((type) => type === objectType)) {
-		tabs.push({ id: 'exchangePlans', title: 'Обмен данными', render: 'composition' });
-	}
-
 	const commonAttributes = configured && objectType !== 'CommonAttribute' && tabs.some((tab) => tab.id === 'edit_data');
 	return {
 		objectKind,
@@ -2735,7 +2742,7 @@ async function loadSubsystemNodes(
 	params: OpenMetadataObjectPropertiesParams,
 	schema: string
 ): Promise<SubsystemTreeNodeDto[] | null> {
-	if (!params.cfgPath) {
+	if (!params.cfgPath || isFileChildDescriptor(normalizeObjectType(params.objectType ?? ''))) {
 		return null;
 	}
 	const res = await runMdSparrowJson<SubsystemTreeNodeDto[]>(
@@ -2765,10 +2772,8 @@ function buildSubsystemsModel(
 ): MetadataPanelSubsystemsModel | undefined {
 	const objectType = normalizeObjectType(params.objectType ?? '') || objectTypeFromKind(props?.kind ?? '');
 	const internalName = props?.internalName || structure?.internalName || '';
-	if (!nodes || nodes.length === 0 || !objectType || !internalName || objectType === 'Subsystem') {
-		return undefined;
-	}
-	if (objectType === 'Form' || objectType === 'Template') {
+	if (!nodes || nodes.length === 0 || !objectType || !internalName || objectType === 'Subsystem' ||
+		isFileChildDescriptor(objectType)) {
 		return undefined;
 	}
 	const objectRef = `${objectType}.${internalName}`;
@@ -3095,7 +3100,9 @@ async function openMetadataObjectPropertiesEditorInner(
 							}
 				);
 			}
-			if (msg?.type === 'loadComposition' && params.cfgPath && isCompositionSection(msg.section)) {
+			if (msg?.type === 'loadComposition' && isCompositionSection(msg.section) &&
+				(msg.section === 'commonAttributes' ? viewModel.commonAttributes :
+					viewModel.tabs.some((tab) => tab.id === msg.section && tab.render === 'composition'))) {
 				const result = await runMdSparrowJson<unknown>(
 					runtime,
 					{
@@ -3405,7 +3412,9 @@ interface MetadataPanelSaveMessage {
 	inheritanceResets?: unknown;
 	structure?: unknown;
 	module?: string;
-	/** Имя формы для открытия или удаления с вкладки «Формы». */
+	/** Узел файлового состава на вкладке форм или макетов. */
+	childKind?: 'form' | 'template';
+	action?: 'open' | 'add' | 'rename' | 'delete';
 	name?: string;
 	/** Изменённое участие в подсистемах: путь XML подсистемы и членство. */
 	subsystems?: unknown;
@@ -4495,6 +4504,9 @@ function registerEditableSaveHandler(
 			add('cf-md-additional-indexes-set', msg.additionalIndexes);
 		}
 		const compositionEdits = parseCompositionEdits(msg.composition);
+		if (compositionEdits.length > 0 && isFileChildDescriptor(objectTypeFromKind(editable.props.kind))) {
+			throw new Error('Включение в состав настраивается в свойствах объекта.');
+		}
 		for (const section of COMPOSITION_SECTIONS) {
 			const edits = compositionEdits.filter((edit) => edit.section === section);
 			if (edits.length > 0) {
@@ -4534,80 +4546,123 @@ function registerEditableSaveHandler(
 		void vscode.commands.executeCommand('1c-platform-tools.metadata.refresh');
 	}
 
+	async function handleFileChild(msg: MetadataPanelSaveMessage): Promise<void> {
+		const { childKind, action, name } = msg;
+		if (childKind !== 'form' && childKind !== 'template') {
+			return;
+		}
+		const itemsKind = childKind === 'form' ? 'objectForms' : 'objectTemplates';
+		const field = editable.tabs.flatMap((tab) => tab.groups)
+			.flatMap((group) => group.fields).find((candidate) => candidate.itemsKind === itemsKind);
+		if (!field || (action !== 'add' && (!name || !field.items?.includes(name)))) {
+			return;
+		}
+		if (action === 'open' && name) {
+			const title = `${editable.props.internalName}.${name}`;
+			if (childKind === 'template') {
+				await openMetadataTemplate(context, {
+					objectXml: params.objectXmlFsPath, name, title, cwd: params.cwd, schema: async () => schema,
+				});
+			} else {
+				const structure = await runMdSparrowJson<MdObjectStructureDto>(
+					runtime,
+					{ op: 'cf-md-object-structure-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
+					params.cwd
+				);
+				const form = structure.ok
+					? structure.value.forms?.filter(isRecord).find((item) => item.name === name)
+					: undefined;
+				await openObjectFormViewer(context, {
+					objectXml: params.objectXmlFsPath,
+					name,
+					title,
+					cwd: params.cwd,
+					cfgPath: params.cfgPath,
+					schemaFlag: schema,
+					propertyPalette: params.propertyPalette,
+				}, form);
+			}
+			return;
+		}
+		if (field.readonly || editable.readonly) {
+			return;
+		}
+
+		const base = { objectXml: params.objectXmlFsPath, schemaVersion: schema };
+		let operation: MdSparrowParams;
+		let success: string;
+		if (action === 'add') {
+			const kind = objectTypeFromKind(editable.props.kind);
+			const addDcs = childKind === 'template'
+				? await askDcsTemplate(metadataObjectTypeHasMainDcs(kind))
+				: undefined;
+			const newName = childKind === 'form' ? await askChildName(childKindTitle(childKind)) : addDcs?.name;
+			if (!newName) {
+				return;
+			}
+			operation = addDcs
+				? dcsTemplateMutationParams('cf-dcs-template-add', base, newName, addDcs.makeMain)
+				: { ...base, op: childMutationOp(childKind, action), name: newName };
+			success = childKindAddedMessage(childKind, newName);
+		} else if (action === 'rename' && name) {
+			const newName = await askChildName('Переименование', name);
+			if (!newName) {
+				return;
+			}
+			operation = { ...base, op: childMutationOp(childKind, action), oldName: name, newName };
+			success = `Переименовано: ${name} -> ${newName}`;
+		} else if (action === 'delete' && name) {
+			if (!(await confirmChildDelete(name, true))) {
+				return;
+			}
+			operation = { ...base, op: childMutationOp(childKind, action), name };
+			success = `Удалено: «${name}»`;
+		} else {
+			return;
+		}
+
+		const error = await runOneMutation(operation);
+		if (error) {
+			throw new Error(error);
+		}
+		notifyQuiet(success);
+		const refreshError = await rereadAndPushModel();
+		if (refreshError) {
+			void panel.webview.postMessage({ type: 'reloadFailed', error: refreshError });
+		}
+		void vscode.commands.executeCommand('1c-platform-tools.metadata.refresh');
+		if (action === 'add' && childKind === 'template' && operation.name) {
+			await openMetadataTemplate(context, {
+				objectXml: params.objectXmlFsPath,
+				name: operation.name,
+				title: `${editable.props.internalName}.${operation.name}`,
+				cwd: params.cwd,
+				schema: async () => schema,
+				requireDcs: true,
+			});
+		}
+	}
+
 	panel.webview.onDidReceiveMessage(
 		async (msg: MetadataPanelSaveMessage) => {
 			if (!msg) {
 				return;
 			}
-			if (msg.type === 'createObjectForm') {
-				const name = await vscode.window.showInputBox({
-					title: 'Новая форма',
-					placeHolder: 'Имя',
-					validateInput: (value) => (!value.trim() ? 'Введите имя.' : null),
-				});
-				if (!name) {
-					return;
-				}
-				const error = await inTurn(async () => {
-					const failed = await runOneMutation({
-						op: 'cf-form-add',
-						objectXml: params.objectXmlFsPath,
-						schemaVersion: schema,
-						name: name.trim(),
-					});
-					if (!failed) {
-						notifyQuiet(`Форма «${name.trim()}» создана`);
-						await rereadAndPushModel();
+			if (msg.type === 'objectFileChild') {
+				try {
+					if (msg.action === 'open') {
+						await handleFileChild(msg);
+					} else {
+						await inTurn(() => handleFileChild(msg));
 					}
-					return failed;
-				});
-				if (error) {
-					void vscode.window.showErrorMessage(`Не удалось создать форму. ${error}`.slice(0, ERR_PREVIEW));
-					return;
-				}
-				void vscode.commands.executeCommand('1c-platform-tools.metadata.refresh');
-				return;
-			}
-			if (msg.type === 'openObjectForm' && typeof msg.name === 'string') {
-				const formXml = formContentFileOf(params.objectXmlFsPath, msg.name);
-				await openFormViewer(context, {
-					formXmlFsPath: formXml,
-					moduleFsPath: formModuleNextTo(formXml),
-					title: `${editable.props.internalName}.${msg.name}`,
-					cwd: params.cwd,
-					cfgPath: params.cfgPath,
-					schemaFlag: params.cfgPath ? undefined : schema,
-				});
-				return;
-			}
-			if (msg.type === 'deleteObjectForm' && typeof msg.name === 'string') {
-				const answer = await vscode.window.showWarningMessage(
-					`Удалить форму «${msg.name}» вместе с файлами?`,
-					{ modal: true },
-					'Удалить'
-				);
-				if (answer !== 'Удалить') {
-					return;
-				}
-				const formName = msg.name;
-				const error = await inTurn(async () => {
-					const failed = await runOneMutation({
-						op: 'cf-md-form-delete',
-						objectXml: params.objectXmlFsPath,
-						schemaVersion: schema,
-						name: formName,
-					});
-					if (!failed) {
-						notifyQuiet(`Форма «${formName}» удалена`);
-						await rereadAndPushModel();
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error);
+					void vscode.window.showErrorMessage(message.slice(0, ERR_PREVIEW));
+				} finally {
+					if (msg.action !== 'open') {
+						void panel.webview.postMessage({ type: 'objectFileChildDone' });
 					}
-					return failed;
-				});
-				if (error) {
-					void vscode.window.showErrorMessage(`Не удалось удалить форму. ${error}`.slice(0, ERR_PREVIEW));
-					return;
 				}
-				void vscode.commands.executeCommand('1c-platform-tools.metadata.refresh');
 				return;
 			}
 			if (msg.type === 'openObjectCommand' && typeof msg.name === 'string') {

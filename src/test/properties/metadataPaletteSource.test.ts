@@ -11,7 +11,7 @@ suite('палитра свойств: смена проекта', () => {
 		const palette = new PropertyPaletteViewProvider(context.extensionUri);
 		const selection = new vscode.EventEmitter<vscode.TreeViewSelectionChangeEvent<vscode.TreeItem>>();
 		const projectChanges = new vscode.EventEmitter<unknown>();
-		const disposables = registerMetadataPaletteSource({
+		const { disposables } = registerMetadataPaletteSource({
 			context,
 			metadataTreeProvider: {} as MetadataTreeDataProvider,
 			metadataTreeView: { selection: [], onDidChangeSelection: selection.event } as unknown as vscode.TreeView<vscode.TreeItem>,

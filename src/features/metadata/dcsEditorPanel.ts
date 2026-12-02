@@ -30,7 +30,7 @@ import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { registerFormPanel } from '../editors/formPanels';
-import { revealOpenPanel, trackOpenPanel } from '../editors/openPanels';
+import { revealOpenPanel, renamedContentTitle, trackOpenContentPanel } from '../editors/openPanels';
 import {
 	dcsCommonAttributeNames,
 	dcsEditorUnsupportedReason,
@@ -524,7 +524,12 @@ export async function openDcsEditorPanel(
 		{ enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [webviewRoot] }
 	);
 	registerFormPanel(panel);
-	trackOpenPanel('dcsEditor', input.templateXmlFsPath, panel);
+	const isOpen = trackOpenContentPanel('dcsEditor', input.templateXmlFsPath, panel, (file, name) => {
+		input.templateXmlFsPath = file;
+		input.title = renamedContentTitle(input.title, name);
+		panel.title = `СКД: ${input.title}`;
+		void panel.webview.postMessage({ type: 'metadataTitleChanged', title: input.title });
+	});
 	panel.webview.html = await loadHtml(
 		panel.webview,
 		context.extensionUri,
@@ -611,17 +616,17 @@ export async function openDcsEditorPanel(
 				return;
 			}
 			if (msg.type === 'setQuery' && typeof msg.text === 'string') {
-				void applyAndReport({
+				void applyAndReport(() => ({
 					op: 'cf-dcs-set-query',
 					objectXml: input.templateXmlFsPath,
 					schemaVersion: input.schemaFlag,
 					tag: msg.dataSet || undefined,
 					payloadJson: msg.text,
-				});
+				}));
 				return;
 			}
 			if (msg.type === 'addCalculatedField' && typeof msg.dataPath === 'string') {
-				void applyAndReport({
+				void applyAndReport(() => ({
 					op: 'cf-dcs-add-calculated-field',
 					objectXml: input.templateXmlFsPath,
 					schemaVersion: input.schemaFlag,
@@ -630,7 +635,7 @@ export async function openDcsEditorPanel(
 						expression: msg.expression ?? '',
 						title: msg.title ?? '',
 					}),
-				});
+				}));
 				return;
 			}
 			if (msg.type === 'dcs/load-variant') {
@@ -715,11 +720,11 @@ export async function openDcsEditorPanel(
 					return;
 				}
 				void applyAndReport(
-					{
+					() => ({
 						...mutation,
 						objectXml: input.templateXmlFsPath,
 						schemaVersion: input.schemaFlag,
-					},
+					}),
 					dcsAffectedSettingsVariant(mutation)
 				);
 			}
@@ -732,8 +737,8 @@ export async function openDcsEditorPanel(
 	 * Ставит правку в очередь; после успеха перечитывает схему и отвечает webview.
 	 * С settingsVariant перечитывает и настройки варианта (после переименования под новым именем).
 	 */
-	async function applyAndReport(params: MdSparrowParams, settingsVariant?: string): Promise<void> {
-		await runMutation(() => applyNow(params, settingsVariant));
+	async function applyAndReport(params: () => MdSparrowParams, settingsVariant?: string): Promise<void> {
+		await runMutation(() => applyNow(params(), settingsVariant));
 	}
 
 	/**
@@ -745,6 +750,9 @@ export async function openDcsEditorPanel(
 		settingsVariant?: string,
 		extra?: { addedParameters?: string[] }
 	): Promise<void> {
+		if (!isOpen()) {
+			return;
+		}
 		try {
 			const res = await runMdSparrowParamsMutation(runtime, params, { cwd: input.cwd });
 			if (res.exitCode !== 0) {
@@ -822,7 +830,7 @@ export async function openDcsEditorPanel(
 			post({ type: 'saved', ok: false, error: problem });
 			return;
 		}
-		await applyAndReport(dcsBatchParamsOf(mutations, input.templateXmlFsPath, input.schemaFlag), settingsVariant);
+		await applyAndReport(() => dcsBatchParamsOf(mutations, input.templateXmlFsPath, input.schemaFlag), settingsVariant);
 	}
 
 	/** Строгая проверка схемы (cf-dcs-validate): вердикт уходит webview сообщением `validation`. */

@@ -1172,12 +1172,6 @@
         "category": "1С: Метаданные"
       },
       {
-        "command": "1c-platform-tools.metadata.dcsTemplateRemove",
-        "title": "Удалить",
-        "icon": "$(trash)",
-        "category": "1С: Метаданные"
-      },
-      {
         "command": "1c-platform-tools.dcs.read",
         "title": "Прочитать модель схемы",
         "category": "1С: Схема компоновки данных"
@@ -3316,10 +3310,6 @@
           "when": "false"
         },
         {
-          "command": "1c-platform-tools.metadata.dcsTemplateRemove",
-          "when": "false"
-        },
-        {
           "command": "1c-platform-tools.dcs.read",
           "when": "false"
         },
@@ -4406,7 +4396,7 @@
         },
         {
           "command": "1c-platform-tools.metadata.deleteChildNode",
-          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )(mdChildEdit|mdChildDelete)( |$)/",
+          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )mdChildEdit( |$)/",
           "group": "7_delete@1"
         },
         {
@@ -4523,11 +4513,6 @@
           "command": "1c-platform-tools.metadata.dcsTemplateAdd",
           "when": "view == 1c-platform-tools-metadata-tree && (viewItem =~ /(^| )mdDcsTemplateAdd( |$)/ || viewItem == metadataSubgroup_common_common_commontemplate || viewItem == metadataSubgroupExt_common_common_commontemplate)",
           "group": "3_create@2"
-        },
-        {
-          "command": "1c-platform-tools.metadata.dcsTemplateRemove",
-          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )metadataChild_template( |$)/ && viewItem =~ /(^| )mdDcs( |$)/",
-          "group": "7_delete@1"
         },
         {
           "command": "1c-platform-tools.metadata.openCommandInterface",

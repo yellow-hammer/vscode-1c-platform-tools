@@ -1882,6 +1882,13 @@
 
 	// После записи свойств расширение присылает перечитанную форму: выделение остаётся на месте.
 	window.addEventListener('message', (event) => {
+		if (event.data?.type === 'metadataTitleChanged' && typeof event.data.title === 'string') {
+			const heading = document.querySelector('.form-title');
+			if (heading) {
+				heading.textContent = event.data.title;
+			}
+			return;
+		}
 		if (!event.data || event.data.type !== 'content') {
 			return;
 		}

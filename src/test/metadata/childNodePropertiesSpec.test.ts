@@ -1,12 +1,15 @@
 import * as assert from 'node:assert';
+import { readFileSync } from 'node:fs';
 import {
 	applyChildNodeEdits,
 	childNodeDtoList,
 	childNodeKindLabel,
 	childNodeTabs,
 	findChildNode,
+	fileChildPaletteProperties,
 } from '../../features/properties/childNodePropertiesSpec';
 import { paletteGroupsFromSpec } from '../../features/properties/propertyPaletteSpec';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 const objectDto = {
 	kind: 'catalog',
@@ -19,6 +22,27 @@ const objectDto = {
 };
 
 suite('Свойства узлов состава объекта', () => {
+	test('палитра показывает тип формы и макета EDT из структуры владельца', () => {
+		const fixture = JSON.parse(readFileSync(fixturePath('metadata', 'edt-file-child-structure.json'), 'utf8'));
+		for (const [kind, list, property, type, label] of [
+			['form', 'forms', 'formType', 'MANAGED', 'Тип формы'],
+			['template', 'templates', 'templateType', 'DATA_COMPOSITION_SCHEMA', 'Тип макета'],
+		] as const) {
+			const structure = fixture[kind];
+			const [child] = structure[list];
+			assert.strictEqual(child[property], type);
+			const { dto, tabs } = fileChildPaletteProperties(kind, child.name, structure, fixture.labels);
+			const rows = paletteGroupsFromSpec(tabs, dto).flatMap((group) => group.rows);
+			assert.deepStrictEqual(rows.map((row) => [row.label, row.value, row.readonly]), [
+				['Имя', child.name, true],
+				[label, fixture.labels.values[type], true],
+			]);
+			const missing = fileChildPaletteProperties(kind, 'УдалённыйУзел', structure, fixture.labels);
+			assert.deepStrictEqual(paletteGroupsFromSpec(missing.tabs, missing.dto).flatMap((group) => group.rows)
+				.map((row) => row.key), ['name']);
+		}
+	});
+
 	test('вид узла определяет список DTO и подпись', () => {
 		assert.strictEqual(childNodeDtoList('attribute'), 'attributes');
 		assert.strictEqual(childNodeDtoList('tabularSection'), 'tabularSections');

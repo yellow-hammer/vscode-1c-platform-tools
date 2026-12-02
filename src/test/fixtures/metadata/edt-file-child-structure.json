@@ -1,0 +1,29 @@
+{
+  "form": {
+    "forms": [
+      {
+        "name": "ФормаСписка",
+        "formType": "MANAGED",
+        "contentFile": "Forms/ФормаСписка/Form.form"
+      }
+    ]
+  },
+  "template": {
+    "templates": [
+      {
+        "name": "ОсновнаяСхемаКомпоновкиДанных",
+        "templateType": "DATA_COMPOSITION_SCHEMA",
+        "contentFile": "Templates/ОсновнаяСхемаКомпоновкиДанных/Template.dcs",
+        "binaryContent": false,
+        "templateContentKind": "dcs"
+      }
+    ]
+  },
+  "labels": {
+    "values": {
+      "DATA_COMPOSITION_SCHEMA": "Схема компоновки данных",
+      "MANAGED": "Управляемый",
+      "ORDINARY": "Обычная"
+    }
+  }
+}

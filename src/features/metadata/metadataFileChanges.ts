@@ -39,9 +39,12 @@ export interface MetadataFileMove {
 	readonly from: string;
 	/** Новый путь переименованного объекта; у удалённого его нет. */
 	readonly to?: string;
+	/** Перемещён каталог со всеми файлами содержимого. */
+	readonly directory?: boolean;
 }
 
 const moved = new vscode.EventEmitter<MetadataFileMove>();
+export const onDidMoveMetadataFile: vscode.Event<MetadataFileMove> = moved.event;
 
 /**
  * Сообщает, что объект переименован или удалён: о записи его файлов сообщают отдельно.

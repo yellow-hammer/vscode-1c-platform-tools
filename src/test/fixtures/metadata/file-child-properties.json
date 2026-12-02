@@ -1,0 +1,173 @@
+{
+  "template": {
+    "kind": "template",
+    "internalName": "ОсновнаяСхемаКомпоновкиДанных",
+    "synonym": "Основная схема компоновки данных",
+    "comment": "",
+    "languageCode": "ru",
+    "scalars": {
+      "ObjectBelonging": "",
+      "ActionOnConfigurationObjectMissing": "",
+      "ActionOnConfigurationExtensionChangeError": "",
+      "TemplateType": "DATA_COMPOSITION_SCHEMA"
+    },
+    "scalarMeta": {
+      "ObjectBelonging": {
+        "type": "enum",
+        "allowed": [
+          "NATIVE",
+          "ADOPTED"
+        ]
+      },
+      "ActionOnConfigurationObjectMissing": {
+        "type": "enum",
+        "allowed": [
+          "ERROR",
+          "WARNING",
+          "IGNORE",
+          "AUTO"
+        ]
+      },
+      "ActionOnConfigurationExtensionChangeError": {
+        "type": "enum",
+        "allowed": [
+          "ERROR",
+          "WARNING",
+          "IGNORE",
+          "AUTO"
+        ]
+      },
+      "TemplateType": {
+        "type": "enum",
+        "allowed": [
+          "SPREADSHEET_DOCUMENT",
+          "BINARY_DATA",
+          "ACTIVE_DOCUMENT",
+          "HTML_DOCUMENT",
+          "TEXT_DOCUMENT",
+          "GEOGRAPHICAL_SCHEMA",
+          "GRAPHICAL_SCHEMA",
+          "DATA_COMPOSITION_SCHEMA",
+          "DATA_COMPOSITION_APPEARANCE_TEMPLATE",
+          "ADD_IN"
+        ]
+      }
+    }
+  },
+  "form": {
+    "kind": "form",
+    "internalName": "ФормаОтчета",
+    "synonym": "Форма отчета",
+    "comment": "",
+    "languageCode": "ru",
+    "scalars": {
+      "ObjectBelonging": "",
+      "ActionOnConfigurationObjectMissing": "",
+      "ActionOnConfigurationExtensionChangeError": "",
+      "FormType": "MANAGED",
+      "IncludeHelpInContents": false,
+      "UseInInterfaceCompatibilityMode": "ANY"
+    },
+    "scalarMeta": {
+      "ObjectBelonging": {
+        "type": "enum",
+        "allowed": [
+          "NATIVE",
+          "ADOPTED"
+        ]
+      },
+      "ActionOnConfigurationObjectMissing": {
+        "type": "enum",
+        "allowed": [
+          "ERROR",
+          "WARNING",
+          "IGNORE",
+          "AUTO"
+        ]
+      },
+      "ActionOnConfigurationExtensionChangeError": {
+        "type": "enum",
+        "allowed": [
+          "ERROR",
+          "WARNING",
+          "IGNORE",
+          "AUTO"
+        ]
+      },
+      "FormType": {
+        "type": "enum",
+        "allowed": [
+          "ORDINARY",
+          "MANAGED"
+        ]
+      },
+      "IncludeHelpInContents": {
+        "type": "boolean",
+        "allowed": []
+      },
+      "UseInInterfaceCompatibilityMode": {
+        "type": "enum",
+        "allowed": [
+          "ANY",
+          "TAXI",
+          "VERSION_85"
+        ]
+      }
+    }
+  },
+  "common-template": {
+    "kind": "commonTemplate",
+    "internalName": "ОбщийМакет1",
+    "synonym": "",
+    "comment": "",
+    "languageCode": "ru",
+    "scalars": {
+      "ObjectBelonging": "",
+      "ActionOnConfigurationObjectMissing": "",
+      "ActionOnConfigurationExtensionChangeError": "",
+      "TemplateType": "DATA_COMPOSITION_SCHEMA"
+    },
+    "scalarMeta": {
+      "ObjectBelonging": {
+        "type": "enum",
+        "allowed": [
+          "NATIVE",
+          "ADOPTED"
+        ]
+      },
+      "ActionOnConfigurationObjectMissing": {
+        "type": "enum",
+        "allowed": [
+          "ERROR",
+          "WARNING",
+          "IGNORE",
+          "AUTO"
+        ]
+      },
+      "ActionOnConfigurationExtensionChangeError": {
+        "type": "enum",
+        "allowed": [
+          "ERROR",
+          "WARNING",
+          "IGNORE",
+          "AUTO"
+        ]
+      },
+      "TemplateType": {
+        "type": "enum",
+        "allowed": [
+          "SPREADSHEET_DOCUMENT",
+          "BINARY_DATA",
+          "ACTIVE_DOCUMENT",
+          "HTML_DOCUMENT",
+          "TEXT_DOCUMENT",
+          "GEOGRAPHICAL_SCHEMA",
+          "GRAPHICAL_SCHEMA",
+          "DATA_COMPOSITION_SCHEMA",
+          "DATA_COMPOSITION_APPEARANCE_TEMPLATE",
+          "ADD_IN"
+        ]
+      }
+    }
+  }
+}

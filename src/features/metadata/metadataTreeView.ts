@@ -125,12 +125,6 @@ export function isMetadataCommonForm(objectType: string): boolean {
 	return normalizeMetadataObjectType(objectType) === 'CommonForm';
 }
 
-/** Свойство «Основная схема компоновки данных» есть только у отчётов и внешних отчётов. */
-export function metadataObjectTypeHasMainDcs(objectType: string): boolean {
-	const normalized = normalizeMetadataObjectType(objectType);
-	return normalized === 'Report' || normalized === 'ExternalReport';
-}
-
 /** Вид модуля объекта метаданных, доступного для открытия из дерева. */
 export type ObjectModuleKind =
 	| 'object'
@@ -833,7 +827,7 @@ export class MetadataObjectSectionTreeItem extends vscode.TreeItem {
  * md-sparrow с нуля не создаёт.
  */
 function sectionContextValue(sectionKind: MetadataSectionKind): string {
-	if (childKindOfSection(sectionKind) || sectionKind === 'forms') {
+	if (childKindOfSection(sectionKind)) {
 		return 'metadataObjectSection mdSectionAdd';
 	}
 	if (sectionKind === 'templates') {
@@ -888,7 +882,7 @@ export function childNodeSupport(
 export function childNodeContextValue(nodeKind: MetadataNodeKind): string {
 	const parts = [`metadataChild_${nodeKind}`];
 	if (nodeKind === 'form') {
-		parts.push('metadataObjectForm', 'mdFormModule', 'mdChildDelete');
+		parts.push('metadataObjectForm', 'mdFormModule');
 	}
 	if (childKindIsMutatable(nodeKind)) {
 		parts.push('mdChildEdit');

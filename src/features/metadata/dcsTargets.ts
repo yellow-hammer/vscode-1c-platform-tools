@@ -283,6 +283,16 @@ export async function resolveDcsOwnerTarget(
 	return designerTarget(abs, abs, readMetadata);
 }
 
+/**
+ * Проверяет, можно ли назначить новый макет основной схемой владельца.
+ *
+ * @param objectType Вид объекта метаданных
+ * @returns Есть ли у владельца свойство «Основная схема компоновки данных»
+ */
+export function metadataObjectTypeHasMainDcs(objectType: string): boolean {
+	return objectType === 'Report' || objectType === 'Reports' || objectType === 'ExternalReport';
+}
+
 /** Правка состава макетов владельца: создание или удаление макета со схемой компоновки. */
 export type DcsTemplateOp = 'cf-dcs-template-add' | 'cf-dcs-template-remove';
 

@@ -10,7 +10,9 @@
  * @module openPanels
  */
 
+import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { onDidMoveMetadataFile } from '../metadata/metadataFileChanges';
 
 /** Вид вкладки: у одного файла бывают и свойства, и форма. */
 export type OpenPanelKind = 'objectProperties' | 'sourceProperties' | 'form' | 'dcsEditor' | 'spreadsheet';
@@ -78,4 +80,61 @@ export function trackOpenPanel(kind: OpenPanelKind, target: string, panel: vscod
 			panels.delete(key);
 		}
 	});
+}
+
+
+/**
+ * Переводит редактор содержимого на новый путь и сохраняет состояние его страницы.
+ *
+ * @param kind Вид редактора
+ * @param target Путь к файлу содержимого
+ * @param panel Открытая вкладка
+ * @param retarget Применяет новый путь и имя в редакторе
+ * @returns Функция, проверяющая, открыта ли вкладка
+ */
+export function trackOpenContentPanel(
+	kind: 'form' | 'dcsEditor' | 'spreadsheet',
+	target: string,
+	panel: vscode.WebviewPanel,
+	retarget: (file: string, name: string) => void
+): () => boolean {
+	let file = target;
+	let open = true;
+	panels.set(keyOf(kind, file), panel);
+	const changes = onDidMoveMetadataFile((move) => {
+		if (!move.directory) {
+			return;
+		}
+		const inside = path.relative(move.from, file);
+		if (!inside || path.isAbsolute(inside) || inside === '..' || inside.startsWith('..' + path.sep)) {
+			return;
+		}
+		if (!move.to) {
+			panel.dispose();
+			return;
+		}
+		panels.delete(keyOf(kind, file));
+		file = path.join(move.to, inside);
+		panels.set(keyOf(kind, file), panel);
+		retarget(file, path.basename(move.to));
+	});
+	panel.onDidDispose(() => {
+		open = false;
+		changes.dispose();
+		if (panels.get(keyOf(kind, file)) === panel) {
+			panels.delete(keyOf(kind, file));
+		}
+	});
+	return () => open;
+}
+
+/**
+ * Заменяет имя узла в заголовке вида Владелец.Имя.
+ *
+ * @param title Текущий заголовок
+ * @param name Новое имя узла
+ * @returns Заголовок с новым именем
+ */
+export function renamedContentTitle(title: string, name: string): string {
+	return title.slice(0, title.lastIndexOf('.') + 1) + name;
 }

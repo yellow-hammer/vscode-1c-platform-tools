@@ -310,6 +310,7 @@
 	let externalNotice = '';
 	let externalError = '';
 	let reloading = false;
+	let fileChildPending = false;
 
 	function deepClone(value) {
 		return JSON.parse(JSON.stringify(value ?? null));
@@ -2633,23 +2634,11 @@
 				const items = Array.isArray(field.items) && field.items.length > 0
 					? field.items
 					: (Array.isArray(value) ? value : []);
+				if (field.itemsKind === 'objectForms' || field.itemsKind === 'objectTemplates') {
+					return fileChildrenHtml(field, items);
+				}
 				if (items.length === 0) {
 					return '<div class="edit-static-empty">(пусто)</div>';
-				}
-				if (field.itemsKind === 'objectForms') {
-					const addButton = editable && editable.readonly !== true
-						? `<button type="button" class="struct-add-btn" data-form-create="1">+ Форма…</button>`
-						: '';
-					// Форма открывается щелчком, крестик удаляет её вместе с файлами
-					return `<div class="edit-chips">${items
-						.map(function (item) {
-							const name = escapeHtml(toDisplayText(item));
-							const remove = editable && editable.readonly !== true
-								? `<button type="button" class="edit-chip-remove" data-form-delete="${name}" title="Удалить форму">✕</button>`
-								: '';
-							return `<span class="edit-chip edit-chip-action"><button type="button" class="edit-chip-open" data-form-open="${name}" title="Открыть форму">${name}</button>${remove}</span>`;
-						})
-						.join('')}</div><div class="struct-add-row">${addButton}</div>`;
 				}
 				return `<div class="edit-chips">${items
 					.map((item) => `<span class="edit-chip">${escapeHtml(toDisplayText(item))}</span>`)
@@ -2657,6 +2646,39 @@
 			}
 			default:
 				return `<input id="${id}" class="edit-input" type="text" data-path="${escapeHtml(field.path)}" data-control="text" value="${escapeHtml(typeof value === 'string' ? value : '')}"${disabled} />`;
+		}
+	}
+
+	function fileChildrenHtml(field, items) {
+		const kind = field.itemsKind === 'objectForms' ? 'form' : 'template';
+		const readonly = field.readonly || editable?.readonly;
+		const action = (name, value) =>
+			`data-child-kind="${kind}" data-child-action="${name}" data-child-name="${value}"`;
+		const rows = items.map(function (item) {
+			const name = escapeHtml(toDisplayText(item));
+			const controls = readonly ? '' : `<span class="struct-actions-inline">
+				<button type="button" class="struct-btn" ${action('rename', name)}
+					title="Переименовать" aria-label="Переименовать ${name}">✎</button>
+				${structDeleteButton(false, action('delete', name))}
+			</span>`;
+			return `<div class="struct-item">
+				<button type="button" class="edit-module-link struct-item-name" ${action('open', name)}>${name}</button>
+				<span class="struct-item-syn"></span>
+				${controls}
+			</div>`;
+		}).join('');
+		const addButton = readonly ? '' : `<div class="struct-add-row">${structAddButton(
+			kind === 'form' ? '+ Форма…' : '+ СКД…',
+			action('add', '')
+		)}</div>`;
+		return `<div class="struct-list">${rows || '<div class="edit-ref-empty">(пусто)</div>'}${addButton}</div>`;
+	}
+
+	function updateFileChildButtons(dirty = isDirty()) {
+		for (const button of contentRoot?.querySelectorAll('[data-child-action]:not([data-child-action="open"])') ?? []) {
+			button.disabled = dirty || saving || reloading || fileChildPending || externalStale;
+			const title = button.getAttribute('aria-label') || button.textContent;
+			button.title = dirty ? 'Сначала сохраните или отмените правки' : title;
 		}
 	}
 
@@ -2680,24 +2702,23 @@
 				}
 				return;
 			}
-			const open = event.target.closest ? event.target.closest('[data-form-open]') : null;
-			if (open) {
-				vscodeApi.postMessage({ type: 'openObjectForm', name: open.dataset.formOpen });
-				return;
-			}
-			const remove = event.target.closest ? event.target.closest('[data-form-delete]') : null;
-			if (remove) {
-				vscodeApi.postMessage({ type: 'deleteObjectForm', name: remove.dataset.formDelete });
+			const child = event.target.closest?.('[data-child-action]');
+			if (child && vscodeApi) {
+				const { childAction: action, childKind, childName: name } = child.dataset;
+				if (action !== 'open') {
+					if (isDirty() || externalStale || saving || reloading || fileChildPending) {
+						return;
+					}
+					fileChildPending = true;
+					renderSaveBar();
+				}
+				vscodeApi.postMessage({ type: 'objectFileChild', childKind, action, name });
 				return;
 			}
 			const command = event.target.closest ? event.target.closest('[data-command-open]') : null;
 			if (command) {
 				vscodeApi.postMessage({ type: 'openObjectCommand', name: command.dataset.commandOpen });
 				return;
-			}
-			const create = event.target.closest ? event.target.closest('[data-form-create]') : null;
-			if (create) {
-				vscodeApi.postMessage({ type: 'createObjectForm' });
 			}
 		});
 	}
@@ -2770,6 +2791,7 @@
 		bindEditInputs(spec);
 		bindEditFilter();
 		dataEditors.renderDataSections(tabId);
+		updateFileChildButtons();
 	}
 
 	function bindEditFilter() {
@@ -3022,6 +3044,7 @@
 			return;
 		}
 		const dirty = isDirty();
+		updateFileChildButtons(dirty);
 		const structError = structValidationError() || dataEditors.validationError();
 		// Пока объект изменён вне панели, полоса остаётся и без правок: «Отменить» перечитывает объект
 		const visible = Boolean(editable) && (dirty || saving || Boolean(saveError) || savedFlash || externalStale);
@@ -3029,8 +3052,8 @@
 		if (!visible) {
 			return;
 		}
-		saveBtn.disabled = saving || reloading || !dirty || Boolean(structError);
-		resetBtn.disabled = saving || reloading || (!dirty && !externalStale);
+		saveBtn.disabled = fileChildPending || saving || reloading || !dirty || Boolean(structError);
+		resetBtn.disabled = fileChildPending || saving || reloading || (!dirty && !externalStale);
 		status.classList.toggle('save-status-error', Boolean(saveError) || Boolean(structError));
 		if (saving) {
 			status.textContent = 'Сохранение…';
@@ -3061,7 +3084,7 @@
 	function renderExternalChange() {
 		// Пока объект перечитывается, правки некуда класть: новая модель их заменит
 		if (contentRoot) {
-			contentRoot.toggleAttribute('inert', reloading || saving);
+			contentRoot.toggleAttribute('inert', reloading || saving || fileChildPending);
 		}
 		const bar = document.getElementById('externalChange');
 		const text = document.getElementById('externalChangeText');
@@ -3099,6 +3122,11 @@
 		});
 		window.addEventListener('message', function (event) {
 			const msg = event.data;
+			if (msg && msg.type === 'objectFileChildDone') {
+				fileChildPending = false;
+				renderSaveBar();
+				return;
+			}
 			if (msg && msg.type === 'externalChange') {
 				externalStale = true;
 				// Без правок объект перечитывается сразу, с правками решает пользователь
@@ -3142,7 +3170,7 @@
 			}
 		});
 		saveBtn.addEventListener('click', function () {
-			if (saving || reloading || !isDirty() || structValidationError() || dataEditors.validationError()) {
+			if (fileChildPending || saving || reloading || !isDirty() || structValidationError() || dataEditors.validationError()) {
 				return;
 			}
 			saving = true;
@@ -3205,7 +3233,7 @@
 			});
 		});
 		resetBtn.addEventListener('click', function () {
-			if (saving || !editable) {
+			if (fileChildPending || saving || !editable) {
 				return;
 			}
 			// Прочитанное устарело: отмена правок возвращает к тому, что сейчас в файле

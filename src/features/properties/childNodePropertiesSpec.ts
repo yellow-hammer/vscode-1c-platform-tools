@@ -7,8 +7,8 @@
  * @module childNodePropertiesSpec
  */
 
-import { typeDisplayText } from '../metadata/metadataObjectEditSpec';
-import type { MetadataEditField, MetadataEditGroup, MetadataEditTabSpec } from '../metadata/metadataObjectEditSpec';
+import { labelOf, typeDisplayText } from '../metadata/metadataObjectEditSpec';
+import type { EnumValueLabels, MetadataEditField, MetadataEditGroup, MetadataEditTabSpec } from '../metadata/metadataObjectEditSpec';
 
 /** Узел состава в плоском виде: спека работает с ним, а не с местом в массиве DTO. */
 export interface ChildNodeDto extends Record<string, unknown> {
@@ -141,6 +141,31 @@ export function childNodeKindLabel(nodeKind: string): string {
 /** Список DTO объекта, в котором живёт узел; пусто - палитра его только показывает. */
 export function childNodeDtoList(nodeKind: string): string | undefined {
 	return DTO_LIST_BY_NODE_KIND[nodeKind];
+}
+
+/** В EDT имя и тип формы или макета приходят со структурой владельца. */
+export function fileChildPaletteProperties(
+	kind: 'form' | 'template',
+	name: string,
+	structure: Readonly<Record<string, unknown>>,
+	labels: EnumValueLabels
+): { dto: Record<string, unknown>; tabs: readonly MetadataEditTabSpec[] } {
+	const items = kind === 'form' ? structure.forms : structure.templates;
+	const property = kind === 'form' ? 'formType' : 'templateType';
+	const item = Array.isArray(items) ? items.find((item) => item?.name === name) : undefined;
+	const value: unknown = item?.[property];
+	const tabs = childNodeTabs(false);
+	if (typeof value !== 'string' || value.length === 0) {
+		return { dto: { name }, tabs };
+	}
+	const label = kind === 'form' ? 'Тип формы' : 'Тип макета';
+	const [tab] = tabs;
+	const [group] = tab.groups;
+	const field: MetadataEditField = { path: property, label, control: 'text', readonly: true };
+	return {
+		dto: { name, [property]: labelOf(labels, property, value) },
+		tabs: [{ ...tab, groups: [{ ...group, fields: [...group.fields, field] }] }],
+	};
 }
 
 /**

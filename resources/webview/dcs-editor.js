@@ -3923,6 +3923,13 @@
 		if (!msg || typeof msg !== 'object') {
 			return;
 		}
+		if (msg.type === 'metadataTitleChanged' && typeof msg.title === 'string') {
+			const heading = document.querySelector('.page-header .title');
+			if (heading) {
+				heading.textContent = msg.title;
+			}
+			return;
+		}
 		if (msg.type === 'validation') {
 			// Вердикт строгой проверки схемы
 			validating = false;

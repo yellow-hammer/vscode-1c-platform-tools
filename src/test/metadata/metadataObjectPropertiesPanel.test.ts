@@ -1,5 +1,7 @@
 import * as assert from 'node:assert';
-import { applyEditedScalars } from '../../features/metadata/metadataObjectEditSpec';
+import { readFileSync } from 'node:fs';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
+import { applyEditedScalars, type MetadataEditField, type MetadataEditTabSpec } from '../../features/metadata/metadataObjectEditSpec';
 import {
 	buildMetadataObjectPropertiesEditableForTest,
 	buildRefContentSectionsForTest,
@@ -12,6 +14,42 @@ import {
 } from '../../features/metadata/metadataObjectPropertiesPanel';
 
 suite('metadataObjectPropertiesPanel tabs', () => {
+	test('подчинённые формы и макеты показывают свои свойства без вкладок объекта конфигурации', () => {
+		const fixtures = JSON.parse(readFileSync(fixturePath('metadata', 'file-child-properties.json'), 'utf8'));
+		for (const [type, props, folder, property] of [
+			['Template', fixtures.template, 'Templates', 'TemplateType'],
+			['Form', fixtures.form, 'Forms', 'FormType'],
+		] as const) {
+			assert.strictEqual(props.kind, type.toLowerCase());
+			assert.strictEqual(typeof props.scalars[property], 'string');
+			const tabs = buildMetadataObjectPropertiesTabsForTest(type, props, null, {}, {
+				objectXmlPath: `Reports/Отчет1/${folder}/${props.internalName}.xml`,
+				schema: 'V2_22',
+			});
+			assert.deepStrictEqual(tabs.map((tab) => tab.id), ['edit_main'], type);
+			const model = buildMetadataObjectPropertiesEditableForTest(type, props, null);
+			assert.ok(model, type);
+			const fields = model.tabs[0].groups.find((group) => group.title === 'Основные')?.fields;
+			assert.strictEqual(fields?.find((field) => field.path === `scalars.${property}`)?.readonly, true, type);
+			const otherType = props.scalarMeta[property].allowed.find((value: string) => value !== props.scalars[property]);
+			assert.ok(otherType, type);
+			const next = applyEditedScalars(props, { synonym: 'Новый синоним', scalars: { [property]: otherType } }, model.tabs);
+			assert.deepStrictEqual(next.scalars, props.scalars, type);
+			assert.strictEqual(next.synonym, 'Новый синоним', type);
+		}
+	});
+
+	test('общий макет сохраняет вкладку функциональных опций', () => {
+		const fixtures = JSON.parse(readFileSync(fixturePath('metadata', 'file-child-properties.json'), 'utf8'));
+		const props = fixtures['common-template'];
+		assert.strictEqual(props.kind, 'commonTemplate');
+		const tabs = buildMetadataObjectPropertiesTabsForTest('CommonTemplate', props, null, {}, {
+			objectXmlPath: `CommonTemplates/${props.internalName}.xml`,
+			schema: 'V2_22',
+		});
+		assert.deepStrictEqual(tabs.map((tab) => tab.id), ['edit_main', 'functionalOptions']);
+	});
+
 	test('subsystem content builds grouped summary and full list', () => {
 		const props = {
 			kind: 'subsystem',
@@ -34,6 +72,24 @@ suite('metadataObjectPropertiesPanel tabs', () => {
 			'сводка должна покрывать весь состав'
 		);
 		assert.ok(data.summary.length > 0, 'сводка должна содержать хотя бы один тип');
+	});
+
+	test('пустые списки форм и макетов остаются доступны на своих вкладках', () => {
+		const { props, structure } = JSON.parse(readFileSync(
+			fixturePath('metadata', 'catalog-without-file-children.json'), 'utf8'
+		));
+		assert.strictEqual(props.kind, 'catalog');
+		assert.deepStrictEqual(structure.forms, []);
+		assert.deepStrictEqual(structure.templates, []);
+		const editable = buildMetadataObjectPropertiesEditableForTest('Catalog', props, structure);
+		assert.ok(editable);
+		for (const [tabId, kind] of [['edit_forms', 'objectForms'], ['edit_templates', 'objectTemplates']]) {
+			const tab: MetadataEditTabSpec | undefined = editable.tabs.find((item) => item.id === tabId);
+			const field: MetadataEditField | undefined = tab?.groups.flatMap((group) => group.fields).find((item) => item.itemsKind === kind);
+			assert.ok(field, tabId);
+			assert.deepStrictEqual(field.items, []);
+			assert.ok(!field.readonly);
+		}
 	});
 
 	test('характеристики и дополнительные индексы идут между данными и формами', () => {
