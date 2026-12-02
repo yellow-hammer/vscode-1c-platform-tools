@@ -47,7 +47,7 @@ description: Тестирование 1С и OneScript. Используй, ко
 
 Если сеанс не отвечает, в клиенте 1С открыто модальное окно: попроси пользователя закрыть его и повтори вызов.
 
-Отладка из панели тестирования запускает конфигурацию отладки и прогоняет выбранные тесты Vanessa, xUnit и YAxUnit в ней. Vanessa идёт через сеанс, открытый после старта отладки. Агенту панель недоступна: для шагов по коду сначала `start_debugging`, потом `test_vanessaSessionStart` и `test_vanessaSessionRun` с `wait: false`.
+Отладка Vanessa, xUnit и YAxUnit из панели использует конфигурацию с заданными `debugServerHost` и `debugServerPort` внешнего сервера отладки. Vanessa идёт через сеанс, открытый после старта отладки. Для шагов по коду агент вызывает `start_debugging`, потом `test_vanessaSessionStart` и `test_vanessaSessionRun` с `wait: false`.
 
 ## OneScript тесты
 

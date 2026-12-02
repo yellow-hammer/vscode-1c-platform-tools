@@ -43,6 +43,8 @@ export interface CommandExecutionOptions {
 	scenario?: string;
 	/** Идентификатор прогона сеанса Vanessa Automation. */
 	runId?: string;
+	/** Адрес отладчика, выбранного для прогона из панели тестирования. */
+	testDebuggerUrl?: string;
 	/** Сообщение при попытке начать сеанс в заблокированной базе. */
 	lockMessage?: string;
 	/** Код допуска в заблокированную базу. */

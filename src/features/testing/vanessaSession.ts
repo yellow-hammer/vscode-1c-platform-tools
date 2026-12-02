@@ -143,9 +143,9 @@ export interface VanessaSessionLaunch {
 /**
  * Готовит открытие сеанса: обработку и копию настроек проекта.
  *
- * Заданные в профиле для test vanessa-mcp обработка и настройки остаются за
- * vanessa-runner. Иначе обработка та же, что у test vanessa, а настройки
- * копируются из её файла.
+ * Обработку и настройки берём из настроек сеанса, с запасным вариантом из
+ * test vanessa. В отладке копируем настройки сеанса, чтобы добавить адрес
+ * отладчика и сохранить исходный файл.
  *
  * @param settings - Настройки профиля схемы 3
  * @param env - Окружение запуска
@@ -170,21 +170,20 @@ export async function prepareVanessaSession(
 		}
 		launch.vanessaPath = String(runner);
 	}
-	if (sessionOption(settings, 'vanessasettings') === undefined) {
-		const projectSettings = vanessaSettingsPathFromEnv(settings, 'v3');
-		if (projectSettings) {
-			const source = resolveConfigPath(projectSettings, workspaceRoot);
-			const document = parseSettingsJson(await fs.readFile(source, 'utf8'));
-			const session = sessionSettingsDocument(document, workspaceRoot);
-			const withDebugger = debuggerUrl ? attachTestClientToDebugger(session, debuggerUrl) : session;
-			const target = path.join(outDir, SESSION_SETTINGS_FILE);
-			await fs.mkdir(path.dirname(target), { recursive: true });
-			await fs.writeFile(target, JSON.stringify(withDebugger, null, '\t'), 'utf8');
-			launch.vanessaSettings = target;
-			if (debuggerUrl) {
-				launch.debuggerUrl = debuggerUrl;
-			}
-		}
+	const ownSettings = sessionOption(settings, 'vanessasettings');
+	const settingsToCopy = debuggerUrl
+		? sessionReportSettings(settings)
+		: ownSettings === undefined ? vanessaSettingsPathFromEnv(settings, 'v3') : undefined;
+	if (settingsToCopy) {
+		const source = resolveConfigPath(settingsToCopy, workspaceRoot);
+		const document = parseSettingsJson(await fs.readFile(source, 'utf8'));
+		const session = sessionSettingsDocument(document, workspaceRoot);
+		const withDebugger = debuggerUrl ? attachTestClientToDebugger(session, debuggerUrl) : session;
+		const target = path.join(outDir, SESSION_SETTINGS_FILE);
+		await fs.mkdir(path.dirname(target), { recursive: true });
+		await fs.writeFile(target, JSON.stringify(withDebugger, null, '\t'), 'utf8');
+		launch.vanessaSettings = target;
+		launch.debuggerUrl = debuggerUrl;
 	}
 	return launch;
 }

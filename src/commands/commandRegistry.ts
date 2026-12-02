@@ -165,6 +165,7 @@ export function registerCommands(
 	commands: Commands
 ): vscode.Disposable[] {
 	const disposables: vscode.Disposable[] = [];
+	const vrunnerManager = VRunnerManager.getInstance();
 
 	// Команды навыков для AI
 	const skillsCommands = [
@@ -540,16 +541,16 @@ export function registerCommands(
 			commands.extensions.addVanessaMcp(opts)
 		),
 		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStart', (opts) =>
-			commands.test.startVanessaSession(opts)
+			vrunnerManager.runOnThisMachine(() => commands.test.startVanessaSession(opts))
 		),
 		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionRun', (opts) =>
-			commands.test.runVanessaSession(opts)
+			vrunnerManager.runOnThisMachine(() => commands.test.runVanessaSession(opts))
 		),
 		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStatus', (opts) =>
-			commands.test.vanessaSessionStatus(opts)
+			vrunnerManager.runOnThisMachine(() => commands.test.vanessaSessionStatus(opts))
 		),
 		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStop', (opts) =>
-			commands.test.stopVanessaSession(opts)
+			vrunnerManager.runOnThisMachine(() => commands.test.stopVanessaSession(opts))
 		),
 		registerVRunnerCommand('1c-platform-tools.test.yaxunit', (opts) =>
 			commands.test.runYAxUnit(opts)
@@ -650,7 +651,6 @@ export function registerCommands(
 	];
 
 	// Команда редактирования env.json
-	const vrunnerManager = VRunnerManager.getInstance();
 	const envEditCommand = registerProjectCommand('1c-platform-tools.env.editSettingsFile', async () => {
 		const workspaceRoot = vrunnerManager.getWorkspaceRoot();
 		if (!workspaceRoot) {
