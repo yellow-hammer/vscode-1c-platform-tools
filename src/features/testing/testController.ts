@@ -38,6 +38,7 @@ import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
 import { environmentLabel } from '../../shared/environments';
 import { resolveOneScriptRunner, type OneScriptRunner } from './adapters/onescriptAdapter';
 import { ensureOnecDebugSession } from './debugTestRun';
+import { TEST_DEBUG_ADDRESS_REQUIRED } from '../debug/debugServerAddress';
 import type { StructuredCommandResult } from '../../shared/commandExecutionTypes';
 
 const log = logger.scope('testing');
@@ -1418,7 +1419,7 @@ export class TestingController implements vscode.Disposable {
 		}
 		const url = await ensureOnecDebugSession(root);
 		if (!url) {
-			this.dropUnits(run, units, onec, 'Отладка 1С не запустилась.');
+			this.dropUnits(run, units, onec, TEST_DEBUG_ADDRESS_REQUIRED);
 			return units.length > 0;
 		}
 		for (const unit of onec) {
@@ -1433,17 +1434,14 @@ export class TestingController implements vscode.Disposable {
 		}
 		const started = await vscode.commands.executeCommand<StructuredCommandResult | void>(
 			'1c-platform-tools.test.vanessaSessionStart',
-			{ wait: true }
+			{ wait: true, testDebuggerUrl: url }
 		);
 		const stdout = started && typeof started === 'object' ? started.stdout : '';
 		const stderr = started && typeof started === 'object' ? started.stderr : '';
-		const text = `${stdout}\n${stderr}`;
-		const attached = started !== undefined
-			&& typeof started === 'object'
-			&& started.success !== false
-			&& !/не подключился|не подключается|адрес отладчика не найден/i.test(text);
-		if (!attached) {
-			this.dropUnits(run, units, vanessa, (stdout || stderr || 'Сеанс Vanessa к отладке не подключился.').trim());
+		const data = started && typeof started === 'object' && started.success ? started.data : undefined;
+		const prepared = data !== null && typeof data === 'object' && 'debuggerUrl' in data && data.debuggerUrl === url;
+		if (!prepared) {
+			this.dropUnits(run, units, vanessa, (stdout || stderr || 'Сеанс Vanessa не готов к отладке.').trim());
 			return units.length > 0;
 		}
 		for (const unit of vanessa) {
@@ -1512,17 +1510,9 @@ export class TestingController implements vscode.Disposable {
 			reportDir = created;
 		}
 
-		let result: CancellableProcessResult;
-		let plan: AdapterRunPlan;
 		try {
 			const runUnit = this.toRunUnit(unit);
-			plan = await adapter.buildRunPlan(runUnit, reportDir);
-
-			// Чистим прошлые отчёты в настроенной цели, чтобы не прочитать устаревшие
-			if (plan.reportTarget) {
-				await this.ensureConfiguredReportDir(plan.reportTarget, adapter.id);
-				await this.clearReportTarget(plan.reportTarget);
-			}
+			const plan = await adapter.buildRunPlan(runUnit, reportDir);
 
 			// Привязываем вывод к узлу файла: в Test Explorer работает «Перейти к выводу теста»
 			const onOutput = (chunk: string) =>
@@ -1533,7 +1523,6 @@ export class TestingController implements vscode.Disposable {
 			// Подготовительные шаги (например, сборка тестовой обработки)
 			for (const step of plan.prepare ?? []) {
 				if (token.isCancellationRequested) {
-					await this.cleanupReportDir(reportDir);
 					return 'failed';
 				}
 				run.appendOutput(`\r\n--- ${step.title} ---\r\n`, undefined, entry.item);
@@ -1541,7 +1530,6 @@ export class TestingController implements vscode.Disposable {
 					? await runActionStep(step)
 					: await this.executeStep(step.tool, step.args, plan.env, token, onOutput, root);
 				if (stepResult.cancelled) {
-					await this.cleanupReportDir(reportDir);
 					return 'failed';
 				}
 				if (!stepResult.success) {
@@ -1553,48 +1541,56 @@ export class TestingController implements vscode.Disposable {
 						`Шаг «${step.title}» завершился с кодом ${stepResult.exitCode}.\n${tail}`,
 						suite ? [suite] : undefined
 					);
-					await this.cleanupReportDir(reportDir);
 					return 'failed';
 				}
 			}
 
-			result = await this.executeStep(plan.tool, plan.args, plan.env, token, onOutput, root, plan.onThisMachine);
+			const target: ReportTarget = plan.reportTarget ?? { format: 'junit', path: reportDir };
+			const cases: JUnitCase[] = [];
+			const outcomes: TestRunOutcome[] = [];
+			if (plan.reportTarget) {
+				await this.ensureConfiguredReportDir(plan.reportTarget, adapter.id);
+			}
+			for (const args of [plan.args, ...(plan.additionalArgs ?? [])]) {
+				if (token.isCancellationRequested) {
+					return 'failed';
+				}
+				if (plan.reportTarget) {
+					await this.clearReportTarget(plan.reportTarget);
+				}
+				const result = await this.executeStep(plan.tool, args, plan.env, token, onOutput, root, plan.onThisMachine);
+				if (result.cancelled) {
+					return 'failed';
+				}
+				let report = await this.readReports(target);
+				if (report && adapter.transformReportCases) {
+					report = adapter.transformReportCases(report);
+				}
+				if (!report?.length) {
+					const tail = (result.stdout + '\n' + result.stderr).slice(-ERROR_OUTPUT_TAIL_LENGTH);
+					const planHint = plan.noReportHint ? `\n${plan.noReportHint}` : '';
+					this.markAll(
+						run,
+						leaves,
+						'errored',
+						`Прогон завершился без отчёта (код возврата ${result.exitCode}).` +
+							`${planHint}${missingRunnerHint(result)}${missingDependencyHint(result)}\n${tail}`,
+						suite ? [suite] : undefined
+					);
+					return 'failed';
+				}
+				cases.push(...report);
+				outcomes.push(testRunOutcome(result, report));
+			}
+
+			this.applyResults(run, entry, cases);
+			return outcomes.includes('failed') ? 'failed' : outcomes.includes('passed') ? 'passed' : 'skipped';
 		} catch (error) {
 			this.markAll(run, leaves, 'errored', `Ошибка запуска: ${(error as Error).message}`, suite ? [suite] : undefined);
-			await this.cleanupReportDir(reportDir);
 			return 'failed';
-		}
-
-		if (result.cancelled) {
+		} finally {
 			await this.cleanupReportDir(reportDir);
-			return 'failed';
 		}
-
-		const target: ReportTarget = plan.reportTarget ?? { format: 'junit', path: reportDir };
-		let junitCases = await this.readReports(target);
-		if (junitCases && adapter.transformReportCases) {
-			junitCases = adapter.transformReportCases(junitCases);
-		}
-
-		// Ненулевой код возврата при наличии отчёта — это упавшие тесты, не ошибка запуска
-		if (junitCases === undefined || junitCases.length === 0) {
-			const tail = (result.stdout + '\n' + result.stderr).slice(-ERROR_OUTPUT_TAIL_LENGTH);
-			const planHint = plan.noReportHint ? `\n${plan.noReportHint}` : '';
-			this.markAll(
-				run,
-				leaves,
-				'errored',
-				`Прогон завершился без jUnit-отчёта (код возврата ${result.exitCode}).` +
-					`${planHint}${missingRunnerHint(result)}${missingDependencyHint(result)}\n${tail}`,
-				suite ? [suite] : undefined
-			);
-			await this.cleanupReportDir(reportDir);
-			return 'failed';
-		}
-
-		this.applyResults(run, entry, junitCases);
-		await this.cleanupReportDir(reportDir);
-		return testRunOutcome(result, junitCases);
 	}
 
 	/**

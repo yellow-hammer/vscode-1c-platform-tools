@@ -57,6 +57,8 @@ export interface AdapterRunPlan {
 	tool: 'vrunner' | 'shell';
 	/** Аргументы vrunner (для tool: 'vrunner') либо полная команда (для tool: 'shell' — args[0]) */
 	args: string[];
+	/** Следующие запуски той же единицы. Контроллер читает отчёт после каждого. */
+	additionalArgs?: string[][];
 	/** Подготовительные шаги перед запуском (выполняются последовательно) */
 	prepare?: AdapterRunStep[];
 	/** Дополнительные переменные окружения */

@@ -1,8 +1,11 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { singlePathForSelection } from '../../features/testing/adapters/vanessaAdapter';
+import { singlePathForSelection, VanessaAdapter } from '../../features/testing/adapters/vanessaAdapter';
 import { runsVanessaAutomation } from '../../features/testing/vanessaSession';
+import type { VRunnerManager } from '../../shared/vrunnerManager';
+import { parseVRunnerVersion } from '../../shared/vrunnerVersion';
+import { V3CliAdapter } from '../../shared/vrunnerCli/v3Adapter';
 
 /** Фичи проекта: две в «Смоук», три в «Справочники» — как в ssl_3_1. */
 const root = path.join('C:', 'проект', 'features');
@@ -51,6 +54,25 @@ suite('vanessa: состав прогона по выбору', () => {
 });
 
 suite('vanessa: отбор сценариев', () => {
+	test('два выбранных сценария в сеансе дают два адресных прогона', async () => {
+		const cli = new V3CliAdapter();
+		const vrunner: Pick<VRunnerManager, 'getWorkspaceRoot' | 'getVRunnerVersion' | 'readActiveSettings' | 'planIntent' | 'runOnThisMachine'> = {
+			getWorkspaceRoot: () => root,
+			getVRunnerVersion: async () => parseVRunnerVersion('3.1.0'),
+			readActiveSettings: async () => ({ settings: {}, schema: 'v3' }),
+			planIntent: async (intent) => cli.plan(intent),
+			runOnThisMachine: (action) => action(),
+		};
+		const fileUri = catalogs[0];
+		const plan = await new VanessaAdapter(vrunner as VRunnerManager).buildRunPlan({
+			fileUri, session: true, caseNames: ['Открыть список', 'Закрыть форму'],
+		}, '');
+		assert.deepStrictEqual([plan.args, ...(plan.additionalArgs ?? [])], [
+			['test', 'vanessa-mcp', 'run', '--feature-path', fileUri.fsPath, '--scenario', 'Открыть список'],
+			['test', 'vanessa-mcp', 'run', '--feature-path', fileUri.fsPath, '--scenario', 'Закрыть форму'],
+		]);
+	});
+
 	test('обработка Vanessa Automation принимает --scenario', () => {
 		assert.strictEqual(runsVanessaAutomation('./oscript_modules/vanessa-automation-single/vanessa-automation-single.epf'), true);
 		assert.strictEqual(runsVanessaAutomation('C:\\tools\\VA\\vanessa-automation.epf'), true);

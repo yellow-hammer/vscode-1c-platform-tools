@@ -69,7 +69,7 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 
 	public async buildRunPlan(unit: RunUnit, _reportDir: string): Promise<AdapterRunPlan> {
 		if (unit.session) {
-			return this.buildSessionPlan(unit);
+			return this.vrunner.runOnThisMachine(() => this.buildSessionPlan(unit));
 		}
 		// --settings активного профиля подставляет planIntent централизованно.
 		const reportTarget = await this.findProjectReportTarget();
@@ -94,15 +94,19 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 		}
 		const { settings } = await this.vrunner.readActiveSettings();
 		const reportTarget = await this.reportTargetOf(sessionReportSettings(settings));
-		const scenario = unit.caseNames?.length === 1 ? unit.caseNames[0] : undefined;
-		const [args] = await this.vrunner.planIntent({
-			kind: 'test.vanessaSessionRun',
-			featurePath: unit.fileUri.fsPath,
-			...(scenario ? { scenario } : {}),
-		});
+		const scenarios = unit.caseNames?.length ? unit.caseNames : [undefined];
+		const [args, ...additionalArgs] = await Promise.all(scenarios.map(async (scenario) => {
+			const [args] = await this.vrunner.planIntent({
+				kind: 'test.vanessaSessionRun',
+				featurePath: unit.fileUri.fsPath,
+				scenario,
+			});
+			return args;
+		}));
 		return {
 			tool: 'vrunner',
 			args,
+			...(additionalArgs.length > 0 ? { additionalArgs } : {}),
 			onThisMachine: true,
 			noReportHint: 'Нужен открытый сеанс Vanessa Automation и отчёт в его настройках.',
 			...(reportTarget ? { reportTarget } : {}),

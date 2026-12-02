@@ -20,8 +20,8 @@ import {
 	getVanessaSessionStopCommandName
 } from '../features/tools/commandNames';
 import { parseSessionOutput, prepareVanessaSession, sessionReportSettings } from '../features/testing/vanessaSession';
-import { DEBUG_TYPE } from '../features/debug/debugConstants';
-import { resolveDebugServerUrl } from '../features/debug/debugServerEndpoint';
+import { configuredDebugServerUrl, TEST_DEBUG_ADDRESS_REQUIRED } from '../features/debug/debugServerAddress';
+import { activeOnecDebugSession } from '../features/testing/debugTestRun';
 import { uniqueResultDirs, type DeclaredResultDir } from '../utils/allureResults';
 import { configurationScope } from '../shared/activeConfiguration';
 import { VRUNNER_FEATURES, isAtLeast } from '../shared/vrunnerVersion';
@@ -499,11 +499,10 @@ export class TestCommands extends BaseCommand {
 		if (problem || !workspaceRoot) {
 			return this.sessionRefusal(opts, problem);
 		}
-		const debugSession = vscode.debug.activeDebugSession;
-		const debugging = debugSession?.type === DEBUG_TYPE;
-		let debuggerUrl: string | undefined;
-		if (debugging && debugSession) {
-			debuggerUrl = await resolveDebugServerUrl(debugSession.configuration);
+		const debugSession = activeOnecDebugSession(workspaceRoot);
+		const debuggerUrl = opts?.testDebuggerUrl ?? (debugSession && configuredDebugServerUrl(debugSession.configuration));
+		if (debugSession && !debuggerUrl) {
+			return this.sessionRefusal(opts, TEST_DEBUG_ADDRESS_REQUIRED);
 		}
 		let launch;
 		try {
@@ -517,11 +516,11 @@ export class TestCommands extends BaseCommand {
 		}
 		const commandName = getVanessaSessionStartCommandName();
 		const { debuggerUrl: writtenUrl, ...sessionLaunch } = launch;
-		const result = await this.vrunner.runOnThisMachine(() => this.runIntent(
+		const result = await this.runIntent(
 			{ kind: 'test.vanessaSessionStart', ...sessionLaunch },
 			opts, commandName.title, undefined, commandName.id
-		));
-		return withDebugAttachNote(result, debugAttachNote(debugging, debuggerUrl, writtenUrl, result));
+		);
+		return withDebugAttachNote(result, debuggerUrl, writtenUrl);
 	}
 
 	/**
@@ -549,10 +548,10 @@ export class TestCommands extends BaseCommand {
 		await this.ensureReportDir('vanessa', reportTarget);
 		const startedAtMs = Date.now();
 		const commandName = getVanessaSessionRunCommandName();
-		const result = await this.vrunner.runOnThisMachine(() => this.runIntent(
+		const result = await this.runIntent(
 			{ kind: 'test.vanessaSessionRun', featurePath, ...(scenario ? { scenario } : {}) },
 			opts, commandName.title, undefined, commandName.id
-		));
+		);
 		if (result === undefined) {
 			return undefined;
 		}
@@ -576,10 +575,10 @@ export class TestCommands extends BaseCommand {
 		}
 		const runId = opts?.runId?.trim() || undefined;
 		const commandName = getVanessaSessionStatusCommandName();
-		const result = await this.vrunner.runOnThisMachine(() => this.runIntent(
+		const result = await this.runIntent(
 			{ kind: 'test.vanessaSessionStatus', ...(runId ? { runId } : {}) },
 			opts, commandName.title, undefined, commandName.id
-		));
+		);
 		return result === undefined ? undefined : withSessionData(result);
 	}
 
@@ -595,10 +594,10 @@ export class TestCommands extends BaseCommand {
 			return this.sessionRefusal(opts, problem);
 		}
 		const commandName = getVanessaSessionStopCommandName();
-		return this.vrunner.runOnThisMachine(() => this.runIntent(
+		return this.runIntent(
 			{ kind: 'test.vanessaSessionStop' },
 			opts, commandName.title, undefined, commandName.id
-		));
+		);
 	}
 
 	/** Почему сеанс Vanessa Automation недоступен; undefined, если доступен. */
@@ -1007,34 +1006,25 @@ export class TestCommands extends BaseCommand {
  *
  * Уже открытый сеанс настройки не перечитывает.
  */
-function debugAttachNote(
-	debugging: boolean,
-	debuggerUrl: string | undefined,
-	writtenUrl: string | undefined,
-	result: StructuredCommandResult | void
-): string | undefined {
-	if (!debugging || result === undefined) {
-		return undefined;
-	}
-	if (/уже запущен/i.test(result.stdout)) {
-		return 'Сеанс Vanessa уже открыт и к этой отладке не подключился. Закрой окно менеджера тестирования и вызови test_vanessaSessionStart ещё раз.';
-	}
-	if (writtenUrl) {
-		return `Клиент тестирования этого сеанса подключается к отладке ${writtenUrl}.`;
-	}
-	if (debuggerUrl) {
-		return 'Клиент тестирования к отладке не подключается.';
-	}
-	return 'Адрес отладчика не найден, клиент тестирования к точке не подключится.';
-}
-
 function withDebugAttachNote(
 	result: StructuredCommandResult | void,
-	note: string | undefined
+	debuggerUrl: string | undefined,
+	writtenUrl: string | undefined
 ): StructuredCommandResult | void {
-	if (result === undefined || !note) {
+	if (result === undefined || !result.success || !debuggerUrl) {
 		return result;
 	}
+	const alreadyOpen = /уже запущен/i.test(result.stdout);
+	const preparedUrl = alreadyOpen ? undefined : writtenUrl;
+	const note = alreadyOpen
+		? 'Сеанс Vanessa уже открыт. Закройте окно менеджера тестирования и повторите запуск.'
+		: preparedUrl
+			? `Сеанс Vanessa настроен для отладки по адресу ${preparedUrl}.`
+			: 'Укажите файл настроек Vanessa Automation в профиле запуска и повторите отладку.';
 	log.info(note);
-	return { ...result, stdout: [note, result.stdout].filter((line) => line !== '').join('\n') };
+	return {
+		...result,
+		stdout: [note, result.stdout].filter((line) => line !== '').join('\n'),
+		...(preparedUrl ? { data: { debuggerUrl: preparedUrl } } : {}),
+	};
 }
