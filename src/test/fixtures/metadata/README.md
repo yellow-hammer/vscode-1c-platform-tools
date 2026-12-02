@@ -41,3 +41,36 @@ cp <prometheus>/packagedef prometheus.packagedef
 `onescript-app-template.packagedef` взят из
 [шаблона приложения](https://github.com/oscript-library/oscript-app-template/blob/f1fc642/packagedef).
 Путь программы задан строкой, имя команды вычисляется.
+
+
+## catalog-without-file-children.json
+
+Срез ответов `cf-md-object-get` и `cf-md-object-structure-get` для пустого справочника
+`snapshots/2.22/cf-bare-objects/Catalogs/Справочник1.xml` из samples-1c-platform.
+Фикстура проверяет доступность вкладок с пустыми списками форм и макетов.
+
+Для регенерации вызовите `java -jar md-sparrow-*-all.jar read-json --params params.json`
+с каждой из двух операций в поле `op`. В `objectXml` укажите путь к описанию справочника,
+в `schemaVersion` укажите `V2_22`. Из первого ответа сохраните `kind`, `internalName`,
+`catalog` и `attributes` под ключом `props`. Из второго сохраните `kind`, `forms` и
+`templates` под ключом `structure`.
+
+## file-child-properties.json
+
+Срезы `cf-md-object-get` для основного макета СКД отчёта
+`Reports/_ДемоДинамикаИзмененийФайлов` из `fixtures/ssl31/src/cf`, формы
+`Forms/ФормаОтчета.xml` из `snapshots/2.22/external-files/empty-full-objects/ВнешнийОтчет1/ВнешнийОтчет1`
+и `CommonTemplates/ОбщийМакет1.xml` из `snapshots/2.22/cf-dcs`.
+Снимки из `snapshots` лежат в `fixtures/samples-1c-platform` репозитория md-sparrow.
+Для регенерации вызовите `read-json --params params.json` с операцией `cf-md-object-get`,
+путём к описанию в `objectXml` и `schemaVersion: "V2_22"`. Сохраните поля
+`kind`, `internalName`, `synonym`, `comment`, `languageCode`, `scalars` и `scalarMeta`.
+
+## edt-file-child-structure.json
+
+Выгрузка `fixtures/ssl31-edt/ssl31/src` репозитория md-sparrow. Для регенерации
+вызовите `read-json --params params.json` с операцией `cf-md-object-structure-get`
+и путём к `.mdo` справочника «Валюты» или отчёта «_ДемоДинамикаИзмененийФайлов»
+в `objectXml`. Сохраните запись «ФормаСписка» из `forms` и запись
+«ОсновнаяСхемаКомпоновкиДанных» из `templates`. Из ответа `cf-enum-labels`
+сохраните подписи типов под ключом `labels`.

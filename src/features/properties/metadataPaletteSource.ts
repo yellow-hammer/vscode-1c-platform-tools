@@ -27,6 +27,7 @@ import {
 	withEditLanguage,
 } from '../metadata/metadataObjectPropertiesPanel';
 import { ensureMdSparrowRuntime } from '../metadata/mdSparrowBootstrap';
+import { runMdSparrowMutation } from '../metadata/mdSparrowMutationQueue';
 import { runMdSparrowParamsMutation, runMdSparrowParamsRead, type MdSparrowOp, type MdSparrowParams } from '../metadata/mdSparrowParams';
 import { mdSparrowSchemaFlagFromConfigurationXml } from '../metadata/mdSparrowSchemaVersion';
 import { logger } from '../../shared/logger';
@@ -43,6 +44,7 @@ import {
 	parseChildTypes,
 	type ChildNodeDto,
 	childNodeDtoList,
+	fileChildPaletteProperties,
 	findTabularAttribute,
 	childNodeKindLabel,
 	childNodeTabs,
@@ -50,7 +52,7 @@ import {
 } from './childNodePropertiesSpec';
 import type { PropertyPaletteState, PropertyPaletteViewProvider } from './propertyPaletteView';
 import { choiceEdits, choicePaletteGroups, editChoiceList, isChoiceEdit, type ChoiceProperties } from './choicePaletteFields';
-import { formDescriptorFileOf, templateDescriptorFileOf } from '../../shared/objectPaths';
+import { formDescriptorFileOf, formatOfFile, templateDescriptorFileOf } from '../../shared/objectPaths';
 
 const log = logger.scope('metadata');
 
@@ -243,7 +245,10 @@ function targetFor(item: vscode.TreeItem): PaletteTarget | undefined {
  * Свойства читаются, только когда палитра открыта: иначе каждый шаг по дереву дёргал бы md-sparrow
  * впустую. Сама панель не открывается и фокус не забирает.
  */
-export function registerMetadataPaletteSource(params: MetadataPaletteSourceParams): vscode.Disposable[] {
+export function registerMetadataPaletteSource(params: MetadataPaletteSourceParams): {
+	showItem(item: vscode.TreeItem): Promise<void>;
+	disposables: vscode.Disposable[];
+} {
 	const { context, metadataTreeView, propertyPaletteProvider } = params;
 	const projectChanges = params.projectChanges ?? onDidChangeCurrentProject;
 	let timer: NodeJS.Timeout | undefined;
@@ -254,7 +259,10 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 		if (timer) {
 			clearTimeout(timer);
 		}
-		timer = setTimeout(() => void showSelection(byUser), SELECTION_DEBOUNCE_MS);
+		timer = setTimeout(() => {
+			timer = undefined;
+			void showSelection(byUser);
+		}, SELECTION_DEBOUNCE_MS);
 	};
 
 	/**
@@ -269,15 +277,20 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 		if (!byUser && foreign) {
 			return;
 		}
-		const selected = metadataTreeView.selection[0];
-		const target = selected ? targetFor(selected) : undefined;
-		if (!target) {
-			if (!foreign) {
-				propertyPaletteProvider.clear(PALETTE_OWNER);
-			}
-			return;
+		await showItem(metadataTreeView.selection[0]);
+	}
+
+	async function showItem(selected?: vscode.TreeItem): Promise<void> {
+		if (timer) {
+			clearTimeout(timer);
+			timer = undefined;
 		}
 		const mine = ++generation;
+		const target = selected ? targetFor(selected) : undefined;
+		if (!target) {
+			propertyPaletteProvider.clear(PALETTE_OWNER);
+			return;
+		}
 		try {
 			const model = await readProperties(context, target);
 			if (mine !== generation) {
@@ -290,7 +303,7 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 			propertyPaletteProvider.show(
 				PALETTE_OWNER,
 				shown,
-				editable ? (edits) => writeProperties(context, target, model, edits) : undefined,
+				editable ? (edits) => runMdSparrowMutation(() => writeProperties(context, target, model, edits)) : undefined,
 				editable ? (edits) => previewProperties(context, target, edits) : undefined,
 				editable ? async (key, value) => {
 					if (key === 'types' && model.refTypes) {
@@ -310,7 +323,7 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 		}
 	}
 
-	return [
+	const disposables = [
 		metadataTreeView.onDidChangeSelection(() => schedule(true)),
 		propertyPaletteProvider.onDidChangeVisibility(() => schedule(false)),
 		// Свойства прежнего проекта гаснут, начатое чтение в панель уже не попадёт
@@ -328,6 +341,7 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 			}
 		}),
 	];
+	return { showItem, disposables };
 }
 
 function state(target: PaletteTarget, { tabs, dto, choice, refTypes }: ReadResult): PropertyPaletteState {
@@ -388,6 +402,14 @@ async function readProperties(
 	const schema = await mdSparrowSchemaFlagFromConfigurationXml(target.schemaFrom);
 	const runtime = await ensureMdSparrowRuntime(context);
 	await ensureMdObjectKindLabels(runtime, target.cwd);
+	const child = target.child;
+	if (formatOfFile(target.filePath) === 'edt' && (child?.nodeKind === 'form' || child?.nodeKind === 'template')) {
+		const [structure, labels] = await Promise.all([
+			readJson(runtime, 'cf-md-object-structure-get', target, schema),
+			readJson(runtime, 'cf-enum-labels', target, schema).catch(() => ({})),
+		]);
+		return { ...fileChildPaletteProperties(child.nodeKind, child.name, structure, labels), schema };
+	}
 	const dto = objectOverride ?? (await readJson(runtime, target.readOp, target, schema));
 	if (target.readOp === 'cf-configuration-properties-get') {
 		// Ключи словаря перечислений идут с видом объекта, а пути полей конфигурации - без него.

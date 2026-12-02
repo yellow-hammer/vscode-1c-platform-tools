@@ -1,6 +1,9 @@
 import * as assert from 'node:assert';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { revealOpenPanel, trackOpenPanel } from '../../features/editors/openPanels';
+import { revealOpenPanel, trackOpenContentPanel, trackOpenPanel } from '../../features/editors/openPanels';
+import { createMdSparrowMutationRunner } from '../../features/metadata/mdSparrowMutationQueue';
+import { notifyMetadataFileMoved } from '../../features/metadata/metadataFileChanges';
 
 /** Вкладка-заглушка: реестру нужны только reveal и onDidDispose. */
 function fakePanel(): { panel: vscode.WebviewPanel; revealed: () => number; dispose: () => void } {
@@ -8,6 +11,7 @@ function fakePanel(): { panel: vscode.WebviewPanel; revealed: () => number; disp
 	let onDispose: (() => void) | undefined;
 	const panel = {
 		viewColumn: vscode.ViewColumn.One,
+		dispose: () => onDispose?.(),
 		reveal: () => {
 			revealCount += 1;
 		},
@@ -64,4 +68,26 @@ suite('реестр открытых вкладок', () => {
 
 		assert.strictEqual(revealOpenPanel('objectProperties', path), false);
 	});
+	test('сохранение из открытого редактора использует новый путь после переименования', async () => {
+		const from = path.join('workspace', 'Reports', 'Отчет1', 'Templates', 'Схема');
+		const to = path.join(path.dirname(from), 'ОсновнаяСхема');
+		const original = path.join(from, 'Ext', 'Template.xml');
+		const renamed = path.join(to, 'Ext', 'Template.xml');
+		const editor = fakePanel();
+		let editing = original;
+		const isOpen = trackOpenContentPanel('dcsEditor', original, editor.panel, (file) => { editing = file; });
+		const queue = createMdSparrowMutationRunner();
+		const rename = queue(async () => notifyMetadataFileMoved({ from, to, directory: true }));
+		const writePath = queue(async () => editing);
+		await rename;
+		assert.strictEqual(await writePath, renamed);
+		assert.strictEqual(revealOpenPanel('dcsEditor', original), false);
+		assert.strictEqual(revealOpenPanel('dcsEditor', renamed), true);
+
+		notifyMetadataFileMoved({ from: to, directory: true });
+
+		assert.strictEqual(isOpen(), false);
+		assert.strictEqual(revealOpenPanel('dcsEditor', renamed), false);
+	});
+
 });

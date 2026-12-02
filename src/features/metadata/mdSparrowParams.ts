@@ -22,7 +22,7 @@ import { runMdSparrow, type MdSparrowRunResult } from './mdSparrowRunner';
 import { cachedByFiles, forgetCachedReads } from './mdSparrowCache';
 import { notifyMetadataFileMoved, notifyMetadataFilesChanged, type MetadataFileMove } from './metadataFileChanges';
 import type { MdSparrowRuntime } from './mdSparrowBootstrap';
-import { renamedObjectFileOf } from '../../shared/objectPaths';
+import { formDescriptorFileOf, objectDirectoryOf, renamedObjectFileOf, templateDescriptorFileOf } from '../../shared/objectPaths';
 
 /** Операция; значения совпадают с именами одиночных подкоманд md-sparrow. */
 export type MdSparrowOp =
@@ -107,6 +107,9 @@ export type MdSparrowOp =
 	| 'cf-form-add'
 	| 'cf-form-compile'
 	| 'cf-md-form-delete'
+	| 'cf-md-form-rename'
+	| 'cf-md-template-rename'
+	| 'cf-md-template-delete'
 	| 'cf-md-exchange-plan-content-get'
 	| 'cf-md-predefined-get'
 	| 'cf-md-child-choice-get'
@@ -328,15 +331,36 @@ export async function runMdSparrowParamsMutation(
 		token?: vscode.CancellationToken;
 	}
 ): Promise<MdSparrowRunResult> {
+	const moves = (params.operations ?? [params]).flatMap(movedFilesOf);
+	if (moves.some((move) => move.directory)) {
+		const unsaved = vscode.workspace.textDocuments.find((document) => {
+			if (!document.isDirty || document.uri.scheme !== 'file') {
+				return false;
+			}
+			return moves.some((move) => {
+				const relative = path.relative(move.from, document.uri.fsPath);
+				return relative === '' || (move.directory && relative !== '..'
+					&& !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));
+			});
+		});
+		if (unsaved) {
+			return {
+				exitCode: 2,
+				stdout: '',
+				stderr: `Сначала сохраните или отмените правки в файле «${path.basename(unsaved.fileName)}».`,
+			};
+		}
+	}
 	// Правка меняет файлы: прочитанное в этом сеансе больше не годится
 	forgetCachedReads();
 	const result = await writeParamsAndRun(runtime, 'apply-mutation', params, options);
 	if (result.exitCode === 0) {
-		const move = movedObjectFile(params);
-		if (move) {
+		const files = changedFilesOf(params);
+		for (const move of moves) {
 			notifyMetadataFileMoved(move);
+			files.push(move.from, move.to);
 		}
-		notifyMetadataFilesChanged(changedFilesOf(params));
+		notifyMetadataFilesChanged(files);
 	}
 	return result;
 }
@@ -353,18 +377,33 @@ function changedFilesOf(params: MdSparrowParams): Array<string | undefined> {
 	return [...new Set(files)];
 }
 
-/** Куда ушло описание объекта после переименования или удаления. */
-function movedObjectFile(params: MdSparrowParams): MetadataFileMove | undefined {
-	if (!params.objectXml) {
-		return undefined;
+/** Пути описания и содержимого после переименования или удаления. */
+function movedFilesOf(params: MdSparrowParams): MetadataFileMove[] {
+	const { objectXml, op, newName } = params;
+	if (!objectXml) {
+		return [];
 	}
-	if (params.op === 'cf-md-object-rename' && params.newName) {
-		return { from: params.objectXml, to: renamedObjectFileOf(params.objectXml, params.newName) };
+	if (op === 'cf-md-object-rename' && newName) {
+		return [{ from: objectXml, to: renamedObjectFileOf(objectXml, newName) }];
 	}
-	if (params.op === 'cf-md-object-delete') {
-		return { from: params.objectXml };
+	if (op === 'cf-md-object-delete') {
+		return [{ from: objectXml }];
 	}
-	return undefined;
+	const form = op === 'cf-md-form-rename' || op === 'cf-md-form-delete';
+	const template = op === 'cf-md-template-rename' || op === 'cf-md-template-delete';
+	const name = newName ? params.oldName : params.name;
+	if ((!form && !template) || !name) {
+		return [];
+	}
+	const descriptor = form ? formDescriptorFileOf : templateDescriptorFileOf;
+	const from = descriptor(objectXml, name);
+	const folder = path.join(objectDirectoryOf(objectXml), form ? 'Forms' : 'Templates');
+	const directory: MetadataFileMove = {
+		from: path.join(folder, name),
+		to: newName ? path.join(folder, newName) : undefined,
+		directory: true,
+	};
+	return from ? [{ from, to: newName ? descriptor(objectXml, newName) : undefined }, directory] : [directory];
 }
 
 /**

@@ -23,8 +23,11 @@ import type {
 	PropertyRow,
 } from '../properties/propertyPaletteView';
 import { PROPERTY_GROUP_ORDER, enumValueLabel, propertyGroupName, propertyLabel } from './formItemPropertySpec';
-import { beginOpenPanel, endOpenPanel, revealOpenPanel, trackOpenPanel } from '../editors/openPanels';
-import { formOwnerFileOf, formatOfFile, helpDirectoryOf } from '../../shared/objectPaths';
+import { beginOpenPanel, endOpenPanel, revealOpenPanel, renamedContentTitle, trackOpenContentPanel } from '../editors/openPanels';
+import { runMdSparrowMutation } from './mdSparrowMutationQueue';
+import {
+	formContentFileOf, formModuleNextTo, formOwnerFileOf, formatOfFile, helpDirectoryOf, objectDirectoryOf,
+} from '../../shared/objectPaths';
 import { declaresMethod } from '../../shared/bslDeclaration';
 
 /** Обработчик события формы или элемента. */
@@ -116,6 +119,29 @@ export interface OpenFormViewerParams {
 	schemaFlag?: string;
 	/** Панель «Свойства»: показывает выделенный элемент формы. */
 	propertyPalette?: PropertyPaletteViewProvider;
+}
+
+/**
+ * Открывает подчинённую форму из дерева или панели свойств.
+ *
+ * @param context Контекст расширения
+ * @param params Владелец, имя формы и параметры редактора
+ * @param form Вид и путь содержимого из состава объекта
+ * @returns Завершается после открытия редактора или сообщения об обычной форме
+ */
+export async function openObjectFormViewer(
+	context: vscode.ExtensionContext,
+	params: Omit<OpenFormViewerParams, 'formXmlFsPath' | 'moduleFsPath'> & { objectXml: string; name: string },
+	form?: { formType?: unknown; contentFile?: unknown }
+): Promise<void> {
+	if (form?.formType === 'ORDINARY') {
+		void vscode.window.showInformationMessage(`Обычная форма «${params.name}» открывается в конфигураторе.`);
+		return;
+	}
+	const formXml = typeof form?.contentFile === 'string' && form.contentFile
+		? path.join(objectDirectoryOf(params.objectXml), form.contentFile)
+		: formContentFileOf(params.objectXml, params.name);
+	await openFormViewer(context, { ...params, formXmlFsPath: formXml, moduleFsPath: formModuleNextTo(formXml) });
 }
 
 const log = logger.scope('metadata');
@@ -261,25 +287,31 @@ export async function openFormViewer(
 		retainContextWhenHidden: true,
 		localResourceRoots: [webviewRoot],
 	});
-	trackOpenPanel('form', params.formXmlFsPath, panel);
+	const isOpen = trackOpenContentPanel('form', params.formXmlFsPath, panel, (file, name) => {
+		params.formXmlFsPath = file;
+		params.moduleFsPath = formModuleNextTo(file);
+		params.title = renamedContentTitle(params.title, name);
+		panel.title = params.title;
+		if (!content.title) {
+			void panel.webview.postMessage({ type: 'metadataTitleChanged', title: params.title });
+		}
+	});
 	endOpenPanel('form', params.formXmlFsPath);
 
-	// Форма принадлежит объекту: правку запрещает поддержка самого объекта
-	if (!supportEnabled()) {
-		return undefined;
-	}
-	const support = await runMdSparrowParamsRead(
-		runtime,
-		{ op: 'cf-support-object-get', objectXml: params.formXmlFsPath },
-		{ cwd: params.cwd }
-	);
 	let readonlyReason: string | undefined;
-	if (support.exitCode === 0) {
-		try {
-			const state = JSON.parse(support.stdout.trim()) as { editable?: boolean; reason?: string };
-			readonlyReason = state.editable === false ? state.reason : undefined;
-		} catch {
-			readonlyReason = undefined;
+	if (supportEnabled()) {
+		const support = await runMdSparrowParamsRead(
+			runtime,
+			{ op: 'cf-support-object-get', objectXml: params.formXmlFsPath },
+			{ cwd: params.cwd }
+		);
+		if (support.exitCode === 0) {
+			try {
+				const state = JSON.parse(support.stdout.trim()) as { editable?: boolean; reason?: string };
+				readonlyReason = state.editable === false ? state.reason : undefined;
+			} catch {
+				readonlyReason = undefined;
+			}
 		}
 	}
 	const paletteOwner = params.formXmlFsPath;
@@ -297,11 +329,14 @@ export async function openFormViewer(
 	};
 
 	/** Записывает правки палитры и отдаёт свойства элемента из перечитанной формы. */
-	const applyEdits = async (
+	const applyEdits = (
 		itemId: string,
 		specs: FormItemPropertySpecDto[],
 		edits: Record<string, string>
-	): Promise<PropertyPaletteState> => {
+	): Promise<PropertyPaletteState> => runMdSparrowMutation(async () => {
+		if (!isOpen()) {
+			throw new Error('Форма закрыта.');
+		}
 		const changes = Object.entries(edits).map(([property, value]) => ({
 			itemId,
 			property,
@@ -324,12 +359,16 @@ export async function openFormViewer(
 		content = await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd);
 		void panel.webview.postMessage({ type: 'content', content });
 		return formItemProperties(findItemById(content.items ?? [], itemId) ?? {}, dictionary);
-	};
+	});
 
 	panel.webview.onDidReceiveMessage(
 		async (message: { type?: string; handler?: string; item?: FormItemDto }) => {
 			if (message?.type === 'openHandler' || message?.type === 'openModule') {
-				await openFormModuleAt(params.moduleFsPath, message.handler, panel.viewColumn);
+				await runMdSparrowMutation(async () => {
+					if (isOpen()) {
+						await openFormModuleAt(params.moduleFsPath, message.handler, panel.viewColumn);
+					}
+				});
 				return;
 			}
 			if (message?.type === 'select') {

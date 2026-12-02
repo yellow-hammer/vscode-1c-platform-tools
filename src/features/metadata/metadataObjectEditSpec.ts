@@ -73,8 +73,8 @@ export interface MetadataEditField {
 	readonly enabledWhen?: readonly MetadataEditCondition[];
 	/** Элементы staticList, когда они берутся не из DTO (формы, команды из структуры). */
 	readonly items?: readonly string[];
-	/** Элементы списка открываются и удаляются: формы объекта. */
-	readonly itemsKind?: 'objectForms';
+	/** Файлы формы или макета, открываемые из списка состава. */
+	readonly itemsKind?: 'objectForms' | 'objectTemplates';
 	/** От значения зависит состав полей: палитра пересобирает показ сразу после выбора. */
 	readonly rebuilds?: boolean;
 	/** Состояние свойства у заимствованного узла расширения: отметка рядом с подписью. */
@@ -4399,6 +4399,8 @@ const PROPERTY_GROUP: Readonly<Record<string, string>> = {
 	auxiliarySettingsForm: 'Вспомогательные формы',
 	auxiliaryVariantForm: 'Вспомогательные формы',
 	choiceHistoryOnInput: 'Поле ввода',
+	formType: 'Основные',
+	templateType: 'Основные',
 	includeHelpInContents: 'Прочее',
 	additionalIndexes: 'Прочее',
 	predefinedDataUpdate: 'Прочее',
@@ -4762,7 +4764,8 @@ export function buildScalarGroups(
 		}
 		const group = PROPERTY_GROUP[key] ?? 'Прочее';
 		const fields = byGroup.get(group) ?? [];
-		fields.push(field);
+		// Смена вида требует преобразования файла содержимого.
+		fields.push(name === 'FormType' || name === 'TemplateType' ? { ...field, readonly: true } : field);
 		byGroup.set(group, fields);
 	}
 	return [...byGroup.entries()].map(([title, fields]) => ({ title, fields }));
@@ -4808,7 +4811,7 @@ export function withTemplatesTab(
 			groups: [
 				{
 					title: 'Макеты',
-					fields: [{ path: '', label: 'Макеты объекта', control: 'staticList', items: templateNames }],
+					fields: [{ path: '', label: 'Макеты объекта', control: 'staticList', items: templateNames, itemsKind: 'objectTemplates' }],
 				},
 			],
 		},

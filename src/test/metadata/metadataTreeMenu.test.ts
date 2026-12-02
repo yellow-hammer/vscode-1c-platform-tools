@@ -1,6 +1,7 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
+import { childNodeContextValue } from '../../features/metadata/metadataTreeView';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
 const VIEW = '1c-platform-tools-metadata-tree';
@@ -71,8 +72,8 @@ const NODES = {
 	dimensionsSection: 'metadataObjectSection mdSectionAdd',
 	attribute: 'metadataChild_attribute mdChildEdit mdChildTyped mdChildDuplicate',
 	tabularSection: 'metadataChild_tabularSection mdChildEdit mdChildDuplicate mdChildAdd',
-	objectForm: 'metadataChild_form metadataObjectForm mdFormModule',
-	readonlyChild: 'metadataChild_template',
+	objectForm: childNodeContextValue('form'),
+	template: childNodeContextValue('template'),
 	dimension: 'metadataChild_dimension mdChildEdit mdChildTyped mdChildDuplicate',
 	command: 'metadataChild_command mdChildEdit',
 	enumValue: 'metadataChild_value mdChildEdit mdChildDuplicate',
@@ -94,7 +95,7 @@ suite('контекстное меню дерева метаданных', () =>
 			NODES.attribute,
 			NODES.tabularSection,
 			NODES.objectForm,
-			NODES.readonlyChild,
+			NODES.template,
 		];
 		for (const viewItem of withProperties) {
 			assert.ok(menuFor(viewItem).includes('Свойства'), `нет «Свойства» у ${viewItem}`);
@@ -154,7 +155,8 @@ suite('контекстное меню дерева метаданных', () =>
 		assert.ok(menuFor(NODES.dimension).includes('Дублировать'));
 		assert.ok(!menuFor(NODES.command).includes('Дублировать'));
 		// Без вида макета команд открытия нет: схема и табличный документ — разные пункты
-		assert.deepStrictEqual(menuFor(NODES.readonlyChild), ['Свойства']);
+		assert.ok(!menuFor(NODES.template).includes('Открыть'));
+		assert.ok(!menuFor(NODES.template).includes('Открыть макет'));
 		assert.ok(menuFor('metadataChild_template mdSpreadsheet').includes('Открыть макет'));
 		assert.ok(!menuFor('metadataChild_template mdSpreadsheet').includes('Открыть'));
 		assert.ok(menuFor('metadataChild_template mdDcs').includes('Открыть'));
@@ -168,18 +170,23 @@ suite('контекстное меню дерева метаданных', () =>
 		assert.ok(!menuFor(NODES.otherSection).includes('Добавить'));
 	});
 
-	test('схема компоновки: создание на разделе макетов и группе общих, удаление на самом макете', () => {
-		// Общего «Добавить» нет: макеты других видов md-sparrow с нуля не создаёт
-		const templatesSection = 'metadataObjectSection mdDcsTemplateAdd mdDesigner';
-		assert.ok(menuFor(templatesSection).includes('Добавить СКД…'), menuFor(templatesSection).join(' → '));
-		assert.ok(!menuFor(templatesSection).includes('Добавить'), menuFor(templatesSection).join(' → '));
-		for (const subgroup of ['metadataSubgroup_common_common_commontemplate', 'metadataSubgroupExt_common_common_commontemplate']) {
-			assert.ok(menuFor(subgroup).includes('Добавить СКД…'), `нет создания у ${subgroup}`);
+	test('формы и макеты используют общие пункты переименования и удаления', () => {
+		for (const node of [childNodeContextValue('form'), childNodeContextValue('template'),
+			childNodeContextValue('template') + ' mdDcs']) {
+			const menu = menuFor(node);
+			assert.ok(menu.includes('Переименовать'), node);
+			assert.strictEqual(menu.filter((title) => title === 'Удалить').length, 1, node);
+			assert.ok(!menu.includes('Дублировать'), node);
 		}
-		assert.ok(menuFor('metadataChild_template mdDcs').includes('Удалить'));
-		// Табличный документ удаляется средствами платформы
-		assert.ok(!menuFor('metadataChild_template mdSpreadsheet').includes('Удалить'));
-		assert.ok(!menuFor(NODES.readonlyChild).includes('Удалить'));
+	});
+
+	test('схема компоновки создаётся в разделе макетов и группе общих макетов', () => {
+		const templatesSection = 'metadataObjectSection mdDcsTemplateAdd mdDesigner';
+		for (const node of [templatesSection, 'metadataSubgroup_common_common_commontemplate',
+			'metadataSubgroupExt_common_common_commontemplate']) {
+			assert.ok(menuFor(node).includes('Добавить СКД…'), node);
+			assert.ok(menuFor(node, true).includes('Добавить СКД…'), node);
+		}
 	});
 
 	test('у формы два XML: описание и содержимое', () => {
