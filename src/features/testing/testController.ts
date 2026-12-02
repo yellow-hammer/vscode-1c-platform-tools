@@ -37,6 +37,8 @@ import { findProjectFiles, isOutsideScanRoot, projectScanRootOf } from '../artif
 import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
 import { environmentLabel } from '../../shared/environments';
 import { resolveOneScriptRunner, type OneScriptRunner } from './adapters/onescriptAdapter';
+import { ensureOnecDebugSession } from './debugTestRun';
+import type { StructuredCommandResult } from '../../shared/commandExecutionTypes';
 
 const log = logger.scope('testing');
 
@@ -181,6 +183,8 @@ interface RequestUnit {
 	tags?: string[];
 	/** Прогон в открытом сеансе Vanessa Automation */
 	session?: boolean;
+	/** Адрес сервера отладки для клиента этого прогона */
+	debuggerUrl?: string;
 }
 
 /**
@@ -300,6 +304,12 @@ export class TestingController implements vscode.Disposable {
 			(request, token) => this.runHandler(request, token, async (units) => inVanessaSession(units)),
 			false,
 			frameworkTag('vanessa')
+		);
+		this.controller.createRunProfile(
+			'Отладка',
+			vscode.TestRunProfileKind.Debug,
+			(request, token) => this.runHandler(request, token, undefined, true),
+			true
 		);
 
 		this.disposables.push(
@@ -895,7 +905,8 @@ export class TestingController implements vscode.Disposable {
 	private async runHandler(
 		request: vscode.TestRunRequest,
 		token: vscode.CancellationToken,
-		select?: (units: RequestUnit[], root: string) => Promise<RequestUnit[] | undefined>
+		select?: (units: RequestUnit[], root: string) => Promise<RequestUnit[] | undefined>,
+		debug = false
 	): Promise<void> {
 		const root = this.treeRoot;
 		if (!root) {
@@ -958,9 +969,18 @@ export class TestingController implements vscode.Disposable {
 
 			await this.queue.enqueue(() =>
 				runWithProject(root, async () => {
-					let passed: boolean;
+					let passed = false;
 					try {
+						if (debug) {
+							const ready = await this.prepareDebugRun(root, launch.units, run);
+							if (!ready || launch.units.length === 0) {
+								return;
+							}
+						}
 						passed = await this.runUnits(run, launch.units, token, root);
+					} catch (error) {
+						const message = error instanceof Error ? error.message : String(error);
+						this.dropUnits(run, launch.units, [...launch.units], message);
 					} finally {
 						run.end();
 					}
@@ -1077,7 +1097,7 @@ export class TestingController implements vscode.Disposable {
 				this.markAll(run, allLeaves, 'errored', 'У элемента теста нет привязанного файла', allSuites);
 				return 'failed';
 			}
-			runUnits.push({ fileUri: unit.entry.item.uri, ...(unit.tags ? { tags: unit.tags } : {}) });
+			runUnits.push(this.toRunUnit(unit));
 		}
 
 		let reportDir = '';
@@ -1360,6 +1380,100 @@ export class TestingController implements vscode.Disposable {
 	}
 
 	/**
+	 * Единица адаптера из единицы запроса.
+	 *
+	 * @param unit - Файл запроса
+	 */
+	private toRunUnit(unit: RequestUnit): RunUnit {
+		const fileUri = unit.entry.item.uri;
+		if (!fileUri) {
+			throw new Error('У элемента теста нет привязанного файла');
+		}
+		return {
+			fileUri,
+			...(unit.caseNames ? { caseNames: unit.caseNames } : {}),
+			...(unit.tags ? { tags: unit.tags } : {}),
+			...(unit.session ? { session: true } : {}),
+			...(unit.debuggerUrl ? { debuggerUrl: unit.debuggerUrl } : {}),
+		};
+	}
+
+	/**
+	 * Подключает прогон к отладке 1С: Vanessa через сеанс, xUnit и YAxUnit своим клиентом.
+	 *
+	 * Тесты, которые к отладке не подключились, из списка прогона убираются.
+	 *
+	 * @param root - Корень проекта
+	 * @param units - Единицы прогона, список меняется
+	 * @param run - Прогон панели
+	 * @returns false, если запускать больше нечего
+	 */
+	private async prepareDebugRun(root: string, units: RequestUnit[], run: vscode.TestRun): Promise<boolean> {
+		const onec = units.filter((unit) =>
+			unit.entry.adapter.id === 'vanessa' || unit.entry.adapter.id === 'xunit' || unit.entry.adapter.id === 'yaxunit'
+		);
+		if (onec.length === 0) {
+			run.appendOutput('Тесты OneScript и 1bdd идут без отладки 1С.\r\n');
+			return true;
+		}
+		const url = await ensureOnecDebugSession(root);
+		if (!url) {
+			this.dropUnits(run, units, onec, 'Отладка 1С не запустилась.');
+			return units.length > 0;
+		}
+		for (const unit of onec) {
+			if (unit.entry.adapter.id === 'vanessa') {
+				continue;
+			}
+			unit.debuggerUrl = url;
+		}
+		const vanessa = onec.filter((unit) => unit.entry.adapter.id === 'vanessa');
+		if (vanessa.length === 0) {
+			return true;
+		}
+		const started = await vscode.commands.executeCommand<StructuredCommandResult | void>(
+			'1c-platform-tools.test.vanessaSessionStart',
+			{ wait: true }
+		);
+		const stdout = started && typeof started === 'object' ? started.stdout : '';
+		const stderr = started && typeof started === 'object' ? started.stderr : '';
+		const text = `${stdout}\n${stderr}`;
+		const attached = started !== undefined
+			&& typeof started === 'object'
+			&& started.success !== false
+			&& !/не подключился|не подключается|адрес отладчика не найден/i.test(text);
+		if (!attached) {
+			this.dropUnits(run, units, vanessa, (stdout || stderr || 'Сеанс Vanessa к отладке не подключился.').trim());
+			return units.length > 0;
+		}
+		for (const unit of vanessa) {
+			unit.session = true;
+		}
+		if (stdout.trim() !== '') {
+			run.appendOutput(`${stdout.replaceAll(/(?<!\r)\n/g, '\r\n')}\r\n`);
+		}
+		return true;
+	}
+
+	/**
+	 * Помечает единицы ошибкой и убирает их из прогона.
+	 *
+	 * @param run - Прогон панели
+	 * @param units - Весь список прогона
+	 * @param failed - Единицы, которые не запускаются
+	 * @param message - Текст ошибки
+	 */
+	private dropUnits(run: vscode.TestRun, units: RequestUnit[], failed: RequestUnit[], message: string): void {
+		const failedIds = new Set(failed.map((unit) => unit.entry.item.id));
+		for (const unit of failed) {
+			const suite = this.suiteNode(unit.entry.item);
+			this.markAll(run, this.leafItems(unit.entry.item), 'errored', message, suite ? [suite] : undefined);
+		}
+		const kept = units.filter((unit) => !failedIds.has(unit.entry.item.id));
+		units.splice(0, units.length, ...kept);
+	}
+
+	/**
 	 * Выполняет прогон одной единицы запуска и раскладывает результаты
 	 */
 	private async runUnit(
@@ -1368,7 +1482,7 @@ export class TestingController implements vscode.Disposable {
 		token: vscode.CancellationToken,
 		root: string
 	): Promise<TestRunOutcome> {
-		const { entry, caseNames, tags, session } = unit;
+		const { entry } = unit;
 		const adapter = entry.adapter;
 		const leaves = this.leafItems(entry.item);
 		const suite = this.suiteNode(entry.item);
@@ -1401,7 +1515,7 @@ export class TestingController implements vscode.Disposable {
 		let result: CancellableProcessResult;
 		let plan: AdapterRunPlan;
 		try {
-			const runUnit: RunUnit = { fileUri, caseNames, ...(tags ? { tags } : {}), ...(session ? { session } : {}) };
+			const runUnit = this.toRunUnit(unit);
 			plan = await adapter.buildRunPlan(runUnit, reportDir);
 
 			// Чистим прошлые отчёты в настроенной цели, чтобы не прочитать устаревшие

@@ -317,6 +317,9 @@ export class V3CliAdapter implements VRunnerCliAdapter {
 				if (intent.reportsXunit !== undefined) {
 					options.push('--reportsxunit', intent.reportsXunit);
 				}
+				if (intent.additional !== undefined) {
+					options.push(...valued('--additional', intent.additional));
+				}
 				return [cmd(['test', 'xunit'], [...options, ...common(intent)], [intent.testsPath ?? DEFAULT_XUNIT_TESTS_PATH])];
 			}
 			case 'test.vanessa': {
