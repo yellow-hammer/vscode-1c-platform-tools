@@ -407,6 +407,15 @@ suite('vrunnerCli: адаптеры v2/v3', () => {
 		);
 	});
 
+	test('test.xunit с отладкой: --additional до пути', () => {
+		const additional = '/DEBUG -http -attach /DEBUGGERURL "http://localhost:1550"';
+		check(
+			{ kind: 'test.xunit', testsPath: 'tests/smoke', additional, common: ['--settings', 'env.json'] },
+			[['xunit', 'tests/smoke', '--additional', additional, '--settings', 'env.json']],
+			[['test', 'xunit', '--additional', additional, '--settings', 'env.json', 'tests/smoke']]
+		);
+	});
+
 	test('test.xunit с путём: в v3 путь после опций', () => {
 		check(
 			{ kind: 'test.xunit', testsPath: 'build/out/tests/epf/Тест.epf', common: ['--settings', 'env.json'] },

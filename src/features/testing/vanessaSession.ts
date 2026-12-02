@@ -103,12 +103,41 @@ export function sessionSettingsDocument(document: unknown, workspaceRoot: string
 	return result;
 }
 
+/** Ключи, с которыми клиент тестирования подключается к уже запущенному серверу отладки. */
+const DEBUG_CLIENT_KEYS = '-http -attach';
+
+/**
+ * Включает запуск клиента тестирования в текущей отладке.
+ *
+ * Vanessa Automation передаёт клиенту `/debug`, ключи и `/debuggerURL`.
+ * Исходный документ не меняется.
+ *
+ * @param document - Настройки сеанса
+ * @param url - Адрес сервера отладки, например http://localhost:1550
+ */
+export function attachTestClientToDebugger(document: unknown, url: string): unknown {
+	if (typeof document !== 'object' || document === null || Array.isArray(document)) {
+		return document;
+	}
+	const root = document as Record<string, unknown>;
+	const section = root['КлиентТестирования'];
+	const client = typeof section === 'object' && section !== null && !Array.isArray(section)
+		? { ...(section as Record<string, unknown>) }
+		: {};
+	client['ЗапускатьТестКлиентВРежимеОтладки'] = true;
+	client['КлючиОтладки'] = DEBUG_CLIENT_KEYS;
+	client['АдресОтладчика'] = url;
+	return { ...root, 'КлиентТестирования': client };
+}
+
 /** Обработка и настройки, которые передаются при открытии сеанса. */
 export interface VanessaSessionLaunch {
 	/** Обработка Vanessa Automation; undefined: vanessa-runner возьмёт её сам */
 	vanessaPath?: string;
 	/** Настройки сеанса; undefined: vanessa-runner возьмёт их сам или откроет без них */
 	vanessaSettings?: string;
+	/** Адрес, записанный в настройки сеанса: клиент тестирования подключается к этой отладке */
+	debuggerUrl?: string;
 }
 
 /**
@@ -122,6 +151,7 @@ export interface VanessaSessionLaunch {
  * @param env - Окружение запуска
  * @param workspaceRoot - Корень проекта
  * @param outDir - Каталог сборки, абсолютный
+ * @param debuggerUrl - Адрес сервера отладки; клиент тестирования подключается к нему
  * @returns Опции открытия
  * @throws {Error} Если обработка не Vanessa Automation или настройки не читаются
  */
@@ -129,7 +159,8 @@ export async function prepareVanessaSession(
 	settings: Record<string, unknown>,
 	env: NodeJS.ProcessEnv,
 	workspaceRoot: string,
-	outDir: string
+	outDir: string,
+	debuggerUrl?: string
 ): Promise<VanessaSessionLaunch> {
 	const launch: VanessaSessionLaunch = {};
 	if (sessionOption(settings, 'vanessa-path') === undefined && !env[SESSION_PATH_VARIABLE]) {
@@ -144,10 +175,15 @@ export async function prepareVanessaSession(
 		if (projectSettings) {
 			const source = resolveConfigPath(projectSettings, workspaceRoot);
 			const document = parseSettingsJson(await fs.readFile(source, 'utf8'));
+			const session = sessionSettingsDocument(document, workspaceRoot);
+			const withDebugger = debuggerUrl ? attachTestClientToDebugger(session, debuggerUrl) : session;
 			const target = path.join(outDir, SESSION_SETTINGS_FILE);
 			await fs.mkdir(path.dirname(target), { recursive: true });
-			await fs.writeFile(target, JSON.stringify(sessionSettingsDocument(document, workspaceRoot), null, '\t'), 'utf8');
+			await fs.writeFile(target, JSON.stringify(withDebugger, null, '\t'), 'utf8');
 			launch.vanessaSettings = target;
+			if (debuggerUrl) {
+				launch.debuggerUrl = debuggerUrl;
+			}
 		}
 	}
 	return launch;

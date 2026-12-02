@@ -166,6 +166,9 @@ export class V2CliAdapter implements VRunnerCliAdapter {
 				if (intent.reportsXunit !== undefined) {
 					args.push('--reportsxunit', intent.reportsXunit);
 				}
+				if (intent.additional !== undefined) {
+					args.push('--additional', intent.additional);
+				}
 				return [[...args, ...common(intent)]];
 			}
 			case 'test.vanessa': {

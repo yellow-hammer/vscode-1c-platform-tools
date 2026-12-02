@@ -23,6 +23,8 @@ export interface RunUnit {
 	tags?: string[];
 	/** Прогон в уже открытом сеансе фреймворка, без запуска 1С */
 	session?: boolean;
+	/** Адрес сервера отладки: клиент этого прогона подключается к нему */
+	debuggerUrl?: string;
 }
 
 /**
