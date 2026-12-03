@@ -424,17 +424,20 @@
 			render();
 		});
 
-		saveBtn.addEventListener('click', () => {
-			if (draft.size === 0) { return; }
+		function apply(saveDocument = false) {
+			if (draft.size === 0 && !saveDocument) { return; }
 			saveBtn.disabled = true;
 			saveStatus.classList.remove('is-error');
-			saveStatus.textContent = 'Записываем...';
-			vscode.postMessage({ type: 'apply', edits: Object.fromEntries(draft) });
-		});
+			saveStatus.textContent = current?.deferredSave && !saveDocument ? 'Применяем...' : 'Записываем...';
+			vscode.postMessage({ type: 'apply', edits: Object.fromEntries(draft), saveDocument });
+		}
+
+		saveBtn.addEventListener('click', () => apply());
 
 		function reset(state, canEdit) {
 			current = state;
 			editable = canEdit;
+			saveBtn.textContent = state?.deferredSave ? 'Применить' : 'Записать';
 			draft.clear();
 			listSummaries.clear();
 			initialValues.clear();
@@ -478,13 +481,15 @@
 				if (active && active !== saveBtn && typeof active.blur === 'function') {
 					active.blur();
 				}
-				if (!saveBtn.disabled) {
+				if (editable && current?.deferredSave) {
+					apply(true);
+				} else if (!saveBtn.disabled) {
 					saveBtn.click();
 				}
 			} else if (message.type === 'applied') {
 				if (message.ok) {
 					reset(message.state || current, editable);
-					saveStatus.textContent = 'Записано';
+					saveStatus.textContent = current?.deferredSave && !message.savedDocument ? 'Применено' : 'Записано';
 				} else {
 					saveBtn.disabled = draft.size === 0;
 					saveStatus.classList.add('is-error');

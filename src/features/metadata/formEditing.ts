@@ -1,0 +1,210 @@
+/** Сценарии редактирования управляемой формы поверх операций md-sparrow. */
+import * as vscode from 'vscode';
+import type { FormAttributeDto, FormContentDto, FormItemDto, FormValueType } from './formViewerPanel';
+import type { MdSparrowParams } from './mdSparrowParams';
+import { PRIMITIVE_TYPES, TYPE_DEFAULT_QUALIFIERS, typeDisplayText } from './metadataObjectEditSpec';
+import type { PropertyPaletteState, PropertyRow } from '../properties/propertyPaletteView';
+
+export const FORM_ITEM_KINDS = [
+	{ kind: 'input', type: 'InputField', label: 'Поле ввода', name: 'Поле' },
+	{ kind: 'check', type: 'CheckBoxField', label: 'Поле флажка', name: 'Флажок' },
+	{ kind: 'label', type: 'LabelDecoration', label: 'Надпись', name: 'Надпись' },
+	{ kind: 'group', type: 'UsualGroup', label: 'Группа', name: 'Группа' },
+	{ kind: 'table', type: 'Table', label: 'Таблица', name: 'Таблица' },
+	{ kind: 'pages', type: 'Pages', label: 'Страницы', name: 'Страницы' },
+	{ kind: 'page', type: 'Page', label: 'Страница', name: 'Страница' },
+] as const;
+
+const CONTAINERS = new Set(['UsualGroup', 'Page', 'Pages', 'Table', 'ColumnGroup']);
+const COLUMN_EXCLUSIONS = new Set(['UsualGroup', 'Page', 'Pages', 'Table', 'LabelDecoration']);
+const ATTACHED_ITEMS = new Set([
+	'AutoCommandBar', 'ContextMenu', 'ExtendedTooltip', 'SearchStringAddition', 'SearchControlAddition', 'ViewStatusAddition',
+]);
+
+export const FORM_DATA_TABS = {
+	attributes: { label: 'Реквизит формы', name: 'Реквизит' },
+	commands: { label: 'Команда формы', name: 'Команда' },
+	parameters: { label: 'Параметр формы', name: 'Параметр' },
+} as const;
+
+export type FormDataTab = keyof typeof FORM_DATA_TABS;
+export type FormSelection =
+	| { kind: 'form' }
+	| { kind: 'item'; id: string }
+	| { kind: FormDataTab; name: string }
+	| { kind: 'binding'; name: string };
+
+export type FormRequest = { version?: number } & (
+	| { type: 'select' | 'showProperties'; selection?: FormSelection }
+	| { type: 'addItem'; target?: FormSelection }
+	| { type: 'addData'; tab: FormDataTab; parent?: string }
+	| { type: 'delete'; selection: FormSelection }
+	| { type: 'moveItem'; id: string; target?: string; inside: boolean }
+	| { type: 'placeAttribute'; path: string; target?: string; inside: boolean }
+	| { type: 'openHandler'; handler: string }
+	| { type: 'editEvent'; selection: FormSelection }
+	| { type: 'openModule' | 'save' | 'saveRequested' | 'prototype' | 'ready' }
+);
+
+export function canContain(item: FormItemDto | undefined): boolean {
+	return Boolean(item?.id && CONTAINERS.has(item.type ?? ''));
+}
+
+export function canChangeStructure(item: FormItemDto | undefined): boolean {
+	return Boolean(item?.id && !ATTACHED_ITEMS.has(item.type ?? ''));
+}
+
+export function itemFits(type: string, parent?: FormItemDto): boolean {
+	if (parent?.type === 'Pages') {
+		return type === 'Page';
+	}
+	if (type === 'Page') {
+		return false;
+	}
+	return parent?.type !== 'Table' && parent?.type !== 'ColumnGroup' || !COLUMN_EXCLUSIONS.has(type);
+}
+
+export function itemLocation(
+	items: readonly FormItemDto[], id: string, parent?: FormItemDto
+): { item: FormItemDto; parent?: FormItemDto } | undefined {
+	for (const item of items) {
+		if (item.id === id) {
+			return { item, parent };
+		}
+		const found = itemLocation(item.items ?? [], id, item);
+		if (found) {
+			return found;
+		}
+	}
+	return undefined;
+}
+
+export function formNameConflict(name: string, names: Iterable<string>, previous?: string): boolean {
+	const normalized = name.toLowerCase();
+	return [...names].some((candidate) => candidate !== previous && candidate.toLowerCase() === normalized);
+}
+
+export function nextFormName(base: string, names: Iterable<string>): string {
+	const occupied = new Set(Array.from(names, (name) => name.toLowerCase()));
+	for (let index = 1; ; index += 1) {
+		const candidate = base + index;
+		if (!occupied.has(candidate.toLowerCase())) {
+			return candidate;
+		}
+	}
+}
+
+export function formItemNames(items: readonly FormItemDto[]): string[] {
+	return items.flatMap((item) => [item.name ?? '', ...formItemNames(item.items ?? [])]);
+}
+
+const VALUE_TYPES = [
+	...PRIMITIVE_TYPES,
+	{ value: 'v8:ValueTable', label: 'Таблица значений' },
+	{ value: 'v8:ValueTree', label: 'Дерево значений' },
+];
+
+export function isFormTable(type: FormValueType | undefined): boolean {
+	return type?.types?.some((value) => ['v8:ValueTable', 'v8:ValueTree', 'cfg:DynamicList'].includes(value)) ?? false;
+}
+
+export function formTypeLabel(value: string, kinds?: Readonly<Record<string, string>>): string {
+	return VALUE_TYPES.find((type) => type.value === value)?.label
+		?? (value === 'cfg:DynamicList' ? 'Динамический список' : typeDisplayText(value, kinds));
+}
+
+export function formValueTypes(type?: FormValueType): string[] {
+	return [...(type?.types ?? []), ...(type?.typeSets ?? [])];
+}
+
+export async function pickFormValueType(
+	dictionary: Record<string, string[]>,
+	kinds: Readonly<Record<string, string>>,
+	current?: FormValueType
+): Promise<FormValueType | undefined> {
+	const original = formValueTypes(current);
+	const options = new Set([...VALUE_TYPES.map((type) => type.value), ...Object.values(dictionary).flat(), ...original]);
+	const picked = await vscode.window.showQuickPick(
+		[...options].map((value) => ({
+			value, label: formTypeLabel(value, kinds), picked: original.includes(value),
+		})),
+		{ title: 'Тип значения', placeHolder: 'Выберите один или несколько типов', canPickMany: true }
+	);
+	if (!picked?.length) {
+		return undefined;
+	}
+	const selected = new Set(picked.map((type) => type.value));
+	if (selected.size === original.length && original.every((value) => selected.has(value))) {
+		return undefined;
+	}
+	const defaults = Object.assign({}, ...Array.from(selected, (type) => TYPE_DEFAULT_QUALIFIERS[type] ?? {})) as FormValueType;
+	return {
+		types: picked.filter(({ value }) => !value.startsWith('cfg:DefinedType.') && !current?.typeSets?.includes(value))
+			.map(({ value }) => value),
+		typeSets: picked.filter(({ value }) => value.startsWith('cfg:DefinedType.') || current?.typeSets?.includes(value))
+			.map(({ value }) => value),
+		typeIds: current?.typeIds,
+		stringQualifiers: selected.has('xs:string') ? current?.stringQualifiers ?? defaults.stringQualifiers : undefined,
+		numberQualifiers: selected.has('xs:decimal') ? current?.numberQualifiers ?? defaults.numberQualifiers : undefined,
+		dateQualifiers: selected.has('xs:dateTime') ? current?.dateQualifiers ?? defaults.dateQualifiers : undefined,
+		binaryDataQualifiers: selected.has('xs:base64Binary')
+			? current?.binaryDataQualifiers ?? defaults.binaryDataQualifiers : undefined,
+	};
+}
+
+export function findFormAttribute(content: FormContentDto, name: string): FormAttributeDto | undefined {
+	const [attribute, column] = name.split('.');
+	const found = content.attributes?.find((value) => value.name === attribute);
+	return column ? found?.columns?.find((value) => value.name === column) : found;
+}
+
+export function dataOperation(
+	tab: FormDataTab,
+	action: 'add' | 'delete' | 'rename' | 'set',
+	params: Omit<MdSparrowParams, 'op'>,
+	payload?: object
+): MdSparrowParams {
+	const op = {
+		attributes: 'cf-form-attribute',
+		commands: 'cf-form-command',
+		parameters: 'cf-form-parameter',
+	} as const;
+	return { op: `${op[tab]}-${action}`, ...params, payloadJson: payload && JSON.stringify(payload) };
+}
+
+export function formDataProperties(
+	tab: FormDataTab, entry: { name?: string; title?: string; type?: FormValueType; key?: boolean; action?: string },
+	kinds?: Readonly<Record<string, string>>
+): PropertyPaletteState {
+	const rows: PropertyRow[] = [{ key: 'name', label: 'Имя', kind: 'text', value: entry.name }];
+	if (tab !== 'parameters') {
+		rows.push({ key: 'title', label: 'Заголовок', kind: 'multiline', value: entry.title });
+	}
+	if (tab === 'commands') {
+		rows.push({ key: 'action', label: 'Действие', kind: 'text', value: entry.action });
+	} else {
+		rows.push({
+			key: 'type', label: 'Тип', kind: 'list',
+			value: JSON.stringify(entry.type ?? {}),
+			summary: formValueTypes(entry.type).map((value) => formTypeLabel(value, kinds)).join(', '),
+		});
+	}
+	if (tab === 'parameters') {
+		rows.push({ key: 'key', label: 'Ключевой параметр', kind: 'boolean', value: String(Boolean(entry.key)) });
+	}
+	return { title: entry.name ?? FORM_DATA_TABS[tab].label, subtitle: FORM_DATA_TABS[tab].label, deferredSave: true, groups: [{ title: 'Основные', rows }] };
+}
+
+/** Одна правка VS Code сохраняет всё вокруг изменившегося диапазона и даёт одну операцию отмены. */
+export function formTextChange(before: string, after: string): { start: number; end: number; text: string } {
+	let start = 0;
+	const limit = Math.min(before.length, after.length);
+	while (start < limit && before[start] === after[start]) {
+		start += 1;
+	}
+	let suffix = 0;
+	while (suffix < limit - start && before[before.length - 1 - suffix] === after[after.length - 1 - suffix]) {
+		suffix += 1;
+	}
+	return { start, end: before.length - suffix, text: after.slice(start, after.length - suffix) };
+}

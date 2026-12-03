@@ -85,6 +85,24 @@ export type MdSparrowOp =
 	| 'bsp-external-versions-get'
 	| 'bsp-libraries-get'
 	| 'cf-form-item-properties-set'
+	| 'cf-form-item-add'
+	| 'cf-form-item-delete'
+	| 'cf-form-item-rename'
+	| 'cf-form-item-move'
+	| 'cf-form-item-bind'
+	| 'cf-form-attribute-add'
+	| 'cf-form-attribute-delete'
+	| 'cf-form-attribute-rename'
+	| 'cf-form-attribute-set'
+	| 'cf-form-command-add'
+	| 'cf-form-command-delete'
+	| 'cf-form-command-rename'
+	| 'cf-form-command-set'
+	| 'cf-form-parameter-add'
+	| 'cf-form-parameter-delete'
+	| 'cf-form-parameter-rename'
+	| 'cf-form-parameter-set'
+	| 'cf-form-event-set'
 	| 'init-empty-cf'
 	| 'init-empty-cfe'
 	| 'add-md-object'
@@ -210,6 +228,12 @@ export interface MdSparrowParams {
 	moduleFiles?: string[];
 	/** Файл содержимого формы: `Ext/Form.xml` в выгрузке конфигуратора, `Form.form` в проекте EDT. */
 	formXml?: string;
+	itemId?: string;
+	parentId?: string;
+	beforeId?: string;
+	event?: string;
+	handler?: string;
+	callType?: string;
 	artifactsRoot?: string;
 	targetCfRoot?: string;
 	/** Каталог проверяемой выгрузки: src/cf или каталог расширения. */

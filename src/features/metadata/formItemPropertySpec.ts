@@ -234,12 +234,12 @@ const SPEC: Record<string, PropertySpec> = {
 
 /** Подпись свойства: из спецификации, иначе имя узла как есть. */
 export function propertyLabel(name: string): string {
-	return SPEC[name]?.label ?? name;
+	return Object.hasOwn(SPEC, name) ? SPEC[name].label : name;
 }
 
 /** Группа свойства: из спецификации, иначе «Прочие». */
 export function propertyGroupName(name: string): PropertyGroupName {
-	return SPEC[name]?.group ?? 'Прочие';
+	return Object.hasOwn(SPEC, name) ? SPEC[name].group : 'Прочие';
 }
 
 /**
@@ -444,5 +444,7 @@ const VALUE_LABELS_BY_PROPERTY: Record<string, Record<string, string>> = {
  * вместе с платформой, поэтому он заведомо неполный и это нормально.
  */
 export function enumValueLabel(property: string, value: string): string {
-	return VALUE_LABELS_BY_PROPERTY[property]?.[value] ?? VALUE_LABELS[value] ?? value;
+	const labels = Object.hasOwn(VALUE_LABELS_BY_PROPERTY, property) ? VALUE_LABELS_BY_PROPERTY[property] : undefined;
+	return labels && Object.hasOwn(labels, value) ? labels[value]
+		: Object.hasOwn(VALUE_LABELS, value) ? VALUE_LABELS[value] : value;
 }

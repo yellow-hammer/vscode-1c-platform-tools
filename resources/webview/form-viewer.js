@@ -5,7 +5,7 @@
 	'use strict';
 
 	const vscode = acquireVsCodeApi();
-	const data = window.__FORM_DATA__ || {};
+	let data = window.__FORM_DATA__ || {};
 
 	// Форма объекта поставщика без изменения: правка запрещена, показываем причину
 	(function showReadonlyNotice() {
@@ -16,23 +16,31 @@
 		}
 	})();
 	let content = data.content || {};
+	let selection;
+	let busy = false;
+	let stale = false;
+	let dragged;
+	let placementItem;
+	let dropMarker;
+	let menu;
+	const editable = () => !data.readonlyReason && !busy && !stale;
 	// Умолчания раскладки: в файле лежит только изменённое, поэтому пустое свойство берём отсюда.
 	const layoutDefaults = data.layoutDefaults || {};
 	// Без заголовка платформа подписывает поле синонимом реквизита, а не именем элемента.
-	const dataPathTitles = data.dataPathTitles || {};
+	let dataPathTitles = data.dataPathTitles || {};
 	// Типы реквизитов объекта: в модели формы их нет, они приходят из структуры объекта-владельца.
-	const dataPathTypes = data.dataPathTypes || {};
+	let dataPathTypes = data.dataPathTypes || {};
 	// Кнопку без заголовка платформа подписывает синонимом команды, на которую та ссылается.
-	const commandTitles = data.commandTitles || {};
+	let commandTitles = data.commandTitles || {};
 	// Кнопки этих команд платформа держит у правого края панели: своего выравнивания у них нет.
 	const commandsAtRight = new Set(data.commandsAtRight || []);
 	// Чем платформа наполнит командную панель самой формы: в файле формы этого набора нет.
-	const autoCommandBar = data.autoCommandBar || [];
+	let autoCommandBar = data.autoCommandBar || [];
 	// То же для панели таблицы: набор идёт по виду её данных, а не по главному реквизиту формы.
 	const tableCommandBar = data.tableCommandBar || {};
-	const tableKinds = data.tableKinds || {};
+	let tableKinds = data.tableKinds || {};
 	// Набор бывает пустым и у снятого вида: пометку ставим только там, где он не снят вовсе.
-	const autoCommandBarKnown = Boolean(data.autoCommandBarKnown);
+	let autoCommandBarKnown = Boolean(data.autoCommandBarKnown);
 	// Панели самой формы: набор платформы достаётся им, а не панелям таблиц внутри формы.
 	const formOwnBars = new Set();
 	// Панели и группы кнопок, которым тот же набор достаётся записанным источником команд.
@@ -190,7 +198,7 @@
 	/** Плоский список элементов с ключами пути: ключ переживает перерисовку. */
 	function withKeys(items, prefix) {
 		return (items || []).map((item, index) => {
-			const key = prefix + '/' + index;
+			const key = item.id === undefined ? prefix + '/' + index : 'id:' + item.id;
 			return { item: item, key: key, children: withKeys(item.items, key) };
 		});
 	}
@@ -225,7 +233,7 @@
 	let dataTypes = attributeTypes();
 
 	function typeLabel(type) {
-		return TYPE_LABELS[type] || type || 'Элемент';
+		return own(TYPE_LABELS, type) || type || 'Элемент';
 	}
 
 	/** Значение свойства с учётом умолчания вида элемента. */
@@ -233,13 +241,13 @@
 		if (value !== undefined && value !== null && value !== '') {
 			return value;
 		}
-		const defaults = layoutDefaults[item.type];
-		return defaults ? defaults[property] : undefined;
+		const defaults = own(layoutDefaults, item.type);
+		return own(defaults, property);
 	}
 
 	/** Свойство, записанное в файле: у него нет отдельного поля в модели формы. */
 	function written(item, property) {
-		return item.properties ? item.properties[property] : undefined;
+		return own(item.properties, property);
 	}
 
 	/** Свойство самой формы: оно записано в корне файла, а не у элемента, и умолчание у него своё. */
@@ -284,21 +292,22 @@
 		return null;
 	}
 
-	/** Узлы от корня до элемента: ключ собран из положения элемента в дереве. */
-	function nodeChain(key) {
-		const chain = [];
-		let nodes = tree;
-		let current = '';
-		for (const part of String(key || '').split('/').slice(1)) {
-			current += '/' + part;
-			const node = nodes.find((candidate) => candidate.key === current);
-			if (!node) {
-				return chain;
+	/** Узлы от корня до элемента. Идентификаторы остаются прежними при перестановке. */
+	function nodeChain(key, nodes = tree) {
+		for (const node of nodes) {
+			if (node.key === key) {
+				return [node];
 			}
-			chain.push(node);
-			nodes = node.children;
+			const tail = nodeChain(key, node.children);
+			if (tail.length) {
+				return [node, ...tail];
+			}
 		}
-		return chain;
+		return [];
+	}
+
+	function own(dictionary, key) {
+		return dictionary && Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
 	}
 
 	function element(tag, className, text) {
@@ -313,12 +322,33 @@
 	}
 
 	function select(key) {
-		state.selected = key;
-		revealPage(key);
+		const item = findNode(tree, key)?.item;
+		if (item?.id !== undefined) {
+			selectTarget({ kind: 'item', id: item.id });
+		}
+	}
+
+	function selectTarget(target) {
+		selection = target;
+		state.selected = target?.kind === 'item' ? 'id:' + target.id : null;
+		if (target?.kind === 'item' || target?.kind === 'form') {
+			placementItem = state.selected;
+		}
+		revealPage(state.selected);
 		renderTree();
 		renderPreview();
-		const node = findNode(tree, key);
-		vscode.postMessage({ type: 'select', item: node ? itemProperties(node.item) : undefined });
+		renderData();
+		updateActions();
+		vscode.postMessage({ type: 'select', selection, version: data.version });
+	}
+
+	function run(message) {
+		if (!editable() && message.type !== 'prototype') {
+			return;
+		}
+		busy = true;
+		updateActions();
+		vscode.postMessage({ ...message, version: data.version });
 	}
 
 	/** Выделенный элемент должен быть виден: закладки по пути к нему открываются на его странице. */
@@ -329,13 +359,6 @@
 				state.activePage.set(chain[i].key, chain[i + 1].key);
 			}
 		}
-	}
-
-	/** Свойства самого элемента, без вложенных: панель «Свойства» рисует только его. */
-	function itemProperties(item) {
-		const own = Object.assign({}, item);
-		delete own.items;
-		return own;
 	}
 
 	/** Значки элементов: рисуем сами, цвет наследуется от темы. */
@@ -380,13 +403,13 @@
 
 	function icon(shapeKey) {
 		const box = element('span', 'item-icon');
-		const shape = ICON_SHAPES[shapeKey] || ICON_SHAPES.field;
+		const shape = own(ICON_SHAPES, shapeKey) || ICON_SHAPES.field;
 		box.innerHTML = '<svg viewBox="0 0 48 48" aria-hidden="true">' + shape + '</svg>';
 		return box;
 	}
 
 	function itemIcon(type) {
-		return icon(ICON_BY_TYPE[type] || 'field');
+		return icon(own(ICON_BY_TYPE, type) || 'field');
 	}
 
 	// Дерево элементов
@@ -394,6 +417,9 @@
 	function renderTree() {
 		const host = document.getElementById('elementsTree');
 		host.textContent = '';
+		const root = element('div', 'tree-row' + (selection?.kind === 'form' ? ' is-selected' : ''), 'Форма');
+		treeTarget(root, { kind: 'form' });
+		host.append(root);
 		const nodes = visibleNodes(tree);
 		if (nodes.length === 0) {
 			host.append(element('div', 'empty-note', 'Элементов нет'));
@@ -424,7 +450,13 @@
 			row.append(itemIcon(node.item.type));
 			row.append(element('span', 'tree-name', node.item.name || typeLabel(node.item.type)));
 			row.append(element('span', 'tree-type', typeLabel(node.item.type)));
-			row.addEventListener('click', () => select(node.key));
+			if (node.item.id !== undefined) {
+				treeTarget(row, { kind: 'item', id: node.item.id });
+				row.dataset.dropItem = node.item.id;
+				if (structural(node.item)) {
+					makeDraggable(row, { kind: 'item', id: node.item.id });
+				}
+			}
 			box.append(row);
 			if (children.length > 0) {
 				const childBox = treeLevel(children, depth + 1);
@@ -882,6 +914,9 @@
 		if (item.visible === false) {
 			box.classList.add('pv-hidden');
 		}
+		if (node.item.id !== undefined) {
+			box.dataset.dropItem = node.item.id;
+		}
 		box.addEventListener('click', (event) => {
 			event.stopPropagation();
 			select(node.key);
@@ -895,7 +930,7 @@
 		if (item.title) {
 			return item.title;
 		}
-		const synonym = dataPathTitles[item.dataPath];
+		const synonym = own(dataPathTitles, item.dataPath);
 		if (synonym) {
 			return synonym;
 		}
@@ -917,7 +952,7 @@
 		const command = item.properties && item.properties.CommandName;
 		if (command) {
 			const tail = command.slice(command.indexOf('Command.'));
-			const synonym = commandTitles[tableCommandKey(command)] || commandTitles[command] || commandTitles[tail];
+			const synonym = own(commandTitles, tableCommandKey(command)) || own(commandTitles, command) || own(commandTitles, tail);
 			if (synonym) {
 				return synonym;
 			}
@@ -1770,12 +1805,37 @@
 				return;
 			}
 			list.append(dataHead('Реквизит', 'Тип'));
+			const derived = new Set([...Object.keys(dataPathTitles), ...Object.keys(dataPathTypes), ...Object.keys(tableKinds)]);
 			for (const attribute of attributes) {
-				list.append(dataRow(attribute.name, typeText(attribute.type), attribute.main ? 'основной' : '', 'type'));
+				if (!attribute.name) {
+					continue;
+				}
+				const row = dataRow(attribute.name, typeText(attribute.type), attribute.main ? 'основной' : '', 'type');
+				if (attribute.main) {
+					row.classList.add('is-main');
+				}
+				dataTarget(row, 'attributes', attribute.name);
+				list.append(row);
+				const writtenPaths = new Set();
 				for (const column of attribute.columns || []) {
+					if (!column.name) {
+						continue;
+					}
+					const path = attribute.name + '.' + column.name;
 					const row = dataRow(column.name, typeText(column.type), '', 'type');
 					row.classList.add('is-column');
+					dataTarget(row, 'attributes', path);
+					writtenPaths.add(path);
 					list.append(row);
+				}
+				for (const path of derived) {
+					if (path.startsWith(attribute.name + '.') && !writtenPaths.has(path)) {
+						const row = dataRow(own(dataPathTitles, path) || path.slice(attribute.name.length + 1),
+							typeText({ types: own(dataPathTypes, path) }), '', 'type');
+						row.classList.add('is-column');
+						dataTarget(row, 'binding', path);
+						list.append(row);
+					}
 				}
 			}
 		} else if (state.dataTab === 'commands') {
@@ -1788,7 +1848,9 @@
 			for (const command of commands) {
 				const row = element('div', 'data-row');
 				row.append(icon('button'));
-				row.append(element('span', 'data-name', command.title || command.name));
+				row.append(element('span', 'data-name', command.name));
+				row.title = command.title || '';
+				dataTarget(row, 'commands', command.name);
 				const action = element('span', 'data-note');
 				if (command.action) {
 					action.append(handlerLink(command.action));
@@ -1804,7 +1866,9 @@
 			}
 			list.append(dataHead('Параметр', 'Тип'));
 			for (const parameter of parameters) {
-				list.append(dataRow(parameter.name, typeText(parameter.type), parameter.key ? 'ключевой' : '', 'type'));
+				const row = dataRow(parameter.name, typeText(parameter.type), parameter.key ? 'ключевой' : '', 'type');
+				dataTarget(row, 'parameters', parameter.name);
+				list.append(row);
 			}
 		} else {
 			const events = content.events || [];
@@ -1815,9 +1879,11 @@
 			list.append(dataHead('Событие', 'Обработчик'));
 			for (const event of events) {
 				const row = element('div', 'data-row');
-				row.append(element('span', 'data-name', event.name));
+				row.append(element('span', 'data-name', own(data.eventLabels, event.name) || event.name));
 				const handler = element('span', 'data-note');
-				handler.append(handlerLink(event.handler));
+				if (event.handler) {
+					handler.append(handlerLink(event.handler));
+				}
 				row.append(handler);
 				list.append(row);
 			}
@@ -1844,10 +1910,8 @@
 	}
 
 	function typeText(type) {
-		if (!type || !type.types || type.types.length === 0) {
-			return '';
-		}
-		return type.types.join(', ');
+		return [...(type?.types || []), ...(type?.typeSets || [])]
+			.map((value) => own(data.typeLabels, value) || value.replace(/^[a-z0-9]+:/i, '')).join(', ');
 	}
 
 	function handlerLink(handler) {
@@ -1859,49 +1923,314 @@
 		return button;
 	}
 
-	// Запуск
+	function structural(item) {
+		return item && !['AutoCommandBar', 'ContextMenu', 'ExtendedTooltip', 'SearchStringAddition',
+			'ViewStatusAddition', 'SearchControlAddition'].includes(item.type);
+	}
 
-	for (const tab of document.querySelectorAll('.pane-tab')) {
-		tab.addEventListener('click', () => {
-			state.dataTab = tab.dataset.tab;
-			for (const other of document.querySelectorAll('.pane-tab')) {
-				other.classList.toggle('is-active', other === tab);
+	function container(item) {
+		return ['UsualGroup', 'Page', 'Pages', 'Table', 'ColumnGroup'].includes(item?.type);
+	}
+
+	function rowAction(row, action) {
+		row.tabIndex = 0;
+		row.addEventListener('click', (event) => {
+			if (!event.target.closest('button')) {
+				action();
 			}
-			renderData();
+		});
+		row.addEventListener('keydown', (event) => {
+			if (event.target === row && (event.key === 'Enter' || event.key === ' ')) {
+				event.preventDefault();
+				action();
+			}
 		});
 	}
 
-	// Нижние вкладки: «Форма» - эта вкладка, «Модуль» открывает модуль формы соседней вкладкой редактора.
-	document.getElementById('tabModule').addEventListener('click', () => {
-		vscode.postMessage({ type: 'openModule' });
-	});
-	document.getElementById('tabForm').addEventListener('click', () => {
-		document.getElementById('tabForm').classList.add('is-active');
-		document.getElementById('tabModule').classList.remove('is-active');
+	function showProperties(target) {
+		selectTarget(target);
+		vscode.postMessage({ type: 'showProperties', selection: target, version: data.version });
+	}
+
+	function treeTarget(row, target) {
+		rowAction(row, () => {
+			selectTarget(target);
+			const key = target.kind === 'item' ? target.id : undefined;
+			const host = document.getElementById('elementsTree');
+			const updated = key === undefined ? host.querySelector('.tree-row') :
+				[...host.querySelectorAll('[data-drop-item]')].find((candidate) => candidate.dataset.dropItem === key);
+			updated?.focus({ preventScroll: true });
+		});
+		row.addEventListener('contextmenu', (event) => {
+			const item = target.kind === 'item' ? findNode(tree, 'id:' + target.id)?.item : undefined;
+			const remove = structural(item) ? [['Удалить', () => run({ type: 'delete', selection: target })]] : [];
+			const add = target.kind === 'form' || structural(item) || container(item)
+				? [['Добавить', () => run({ type: 'addItem', target })]] : [];
+			showMenu(event, [...add, ...remove, ['Свойства', () => showProperties(target)],
+				['События', () => run({ type: 'editEvent', selection: target })]]);
+		});
+		row.addEventListener('keydown', (event) => {
+			if (event.key === 'Delete' && target.kind === 'item' && structural(findNode(tree, 'id:' + target.id)?.item)) {
+				event.preventDefault();
+				run({ type: 'delete', selection: target });
+			}
+		});
+	}
+
+	function dataTarget(row, kind, name) {
+		if (!name) {
+			return;
+		}
+		const target = { kind, name };
+		row.dataset.dataName = name;
+		if (selection?.kind === kind && selection.name === name) {
+			row.classList.add('is-selected');
+		}
+		rowAction(row, () => {
+			selectTarget(target);
+			[...document.querySelectorAll('[data-data-name]')]
+				.find((candidate) => candidate.dataset.dataName === name)?.focus({ preventScroll: true });
+		});
+		if (kind === 'attributes' || kind === 'binding') {
+			makeDraggable(row, { kind: 'attribute', path: name });
+		}
+		row.addEventListener('contextmenu', (event) => {
+			const place = kind === 'attributes' || kind === 'binding'
+				? [['Разместить на форме', () => placeAttribute(name)]] : [];
+			const remove = kind === 'binding' ? [] : [['Удалить', () => run({ type: 'delete', selection: target })]];
+			const properties = kind === 'binding' ? [] : [['Свойства', () => showProperties(target)]];
+			showMenu(event, [...place, ...remove, ...properties]);
+		});
+		row.addEventListener('keydown', (event) => {
+			if (event.key === 'Delete' && kind !== 'binding' && event.target === row) {
+				event.preventDefault();
+				run({ type: 'delete', selection: target });
+			}
+		});
+	}
+
+	function showMenu(event, actions) {
+		if (!editable() || actions.length === 0) {
+			return;
+		}
+		event.preventDefault();
+		menu?.remove();
+		menu = element('div', 'form-menu');
+		menu.setAttribute('role', 'menu');
+		for (const [label, action] of actions) {
+			const button = element('button', '', label);
+			button.type = 'button';
+			button.setAttribute('role', 'menuitem');
+			button.addEventListener('click', () => {
+				menu?.remove();
+				action();
+			});
+			menu.append(button);
+		}
+		document.body.append(menu);
+		menu.style.left = Math.max(0, Math.min(event.clientX, innerWidth - menu.offsetWidth)) + 'px';
+		menu.style.top = Math.max(0, Math.min(event.clientY, innerHeight - menu.offsetHeight)) + 'px';
+		menu.firstElementChild?.focus();
+		menu.addEventListener('keydown', (key) => {
+			if (key.key === 'Escape') {
+				menu.remove();
+				event.target.closest('[tabindex]')?.focus();
+			}
+		});
+	}
+	document.addEventListener('pointerdown', (event) => {
+		if (menu && !menu.contains(event.target)) {
+			menu.remove();
+		}
 	});
 
-	// После записи свойств расширение присылает перечитанную форму: выделение остаётся на месте.
-	window.addEventListener('message', (event) => {
-		if (event.data?.type === 'metadataTitleChanged' && typeof event.data.title === 'string') {
-			const heading = document.querySelector('.form-title');
-			if (heading) {
-				heading.textContent = event.data.title;
+	function makeDraggable(row, value) {
+		row.draggable = !data.readonlyReason;
+		row.addEventListener('dragstart', (event) => {
+			if (!editable()) {
+				event.preventDefault();
+				return;
 			}
+			dragged = value;
+			event.dataTransfer.setData('application/x-1c-form', value.kind);
+			event.dataTransfer.effectAllowed = value.kind === 'item' ? 'move' : 'copy';
+		});
+		row.addEventListener('dragend', () => {
+			dragged = undefined;
+			clearDrop();
+		});
+	}
+
+	function clearDrop() {
+		dropMarker?.classList.remove('form-drop-before', 'form-drop-inside');
+		dropMarker = undefined;
+	}
+
+	function dropLocation(event, preview) {
+		let row = event.target.closest('[data-drop-item]');
+		const id = row?.dataset.dropItem;
+		const item = id && findNode(tree, 'id:' + id)?.item;
+		if (item && !structural(item) && !container(item)) {
+			row = null;
+		}
+		const inside = !row || container(item) && (preview || event.clientY > row.getBoundingClientRect().top + 5);
+		return { row, target: row ? id : undefined, inside };
+	}
+
+	function setUpDrop(host, preview) {
+		host.addEventListener('dragover', (event) => {
+			if (!editable() || !dragged || (preview && dragged.kind === 'item')) {
+				return;
+			}
+			const location = dropLocation(event, preview);
+			if (dragged.kind === 'item' && nodeChain('id:' + location.target).some((node) => node.item.id === dragged.id)) {
+				clearDrop();
+				return;
+			}
+			event.preventDefault();
+			event.dataTransfer.dropEffect = dragged.kind === 'item' ? 'move' : 'copy';
+			clearDrop();
+			dropMarker = location.row || host;
+			dropMarker.classList.add(location.inside ? 'form-drop-inside' : 'form-drop-before');
+		});
+		host.addEventListener('dragleave', (event) => {
+			if (!host.contains(event.relatedTarget)) {
+				clearDrop();
+			}
+		});
+		host.addEventListener('drop', (event) => {
+			if (!editable() || !dragged || (preview && dragged.kind === 'item')) {
+				return;
+			}
+			event.preventDefault();
+			const { target, inside } = dropLocation(event, preview);
+			const value = dragged;
+			dragged = undefined;
+			clearDrop();
+			if (value.kind === 'item') {
+				run({ type: 'moveItem', id: value.id, target, inside });
+			} else {
+				run({ type: 'placeAttribute', path: value.path, target, inside });
+			}
+		});
+	}
+
+	function placeAttribute(path) {
+		const item = placementItem && findNode(tree, placementItem)?.item;
+		run({ type: 'placeAttribute', path, target: structural(item) || container(item) ? item?.id : undefined,
+			inside: container(item) });
+	}
+
+	function updateActions() {
+		const item = selection?.kind === 'item' && findNode(tree, state.selected)?.item;
+		const chosenData = selection?.kind === state.dataTab;
+		const table = chosenData && state.dataTab === 'attributes' && (content.attributes || []).find((entry) => entry.name === selection.name);
+		const isTable = table?.type?.types?.some((value) => value === 'v8:ValueTable' || value === 'v8:ValueTree');
+		const dataTab = ['attributes', 'commands', 'parameters'].includes(state.dataTab);
+		const binding = state.dataTab === 'attributes' && (chosenData || selection?.kind === 'binding');
+		const actions = {
+			addItem: [true, !item || structural(item) || container(item)],
+			deleteItem: [true, structural(item)],
+			itemEvent: [true, Boolean(item) || selection?.kind === 'form' || state.dataTab === 'events'],
+			addData: [dataTab, true],
+			addColumn: [Boolean(isTable), true],
+			deleteData: [dataTab, chosenData],
+			placeAttribute: [state.dataTab === 'attributes', binding],
+			commandHandler: [state.dataTab === 'commands', chosenData],
+			saveForm: [true, data.dirty],
+			prototype: [!data.prototype, !busy && !stale],
+		};
+		for (const [id, [shown, enabled]] of Object.entries(actions)) {
+			const button = document.getElementById(id);
+			button.hidden = !shown || Boolean(data.readonlyReason && id !== 'prototype');
+			button.disabled = !(id === 'prototype' ? enabled : editable() && enabled);
+		}
+	}
+
+	document.getElementById('addItem').addEventListener('click', () =>
+		run({ type: 'addItem', target: selection }));
+	document.getElementById('deleteItem').addEventListener('click', () => run({ type: 'delete', selection }));
+	document.getElementById('itemEvent').addEventListener('click', () =>
+		run({ type: 'editEvent', selection: selection?.kind === 'item' ? selection : { kind: 'form' } }));
+	document.getElementById('addData').addEventListener('click', () => run({ type: 'addData', tab: state.dataTab }));
+	document.getElementById('addColumn').addEventListener('click', () =>
+		run({ type: 'addData', tab: 'attributes', parent: selection?.name }));
+	document.getElementById('deleteData').addEventListener('click', () => run({ type: 'delete', selection }));
+	document.getElementById('placeAttribute').addEventListener('click', () => placeAttribute(selection.name));
+	document.getElementById('commandHandler').addEventListener('click', () => run({ type: 'editEvent', selection }));
+	document.getElementById('saveForm').addEventListener('click', () => vscode.postMessage({ type: 'save' }));
+	document.getElementById('prototype').addEventListener('click', () => run({ type: 'prototype' }));
+	document.getElementById('tabModule').addEventListener('click', () => vscode.postMessage({ type: 'openModule' }));
+
+	for (const tab of document.querySelectorAll('#dataTabs .pane-tab')) {
+		tab.addEventListener('click', () => {
+			state.dataTab = tab.dataset.tab;
+			for (const other of document.querySelectorAll('#dataTabs .pane-tab')) {
+				other.classList.toggle('is-active', other === tab);
+			}
+			if (selection && selection.kind !== 'item' && selection.kind !== 'form') {
+				selectTarget(undefined);
+			} else {
+				renderData();
+				updateActions();
+			}
+		});
+	}
+
+	window.addEventListener('message', (event) => {
+		const message = event.data;
+		if (message?.type === 'saveRequested') {
+			vscode.postMessage({ type: 'save' });
 			return;
 		}
-		if (!event.data || event.data.type !== 'content') {
+		if (message?.type === 'operationDone') {
+			busy = false;
+			updateActions();
 			return;
 		}
-		content = event.data.content || {};
+		const error = document.getElementById('formError');
+		if (message?.type === 'formError') {
+			error.textContent = message.message;
+			error.classList.remove('hidden');
+			stale = true;
+			updateActions();
+			return;
+		}
+		if (message?.type !== 'content' || !message.model) {
+			return;
+		}
+		data = message.model;
+		content = data.content || {};
+		error.classList.add('hidden');
+		stale = false;
+		dataPathTitles = data.dataPathTitles || {};
+		dataPathTypes = data.dataPathTypes || {};
+		commandTitles = data.commandTitles || {};
+		autoCommandBar = data.autoCommandBar || [];
+		tableKinds = data.tableKinds || {};
+		autoCommandBarKnown = Boolean(data.autoCommandBarKnown);
+		document.querySelector('.form-title').textContent = data.formTitle || data.title;
 		tree = withKeys(content.items, '');
-		dataTypes = attributeTypes();
-		if (state.selected && !findNode(tree, state.selected)) {
-			state.selected = null;
+		selection = message.selection;
+		state.selected = selection?.kind === 'item' ? 'id:' + selection.id : null;
+		if (state.selected) {
+			placementItem = state.selected;
 		}
+		for (const ancestor of nodeChain(state.selected).slice(0, -1)) {
+			state.collapsed.delete(ancestor.key);
+		}
+		revealPage(state.selected);
+		dataTypes = attributeTypes();
 		renderTree();
 		renderPreview();
 		renderData();
+		updateActions();
 	});
+
+	setUpDrop(document.getElementById('elementsTree'), false);
+	setUpDrop(document.getElementById('preview'), true);
+	updateActions();
+	vscode.postMessage({ type: 'ready' });
 
 	setUpSplitters();
 	watchPreviewWidth();

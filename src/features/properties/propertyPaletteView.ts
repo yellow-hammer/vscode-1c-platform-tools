@@ -48,7 +48,7 @@ export type PropertyEdits = Readonly<Record<string, string>>;
  * @returns Свойства после записи; источник перечитывает их сам.
  * @throws Текст ошибки показывается в панели.
  */
-export type PropertyApplyHandler = (edits: PropertyEdits) => Promise<PropertyPaletteState | undefined>;
+export type PropertyApplyHandler = (edits: PropertyEdits, saveDocument?: boolean) => Promise<PropertyPaletteState | undefined>;
 
 /**
  * Пересобирает свойства с наложенной правкой, не записывая файл.
@@ -77,6 +77,8 @@ export interface PropertyPaletteState {
 	readonly groups: readonly PropertyGroup[];
 	/** Что показать вместо списка, когда свойств нет: иначе панель скажет «ничего не выделено». */
 	readonly emptyText?: string;
+	/** Правки применяются к документу VS Code, который сохраняется отдельно. */
+	readonly deferredSave?: boolean;
 }
 
 export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
@@ -121,11 +123,11 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		};
 		view.webview.html = await this.html();
 		view.webview.onDidReceiveMessage((message: unknown) => {
-			const msg = message as { type?: string; edits?: PropertyEdits; key?: string; value?: string } | null;
+			const msg = message as { type?: string; edits?: PropertyEdits; key?: string; value?: string; saveDocument?: boolean } | null;
 			if (msg?.type === 'ready') {
 				this.push();
 			} else if (msg?.type === 'apply') {
-				void this.apply(msg.edits ?? {});
+				void this.apply(msg.edits ?? {}, msg.saveDocument === true);
 			} else if (msg?.type === 'preview') {
 				void this.preview(msg.edits ?? {});
 			} else if (msg?.type === 'editList' && typeof msg.key === 'string' && typeof msg.value === 'string') {
@@ -237,7 +239,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	}
 
 	/** Записывает изменения и показывает свойства заново: в файле лежит уже другое. */
-	private async apply(edits: PropertyEdits): Promise<void> {
+	private async apply(edits: PropertyEdits, saveDocument: boolean): Promise<void> {
 		const handler = this._onApply;
 		if (!handler) {
 			void this._view?.webview.postMessage({ type: 'applied', ok: false, error: 'Свойства только для чтения' });
@@ -245,14 +247,14 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		}
 		this._previewRevision++;
 		try {
-			const state = await handler(edits);
+			const state = await handler(edits, saveDocument);
 			if (handler !== this._onApply) {
 				return;
 			}
 			if (state) {
 				this._state = state;
 			}
-			void this._view?.webview.postMessage({ type: 'applied', ok: true, state: this._state });
+			void this._view?.webview.postMessage({ type: 'applied', ok: true, state: this._state, savedDocument: saveDocument });
 			this.syncHeader();
 		} catch (e) {
 			if (handler !== this._onApply) {

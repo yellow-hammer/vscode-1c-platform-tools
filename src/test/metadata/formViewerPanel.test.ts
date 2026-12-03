@@ -15,6 +15,7 @@ import {
 	layoutDefaults,
 } from '../../features/metadata/formViewerPanel';
 import type { FormItemDto } from '../../features/metadata/formViewerPanel';
+import { formNameConflict, formTextChange, itemFits, nextFormName } from '../../features/metadata/formEditing';
 import { enumValueLabel, propertyLabel } from '../../features/metadata/formItemPropertySpec';
 
 suite('Просмотр формы: переход к обработчику', () => {
@@ -904,5 +905,54 @@ suite('Вид данных таблицы', () => {
 			'Объект.Сотрудники': 'ObjectTablePart',
 			'Объект.Контакты': 'ObjectTablePart',
 		});
+	});
+});
+
+suite('Редактор формы: свойства словаря', () => {
+	test('записанное свойство без описания видно, но закрыто для записи', () => {
+		const state = formItemProperties({ id: '1', type: 'InputField', properties: { Width: '12' } }, { InputField: [] });
+		const width = state.groups.flatMap((group) => group.rows).find((row) => row.key === 'Width');
+		assert.strictEqual(width?.value, '12');
+		assert.strictEqual(width?.readonly, true);
+	});
+
+	test('имя элемента правится через структурную операцию, а идентификатор только показывается', () => {
+		const state = formItemProperties({ id: '1', type: 'InputField', name: 'Поле' }, {
+			InputField: [{ name: 'name', kind: 'string', attribute: true }, { name: 'id', kind: 'number', attribute: true }],
+		});
+		const rows = state.groups.flatMap((group) => group.rows);
+		assert.strictEqual(rows.find((row) => row.key === 'name')?.value, 'Поле');
+		assert.strictEqual(rows.find((row) => row.key === 'name')?.readonly, false);
+		assert.strictEqual(rows.find((row) => row.key === 'id')?.readonly, true);
+	});
+});
+
+suite('Редактор формы: размещение и запись', () => {
+	test('страницы и таблицы принимают только подходящие элементы', () => {
+		assert.strictEqual(itemFits('InputField', { type: 'Pages' }), false);
+		assert.strictEqual(itemFits('Page', { type: 'Pages' }), true);
+		assert.strictEqual(itemFits('Page'), false);
+		assert.strictEqual(itemFits('Table', { type: 'ColumnGroup' }), false);
+		assert.strictEqual(itemFits('CheckBoxField', { type: 'Table' }), true);
+	});
+
+	test('имя нового элемента учитывает совпадение без регистра', () => {
+		assert.strictEqual(nextFormName('Группа', ['группа1', 'Группа3']), 'Группа2');
+		assert.strictEqual(formNameConflict('поле', ['Поле', 'Другое'], 'Другое'), true);
+		assert.strictEqual(formNameConflict('поле', ['Поле', 'Другое'], 'Поле'), false);
+	});
+
+	test('замена сохраняет CRLF и содержимое вокруг изменённого свойства', () => {
+		const before = '\ufeff<Form>\r\n\t<Title>Валюты</Title>\r\n</Form>';
+		const after = before.replace('Валюты', 'Валюты ✨');
+		const edit = formTextChange(before, after);
+		assert.strictEqual(edit.text, ' ✨');
+		assert.strictEqual(edit.start, edit.end);
+		assert.strictEqual(before.slice(0, edit.start) + edit.text + before.slice(edit.end), after);
+	});
+
+	test('словарь значений использует только объявленные ключи', () => {
+		assert.strictEqual(propertyLabel('constructor'), 'constructor');
+		assert.strictEqual(enumValueLabel('TitleLocation', 'toString'), 'toString');
 	});
 });

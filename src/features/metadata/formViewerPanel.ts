@@ -11,10 +11,11 @@ import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
-import { runMdSparrowParamsMutation, runMdSparrowParamsRead, supportEnabled } from './mdSparrowParams';
+import { runMdSparrowParamsRead, type MdSparrowParams } from './mdSparrowParams';
 import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
 import { logger } from '../../shared/logger';
 import { ensureBslModuleFile } from './bslModuleFile';
+import { PROPERTY_PALETTE_VIEW_ID } from '../properties/propertyPaletteView';
 import type {
 	PropertyControlKind,
 	PropertyGroup,
@@ -24,6 +25,17 @@ import type {
 } from '../properties/propertyPaletteView';
 import { PROPERTY_GROUP_ORDER, enumValueLabel, propertyGroupName, propertyLabel } from './formItemPropertySpec';
 import { beginOpenPanel, endOpenPanel, revealOpenPanel, renamedContentTitle, trackOpenContentPanel } from '../editors/openPanels';
+import { registerFormPanel } from '../editors/formPanels';
+import { edtRootOf, findConfigurationXmlAbove } from './dcsTargets';
+import { pickDumpFormat } from './dumpFormatPick';
+import { applyFormChanges, createBlankFormPrototype, createFormPrototype, formReadonlyReason, withFormSnapshot } from './formEditingDocument';
+import { mdObjectKindLabels } from './metadataObjectPropertiesPanel';
+import {
+	FORM_DATA_TABS, FORM_ITEM_KINDS, canChangeStructure, canContain, dataOperation, findFormAttribute,
+	formDataProperties, formItemNames, formNameConflict, formTypeLabel, formValueTypes, isFormTable, itemFits, itemLocation,
+	nextFormName, pickFormValueType, type FormDataTab, type FormRequest, type FormSelection,
+} from './formEditing';
+import { availableFormEvents, formEventLabel, formHandlerStub } from './formEvents';
 import { runMdSparrowMutation } from './mdSparrowMutationQueue';
 import {
 	formContentFileOf, formModuleNextTo, formOwnerFileOf, formatOfFile, helpDirectoryOf, objectDirectoryOf,
@@ -77,10 +89,20 @@ export interface FormItemDto {
 }
 
 /** Реквизит формы; у реквизита-таблицы заполнены колонки. */
+export interface FormValueType {
+	types?: string[];
+	typeSets?: string[];
+	typeIds?: string[];
+	stringQualifiers?: { length?: string; allowedLength?: string };
+	numberQualifiers?: { digits?: string; fractionDigits?: string; allowedSign?: string };
+	dateQualifiers?: { dateFractions?: string };
+	binaryDataQualifiers?: { length?: string; allowedLength?: string };
+}
+
 export interface FormAttributeDto {
 	name?: string;
 	title?: string;
-	type?: { types?: string[] };
+	type?: FormValueType;
 	main?: boolean;
 	columns?: FormAttributeDto[];
 	/** Основная таблица динамического списка: по её полям идут пути к данным списка. */
@@ -102,7 +124,7 @@ export interface FormContentDto {
 	items?: FormItemDto[];
 	attributes?: FormAttributeDto[];
 	commands?: { name?: string; title?: string; action?: string }[];
-	parameters?: { name?: string; type?: { types?: string[] }; key?: boolean }[];
+	parameters?: { name?: string; type?: FormValueType; key?: boolean }[];
 	events?: FormEventDto[];
 }
 
@@ -119,18 +141,18 @@ export interface OpenFormViewerParams {
 	schemaFlag?: string;
 	/** Панель «Свойства»: показывает выделенный элемент формы. */
 	propertyPalette?: PropertyPaletteViewProvider;
+	prototype?: boolean;
+	ownerFile?: string;
 }
 
 /**
  * Открывает подчинённую форму из дерева или панели свойств.
  *
- * @param context Контекст расширения
  * @param params Владелец, имя формы и параметры редактора
  * @param form Вид и путь содержимого из состава объекта
  * @returns Завершается после открытия редактора или сообщения об обычной форме
  */
 export async function openObjectFormViewer(
-	context: vscode.ExtensionContext,
 	params: Omit<OpenFormViewerParams, 'formXmlFsPath' | 'moduleFsPath'> & { objectXml: string; name: string },
 	form?: { formType?: unknown; contentFile?: unknown }
 ): Promise<void> {
@@ -141,7 +163,7 @@ export async function openObjectFormViewer(
 	const formXml = typeof form?.contentFile === 'string' && form.contentFile
 		? path.join(objectDirectoryOf(params.objectXml), form.contentFile)
 		: formContentFileOf(params.objectXml, params.name);
-	await openFormViewer(context, { ...params, formXmlFsPath: formXml, moduleFsPath: formModuleNextTo(formXml) });
+	await openFormViewer({ ...params, formXmlFsPath: formXml, moduleFsPath: formModuleNextTo(formXml) });
 }
 
 const log = logger.scope('metadata');
@@ -154,7 +176,8 @@ async function loadItemPropertyDictionary(
 	schema: string,
 	cwd: string
 ): Promise<FormItemPropertyDictionary | undefined> {
-	const cached = itemPropertyDictionaryCache.get(schema);
+	const cacheKey = `${runtime.jarPath}|${runtime.releaseTag ?? ''}|${schema}`;
+	const cached = itemPropertyDictionaryCache.get(cacheKey);
 	if (cached) {
 		return cached;
 	}
@@ -165,7 +188,7 @@ async function loadItemPropertyDictionary(
 	}
 	try {
 		const dictionary = JSON.parse(result.stdout.trim()) as FormItemPropertyDictionary;
-		itemPropertyDictionaryCache.set(schema, dictionary);
+		itemPropertyDictionaryCache.set(cacheKey, dictionary);
 		return dictionary;
 	} catch (e) {
 		log.warn(`состав свойств элементов формы не разобран: ${e instanceof Error ? e.message : String(e)}`);
@@ -204,7 +227,7 @@ export interface StandardCommandsDto {
 }
 
 /** Стандартные команды задаёт платформа, а не файл, поэтому читаем их один раз за сеанс. */
-let standardCommandCache: StandardCommandsDto | undefined;
+const standardCommandCache = new Map<string, StandardCommandsDto>();
 
 /**
  * Стандартные команды формы от md-sparrow.
@@ -217,8 +240,10 @@ async function loadStandardCommands(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	cwd: string
 ): Promise<StandardCommandsDto> {
-	if (standardCommandCache) {
-		return standardCommandCache;
+	const key = runtime.jarPath + '|' + (runtime.releaseTag ?? '');
+	const cached = standardCommandCache.get(key);
+	if (cached) {
+		return cached;
 	}
 	const result = await runMdSparrowParamsRead(runtime, { op: 'cf-form-standard-commands' }, { cwd });
 	if (result.exitCode !== 0) {
@@ -226,8 +251,9 @@ async function loadStandardCommands(
 		return {};
 	}
 	try {
-		standardCommandCache = JSON.parse(result.stdout.trim()) as StandardCommandsDto;
-		return standardCommandCache;
+		const commands = JSON.parse(result.stdout.trim()) as StandardCommandsDto;
+		standardCommandCache.set(key, commands);
+		return commands;
 	} catch (e) {
 		log.warn(`стандартные команды не разобраны: ${e instanceof Error ? e.message : String(e)}`);
 		return {};
@@ -236,174 +262,481 @@ async function loadStandardCommands(
 
 const ERR_PREVIEW = 400;
 
-/**
- * Открывает вкладку просмотра формы.
- *
- * @param context Контекст расширения (нужен для ресурсов webview и среды md-sparrow).
- * @param params Пути формы, рабочий каталог и способ определить версию формата.
- */
-export async function openFormViewer(
-	context: vscode.ExtensionContext,
-	params: OpenFormViewerParams
-): Promise<void> {
-	if (revealOpenPanel('form', params.formXmlFsPath)) {
+export const FORM_EDITOR_VIEW_TYPE = '1c-platform-tools.formEditor';
+const requestedForms = new Map<string, OpenFormViewerParams>();
+
+/** Открывает содержимое формы в штатном редакторе VS Code. */
+export async function openFormViewer(params: OpenFormViewerParams): Promise<void> {
+	if (revealOpenPanel('form', params.formXmlFsPath) || !beginOpenPanel('form', params.formXmlFsPath)) {
 		return;
 	}
-	// Бронь на время чтения: повторный щелчок не открывает копию вкладки
-	if (!beginOpenPanel('form', params.formXmlFsPath)) {
-		return;
-	}
-	let schema: string;
+	requestedForms.set(params.formXmlFsPath, params);
 	try {
-		schema = await formSchemaFlag(params);
-	} catch (e) {
-		void vscode.window.showErrorMessage((e instanceof Error ? e.message : String(e)).slice(0, ERR_PREVIEW));
+		await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(params.formXmlFsPath), FORM_EDITOR_VIEW_TYPE, {
+			preview: false,
+		});
+	} catch (error) {
+		log.error(`форма не открыта: ${errorText(error)}`);
+		void vscode.window.showErrorMessage('Не удалось открыть форму.');
+	} finally {
 		endOpenPanel('form', params.formXmlFsPath);
-		return;
 	}
+}
 
-	const runtime = await ensureMdSparrowRuntime(context);
-	log.info(`форма: открываем ${params.formXmlFsPath}`);
-	let content: FormContentDto;
-	let dictionary: FormItemPropertyDictionary | undefined;
-	try {
-		[content, dictionary] = await Promise.all([
-			readFormContent(runtime, params.formXmlFsPath, schema, params.cwd),
-			loadItemPropertyDictionary(runtime, schema, params.cwd),
-		]);
-	} catch (e) {
-		const msg = e instanceof Error ? e.message : String(e);
-		log.error(`форма: не прочитана ${params.formXmlFsPath}: ${msg}`);
-		void vscode.window.showErrorMessage(`Не удалось прочитать форму. ${msg}`.slice(0, ERR_PREVIEW));
-		endOpenPanel('form', params.formXmlFsPath);
-		return;
-	}
-
-	const titles = await loadTitles(runtime, params, schema, content);
-
-	const webviewRoot = vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview');
-	const panel = vscode.window.createWebviewPanel('1cFormViewer', params.title, vscode.ViewColumn.Active, {
-		enableScripts: true,
-		retainContextWhenHidden: true,
-		localResourceRoots: [webviewRoot],
-	});
-	const isOpen = trackOpenContentPanel('form', params.formXmlFsPath, panel, (file, name) => {
-		params.formXmlFsPath = file;
-		params.moduleFsPath = formModuleNextTo(file);
-		params.title = renamedContentTitle(params.title, name);
-		panel.title = params.title;
-		if (!content.title) {
-			void panel.webview.postMessage({ type: 'metadataTitleChanged', title: params.title });
-		}
-	});
-	endOpenPanel('form', params.formXmlFsPath);
-
-	let readonlyReason: string | undefined;
-	if (supportEnabled()) {
-		const support = await runMdSparrowParamsRead(
-			runtime,
-			{ op: 'cf-support-object-get', objectXml: params.formXmlFsPath },
-			{ cwd: params.cwd }
-		);
-		if (support.exitCode === 0) {
+/** Регистрирует редактор, включая открытие файла формы из проводника. */
+export function registerFormEditor(
+	context: vscode.ExtensionContext, propertyPalette?: PropertyPaletteViewProvider
+): vscode.Disposable {
+	const editor = vscode.window.registerCustomEditorProvider(FORM_EDITOR_VIEW_TYPE, {
+		async resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): Promise<void> {
+			const file = document.uri.fsPath;
+			const requested = requestedForms.get(file);
+			requestedForms.delete(file);
 			try {
-				const state = JSON.parse(support.stdout.trim()) as { editable?: boolean; reason?: string };
-				readonlyReason = state.editable === false ? state.reason : undefined;
-			} catch {
-				readonlyReason = undefined;
-			}
-		}
-	}
-	const paletteOwner = params.formXmlFsPath;
-
-	const showProperties = (item: FormItemDto): void => {
-		const specs = dictionary?.[item.type ?? ''] ?? [];
-		const itemId = item.id;
-		params.propertyPalette?.show(
-			paletteOwner,
-			formItemProperties(item, dictionary),
-			itemId === undefined || readonlyReason !== undefined
-				? undefined
-				: (edits) => applyEdits(itemId, specs, edits)
-		);
-	};
-
-	/** Записывает правки палитры и отдаёт свойства элемента из перечитанной формы. */
-	const applyEdits = (
-		itemId: string,
-		specs: FormItemPropertySpecDto[],
-		edits: Record<string, string>
-	): Promise<PropertyPaletteState> => runMdSparrowMutation(async () => {
-		if (!isOpen()) {
-			throw new Error('Форма закрыта.');
-		}
-		const changes = Object.entries(edits).map(([property, value]) => ({
-			itemId,
-			property,
-			// Значение по умолчанию платформа в файл не пишет, поэтому такое свойство убираем из файла.
-			value: isDefaultValue(specs, property, value) ? undefined : value,
-		}));
-		const written = await runMdSparrowParamsMutation(
-			runtime,
-			{
-				op: 'cf-form-item-properties-set',
-				formXml: params.formXmlFsPath,
-				schemaVersion: schema,
-				payloadJson: JSON.stringify(changes),
-			},
-			{ cwd: params.cwd }
-		);
-		if (written.exitCode !== 0) {
-			throw new Error(written.stderr.trim() || written.stdout.trim() || `код ${written.exitCode}`);
-		}
-		content = await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd);
-		void panel.webview.postMessage({ type: 'content', content });
-		return formItemProperties(findItemById(content.items ?? [], itemId) ?? {}, dictionary);
-	});
-
-	panel.webview.onDidReceiveMessage(
-		async (message: { type?: string; handler?: string; item?: FormItemDto }) => {
-			if (message?.type === 'openHandler' || message?.type === 'openModule') {
-				await runMdSparrowMutation(async () => {
-					if (isOpen()) {
-						await openFormModuleAt(params.moduleFsPath, message.handler, panel.viewColumn);
-					}
+				const edt = formatOfFile(file) === 'edt';
+				const config = requested?.cfgPath ?? (edt
+					? await edtRootOf(file).then((root) => root && path.join(root, 'Configuration', 'Configuration.mdo'))
+					: await findConfigurationXmlAbove(file));
+				const directory = edt ? path.dirname(file) : path.dirname(path.dirname(file));
+				await resolveFormEditor(context, document, panel, {
+					formXmlFsPath: file,
+					moduleFsPath: formModuleNextTo(file),
+					title: path.basename(directory),
+					cwd: config ? path.dirname(config) : path.dirname(file),
+					propertyPalette,
+					...requested,
+					cfgPath: config,
 				});
-				return;
-			}
-			if (message?.type === 'select') {
-				if (message.item) {
-					showProperties(message.item);
-				} else {
-					params.propertyPalette?.clear(paletteOwner);
-				}
+			} catch (error) {
+				log.error(`форма не прочитана: ${errorText(error)}`);
+				void vscode.window.showErrorMessage(`Не удалось прочитать форму. ${errorText(error)}`.slice(0, ERR_PREVIEW));
+				panel.dispose();
 			}
 		},
-		undefined,
-		context.subscriptions
-	);
-	panel.onDidDispose(() => params.propertyPalette?.clear(paletteOwner), undefined, context.subscriptions);
+	}, { webviewOptions: { retainContextWhenHidden: true }, supportsMultipleEditorsPerDocument: false });
+	const prototype = vscode.commands.registerCommand('1c-platform-tools.metadata.newFormPrototype', async () => {
+		try {
+			const runtime = await ensureMdSparrowRuntime(context);
+			const { file, config } = await runMdSparrowMutation(() => createBlankFormPrototype(runtime));
+			await openFormViewer({
+				formXmlFsPath: file, moduleFsPath: formModuleNextTo(file), title: 'Набросок формы',
+				cwd: path.dirname(config), cfgPath: config, propertyPalette, prototype: true,
+			});
+		} catch (error) {
+			log.error(`набросок формы: ${errorText(error)}`);
+			void vscode.window.showErrorMessage(`Не удалось создать набросок формы. ${errorText(error)}`.slice(0, ERR_PREVIEW));
+		}
+	});
+	return vscode.Disposable.from(editor, prototype);
+}
 
-	try {
-		panel.webview.html = await loadFormViewerHtml(panel.webview, context.extensionUri, {
-			title: params.title,
-			formTitle: content.title ?? '',
-			content,
-			layoutDefaults: layoutDefaults(dictionary),
-			dataPathTitles: titles.dataPaths,
-			dataPathTypes: titles.types,
-			commandTitles: titles.commands,
-			commandsAtRight: titles.commandsAtRight,
-			autoCommandBar: titles.autoCommandBar,
-			tableCommandBar: titles.tableCommandBar,
-			tableKinds: titles.tableKinds,
-			autoCommandBarKnown: titles.autoCommandBarKnown,
-			readonlyReason,
-		});
-	} catch (e) {
-		log.error(`шаблон формы: ${e instanceof Error ? e.message : String(e)}`);
-		void vscode.window.showErrorMessage('Не удалось загрузить просмотр формы.');
+function errorText(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
+async function resolveFormEditor(
+	context: vscode.ExtensionContext,
+	document: vscode.TextDocument,
+	panel: vscode.WebviewPanel,
+	params: OpenFormViewerParams
+): Promise<void> {
+	const file = params.formXmlFsPath;
+	const schema = await formSchemaFlag(context, params);
+	if (schema === undefined) {
 		panel.dispose();
+		return;
+	}
+	const runtime = await ensureMdSparrowRuntime(context);
+	const read = (snapshot: string) => readFormContent(runtime, snapshot, schema, params.cwd);
+	const readDocument = () => document.isDirty
+		? withFormSnapshot(document, document.getText(), read)
+		: read(file);
+	let contentVersion = document.version;
+	const [initial, dictionary, getTitles, readonlyReason] = await Promise.all([
+		readDocument(),
+		loadItemPropertyDictionary(runtime, schema, params.cwd),
+		loadTitleSource(runtime, params, schema),
+		params.prototype ? undefined : formReadonlyReason(runtime, file, params.cwd),
+	]);
+	let content = initial;
+	let selection: FormSelection | undefined;
+	const palette = params.propertyPalette;
+	const kinds = mdObjectKindLabels();
+	const webviewRoot = vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview');
+	panel.webview.options = { enableScripts: true, localResourceRoots: [webviewRoot] };
+	panel.title = params.title;
+	const isOpen = trackOpenContentPanel('form', file, panel, (newFile, name) => {
+		const column = panel.viewColumn;
+		panel.dispose();
+		if (column) {
+			void openFormViewer({
+				...params,
+				formXmlFsPath: newFile,
+				moduleFsPath: formModuleNextTo(newFile),
+				title: renamedContentTitle(params.title, name),
+			});
+		}
+	});
+	registerFormPanel(panel);
+
+	const viewModel = () => {
+		const titles = getTitles(content);
+		return {
+			title: params.title, formTitle: content.title ?? '', content, layoutDefaults: layoutDefaults(dictionary),
+			...titles, readonlyReason, prototype: params.prototype,
+			dirty: document.isDirty, version: contentVersion,
+			typeLabels: Object.fromEntries(allDataTypes(content, titles).map((value) => [value, formTypeLabel(value, kinds)])),
+			eventLabels: Object.fromEntries((content.events ?? []).flatMap((event) => event.name
+				? [[event.name, formEventLabel(event.name)]] : [])),
+		};
+	};
+	const publish = () => {
+		if (isOpen()) {
+			void panel.webview.postMessage({ type: 'content', model: viewModel(), selection });
+		}
+	};
+	const refreshDocument = async () => {
+		if (contentVersion === document.version || !isOpen()) {
+			return;
+		}
+		const version = document.version;
+		const next = await readDocument();
+		if (!isOpen() || document.version !== version) {
+			throw new Error('Форма изменилась во время чтения. Повторите действие.');
+		}
+		contentVersion = version;
+		content = next;
+	};
+	const mutate = async (operations: readonly MdSparrowParams[], version = contentVersion): Promise<string[]> => {
+		if (readonlyReason !== undefined || !isOpen()) {
+			throw new Error(readonlyReason ?? 'Форма закрыта.');
+		}
+		if (operations.length === 0) {
+			return [];
+		}
+		const result = await applyFormChanges(document, runtime, schema, params.cwd, operations, version, read, isOpen);
+		content = result.content;
+		contentVersion = document.version;
+		return result.answers;
+	};
+	const saveDocument = async () => {
+		if (document.isDirty && !await document.save()) {
+			throw new Error('Не удалось сохранить форму.');
+		}
+	};
+	const pickType = async (current?: FormValueType): Promise<FormValueType | undefined> => {
+		const types = params.cfgPath ? await runMdSparrowParamsRead(runtime, {
+			op: 'cf-list-ref-types', configurationXml: params.cfgPath, schemaVersion: schema,
+		}, { cwd: params.cwd }) : undefined;
+		return pickFormValueType(types?.exitCode === 0 ? JSON.parse(types.stdout) as Record<string, string[]> : {}, kinds, current);
+	};
+	const dataEntry = (target: Extract<FormSelection, { kind: FormDataTab }>) =>
+		target.kind === 'attributes' ? findFormAttribute(content, target.name)
+			: content[target.kind]?.find((entry) => entry.name === target.name);
+
+	const showSelection = () => {
+		if (!palette) {
+			return;
+		}
+		const target = selection;
+		const targetVersion = contentVersion;
+		if (target?.kind === 'item') {
+			const item = findItemById(content.items ?? [], target.id);
+			if (item) {
+				palette.show(file, formItemProperties(item, dictionary, !readonlyReason), readonlyReason ? undefined : (edits, save) =>
+					runMdSparrowMutation(async () => {
+						await refreshDocument();
+						const current = findItemById(content.items ?? [], target.id);
+						if (targetVersion !== contentVersion || !current || current.name !== item.name || current.type !== item.type) {
+							throw new Error('Элемент изменился. Выберите его снова.');
+						}
+						await mutate(itemPropertyOperations(current, dictionary, edits, formItemNames(content.items ?? [])));
+						if (save) {
+							await saveDocument();
+						}
+						publish();
+						return formItemProperties(findItemById(content.items ?? [], target.id) ?? {}, dictionary, true);
+					}), undefined, async (key) => {
+						if (key.startsWith('event.')) {
+							await runMdSparrowMutation(async () => {
+								await refreshDocument();
+								if (targetVersion !== contentVersion) {
+									throw new Error('Элемент изменился. Выберите его снова.');
+								}
+								await editEvent(target, key.slice('event.'.length));
+							});
+						}
+						return undefined;
+					});
+				return;
+			}
+		} else if (target?.kind === 'form') {
+			const state = formItemProperties({ type: 'Form', name: content.title || params.title,
+				properties: content.properties, events: content.events }, dictionary);
+			palette.show(file, state);
+			return;
+		} else if (target && target.kind !== 'binding' && 'name' in target) {
+			const entry = dataEntry(target);
+			if (entry) {
+				palette.show(file, formDataProperties(target.kind, entry, kinds), readonlyReason ? undefined : (edits, save) =>
+					runMdSparrowMutation(async () => {
+						await refreshDocument();
+						if (targetVersion !== contentVersion || !dataEntry(target)) {
+							throw new Error('Состав формы изменился.');
+						}
+						const { operations, name } = dataPropertyOperations(content, target, edits);
+						await mutate(operations);
+						if (save) {
+							await saveDocument();
+						}
+						const next: typeof target = { ...target, name };
+						if (selection === target) {
+							selection = next;
+						}
+						publish();
+						const saved = dataEntry(next);
+						return saved && formDataProperties(target.kind, saved, kinds);
+					}), undefined, async (key, value) => {
+						if (key !== 'type') {
+							return undefined;
+						}
+						const type = await pickType(JSON.parse(value || '{}') as FormValueType);
+						return type && {
+							value: JSON.stringify(type),
+							summary: formValueTypes(type).map((kind) => formTypeLabel(kind, kinds)).join(', '),
+						};
+					});
+				return;
+			}
+		}
+		if (target?.kind !== 'binding') {
+			selection = undefined;
+		}
+		palette.clear(file);
+	};
+
+	const updateSelection = (next?: FormSelection) => {
+		selection = next;
+		showSelection();
+		publish();
+	};
+	async function editEvent(target: { kind: 'form' } | { kind: 'item'; id: string }, eventName?: string): Promise<void> {
+		const version = contentVersion;
+		const item = target.kind === 'item' ? findItemById(content.items ?? [], target.id) : undefined;
+		if (target.kind === 'item' && !item) {
+			throw new Error('В дереве больше нет выбранного элемента.');
+		}
+		const choices = formEventChoices(target.kind === 'form' ? content.events : item?.events, item?.type);
+		if (choices.length === 0) {
+			void vscode.window.showInformationMessage('Нет доступных событий элемента.');
+			return;
+		}
+		const event = eventName
+			? choices.find((option) => option.name === eventName)
+			: await vscode.window.showQuickPick(choices, { title: 'Обработчик события' });
+		if (!event) {
+			return;
+		}
+		const handler = event.handler ?? await askFormName('Обработчик события',
+			`${item?.name ?? ''}${event.label.split(' ').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join('')}`);
+		if (!handler) {
+			return;
+		}
+		const reason = readonlyReason ?? await formReadonlyReason(runtime, file, params.cwd);
+		if (reason && !event.handler) {
+			throw new Error(reason);
+		}
+		if (document.version !== version) {
+			throw new Error('Форма изменилась во время правки. Повторите действие.');
+		}
+		const opened = await openFormModuleAt(params.moduleFsPath, handler, panel.viewColumn,
+			reason ? undefined : formHandlerStub(handler, event.name), !reason);
+		if (opened && !event.handler) {
+			await mutate([{ op: 'cf-form-event-set', itemId: item?.id, event: event.name, handler }], version);
+			updateSelection(target);
+		}
+	}
+
+	const refresh = () => void runMdSparrowMutation(async () => {
+		if (contentVersion === document.version) {
+			return;
+		}
+		await refreshDocument();
+		if (isOpen() && palette?.owner === file) {
+			showSelection();
+		}
+		publish();
+	}).catch((error: unknown) => {
+		if (isOpen()) {
+			void panel.webview.postMessage({ type: 'formError', message: errorText(error).slice(0, ERR_PREVIEW) });
+		}
+	});
+	const changes = vscode.workspace.onDidChangeTextDocument((event) => {
+		if (event.document === document && event.contentChanges.length > 0) {
+			refresh();
+		}
+	});
+	const saves = vscode.workspace.onDidSaveTextDocument((saved) => {
+		if (saved === document) {
+			publish();
+		}
+	});
+	panel.onDidDispose(() => {
+		changes.dispose();
+		saves.dispose();
+		palette?.clear(file);
+	});
+	panel.onDidChangeViewState(({ webviewPanel }) => {
+		if (webviewPanel.active && selection && palette?.owner !== file) {
+			showSelection();
+		}
+	});
+
+	panel.webview.onDidReceiveMessage((message: FormRequest) => {
+		if (message?.type === 'ready') {
+			publish();
+			if (contentVersion !== document.version) {
+				refresh();
+			}
+			return;
+		}
+		if (message?.type === 'select' || message?.type === 'showProperties') {
+			if (message.version !== contentVersion) {
+				publish();
+				return;
+			}
+			selection = message.selection;
+			showSelection();
+			if (message.type === 'showProperties') {
+				void vscode.commands.executeCommand(`${PROPERTY_PALETTE_VIEW_ID}.focus`);
+			}
+			return;
+		}
+		if (message?.type === 'save' || message?.type === 'saveRequested') {
+			void runMdSparrowMutation(saveDocument).catch((error: unknown) => {
+				void vscode.window.showErrorMessage(errorText(error));
+			});
+			return;
+		}
+		void runMdSparrowMutation(async () => {
+			if (!isOpen()) {
+				return;
+			}
+			await refreshDocument();
+			const version = document.version;
+			if (message?.version !== undefined && message.version !== version) {
+				publish();
+				throw new Error('Форма изменилась. Повторите действие.');
+			}
+			const apply = (operations: readonly MdSparrowParams[]) => {
+				if (document.version !== version) {
+					throw new Error('Форма изменилась во время правки. Повторите действие.');
+				}
+				return mutate(operations, version);
+			};
+			switch (message?.type) {
+				case 'prototype': {
+					const prototype = await createFormPrototype(document);
+					await openFormViewer({
+						...params, formXmlFsPath: prototype, moduleFsPath: formModuleNextTo(prototype),
+						title: `Набросок — ${params.title}`, cwd: path.dirname(prototype), schemaFlag: schema,
+						cfgPath: undefined, prototype: true, ownerFile: params.ownerFile ?? formOwnerFileOf(file),
+					});
+					return;
+				}
+				case 'addItem': {
+					const placement = resolvePlacement(content, message.target?.kind === 'item' ? message.target.id : undefined);
+					const operations = await pickNewItem(content, placement);
+					if (operations) {
+						const [id] = await apply([operations]);
+						updateSelection({ kind: 'item', id });
+					}
+					return;
+				}
+				case 'moveItem': {
+					const item = requireStructuralItem(content, message.id);
+					const placement = resolvePlacement(content, message.target, message.inside);
+					if (placement.parentId === item.id || placement.beforeId === item.id
+						|| (placement.parentId && itemLocation(item.items ?? [], placement.parentId))) {
+						return;
+					}
+					if (!itemFits(item.type ?? '', placement.parent)) {
+						throw new Error('Элемент нельзя поместить в этот раздел.');
+					}
+					await apply([{ op: 'cf-form-item-move', itemId: item.id, parentId: placement.parentId, beforeId: placement.beforeId }]);
+					updateSelection({ kind: 'item', id: message.id });
+					return;
+				}
+				case 'addData': {
+					const operation = await prepareNewData(content, message.tab, pickType, message.parent);
+					if (operation) {
+						await apply([operation]);
+						updateSelection({ kind: message.tab, name: operation.name! });
+					}
+					return;
+				}
+				case 'delete': {
+					const target = message.selection;
+					if (target.kind === 'item') {
+						requireStructuralItem(content, target.id);
+						await apply([{ op: 'cf-form-item-delete', itemId: target.id }]);
+					} else if (target.kind !== 'form' && target.kind !== 'binding' && dataEntry(target)) {
+						await apply([dataOperation(target.kind, 'delete', { name: target.name })]);
+					}
+					updateSelection();
+					return;
+				}
+				case 'placeAttribute': {
+					const placement = resolvePlacement(content, message.target, message.inside);
+					const operation = placeFormAttribute(content, getTitles(content), message.path, placement);
+					const [id] = await apply([operation]);
+					updateSelection({ kind: 'item', id });
+					return;
+				}
+				case 'openModule':
+				case 'openHandler': {
+					const handler = message.type === 'openHandler' ? message.handler : undefined;
+					const event = handler && handlerEvent(content, handler);
+					const knownCommand = content.commands?.some((command) => command.action === handler);
+					const reason = readonlyReason ?? await formReadonlyReason(runtime, file, params.cwd);
+					await openFormModuleAt(params.moduleFsPath, handler, panel.viewColumn,
+						!reason && handler && (event || knownCommand) ? formHandlerStub(handler, event || undefined) : undefined,
+						!reason);
+					return;
+				}
+				case 'editEvent': {
+					const target = message.selection;
+					if (target.kind === 'commands') {
+						const command = content.commands?.find((entry) => entry.name === target.name);
+						if (!command) {
+							return;
+						}
+						const reason = readonlyReason ?? await formReadonlyReason(runtime, file, params.cwd);
+						const handler = command.action || target.name;
+						const opened = await openFormModuleAt(params.moduleFsPath, handler, panel.viewColumn,
+							reason ? undefined : formHandlerStub(handler), !reason);
+						if (opened && !command.action && !reason) {
+							await apply([dataOperation('commands', 'set', { name: target.name }, { action: handler })]);
+							updateSelection(target);
+						}
+					} else if (target.kind === 'item' || target.kind === 'form') {
+						await editEvent(target);
+					}
+					return;
+				}
+			}
+		}).catch((error: unknown) => {
+			if (isOpen()) {
+				void vscode.window.showErrorMessage(errorText(error).slice(0, ERR_PREVIEW));
+			}
+		}).finally(() => {
+			if (isOpen()) {
+				void panel.webview.postMessage({ type: 'operationDone' });
+			}
+		});
+	});
+	if (isOpen()) {
+		panel.webview.html = await loadFormViewerHtml(panel.webview, context.extensionUri, viewModel());
 	}
 }
 
@@ -497,17 +830,13 @@ export function autoCommandBarButtons(
  * Версия схемы описывает выгрузку конфигуратора; у проекта EDT её место занимает
  * метамодель, и md-sparrow берёт её из своей сборки.
  */
-async function formSchemaFlag(params: OpenFormViewerParams): Promise<string> {
+async function formSchemaFlag(context: vscode.ExtensionContext, params: OpenFormViewerParams): Promise<string | undefined> {
 	if (formatOfFile(params.formXmlFsPath) === 'edt') {
 		return '';
 	}
-	const schema = params.cfgPath
-		? await mdSparrowSchemaFlagFromConfigurationXml(params.cfgPath)
-		: (params.schemaFlag ?? '');
-	if (!schema) {
-		throw new Error('Не удалось определить схему XSD для чтения формы.');
-	}
-	return schema;
+	return params.cfgPath
+		? mdSparrowSchemaFlagFromConfigurationXml(params.cfgPath)
+		: params.schemaFlag || pickDumpFormat(context, 'Формат выгрузки формы');
 }
 
 /**
@@ -594,58 +923,271 @@ function placedStandardCommands(items: readonly FormItemDto[]): Set<string> {
  * Формы без владельца (общие) и объекты, которых md-sparrow не разбирает, просто остаются без
  * подписей: поле подпишется именем элемента, как и раньше.
  */
-async function loadTitles(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
-	params: OpenFormViewerParams,
-	schema: string,
-	content: FormContentDto
-): Promise<{
-	dataPaths: Record<string, string>;
-	types: Record<string, string[]>;
-	commands: Record<string, string>;
+interface FormTitles {
+	dataPathTitles: Record<string, string>;
+	dataPathTypes: Record<string, string[]>;
+	commandTitles: Record<string, string>;
 	commandsAtRight: string[];
 	autoCommandBar: StandardCommandDto[];
 	tableCommandBar: Record<string, StandardCommandDto[]>;
 	tableKinds: Record<string, string>;
 	autoCommandBarKnown: boolean;
-}> {
-	const objectXml = formOwnerFileOf(params.formXmlFsPath);
-	const main = content.attributes?.find((attribute) => attribute.main)?.name ?? '';
-	const formAttributes = content.attributes ?? [];
-	const formCommands = content.commands ?? [];
+}
+
+async function loadTitleSource(
+	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	params: OpenFormViewerParams,
+	schema: string
+): Promise<(content: FormContentDto) => FormTitles> {
+	const objectXml = params.ownerFile ?? formOwnerFileOf(params.formXmlFsPath);
+	const [result, standardCommands, hasHelp] = await Promise.all([
+		objectXml && runMdSparrowParamsRead(
+			runtime, { op: 'cf-md-object-structure-get', objectXml,
+				schemaVersion: formatOfFile(objectXml) === 'edt' ? '' : schema }, { cwd: params.cwd }
+		),
+		loadStandardCommands(runtime, params.cwd),
+		ownerHasHelp(objectXml),
+	]);
 	let structure: OwnerStructureDto = {};
-	if (objectXml) {
-		const result = await runMdSparrowParamsRead(
-			runtime,
-			{ op: 'cf-md-object-structure-get', objectXml, schemaVersion: schema },
-			{ cwd: params.cwd }
-		);
-		if (result.exitCode === 0) {
-			try {
-				structure = JSON.parse(result.stdout.trim()) as OwnerStructureDto;
-			} catch {
-				log.warn('форма: структура объекта не разобрана, подписи останутся именами элементов');
-			}
-		} else {
-			log.warn('форма: структура объекта не прочитана, подписи останутся именами элементов');
+	if (result && result.exitCode === 0) {
+		try {
+			structure = JSON.parse(result.stdout) as OwnerStructureDto;
+		} catch {
+			log.warn('форма: структура объекта не разобрана, подписи останутся именами элементов');
 		}
 	}
-	const standardCommands = await loadStandardCommands(runtime, params.cwd);
-	return {
-		dataPaths: dataPathTitles(structure, main, formAttributes),
-		types: dataPathTypes(structure, main, formAttributes),
-		commands: commandTitles(
-			structure,
-			formCommands,
-			standardCommands.labels ?? {},
-			standardCommands.tableLabels ?? {}
-		),
-		commandsAtRight: commandsAtRight(standardCommands),
-		autoCommandBar: autoCommandBarButtons(content, standardCommands, await ownerHasHelp(objectXml)),
-		tableCommandBar: standardCommands.tableCommandBar ?? {},
-		tableKinds: tableDataKinds(structure, main, formAttributes),
-		autoCommandBarKnown: knowsAutoCommandBar(content, standardCommands),
+	return (content) => {
+		const main = content.attributes?.find((attribute) => attribute.main)?.name ?? '';
+		return {
+			dataPathTitles: dataPathTitles(structure, main, content.attributes),
+			dataPathTypes: dataPathTypes(structure, main, content.attributes),
+			commandTitles: commandTitles(structure, content.commands, standardCommands.labels, standardCommands.tableLabels),
+			commandsAtRight: commandsAtRight(standardCommands),
+			autoCommandBar: autoCommandBarButtons(content, standardCommands, hasHelp),
+			tableCommandBar: standardCommands.tableCommandBar ?? {},
+			tableKinds: tableDataKinds(structure, main, content.attributes),
+			autoCommandBarKnown: knowsAutoCommandBar(content, standardCommands),
+		};
 	};
+}
+
+function allDataTypes(content: FormContentDto, titles: FormTitles): string[] {
+	const attributes = (content.attributes ?? []).flatMap((attribute) => [attribute, ...(attribute.columns ?? [])]);
+	return [...new Set([
+		...[...attributes, ...(content.parameters ?? [])].flatMap((entry) => formValueTypes(entry.type)),
+		...Object.values(titles.dataPathTypes).flat(),
+	])];
+}
+
+interface FormPlacement {
+	parent?: FormItemDto;
+	parentId?: string;
+	beforeId?: string;
+}
+
+function resolvePlacement(content: FormContentDto, id?: string, inside?: boolean): FormPlacement {
+	if (!id) {
+		return {};
+	}
+	const location = itemLocation(content.items ?? [], id);
+	if (!location) {
+		throw new Error('В дереве больше нет выбранного элемента.');
+	}
+	if ((inside ?? canContain(location.item)) && canContain(location.item)) {
+		return { parent: location.item, parentId: id };
+	}
+	if (!canChangeStructure(location.item)) {
+		throw new Error('Выберите форму или обычный элемент дерева.');
+	}
+	return { parent: location.parent, parentId: location.parent?.id, beforeId: id };
+}
+
+function requireStructuralItem(content: FormContentDto, id: string): FormItemDto {
+	const item = findItemById(content.items ?? [], id);
+	if (!item || !canChangeStructure(item)) {
+		throw new Error('Состав этого элемента изменить нельзя.');
+	}
+	return item;
+}
+
+function formNameError(text: string, names: Iterable<string>, previous?: string): string | undefined {
+	if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(text)) {
+		return 'Введите имя 1С.';
+	}
+	return formNameConflict(text, names, previous) ? 'Это имя уже занято.' : undefined;
+}
+
+async function askFormName(title: string, value: string, names: readonly string[] = []): Promise<string | undefined> {
+	return (await vscode.window.showInputBox({
+		title, value, prompt: 'Имя',
+		validateInput: (text) => formNameError(text.trim(), names),
+	}))?.trim();
+}
+
+async function pickNewItem(content: FormContentDto, placement: FormPlacement): Promise<MdSparrowParams | undefined> {
+	const options = FORM_ITEM_KINDS.filter(({ type }) => itemFits(type, placement.parent))
+		.map((definition) => ({ label: definition.label, definition }));
+	const choice = await vscode.window.showQuickPick(options, { title: 'Добавить элемент формы' });
+	if (!choice) {
+		return undefined;
+	}
+	const names = formItemNames(content.items ?? []);
+	const name = await askFormName(choice.label, nextFormName(choice.definition.name, names), names);
+	return name ? {
+		op: 'cf-form-item-add', parentId: placement.parentId, beforeId: placement.beforeId,
+		payloadJson: JSON.stringify({ [choice.definition.kind]: name }),
+	} : undefined;
+}
+
+async function prepareNewData(
+	content: FormContentDto,
+	tab: FormDataTab,
+	pickType: () => Promise<FormValueType | undefined>,
+	parent?: string
+): Promise<MdSparrowParams | undefined> {
+	const config = Object.hasOwn(FORM_DATA_TABS, tab) ? FORM_DATA_TABS[tab] : undefined;
+	if (!config) {
+		return undefined;
+	}
+	const table = tab === 'attributes' && parent ? findFormAttribute(content, parent) : undefined;
+	if (parent && (!table || !isFormTable(table.type) || parent.includes('.'))) {
+		throw new Error('Выберите реквизит типа «Таблица значений» или «Дерево значений».');
+	}
+	const entries = parent ? table?.columns : content[tab];
+	const names = (entries ?? []).map((entry) => entry.name ?? '');
+	const name = await askFormName(parent ? 'Колонка реквизита' : config.label,
+		nextFormName(parent ? 'Колонка' : config.name, names), names);
+	if (!name) {
+		return undefined;
+	}
+	const type = tab === 'commands' ? undefined : await pickType();
+	if (tab !== 'commands' && !type) {
+		return undefined;
+	}
+	const fullName = parent ? `${parent}.${name}` : name;
+	return dataOperation(tab, 'add', { name: fullName }, { name: fullName, type });
+}
+
+function dataPropertyOperations(
+	content: FormContentDto,
+	target: Extract<FormSelection, { kind: FormDataTab }>,
+	edits: Readonly<Record<string, string>>
+): { operations: MdSparrowParams[]; name: string } {
+	const operations: MdSparrowParams[] = [];
+	const requestedName = edits.name?.trim();
+	const parent = target.name.slice(0, target.name.lastIndexOf('.') + 1);
+	const name = requestedName ? parent + requestedName : target.name;
+	if (edits.name !== undefined) {
+		const entries = parent ? findFormAttribute(content, parent.slice(0, -1))?.columns : content[target.kind];
+		const problem = formNameError(requestedName ?? '', (entries ?? []).map((entry) => entry.name ?? ''), target.name.slice(parent.length));
+		if (problem) {
+			throw new Error(problem);
+		}
+		if (requestedName && name !== target.name) {
+			operations.push(dataOperation(target.kind, 'rename', { oldName: target.name, newName: requestedName }));
+		}
+	}
+	const payload = target.kind === 'commands' ? { title: edits.title, action: edits.action?.trim() }
+		: { title: target.kind === 'attributes' ? edits.title : undefined,
+			type: edits.type === undefined ? undefined : JSON.parse(edits.type) as FormValueType,
+			key: target.kind === 'parameters' && edits.key !== undefined ? edits.key === 'true' : undefined };
+	if (Object.values(payload).some((value) => value !== undefined)) {
+		operations.push(dataOperation(target.kind, 'set', { name }, payload));
+	}
+	return { operations, name };
+}
+
+function itemPropertyOperations(
+	item: FormItemDto, dictionary: FormItemPropertyDictionary | undefined, edits: Readonly<Record<string, string>>,
+	names: readonly string[]
+): MdSparrowParams[] {
+	const specs = itemSpecs(item, dictionary);
+	const operations: MdSparrowParams[] = [];
+	const changes = Object.entries(edits).flatMap(([property, value]) => {
+		if (property === 'name' && canChangeStructure(item)) {
+			const name = value.trim();
+			const problem = formNameError(name, names, item.name);
+			if (problem) {
+				throw new Error(problem);
+			}
+			if (name !== item.name) {
+				operations.push({ op: 'cf-form-item-rename', itemId: item.id, newName: name });
+			}
+			return [];
+		}
+		const spec = specs.find((candidate) => candidate.name === property);
+		if (!spec || !editableSpec(spec)) {
+			throw new Error(`Свойство «${propertyLabel(property)}» доступно только для просмотра.`);
+		}
+		if (property === 'DataPath' && value.trim()) {
+			operations.push({ op: 'cf-form-item-bind', itemId: item.id, dataPath: value.trim() });
+			return [];
+		}
+		if (spec.values?.length && value !== '' && !spec.values.includes(value)) {
+			throw new Error(`Выберите значение свойства «${propertyLabel(property)}» из списка.`);
+		}
+		return [{ itemId: item.id, property, value: isDefaultValue(specs, property, value) ? undefined : value }];
+	});
+	if (changes.length > 0) {
+		operations.push({ op: 'cf-form-item-properties-set', payloadJson: JSON.stringify(changes) });
+	}
+	return operations;
+}
+
+function placeFormAttribute(
+	content: FormContentDto, titles: FormTitles, dataPath: string, placement: FormPlacement
+): MdSparrowParams {
+	const entry = findFormAttribute(content, dataPath);
+	const columns = new Set((entry?.columns ?? []).flatMap((column) => column.name ? [`${dataPath}.${column.name}`] : []));
+	const table = isFormTable(entry?.type) || Object.hasOwn(titles.tableKinds, dataPath);
+	if (!entry && !Object.hasOwn(titles.dataPathTitles, dataPath) && !Object.hasOwn(titles.dataPathTypes, dataPath) && !table) {
+		throw new Error('Путь к данным формы больше не существует.');
+	}
+	if (table) {
+		const prefix = `${dataPath}.`;
+		for (const candidate of [...Object.keys(titles.dataPathTitles), ...Object.keys(titles.dataPathTypes)]) {
+			if (candidate.startsWith(prefix) && !candidate.slice(prefix.length).includes('.')) {
+				columns.add(candidate);
+			}
+		}
+	}
+	const kind = table ? 'table' : (entry?.type?.types ?? titles.dataPathTypes[dataPath])?.includes('xs:boolean') ? 'check' : 'input';
+	const definition = FORM_ITEM_KINDS.find((option) => option.kind === kind)!;
+	if (!itemFits(definition.type, placement.parent)) {
+		throw new Error('Выберите подходящую группу или таблицу для реквизита.');
+	}
+	const used = new Set(formItemNames(content.items ?? []).map((name) => name.toLowerCase()));
+	const nameForPath = (value: string) => {
+		const base = value.replaceAll('.', '');
+		const name = used.has(base.toLowerCase()) ? nextFormName(base, used) : base;
+		used.add(name.toLowerCase());
+		return name;
+	};
+	const name = nameForPath(dataPath);
+	return {
+		op: 'cf-form-item-add', parentId: placement.parentId, beforeId: placement.beforeId,
+		payloadJson: JSON.stringify({ [kind]: name, dataPath,
+			items: table ? [...columns].map((column) => ({ input: nameForPath(column), dataPath: column })) : undefined,
+		}),
+	};
+}
+
+function formEventChoices(events: FormEventDto[] = [], type?: string) {
+	const entries = new Map(Object.entries(availableFormEvents(type)).map(([name, spec]) =>
+		[name, { name, label: spec.label, handler: undefined as string | undefined }]));
+	for (const event of events) {
+		if (event.name) {
+			entries.set(event.name, { name: event.name, label: formEventLabel(event.name), handler: event.handler });
+		}
+	}
+	return [...entries.values()].map((item) => ({ ...item, description: item.handler }));
+}
+
+function handlerEvent(content: FormContentDto, handler: string): string | undefined {
+	const events = (items: FormItemDto[]): FormEventDto[] =>
+		items.flatMap((item) => [...(item.events ?? []), ...events(item.items ?? [])]);
+	return [...(content.events ?? []), ...events(content.items ?? [])]
+		.find((event) => event.handler === handler)?.name;
 }
 
 /** Содержимое формы от md-sparrow; ошибка чтения приходит текстом. */
@@ -735,7 +1277,24 @@ function controlKind(kind: string): PropertyControlKind {
 
 /** Свойства, которые md-sparrow пишет точечно: атрибуты и составные значения он не меняет. */
 function editableSpec(spec: FormItemPropertySpecDto): boolean {
-	return spec.attribute !== true && spec.kind !== 'complex';
+	return spec.attribute !== true && spec.kind !== 'complex' && spec.name !== 'id'
+		&& (spec.kind !== 'enum' || Boolean(spec.values?.length));
+}
+
+function itemSpecs(item: FormItemDto, dictionary?: FormItemPropertyDictionary): FormItemPropertySpecDto[] {
+	const type = item.type ?? '';
+	const specs = [...(dictionary && Object.hasOwn(dictionary, type) ? dictionary[type] : [])];
+	const known = new Set(specs.map((spec) => spec.name));
+	for (const name of Object.keys(item.properties ?? {})) {
+		if (!known.has(name)) {
+			specs.push({ name, kind: 'string', attribute: true });
+			known.add(name);
+		}
+	}
+	if (item.id !== undefined && item.name && !known.has('name') && item.type !== 'Form') {
+		specs.unshift({ name: 'name', kind: 'string', attribute: true });
+	}
+	return specs;
 }
 
 /**
@@ -745,36 +1304,40 @@ function editableSpec(spec: FormItemPropertySpecDto): boolean {
  * весь набор вида элемента - со значениями по умолчанию там, где в файле ничего нет.
  * Без словаря (старая сборка md-sparrow) показываем то, что записано в файле.
  */
-export function formItemProperties(item: FormItemDto, dictionary?: FormItemPropertyDictionary): PropertyPaletteState {
+export function formItemProperties(
+	item: FormItemDto, dictionary?: FormItemPropertyDictionary, withEventActions = false
+): PropertyPaletteState {
 	const written = item.properties ?? {};
-	const specs: FormItemPropertySpecDto[] = dictionary?.[item.type ?? ''] ??
-		Object.keys(written).map((name) => ({ name, kind: 'string' }));
+	const specs = itemSpecs(item, dictionary);
 
 	const byGroup = new Map<string, PropertyRow[]>();
 	for (const spec of specs) {
-		const value = written[spec.name] ?? spec.defaultValue;
+		const value = spec.name === 'name' ? item.name : spec.name === 'id' ? item.id
+			: (Object.hasOwn(written, spec.name) ? written[spec.name] : undefined) ?? spec.defaultValue;
 		const row: PropertyRow = {
 			key: spec.name,
 			label: propertyLabel(spec.name),
 			kind: controlKind(spec.kind),
 			value: value === '' ? undefined : value,
-			readonly: !editableSpec(spec),
+			readonly: spec.name === 'name' ? !canChangeStructure(item) : !editableSpec(spec),
 			hint: written[spec.name] === undefined ? `${spec.name}, по умолчанию` : spec.name,
 			options: spec.values?.map((constant) => ({ value: constant, label: enumValueLabel(spec.name, constant) })),
 		};
 		const group = propertyGroupName(spec.name);
 		byGroup.set(group, [...(byGroup.get(group) ?? []), row]);
 	}
-	for (const event of item.events ?? []) {
-		const row: PropertyRow = {
+	const events = withEventActions ? formEventChoices(item.events, item.type)
+		: (item.events ?? []).map((event) => ({ ...event, label: event.name ? formEventLabel(event.name) : '' }));
+	if (events.length > 0) {
+		byGroup.set('События', events.map((event) => ({
 			key: `event.${event.name}`,
-			label: event.name ?? '',
-			kind: 'text',
+			label: event.label,
+			kind: withEventActions ? 'list' : 'text',
 			value: event.handler,
-			readonly: true,
+			summary: withEventActions ? event.handler || 'Создать обработчик' : undefined,
+			readonly: !withEventActions,
 			hint: 'Обработчик события',
-		};
-		byGroup.set('События', [...(byGroup.get('События') ?? []), row]);
+		})));
 	}
 
 	const groups: PropertyGroup[] = [];
@@ -787,6 +1350,7 @@ export function formItemProperties(item: FormItemDto, dictionary?: FormItemPrope
 	return {
 		title: item.name || ITEM_KIND_LABELS[item.type ?? ''] || 'Элемент формы',
 		subtitle: ITEM_KIND_LABELS[item.type ?? ''] ?? item.type,
+		deferredSave: withEventActions,
 		groups,
 	};
 }
@@ -798,28 +1362,42 @@ export function formItemProperties(item: FormItemDto, dictionary?: FormItemPrope
 async function openFormModuleAt(
 	moduleFsPath: string,
 	handler?: string,
-	column?: vscode.ViewColumn
-): Promise<void> {
+	column?: vscode.ViewColumn,
+	stub?: string,
+	allowCreate = true
+): Promise<boolean> {
 	try {
-		if (await ensureBslModuleFile(moduleFsPath) === 'binary') {
+		if (allowCreate && await ensureBslModuleFile(moduleFsPath) === 'binary') {
 			void vscode.window.showInformationMessage(
 				`Модуль формы защищён паролем и хранится двоичным: ${path.basename(moduleFsPath, '.bsl')}.bin`
 			);
-			return;
+			return false;
 		}
 		const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(moduleFsPath));
 		const editor = await vscode.window.showTextDocument(doc, { preview: false, viewColumn: column });
 		if (!handler) {
-			return;
+			return true;
 		}
-		const line = findHandlerLine(doc.getText(), handler);
+		let line = findHandlerLine(doc.getText(), handler);
+		if (line < 0 && stub && /^[\p{L}_][\p{L}\p{N}_]*$/u.test(handler)) {
+			const eol = doc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
+			const end = doc.positionAt(doc.getText().length);
+			const gap = doc.getText().trim() ? eol + eol : '';
+			const applied = await editor.edit((builder) => builder.insert(end, gap + stub.replaceAll('\n', eol) + eol));
+			if (!applied) {
+				throw new Error('Не удалось добавить обработчик.');
+			}
+			line = findHandlerLine(doc.getText(), handler);
+		}
 		if (line >= 0) {
 			const position = new vscode.Position(line, 0);
 			editor.selection = new vscode.Selection(position, position);
 			editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
 		}
+		return line >= 0;
 	} catch {
 		void vscode.window.showWarningMessage(`Не удалось открыть модуль формы: ${path.basename(moduleFsPath)}`);
+		return false;
 	}
 }
 
@@ -830,6 +1408,11 @@ export function findHandlerLine(moduleText: string, handler: string): number {
 }
 
 interface FormViewerViewModel {
+	dirty?: boolean;
+	version?: number;
+	prototype?: boolean;
+	typeLabels?: Record<string, string>;
+	eventLabels?: Record<string, string>;
 	title: string;
 	formTitle: string;
 	content: FormContentDto;
@@ -859,7 +1442,7 @@ interface FormViewerViewModel {
 interface OwnerAttributeDto {
 	name?: string;
 	synonym?: string;
-	type?: { types?: string[] };
+	type?: FormValueType;
 }
 
 /** Структура объекта-владельца: нужны имена, синонимы и типы реквизитов. */
