@@ -30,6 +30,7 @@ suite('служебные файлы: пересоздание', () => {
 			'tools/yaxunit.json',
 			'tools/syntax-check-excludes.txt',
 			'.bsl-language-server.json',
+			'.1cpt/objlist.txt',
 		]) {
 			assert.strictEqual(canRecreateServiceFile(relPath, false), true, relPath);
 		}
@@ -67,6 +68,19 @@ suite('служебные файлы: пересоздание', () => {
 		} finally {
 			await fs.rm(created, { recursive: true, force: true });
 			await fs.rm(recreated, { recursive: true, force: true });
+		}
+	});
+
+	test('objlist.txt пересоздаётся пустым, как при создании', async () => {
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), 'svc-objlist-'));
+		try {
+			await fs.mkdir(path.join(root, '.1cpt'));
+			await fs.writeFile(path.join(root, '.1cpt/objlist.txt'), 'src/cf/Catalogs/Старый.xml\n', 'utf8');
+			const written = await recreateServiceFile(root, '.1cpt/objlist.txt', { schema: 'v3', oneScript: false, extensionPath });
+			assert.strictEqual(written, true);
+			assert.strictEqual(await fs.readFile(path.join(root, '.1cpt/objlist.txt'), 'utf8'), '');
+		} finally {
+			await fs.rm(root, { recursive: true, force: true });
 		}
 	});
 
