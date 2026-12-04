@@ -27,7 +27,7 @@ import { showWorkspaceRequired } from '../shared/configurationWriteTarget';
 import { withWorkspaceTrust } from '../shared/workspaceTrust';
 import { inCurrentProject, inProjectOf, inProjectRoot } from './projectScope';
 import { currentRoot } from '../shared/workspaceProjects';
-import { enableBslMcp } from '../features/serviceFiles/bslMcp';
+import { enableBslMcp, enableDebugMcp } from '../features/serviceFiles/bslMcp';
 
 const log = logger.scope('commands');
 
@@ -177,6 +177,14 @@ export function registerCommands(
 				return;
 			}
 			await enableBslMcp(root);
+		}),
+		registerProjectCommand('1c-platform-tools.mcp.configureDebugMcp', async () => {
+			const root = currentRoot();
+			if (!root) {
+				showWorkspaceRequired();
+				return;
+			}
+			await enableDebugMcp(root);
 		}),
 		registerProjectCommand('1c-platform-tools.skills.addDevSkills', (destination?: unknown) => {
 			if (isAgentOptions(destination)) {

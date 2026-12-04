@@ -3,11 +3,16 @@ import { parseSettingsJson } from '../../shared/settingsJson';
 import {
 	BSL_MCP_SERVER,
 	CURSOR_MCP,
+	DEBUG_MCP_SERVER,
 	VSCODE_MCP,
 	agentMcpConfig,
 	bslMcpUrl,
+	debugMcpUrl,
 	hasBslServer,
+	hasDebugMcpServer,
 	withBslServer,
+	withDebugMcpServer,
+	withWorkspaceSettings,
 } from '../../features/serviceFiles/bslMcp';
 
 const url = bslMcpUrl('8236');
@@ -43,5 +48,38 @@ suite('MCP BSL LS: конфиг агента', () => {
 
 	test('файл с ошибкой не перезаписывается', () => {
 		assert.throws(() => withBslServer('{ "mcpServers": ', CURSOR_MCP, url));
+	});
+
+	test('settings.json получает порт и включение, чужие ключи остаются', () => {
+		const text = '{\n\t// свои\n\t"1c-platform-tools.server.debug": true\n}\n';
+		const result = withWorkspaceSettings(text, {
+			'language-1c-bsl.languageServerMcpEnabled': true,
+			'language-1c-bsl.languageServerMcpPort': '8236',
+			'debugmcp.serverPort': 3001,
+		});
+		assert.ok(result.includes('// свои'));
+		assert.deepStrictEqual(parseSettingsJson(result), {
+			'1c-platform-tools.server.debug': true,
+			'language-1c-bsl.languageServerMcpEnabled': true,
+			'language-1c-bsl.languageServerMcpPort': '8236',
+			'debugmcp.serverPort': 3001,
+		});
+	});
+
+	test('битый settings.json не перезаписывается', () => {
+		assert.throws(() => withWorkspaceSettings('{ "', { 'debugmcp.serverPort': 3001 }));
+	});
+
+	test('DebugMCP пишется в формате агента и не затирает другие серверы', () => {
+		const debugUrl = debugMcpUrl(3001);
+		const cursorDoc = parseSettingsJson(withDebugMcpServer(withBslServer('', CURSOR_MCP, url), CURSOR_MCP, debugUrl));
+		assert.deepStrictEqual(
+			(cursorDoc as { mcpServers: Record<string, unknown> }).mcpServers[DEBUG_MCP_SERVER],
+			{ disabled: false, type: 'streamableHttp', url: debugUrl }
+		);
+		assert.ok(hasDebugMcpServer(cursorDoc, CURSOR_MCP, debugUrl));
+		assert.ok(hasBslServer(cursorDoc, CURSOR_MCP, url));
+		const vscodeDoc = parseSettingsJson(withDebugMcpServer('', VSCODE_MCP, debugUrl));
+		assert.deepStrictEqual(vscodeDoc, { servers: { [DEBUG_MCP_SERVER]: { type: 'http', url: debugUrl } } });
 	});
 });
