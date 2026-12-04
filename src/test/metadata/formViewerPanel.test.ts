@@ -605,7 +605,13 @@ suite('Типы реквизитов объекта для превью форм
 	test('реквизит без типа в набор не попадает', () => {
 		const types = dataPathTypes({ attributes: [{ name: 'Сумма', type: { types: [] } }] }, 'Объект');
 
-		assert.deepStrictEqual(types, {}, 'определяемый тип записан набором типов, а не типом');
+		assert.deepStrictEqual(types, {});
+	});
+
+	test('определяемый тип доступен в составе данных формы', () => {
+		const types = dataPathTypes({ attributes: [{ name: 'Сумма', type: { typeSets: ['cfg:DefinedType.Сумма'] } }] }, 'Объект');
+
+		assert.deepStrictEqual(types['Объект.Сумма'], ['cfg:DefinedType.Сумма']);
 	});
 
 	test('список над чужим объектом типов владельца не получает', () => {

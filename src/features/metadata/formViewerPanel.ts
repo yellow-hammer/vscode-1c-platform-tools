@@ -358,12 +358,10 @@ async function resolveFormEditor(
 	}
 	const runtime = await ensureMdSparrowRuntime(context);
 	const read = (snapshot: string) => readFormContent(runtime, snapshot, schema, params.cwd);
-	const readDocument = () => document.isDirty
-		? withFormSnapshot(document, document.getText(), read)
-		: read(file);
+	const readBuffer = () => withFormSnapshot(document, document.getText(), read);
 	let contentVersion = document.version;
 	const [initial, dictionary, getTitles, readonlyReason, catalog] = await Promise.all([
-		readDocument(),
+		document.isDirty ? readBuffer() : read(file),
 		loadItemPropertyDictionary(runtime, schema, params.cwd),
 		loadTitleSource(runtime, params, schema),
 		params.prototype ? undefined : formReadonlyReason(runtime, file, params.cwd),
@@ -413,7 +411,8 @@ async function resolveFormEditor(
 			return;
 		}
 		const version = document.version;
-		const next = await readDocument();
+		// При повторе VS Code сообщает о тексте раньше, чем обновляет isDirty.
+		const next = await readBuffer();
 		if (!isOpen() || document.version !== version) {
 			throw new Error('Форма изменилась во время чтения. Повторите действие.');
 		}
@@ -1730,14 +1729,16 @@ export function dataPathTypes(
 		return out;
 	}
 	for (const attribute of structure.attributes ?? []) {
-		if (attribute.name && attribute.type?.types?.length) {
-			out[`${mainAttribute}.${attribute.name}`] = attribute.type.types;
+		const types = formValueTypes(attribute.type);
+		if (attribute.name && types.length > 0) {
+			out[`${mainAttribute}.${attribute.name}`] = types;
 		}
 	}
 	for (const section of structure.tabularSections ?? []) {
 		for (const column of section.attributes ?? []) {
-			if (section.name && column.name && column.type?.types?.length) {
-				out[`${mainAttribute}.${section.name}.${column.name}`] = column.type.types;
+			const types = formValueTypes(column.type);
+			if (section.name && column.name && types.length > 0) {
+				out[`${mainAttribute}.${section.name}.${column.name}`] = types;
 			}
 		}
 	}
