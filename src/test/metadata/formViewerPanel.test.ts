@@ -1,6 +1,8 @@
 import * as assert from 'assert';
 import * as path from 'path';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as vscode from 'vscode';
 import {
 	findHandlerLine,
 	formItemProperties,
@@ -20,6 +22,7 @@ import {
 	nextFormName,
 } from '../../features/metadata/formEditing';
 import { enumValueLabel, propertyLabel } from '../../features/metadata/formItemPropertySpec';
+import { createFormPrototype } from '../../features/metadata/formEditingDocument';
 
 suite('Просмотр формы: переход к обработчику', () => {
 	test('обработчик находится по объявлению процедуры', () => {
@@ -977,6 +980,32 @@ suite('Редактор формы: размещение и запись', () =>
 		assert.deepStrictEqual(formItemsUsingData(items, 'attributes', 'Список.Цена'), ['3']);
 		assert.deepStrictEqual(formItemsUsingData(items, 'commands', 'Заполнить'), ['5']);
 		assert.deepStrictEqual(formItemsUsingData(items, 'parameters', 'Список'), []);
+	});
+
+	test('набросок EDT использует версию платформы исходного проекта', async () => {
+		const project = fs.mkdtempSync(path.join(os.tmpdir(), 'form-prototype-project-'));
+		const manifest = 'Manifest-Version: 1.0\nRuntime-Version: 8.3.17\n';
+		let prototypeRoot: string | undefined;
+		try {
+			const form = path.join(project, 'src', 'CommonForms', 'Форма', 'Form.form');
+			fs.mkdirSync(path.dirname(form), { recursive: true });
+			fs.writeFileSync(form, '<Form/>');
+			fs.writeFileSync(path.join(project, '.project'), '');
+			fs.mkdirSync(path.join(project, 'DT-INF'));
+			fs.writeFileSync(path.join(project, 'DT-INF', 'PROJECT.PMF'), manifest);
+			const prototype = await createFormPrototype(await vscode.workspace.openTextDocument(form));
+			const [directory] = path.relative(os.tmpdir(), prototype).split(path.sep);
+			assert.match(directory, /^1cpt-form-/);
+			prototypeRoot = path.join(os.tmpdir(), directory);
+			assert.strictEqual(path.relative(prototypeRoot, prototype), path.join('src', 'CommonForms', 'Набросок', 'Form.form'));
+			assert.strictEqual(fs.readFileSync(path.join(prototypeRoot, 'DT-INF', 'PROJECT.PMF'), 'utf8'), manifest);
+			assert.strictEqual(fs.readFileSync(prototype, 'utf8'), '<Form/>');
+		} finally {
+			fs.rmSync(project, { recursive: true, force: true });
+			if (prototypeRoot) {
+				fs.rmSync(prototypeRoot, { recursive: true, force: true });
+			}
+		}
 	});
 
 	test('имя нового элемента учитывает совпадение без регистра', () => {

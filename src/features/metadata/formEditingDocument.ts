@@ -7,10 +7,12 @@ import * as vscode from 'vscode';
 import type { MdSparrowRuntime } from './mdSparrowBootstrap';
 import { runMdSparrowParamsMutation, runMdSparrowParamsRead, supportEnabled, type MdSparrowParams } from './mdSparrowParams';
 import { formContentFileOf, formatOfFile, formOwnerFileOf } from '../../shared/objectPaths';
+import { enclosingEdtProject } from '../../shared/projectLayout';
 import { formTextChange } from './formEditing';
 import { designerXmlVersionToMdSparrowFlag } from './mdSparrowSchemaVersion';
 
 const CONDITIONAL_APPEARANCE = 'ConditionalAppearance.dcssca';
+const EDT_MANIFEST = path.join('DT-INF', 'PROJECT.PMF');
 
 /** Изменение связанного документа, рассчитанное по проверенной версии его текста. */
 export interface FormCompanionChange {
@@ -302,16 +304,24 @@ function addTextChange(edit: vscode.WorkspaceEdit, document: vscode.TextDocument
 
 export async function createFormPrototype(document: vscode.TextDocument): Promise<string> {
 	const root = await fs.mkdtemp(path.join(os.tmpdir(), '1cpt-form-'));
-	const edt = formatOfFile(document.uri.fsPath) === 'edt';
-	const directory = edt ? path.join(root, 'Набросок') : path.join(root, 'Набросок', 'Ext');
+	const source = document.uri.fsPath;
+	const edt = formatOfFile(source) === 'edt';
+	const directory = edt ? path.join(root, 'src', 'CommonForms', 'Набросок') : path.join(root, 'Набросок', 'Ext');
 	try {
 		await fs.mkdir(directory, { recursive: true });
-		const file = path.join(directory, path.basename(document.uri.fsPath));
+		const file = path.join(directory, path.basename(source));
 		await fs.writeFile(file, document.getText());
 		if (edt) {
-			const sourcePath = path.join(path.dirname(document.uri.fsPath), CONDITIONAL_APPEARANCE);
-			const source = vscode.Uri.file(sourcePath).toString();
-			const opened = vscode.workspace.textDocuments.find(({ uri, isDirty }) => uri.toString() === source && isDirty);
+			const project = enclosingEdtProject(path.parse(source).root, path.dirname(source));
+			const manifest = project && await readOptional(path.join(project, EDT_MANIFEST));
+			if (manifest) {
+				const manifestFile = path.join(root, EDT_MANIFEST);
+				await fs.mkdir(path.dirname(manifestFile), { recursive: true });
+				await fs.writeFile(manifestFile, manifest);
+			}
+			const sourcePath = path.join(path.dirname(source), CONDITIONAL_APPEARANCE);
+			const appearanceUri = vscode.Uri.file(sourcePath).toString();
+			const opened = vscode.workspace.textDocuments.find(({ uri, isDirty }) => uri.toString() === appearanceUri && isDirty);
 			const appearance = opened ? Buffer.from(opened.getText(), 'utf8') : await readOptional(sourcePath);
 			if (appearance) {
 				await fs.writeFile(path.join(directory, CONDITIONAL_APPEARANCE), appearance);
