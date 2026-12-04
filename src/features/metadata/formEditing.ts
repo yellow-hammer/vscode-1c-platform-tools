@@ -118,6 +118,21 @@ export function formItemNames(items: readonly FormItemDto[]): string[] {
 	return items.flatMap((item) => [item.name ?? '', ...formItemNames(item.items ?? [])]);
 }
 
+/** Возвращает связанные элементы. Удаление контейнера уже включает его потомков. */
+export function formItemsUsingData(
+	items: readonly FormItemDto[], tab: FormDataTab, name: string
+): string[] {
+	if (tab === 'parameters') {
+		return [];
+	}
+	return items.flatMap((item) => {
+		const linked = tab === 'commands'
+			? item.properties?.CommandName === `Form.Command.${name}`
+			: item.dataPath === name || item.dataPath?.startsWith(`${name}.`);
+		return item.id && canChangeStructure(item) && linked ? [item.id] : formItemsUsingData(item.items ?? [], tab, name);
+	});
+}
+
 const VALUE_TYPES = [
 	...PRIMITIVE_TYPES,
 	{ value: 'xs:base64Binary', label: 'Двоичные данные' },

@@ -16,7 +16,7 @@ import {
 } from '../../features/metadata/formViewerPanel';
 import type { FormItemDto } from '../../features/metadata/formViewerPanel';
 import {
-	acceptsFormItem, canChangeStructure, canContain, editedFormValueType, formNameConflict, formTextChange, itemFits,
+	acceptsFormItem, canChangeStructure, canContain, editedFormValueType, formItemsUsingData, formNameConflict, formTextChange, itemFits,
 	nextFormName,
 } from '../../features/metadata/formEditing';
 import { enumValueLabel, propertyLabel } from '../../features/metadata/formItemPropertySpec';
@@ -965,6 +965,18 @@ suite('Редактор формы: размещение и запись', () =>
 		});
 		assert.strictEqual(editedFormValueType(type, { title: 'Заголовок' }), undefined);
 		assert.throws(() => editedFormValueType(type, { 'numberQualifiers.digits': '1' }), /разрядность/);
+	});
+
+	test('удаление данных включает только связанные элементы и не дублирует потомков', () => {
+		const items = [
+			{ id: '2', dataPath: 'Список', items: [{ id: '3', dataPath: 'Список.Цена' }] },
+			{ id: '4', dataPath: 'СписокЦен' },
+			{ id: '-1', attached: true, items: [{ id: '5', properties: { CommandName: 'Form.Command.Заполнить' } }] },
+		];
+		assert.deepStrictEqual(formItemsUsingData(items, 'attributes', 'Список'), ['2']);
+		assert.deepStrictEqual(formItemsUsingData(items, 'attributes', 'Список.Цена'), ['3']);
+		assert.deepStrictEqual(formItemsUsingData(items, 'commands', 'Заполнить'), ['5']);
+		assert.deepStrictEqual(formItemsUsingData(items, 'parameters', 'Список'), []);
 	});
 
 	test('имя нового элемента учитывает совпадение без регистра', () => {

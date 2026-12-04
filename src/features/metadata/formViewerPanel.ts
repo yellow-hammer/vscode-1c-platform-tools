@@ -35,7 +35,8 @@ import {
 import { mdObjectKindLabels } from './metadataObjectPropertiesPanel';
 import {
 	FORM_DATA_TABS, FORM_ITEM_KINDS, acceptsFormItem, canChangeStructure, canContain, dataOperation, editedFormValueType, findFormAttribute,
-	formDataProperties, formItemNames, formNameConflict, formTypeLabel, formValueTypes, hasFormColumns, isFormTable, itemFits, itemLocation,
+	formDataProperties, formItemNames, formItemsUsingData, formNameConflict, formTypeLabel, formValueTypes,
+	hasFormColumns, isFormTable, itemFits, itemLocation,
 	nextFormName, pickFormValueType, type FormDataTab, type FormItemKindOption, type FormRequest, type FormSelection,
 } from './formEditing';
 import { formEventChoices, formEventLabel, formHandlerProcedures, formHandlerStub, type FormEventContext } from './formEvents';
@@ -825,7 +826,20 @@ async function resolveFormEditor(
 						requireStructuralItem(content, target.id);
 						await apply([{ op: 'cf-form-item-delete', itemId: target.id }]);
 					} else if (target.kind !== 'form' && target.kind !== 'binding' && dataEntry(target)) {
-						await apply([dataOperation(target.kind, 'delete', { name: target.name })]);
+						const linked = formItemsUsingData(content.items ?? [], target.kind, target.name);
+						if (linked.length > 0) {
+							const remove = 'Удалить вместе с элементами';
+							const confirmed = await vscode.window.showWarningMessage(
+								`Удалить «${target.name}» и элементы формы, которые его используют?`, { modal: true }, remove,
+							);
+							if (confirmed !== remove) {
+								return;
+							}
+						}
+						await apply([
+							...linked.map((itemId): MdSparrowParams => ({ op: 'cf-form-item-delete', itemId })),
+							dataOperation(target.kind, 'delete', { name: target.name }),
+						]);
 					}
 					updateSelection();
 					return;
