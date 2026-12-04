@@ -38,7 +38,7 @@ import {
 	type ServiceFileKind,
 	type ServiceFileRow,
 } from './catalog';
-import { CURSOR_MCP, VSCODE_MCP, bslMcpState } from './bslMcp';
+import { CURSOR_MCP, VSCODE_MCP, bslMcpState, debugMcpState } from './bslMcp';
 
 /** Группа дерева: вид файла или сборная группа. */
 type ServiceGroupId = ServiceFileKind | 'repo' | 'automation' | 'skills';
@@ -118,7 +118,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 				}
 			}),
 			vscode.workspace.onDidChangeConfiguration((event) => {
-				if (event.affectsConfiguration('language-1c-bsl')) {
+				if (event.affectsConfiguration('language-1c-bsl') || event.affectsConfiguration('debugmcp')) {
 					this.scheduleRefresh();
 				}
 			}),
@@ -417,9 +417,12 @@ const SKILL_PLACES = ['.cursor/skills', '.github/skills', '.github/copilot/skill
 /** Команды группы «Навыки и AI»: MCP и навыки для агента. */
 function skillsNodes(root: string): ServiceNode[] {
 	const oneScript = isOneScriptProject(root);
+	const bsl = bslMcpState(root);
+	const debugMcp = debugMcpState(root);
 	const nodes = [
-		commandNode('Настроить MCP для Cursor', '1c-platform-tools.mcp.configureCursor', cursorMcpReady(root)),
-		bslMcpNode(root),
+		mcpSetupNode('Настроить MCP для Cursor', '1c-platform-tools.mcp.configureCursor', cursorMcpReady(root), cursorMcpPath(root)),
+		mcpSetupNode('Настроить MCP для BSL Language Server', '1c-platform-tools.mcp.configureBslLanguageServer', bsl.enabled, bsl.configPath, bsl.enabled ? bsl.url : undefined),
+		mcpSetupNode('Настроить MCP для DebugMCP', '1c-platform-tools.mcp.configureDebugMcp', debugMcp.enabled, debugMcp.configPath, debugMcp.enabled ? debugMcp.url : undefined),
 		commandNode('Добавить навыки расширения (команды и MCP)', '1c-platform-tools.skills.add1cpt', skillReady(root, '1c-platform-tools')),
 	];
 	if (!oneScript) {
@@ -442,14 +445,20 @@ function skillReady(root: string, folder: string): boolean {
 	return SKILL_PLACES.some((place) => fs.existsSync(path.join(base, place, folder, 'SKILL.md')));
 }
 
+/** Файл настроек MCP Cursor. */
+function cursorMcpPath(root: string): string | undefined {
+	const folder = workspaceFolderOf(root);
+	return folder ? path.join(folder.uri.fsPath, CURSOR_MCP.relPath) : undefined;
+}
+
 /** В конфиге Cursor уже записан сервер 1c-platform-tools. */
 function cursorMcpReady(root: string): boolean {
-	const folder = workspaceFolderOf(root);
-	if (!folder) {
+	const configPath = cursorMcpPath(root);
+	if (!configPath) {
 		return false;
 	}
 	try {
-		const doc = readSettingsJsonSync(path.join(folder.uri.fsPath, CURSOR_MCP.relPath));
+		const doc = readSettingsJsonSync(configPath);
 		const servers = doc !== null && typeof doc === 'object' ? (doc as { mcpServers?: unknown }).mcpServers : undefined;
 		return servers !== null && typeof servers === 'object' && 'mcp-1c-platform-tools' in servers;
 	} catch {
@@ -462,6 +471,26 @@ function skillMarkerPath(rel: string): boolean {
 	return /^(?:\.cursor\/skills|\.claude\/skills|\.github\/skills|\.github\/copilot\/skills)\/[^/]+\/SKILL\.md$/i.test(rel);
 }
 
+/**
+ * Строка настройки MCP.
+ *
+ * Пока записи нет, щелчок её создаёт. У созданной щелчок открывает файл настроек,
+ * «Пересоздать» записывает сервер заново.
+ */
+function mcpSetupNode(label: string, configureCommand: string, ready: boolean, configPath: string | undefined, tooltip?: string): ServiceNode {
+	const node = new ServiceNode(label, undefined, undefined, vscode.TreeItemCollapsibleState.None);
+	node.iconPath = new vscode.ThemeIcon(ready ? 'check' : 'add');
+	node.tooltip = tooltip;
+	node.command = ready && configPath
+		? { command: 'vscode.open', title: 'Открыть', arguments: [vscode.Uri.file(configPath)] }
+		: { command: configureCommand, title: label };
+	if (ready) {
+		node.contextValue = 'serviceFileRecreatable';
+		node.recreateCommand = configureCommand;
+	}
+	return node;
+}
+
 /** Строка команды: щелчок выполняет её, у уже подключённого есть «Пересоздать». */
 function commandNode(label: string, command: string, ready: boolean): ServiceNode {
 	const node = new ServiceNode(label, undefined, undefined, vscode.TreeItemCollapsibleState.None);
@@ -470,22 +499,6 @@ function commandNode(label: string, command: string, ready: boolean): ServiceNod
 	if (ready) {
 		node.contextValue = 'serviceFileRecreatable';
 		node.recreateCommand = command;
-	}
-	return node;
-}
-
-/** Строка MCP для BSL Language Server: настроенный сервер открывает конфиг, иначе щелчок настраивает. */
-function bslMcpNode(root: string): ServiceNode {
-	const state = bslMcpState(root);
-	const node = new ServiceNode('Настроить MCP для BSL Language Server', undefined, undefined, vscode.TreeItemCollapsibleState.None);
-	node.iconPath = new vscode.ThemeIcon(state.enabled ? 'check' : 'add');
-	node.tooltip = state.enabled ? state.url : undefined;
-	node.command = state.enabled && state.configPath
-		? { command: 'vscode.open', title: 'Открыть', arguments: [vscode.Uri.file(state.configPath)] }
-		: { command: '1c-platform-tools.mcp.configureBslLanguageServer', title: 'Настроить' };
-	if (state.enabled) {
-		node.contextValue = 'serviceFileRecreatable';
-		node.recreateCommand = '1c-platform-tools.mcp.configureBslLanguageServer';
 	}
 	return node;
 }

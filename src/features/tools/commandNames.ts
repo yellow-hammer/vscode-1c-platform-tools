@@ -235,6 +235,17 @@ export function getConfigureBslMcpCommandName(): CommandNameAndTitle {
 }
 
 /**
+ * Получить название и заголовок для команды настройки MCP для DebugMCP
+ */
+export function getConfigureDebugMcpCommandName(): CommandNameAndTitle {
+	return {
+		id: '1c-platform-tools.mcp.configureDebugMcp',
+		name: 'Настроить MCP для DebugMCP',
+		title: 'Настроить MCP для DebugMCP'
+	};
+}
+
+/**
  * Получить название и заголовок для команды добавления навыков разработки 1С (cc-1c-skills)
  */
 export function getAddDevSkillsCommandName(): CommandNameAndTitle {
