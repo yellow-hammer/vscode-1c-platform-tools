@@ -4,8 +4,8 @@
  * Команды расширения описывают ЧТО нужно сделать (собрать конфигурацию,
  * загрузить расширение, прогнать тесты), не привязываясь к синтаксису CLI.
  * Конкретные аргументы строит адаптер выбранной мажорной версии vrunner
- * (см. {@link VRunnerCliAdapter}): CLI 2.x и 3.x несовместимы (BREAKING
- * CHANGES в 3.0), а часть намерений выражается разным ЧИСЛОМ команд —
+ * (см. {@link VRunnerCliAdapter}): CLI 2.x и 3.x несовместимы, а часть
+ * намерений выражается разным ЧИСЛОМ команд —
  * например, разборка .cfe в 2.x требует загрузки в рабочую ИБ и выгрузки
  * из неё (2 команды), а в 3.x выполняется одной командой.
  *
@@ -111,8 +111,12 @@ export type VRunnerIntent =
 	| { kind: 'cfe.buildCfe'; src: string; out: string; extensionName?: string; common?: CommonArgs }
 	/** Загрузить расширение в ИБ из исходников (опционально обновить БД). */
 	| { kind: 'cfe.loadFromSrc'; src: string; extensionName: string; updateDb?: boolean; common?: CommonArgs }
-	/** Загрузить расширение в ИБ из .cfe-файла. */
-	| { kind: 'cfe.loadFromCfeFile'; file: string; extensionName: string; common?: CommonArgs }
+	/**
+	 * Загрузить расширение в ИБ из .cfe-файла.
+	 *
+	 * `active` включает расширение и снимает безопасный режим и защиту от опасных действий (только 3.x).
+	 */
+	| { kind: 'cfe.loadFromCfeFile'; file: string; extensionName: string; active?: boolean; common?: CommonArgs }
 	/** Выгрузить установленное расширение из ИБ в исходники. */
 	| { kind: 'cfe.dumpIbToSrc'; extensionName: string; out: string; common?: CommonArgs }
 	/** Выгрузить установленное расширение из ИБ в .cfe. */
@@ -140,20 +144,35 @@ export type VRunnerIntent =
 
 	// ---- Тесты и проверка ----
 	/** Прогнать xUnit-тесты (Vanessa-ADD). */
-	| { kind: 'test.xunit'; testsPath?: string; reportsXunit?: string; common?: CommonArgs }
+	| { kind: 'test.xunit'; testsPath?: string; reportsXunit?: string; additional?: string; common?: CommonArgs }
 	/**
 	 * Прогнать BDD-сценарии Vanessa.
 	 *
 	 * `featurePath` — файл или каталог фич; `vanessaSettings` — VAParams;
-	 * `bddrunnerPath` — явный путь к обработке; иначе раннер читает его из профиля.
+	 * `bddrunnerPath` — явный путь к обработке; иначе раннер читает его из профиля;
+	 * `scenarios`: имена сценариев файла, отбор есть только у Vanessa Automation.
 	 */
 	| {
 		kind: 'test.vanessa';
 		featurePath?: string;
+		scenarios?: string[];
 		vanessaSettings?: string;
 		bddrunnerPath?: string;
 		common?: CommonArgs;
 	}
+	/**
+	 * Открыть сеанс Vanessa Automation с сервером MCP и оставить его открытым.
+	 *
+	 * `vanessaPath`: обработка Vanessa Automation, `vanessaSettings`: VAParams
+	 * сеанса. Без них vanessa-runner берёт значения из профиля и окружения.
+	 */
+	| { kind: 'test.vanessaSessionStart'; vanessaPath?: string; vanessaSettings?: string; common?: CommonArgs }
+	/** Выполнить файл .feature или один его сценарий в открытом сеансе. */
+	| { kind: 'test.vanessaSessionRun'; featurePath: string; scenario?: string; common?: CommonArgs }
+	/** Состояние сеанса и результаты прогона; `runId`: прогон, о котором спрашивают. */
+	| { kind: 'test.vanessaSessionStatus'; runId?: string; common?: CommonArgs }
+	/** Остановить выполнение сценариев; сеанс остаётся открытым. */
+	| { kind: 'test.vanessaSessionStop'; common?: CommonArgs }
 	/**
 	 * Прогнать модульные тесты YAxUnit.
 	 *

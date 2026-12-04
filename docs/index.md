@@ -83,7 +83,7 @@ features:
   - title: Внешние компоненты
     details: 'Отладчик, дерево метаданных, JRE, OVM и Allure: загрузка, свои сборки, работа без доступа к GitHub.'
     link: /components
-  - title: AI-агенты
+  - title: Навыки и AI
     details: Навыки для агентов. Команды из чата вызывает MCP.
     link: /ai-mcp
   - title: MCP-сервер

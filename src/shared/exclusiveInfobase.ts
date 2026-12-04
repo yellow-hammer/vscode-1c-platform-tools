@@ -104,6 +104,7 @@ const EXCLUSIVE_INTENT_KINDS: ReadonlySet<VRunnerIntent['kind']> = new Set([
 	'run.designer',
 	'run.enterprise',
 	'test.vanessa',
+	'test.vanessaSessionStart',
 	'test.xunit',
 	'validate.syntaxCheck',
 ]);
@@ -173,11 +174,14 @@ export function anyNeedsExclusiveInfobase(intents: readonly VRunnerIntent[], run
  * Останется ли база занятой после завершения команды.
  *
  * `--no-wait` отпускает конфигуратор или предприятие жить дальше: vrunner
- * завершается сразу, а базу продолжает держать само приложение 1С.
+ * завершается сразу, а базу продолжает держать само приложение 1С. Сеанс
+ * Vanessa Automation остаётся открытым так же.
  *
  * @param intents - Намерения, которые выполнит команда
  * @returns true, если возвращать базу держателю по завершении команды нельзя
  */
 export function keepsInfobaseAfterRun(intents: readonly VRunnerIntent[]): boolean {
-	return intents.some((intent) => 'noWait' in intent && intent.noWait === true);
+	return intents.some((intent) =>
+		intent.kind === 'test.vanessaSessionStart' || ('noWait' in intent && intent.noWait === true)
+	);
 }

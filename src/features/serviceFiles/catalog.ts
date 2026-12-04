@@ -40,7 +40,8 @@ export type ServiceFileKind =
 	| 'vanessa'
 	| 'xunit'
 	| 'yaxunit'
-	| 'syntax';
+	| 'syntax'
+	| 'bsl';
 
 /** Найденный файл. */
 export interface DiscoveredServiceFile {
@@ -128,6 +129,9 @@ export function classifyServiceFile(relPath: string): ServiceFileKind | undefine
 	}
 	if (/syntax-check.*\.txt$/i.test(name)) {
 		return 'syntax';
+	}
+	if (atRoot && name === '.bsl-language-server.json') {
+		return 'bsl';
 	}
 	return undefined;
 }
@@ -280,7 +284,7 @@ export function variantPath(kind: ServiceFileKind, id: string): string | undefin
  * @returns true, если в подписи нужен сам путь
  */
 export function pathIsNotable(kind: ServiceFileKind, relPath: string): boolean {
-	if (kind === 'profile' || kind === 'environment' || kind === 'gitignore' || kind === 'gitattributes' || kind === 'packagedef') {
+	if (kind === 'profile' || kind === 'environment' || kind === 'gitignore' || kind === 'gitattributes' || kind === 'packagedef' || kind === 'bsl') {
 		return relPath.includes('/');
 	}
 	if (kind === 'hooks' || kind === 'pipelines' || kind === 'objlist') {
@@ -301,6 +305,8 @@ function defaultPaths(kind: ServiceFileKind): readonly string[] {
 			return ['tools/yaxunit.json'];
 		case 'syntax':
 			return ['tools/syntax-check-excludes.txt'];
+		case 'bsl':
+			return ['.bsl-language-server.json'];
 		case 'gitignore':
 		case 'gitattributes':
 		case 'packagedef':
@@ -332,6 +338,7 @@ const FILE_ORDER = [
 	'yaxunit.json',
 	'syntax-check-excludes.txt',
 	'syntax-check-exception-file.txt',
+	'.bsl-language-server.json',
 	'hooks.json',
 	'pipelines.json',
 ];

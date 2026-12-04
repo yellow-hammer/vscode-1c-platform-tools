@@ -15,6 +15,8 @@ import { normalizeGlobBase, directorySegments } from './adapterUtils';
 import { hasConfigurationSources } from './xunitAdapter';
 import { DEFAULT_TESTING } from '../../../shared/pathDefaults';
 import { projectConfiguration } from '../../../shared/projectConfiguration';
+import { VRUNNER_FEATURES, isAtLeast } from '../../../shared/vrunnerVersion';
+import { runsVanessaAutomation, sessionReportSettings, vanessaRunnerPath } from '../vanessaSession';
 
 /**
  * Адаптер Vanessa Automation (BDD-сценарии в .feature файлах)
@@ -25,8 +27,12 @@ import { projectConfiguration } from '../../../shared/projectConfiguration';
  * Результаты читаются из файла vanessasettings: jUnit, а если он выключен,
  * Cucumber JSON.
  *
- * Ограничение CLI: отдельный сценарий запустить нельзя — выполняется файл
- * целиком, статусы сценариев раскладываются из отчёта (testcase = сценарий).
+ * Выбранные сценарии файла уходят в --scenario. Без отбора (vanessa-runner
+ * без этой опции или bddRunner.epf из Vanessa-ADD) выполняется файл целиком,
+ * статусы сценариев раскладываются из отчёта (testcase = сценарий).
+ *
+ * Прогон в открытом сеансе (`unit.session`) выполняет файл или один сценарий
+ * без запуска 1С. Отчёт сеанс пишет по своим настройкам.
  */
 export class VanessaAdapter implements TestFrameworkAdapter {
 	public readonly id = 'vanessa' as const;
@@ -62,12 +68,64 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 	}
 
 	public async buildRunPlan(unit: RunUnit, _reportDir: string): Promise<AdapterRunPlan> {
+		if (unit.session) {
+			return this.vrunner.runOnThisMachine(() => this.buildSessionPlan(unit));
+		}
 		// --settings активного профиля подставляет planIntent централизованно.
 		const reportTarget = await this.findProjectReportTarget();
-		const [args] = await this.vrunner.planIntent(
-			{ kind: 'test.vanessa', featurePath: unit.fileUri.fsPath }
-		);
+		const scenarios = await this.scenarioFilter(unit);
+		const [args] = await this.vrunner.planIntent({
+			kind: 'test.vanessa',
+			featurePath: unit.fileUri.fsPath,
+			...(scenarios ? { scenarios } : {}),
+		});
 		return reportTarget ? { tool: 'vrunner', args, reportTarget } : { tool: 'vrunner', args };
+	}
+
+	/**
+	 * Прогон в открытом сеансе: сеанс выполняет файл или один сценарий.
+	 *
+	 * @throws {Error} Если vanessa-runner не работает с сеансом
+	 */
+	private async buildSessionPlan(unit: RunUnit): Promise<AdapterRunPlan> {
+		const version = await this.vrunner.getVRunnerVersion();
+		if (version === undefined || !isAtLeast(version, VRUNNER_FEATURES.vanessaSession)) {
+			throw new Error('Открытый сеанс Vanessa Automation есть в vanessa-runner 3.1.');
+		}
+		const { settings } = await this.vrunner.readActiveSettings();
+		const reportTarget = await this.reportTargetOf(sessionReportSettings(settings));
+		const scenarios = unit.caseNames?.length ? unit.caseNames : [undefined];
+		const [args, ...additionalArgs] = await Promise.all(scenarios.map(async (scenario) => {
+			const [args] = await this.vrunner.planIntent({
+				kind: 'test.vanessaSessionRun',
+				featurePath: unit.fileUri.fsPath,
+				scenario,
+			});
+			return args;
+		}));
+		return {
+			tool: 'vrunner',
+			args,
+			...(additionalArgs.length > 0 ? { additionalArgs } : {}),
+			onThisMachine: true,
+			noReportHint: 'Нужен открытый сеанс Vanessa Automation и отчёт в его настройках.',
+			...(reportTarget ? { reportTarget } : {}),
+		};
+	}
+
+	/**
+	 * Сценарии для --scenario: undefined, когда выполняется файл целиком.
+	 */
+	private async scenarioFilter(unit: RunUnit): Promise<string[] | undefined> {
+		if (!unit.caseNames?.length) {
+			return undefined;
+		}
+		const version = await this.vrunner.getVRunnerVersion();
+		if (version === undefined || !isAtLeast(version, VRUNNER_FEATURES.vanessaScenario)) {
+			return undefined;
+		}
+		const { settings, schema } = await this.vrunner.readActiveSettings();
+		return runsVanessaAutomation(vanessaRunnerPath(settings, schema, this.vrunner.launchEnv())) ? unit.caseNames : undefined;
 	}
 
 	/**
@@ -113,14 +171,18 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 	 * Цель отчёта из файла vanessasettings. Ключа нет: цели нет.
 	 */
 	private async findProjectReportTarget(): Promise<ReportTarget | undefined> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
-		if (!workspaceRoot) {
-			return undefined;
-		}
-
 		const { settings, schema } = await this.vrunner.readActiveSettings();
-		const vaSettingsRel = vanessaSettingsPathFromEnv(settings, schema);
-		if (!vaSettingsRel) {
+		return this.reportTargetOf(vanessaSettingsPathFromEnv(settings, schema));
+	}
+
+	/**
+	 * Цель отчёта из файла настроек Vanessa Automation.
+	 *
+	 * @param vaSettingsRel - Файл настроек, как он записан в профиле
+	 */
+	private async reportTargetOf(vaSettingsRel: string | undefined): Promise<ReportTarget | undefined> {
+		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		if (!workspaceRoot || !vaSettingsRel) {
 			return undefined;
 		}
 		const vaSettingsPath = resolveConfigPath(vaSettingsRel, workspaceRoot);

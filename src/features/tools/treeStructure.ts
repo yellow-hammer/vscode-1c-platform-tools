@@ -70,6 +70,8 @@ import {
 	getConvertSourcesCommandName,
 	getConvertExtensionSourcesCommandName,
 	getVanessaTestsCommandName,
+	getVanessaSessionStartCommandName,
+	getAddVanessaMcpCommandName,
 	getAllureReportCommandName,
 	getYAxUnitTestsCommandName,
 	getMutationTestingCommandName,
@@ -89,14 +91,7 @@ import {
 	getCreateTemplateListFileCommandName,
 	getCreateDeliveryDescriptionFileCommandName,
 	getCreateDistributivePackageCommandName,
-	getCreateDistributionFilesCommandName,
-	getConfigureCursorMcpCommandName,
-	getAddDevSkillsCommandName,
-	getAdd1cptSkillsCommandName,
-	getAddOnescriptSkillsCommandName,
-	getAddVanessaAutomationSkillsCommandName,
-	getAddYaxunitSkillsCommandName,
-	getAddXunitSkillsCommandName
+	getCreateDistributionFilesCommandName
 } from './commandNames';
 import type { ProjectKind } from '../../shared/projectKind';
 
@@ -317,6 +312,7 @@ export const TREE_GROUPS: TreeGroup[] = [
 		projects: ONEC,
 		commands: [
 			{ command: '1c-platform-tools.test.addYaxunit', title: getAddYaxunitCommandName().title, treeLabel: '⬇️ Добавить YAxUnit'},
+			{ command: '1c-platform-tools.test.addVanessaMcp', title: getAddVanessaMcpCommandName().title, treeLabel: '⬇️ Добавить MCP Vanessa Automation'},
 			{ command: '1c-platform-tools.test.loadExtensions', title: getLoadTestExtensionsCommandName().title, treeLabel: '📥 Загрузить тестовые расширения из исходного кода'},
 			{ command: '1c-platform-tools.test.dumpExtensions', title: getDumpTestExtensionsCommandName().title, treeLabel: '📤 Выгрузить тестовые расширения в исходный код'},
 			{ command: '1c-platform-tools.test.compileExtensions', title: getBuildTestExtensionsCommandName().title, treeLabel: '🔨 Собрать тестовые *.cfe из исходного кода'},
@@ -334,6 +330,7 @@ export const TREE_GROUPS: TreeGroup[] = [
 			{ command: '1c-platform-tools.syntaxCheck.run', title: getSyntaxCheckCommandName().title, treeLabel: '🧪 Синтаксический контроль', projects: ONEC },
 			{ command: '1c-platform-tools.edt.validate', title: getEdtValidateCommandName().title, treeLabel: '🧪 Проверка проекта EDT', formats: ['edt'], projects: ONEC },
 			{ command: '1c-platform-tools.test.vanessa', title: getVanessaTestsCommandName('normal').title, treeLabel: '🧪 Vanessa тесты', projects: ONEC },
+			{ command: '1c-platform-tools.test.vanessaSessionStart', title: getVanessaSessionStartCommandName().title, treeLabel: '🧪 Сеанс Vanessa Automation', projects: ONEC },
 			{ command: '1c-platform-tools.test.xunit', title: getXUnitTestsCommandName().title, treeLabel: '🧪 XUnit тесты', projects: ONEC },
 			{ command: '1c-platform-tools.test.yaxunit', title: getYAxUnitTestsCommandName().title, treeLabel: '🧪 YAxUnit тесты', projects: ONEC },
 			{ command: '1c-platform-tools.test.onescript', title: getOneScriptTestsCommandName().title, treeLabel: '🧪 OneScript тесты' },
@@ -351,21 +348,6 @@ export const TREE_GROUPS: TreeGroup[] = [
 			{ command: '1c-platform-tools.cfe.setVersion', title: getSetVersionExtensionCommandName().title, treeLabel: '🏷️ Расширения…' },
 			{ command: '1c-platform-tools.epf.setVersionReport', title: getSetVersionReportCommandName().title, treeLabel: '🏷️ Внешние отчёты…' },
 			{ command: '1c-platform-tools.epf.setVersionProcessor', title: getSetVersionProcessorCommandName().title, treeLabel: '🏷️ Внешние обработки…' },
-		],
-	},
-	{
-		groupLabel: 'Навыки для AI',
-		sectionType: 'skills',
-		defaultCollapsibleState: 'collapsed',
-		projects: ANY,
-		commands: [
-			{ command: '1c-platform-tools.mcp.configureCursor', title: getConfigureCursorMcpCommandName().title, treeLabel: '🔌 Настроить MCP для Cursor' },
-			{ command: '1c-platform-tools.skills.add1cpt', title: getAdd1cptSkillsCommandName().title, treeLabel: '🤖 Добавить навыки расширения (команды и MCP)' },
-			{ command: '1c-platform-tools.skills.addDevSkills', title: getAddDevSkillsCommandName().title, treeLabel: '📐 Добавить навыки разработки 1С (cc-1c-skills)', projects: ONEC },
-			{ command: '1c-platform-tools.skills.addOnescript', title: getAddOnescriptSkillsCommandName().title, treeLabel: '🤖 Добавить навыки OneScript' },
-			{ command: '1c-platform-tools.skills.addVanessaAutomation', title: getAddVanessaAutomationSkillsCommandName().title, treeLabel: '🤖 Добавить навыки Vanessa Automation', projects: ONEC },
-			{ command: '1c-platform-tools.skills.addYaxunit', title: getAddYaxunitSkillsCommandName().title, treeLabel: '🤖 Добавить навыки YAxUnit', projects: ONEC },
-			{ command: '1c-platform-tools.skills.addXunit', title: getAddXunitSkillsCommandName().title, treeLabel: '🤖 Добавить навыки xUnit', projects: ONEC },
 		],
 	},
 	{

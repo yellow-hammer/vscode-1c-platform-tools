@@ -122,6 +122,14 @@ export const SERVICE_FILES: ServiceFileSpec[] = [
 		recommended: false,
 	},
 	{
+		id: 'bsl',
+		relPath: '.bsl-language-server.json',
+		templateName: 'bsl-language-server.json.template',
+		label: '.bsl-language-server.json',
+		description: 'настройки BSL Language Server',
+		recommended: true,
+	},
+	{
 		id: 'hooks',
 		relPath: '.1cpt/hooks.json',
 		label: '1cpt: hooks',
@@ -150,10 +158,10 @@ export function getServiceFileSpec(id: string): ServiceFileSpec | undefined {
 }
 
 /** Служебные файлы проекта OneScript. */
-const ONESCRIPT_SERVICE_IDS = new Set(['gitignore', 'gitattributes', 'launchProfile', 'environment', 'hooks', 'pipelines']);
+const ONESCRIPT_SERVICE_IDS = new Set(['gitignore', 'gitattributes', 'bsl', 'launchProfile', 'environment', 'hooks', 'pipelines']);
 
 /** Базовый набор служебных файлов проекта OneScript. */
-const ONESCRIPT_RECOMMENDED_IDS = new Set(['gitignore', 'gitattributes']);
+const ONESCRIPT_RECOMMENDED_IDS = new Set(['gitignore', 'gitattributes', 'bsl']);
 
 /**
  * Список служебных файлов для вида проекта.

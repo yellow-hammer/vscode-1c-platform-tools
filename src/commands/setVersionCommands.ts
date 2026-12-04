@@ -102,14 +102,14 @@ export class SetVersionCommands {
 		} else {
 			const picked = await vscode.window.showQuickPick(objects.map((object) => ({
 				label: object.name,
-				description: object.dir,
+				picked: true,
 				object,
 			})), {
 				canPickMany: true,
-				matchOnDescription: true,
-				placeHolder: kind === 'report' ? 'Выберите внешние отчёты' : 'Выберите внешние обработки',
+				title: kind === 'report' ? 'Внешние отчёты' : 'Внешние обработки',
+				placeHolder: kind === 'report' ? 'Отметьте внешние отчёты' : 'Отметьте внешние обработки',
 			});
-			if (!picked?.length) {
+			if (!picked || picked.length === 0) {
 				return;
 			}
 			selected = picked.map(({ object }) => object);

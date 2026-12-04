@@ -8,7 +8,7 @@ import { readTemplate } from '../features/serviceFiles/templates';
 import { serviceFilesFor, getServiceFileSpec, resolveLaunchProfileSpec, serviceFileLabel, type ServiceFileSpec } from '../features/serviceFiles/registry';
 import { canRecreateServiceFile, oneScriptLaunchProfileText, recreatePicksParts, recreateServiceFile } from '../features/serviceFiles/recreate';
 import { PIPELINES_FILE_REL_PATH } from '../shared/pipelines/pipelineTypes';
-import { isPipelineTemplatesNode, serviceRowOf } from '../features/serviceFiles/serviceFilesTree';
+import { isPipelineTemplatesNode, recreateCommandOf, serviceRowOf } from '../features/serviceFiles/serviceFilesTree';
 import { isOneScriptProject } from '../shared/workspaceProjects';
 import { buildEnvJsonWithSections, buildAutumnPropertiesWithSections } from '../features/serviceFiles/envJsonBuilder';
 import {
@@ -448,7 +448,7 @@ export class ServiceFilesCommands extends BaseCommand {
 		const items: FileItem[] = [
 			{
 				label: '$(checklist) Базовый набор',
-				description: oneScript ? '.gitignore, .gitattributes' : '.gitignore, .gitattributes, профиль запуска',
+				description: oneScript ? '.gitignore, .gitattributes, .bsl-language-server.json' : '.gitignore, .gitattributes, .bsl-language-server.json, профиль запуска',
 				action: 'recommended',
 			},
 		];
@@ -508,24 +508,32 @@ export class ServiceFilesCommands extends BaseCommand {
 	 * @param element - Строка панели «Служебные файлы»
 	 */
 	async recreate(element: unknown): Promise<void> {
+		const again = recreateCommandOf(element);
 		const workspaceRoot = this.ensureWorkspace();
 		const relPath = isPipelineTemplatesNode(element) ? PIPELINES_FILE_REL_PATH : serviceRowOf(element)?.relPath;
-		if (!workspaceRoot || !relPath) {
+		if (!workspaceRoot || (!again && !relPath)) {
 			return;
 		}
 		const oneScript = isOneScriptProject(workspaceRoot);
-		if (!canRecreateServiceFile(relPath, oneScript) || !fsSync.existsSync(path.join(workspaceRoot, relPath))) {
+		if (!again && relPath && (!canRecreateServiceFile(relPath, oneScript) || !fsSync.existsSync(path.join(workspaceRoot, relPath)))) {
 			return;
 		}
-		if (!recreatePicksParts(relPath)) {
+		if (!relPath || !recreatePicksParts(relPath)) {
 			const answer = await vscode.window.showWarningMessage(
-				`Пересоздать ${relPath}? Текущее содержимое будет потеряно.`,
+				`Пересоздать ${again?.title ?? relPath}? Текущее содержимое будет потеряно.`,
 				{ modal: true },
 				'Пересоздать'
 			);
 			if (answer !== 'Пересоздать') {
 				return;
 			}
+		}
+		if (again) {
+			await vscode.commands.executeCommand(again.command);
+			return;
+		}
+		if (!relPath) {
+			return;
 		}
 		try {
 			await this.vrunner.getVRunnerVersion();
@@ -649,6 +657,8 @@ function knownBuildSpec(relPath: string): string | undefined {
 			return 'xunit';
 		case 'tools/yaxunit.json':
 			return 'yaxunit';
+		case '.bsl-language-server.json':
+			return 'bsl';
 		default:
 			return undefined;
 	}

@@ -1,10 +1,10 @@
 /**
  * Адаптер CLI vanessa-runner 3.x.
  *
- * Строит команды по правилам 3.0 (BREAKING CHANGES относительно 2.x):
+ * Правила синтаксиса 3.x:
  * - команды сгруппированы: `cf compile`, `test xunit`, `infobase init`, …;
  * - все опции идут СТРОГО ПЕРЕД позиционными аргументами;
- * - часть флагов переименована (`--updatedb` → `--update-db`).
+ * - часть флагов называется иначе, чем в 2.x (`--updatedb` → `--update-db`).
  *
  * Использует нативные возможности 3.x там, где они лучше двухшаговых
  * потоков 2.x: разборка .cfe-файла выполняется одной командой
@@ -13,8 +13,6 @@
  * Флаг `--ibcmd` адаптер не добавляет: это настройка проекта и задаётся
  * пользователем в файле настроек vanessa-runner (vrunner.ibcmd в
  * autumn-properties.json).
- *
- * Источник истины — документация vanessa-runner 3.0 (docs/product/команды).
  */
 
 import {
@@ -37,7 +35,12 @@ const DEFAULT_XUNIT_TESTS_PATH = '$addRoot/tests/smoke';
 const COMMANDS_WITHOUT_SETTINGS = new Set(['infobase extensions list']);
 
 /** Команды запуска 1С: только у них есть опция `--additional`. */
-const LAUNCH_COMMANDS = new Set(['run enterprise', 'run designer', 'test vanessa', 'test xunit', 'test yaxunit']);
+const LAUNCH_COMMANDS = new Set([
+	'run enterprise', 'run designer', 'test vanessa', 'test xunit', 'test yaxunit', 'test vanessa-mcp start',
+]);
+
+/** Команды открытого сеанса Vanessa Automation: обращаются к его серверу MCP, базу не открывают. */
+const SESSION_COMMANDS = new Set(['test vanessa-mcp run', 'test vanessa-mcp status', 'test vanessa-mcp stop']);
 
 /** Опции подключения и платформы, которых нет у `validate edt`. */
 const CONNECTION_OPTIONS = ['--ibconnection', '--db-user', '--db-pwd', '--v8version'];
@@ -48,7 +51,7 @@ const CONNECTION_OPTIONS = ['--ibconnection', '--db-user', '--db-pwd', '--v8vers
  */
 function unsupportedCommonOptions(command: string): string[] {
 	const result = LAUNCH_COMMANDS.has(command) ? [] : ['--additional'];
-	if (command === 'validate edt') {
+	if (command === 'validate edt' || SESSION_COMMANDS.has(command)) {
 		result.push(...CONNECTION_OPTIONS);
 	} else if (command.startsWith('cluster ')) {
 		// Базу кластера задают опции кластера, строки подключения у этих команд нет
@@ -110,10 +113,10 @@ function common(intent: { common?: CommonArgs }): string[] {
 /**
  * Переводит отбор сеансов из записи 2.x в опции 3.x.
  *
- * В 2.x отбор задавался одной строкой `appid=Designer|name=Иванов`, в 3.x
- * ключи стали отдельными опциями: `--filter-app` и `--filter-name`, значения
+ * В 2.x отбор пишется одной строкой `appid=Designer|name=Иванов`, в 3.x
+ * каждый ключ своей опцией: `--filter-app` и `--filter-name`, значения
  * внутри каждой перечисляются через `;`, условия объединяются по ИЛИ.
- * Режим `EXCEPT` заменён флагом `--filter-except`.
+ * Режиму `EXCEPT` соответствует флаг `--filter-except`.
  *
  * @param filter - Строка отбора в записи 2.x
  * @param mode - Режим отбора 2.x (`EXCEPT`, `ONLY`, `OFF`)
@@ -256,7 +259,11 @@ export class V3CliAdapter implements VRunnerCliAdapter {
 				return [cmd(['cfe', 'load'], [...options, ...common(intent)], [intent.src])];
 			}
 			case 'cfe.loadFromCfeFile':
-				return [cmd(['cfe', 'load'], ['--extension-name', intent.extensionName, ...common(intent)], [intent.file])];
+				return [cmd(
+					['cfe', 'load'],
+					['--extension-name', intent.extensionName, ...(intent.active ? ['--active'] : []), ...common(intent)],
+					[intent.file]
+				)];
 			case 'cfe.dumpIbToSrc':
 				return [cmd(['cfe', 'decompile'], ['--extension-name', intent.extensionName, ...common(intent)], [intent.out])];
 			case 'cfe.unloadIbToCfe':
@@ -310,6 +317,9 @@ export class V3CliAdapter implements VRunnerCliAdapter {
 				if (intent.reportsXunit !== undefined) {
 					options.push('--reportsxunit', intent.reportsXunit);
 				}
+				if (intent.additional !== undefined) {
+					options.push(...valued('--additional', intent.additional));
+				}
 				return [cmd(['test', 'xunit'], [...options, ...common(intent)], [intent.testsPath ?? DEFAULT_XUNIT_TESTS_PATH])];
 			}
 			case 'test.vanessa': {
@@ -323,8 +333,34 @@ export class V3CliAdapter implements VRunnerCliAdapter {
 				if (intent.featurePath !== undefined) {
 					options.push('--feature-path', intent.featurePath);
 				}
+				for (const scenario of intent.scenarios ?? []) {
+					options.push('--scenario', scenario);
+				}
 				return [cmd(['test', 'vanessa'], [...options, ...common(intent)], [])];
 			}
+			case 'test.vanessaSessionStart': {
+				const options: string[] = [];
+				if (intent.vanessaPath !== undefined) {
+					options.push(...valued('--vanessa-path', intent.vanessaPath));
+				}
+				if (intent.vanessaSettings !== undefined) {
+					options.push(...valued('--vanessasettings', intent.vanessaSettings));
+				}
+				return [cmd(['test', 'vanessa-mcp', 'start'], [...options, ...common(intent)], [])];
+			}
+			case 'test.vanessaSessionRun': {
+				const options = [...valued('--feature-path', intent.featurePath)];
+				if (intent.scenario !== undefined) {
+					options.push(...valued('--scenario', intent.scenario));
+				}
+				return [cmd(['test', 'vanessa-mcp', 'run'], [...options, ...common(intent)], [])];
+			}
+			case 'test.vanessaSessionStatus': {
+				const options = intent.runId !== undefined ? valued('--run-id', intent.runId) : [];
+				return [cmd(['test', 'vanessa-mcp', 'status'], [...options, ...common(intent)], [])];
+			}
+			case 'test.vanessaSessionStop':
+				return [cmd(['test', 'vanessa-mcp', 'stop'], common(intent), [])];
 			case 'test.yaxunit': {
 				// Штатная команда 3.x: секцию vrunner.test.yaxunit раннер читает сам.
 				// Готовый конфиг он использует как есть, поэтому фильтр и отчёт
@@ -372,8 +408,8 @@ export class V3CliAdapter implements VRunnerCliAdapter {
 			}
 
 			// ---- Сеансы информационной базы ----
-			// В 3.0 команда вошла в группу cluster; время начала и окончания
-			// блокировки не поддерживается: блокировка применяется сразу
+			// Команды в группе cluster; времени начала и окончания блокировки
+			// нет: блокировка применяется сразу
 			case 'session.lock': {
 				const options: string[] = [];
 				if (intent.accessCode) {
@@ -420,7 +456,7 @@ export class V3CliAdapter implements VRunnerCliAdapter {
 			}
 
 			// ---- Регламентные задания ----
-			// В 3.0 команда 2.x scheduledjobs вошла в группу cluster
+			// scheduledjobs из 2.x здесь в группе cluster
 			case 'jobs.lock':
 				return [cmd(['cluster', 'jobs', 'lock'], [...common(intent)], [])];
 			case 'jobs.unlock':
