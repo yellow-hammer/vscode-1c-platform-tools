@@ -21,6 +21,7 @@
 	let stale = false;
 	let dragged;
 	let placementItem;
+	let showServiceItems = false;
 	let dropMarker;
 	let menu;
 	const editable = () => !data.readonlyReason && !busy && !stale;
@@ -233,7 +234,7 @@
 	let dataTypes = attributeTypes();
 
 	function typeLabel(type) {
-		return own(TYPE_LABELS, type) || type || 'Элемент';
+		return own(data.itemKindLabels, type) || own(TYPE_LABELS, type) || type || 'Элемент';
 	}
 
 	/** Значение свойства с учётом умолчания вида элемента. */
@@ -414,13 +415,17 @@
 
 	// Дерево элементов
 
+	function treeNodes(nodes) {
+		return showServiceItems ? nodes : visibleNodes(nodes);
+	}
+
 	function renderTree() {
 		const host = document.getElementById('elementsTree');
 		host.textContent = '';
 		const root = element('div', 'tree-row' + (selection?.kind === 'form' ? ' is-selected' : ''), 'Форма');
 		treeTarget(root, { kind: 'form' });
 		host.append(root);
-		const nodes = visibleNodes(tree);
+		const nodes = treeNodes(tree);
 		if (nodes.length === 0) {
 			host.append(element('div', 'empty-note', 'Элементов нет'));
 			return;
@@ -431,7 +436,7 @@
 	function treeLevel(nodes, depth) {
 		const box = document.createElement('div');
 		for (const node of nodes) {
-			const children = visibleNodes(node.children);
+			const children = treeNodes(node.children);
 			const row = element('div', 'tree-row' + (state.selected === node.key ? ' is-selected' : ''));
 			row.style.paddingLeft = 4 + depth * 12 + 'px';
 			const twisty = element('span', 'tree-twisty', children.length > 0 ? (state.collapsed.has(node.key) ? '▸' : '▾') : '');
@@ -1924,12 +1929,12 @@
 	}
 
 	function structural(item) {
-		return item && !['AutoCommandBar', 'ContextMenu', 'ExtendedTooltip', 'SearchStringAddition',
-			'ViewStatusAddition', 'SearchControlAddition'].includes(item.type);
+		return item && !(item.attached ?? ['AutoCommandBar', 'ContextMenu', 'ExtendedTooltip', 'SearchStringAddition',
+			'ViewStatusAddition', 'SearchControlAddition'].includes(item.type));
 	}
 
 	function container(item) {
-		return ['UsualGroup', 'Page', 'Pages', 'Table', 'ColumnGroup'].includes(item?.type);
+		return (data.containerKinds || ['UsualGroup', 'Page', 'Pages', 'Table', 'ColumnGroup']).includes(item?.type);
 	}
 
 	function rowAction(row, action) {
@@ -1993,10 +1998,12 @@
 		});
 		if (kind === 'attributes' || kind === 'binding') {
 			makeDraggable(row, { kind: 'attribute', path: name });
+		} else if (kind === 'commands' && data.containerKinds) {
+			makeDraggable(row, { kind: 'command', name });
 		}
 		row.addEventListener('contextmenu', (event) => {
-			const place = kind === 'attributes' || kind === 'binding'
-				? [['Разместить на форме', () => placeAttribute(name)]] : [];
+			const place = kind === 'attributes' || kind === 'binding' || (kind === 'commands' && data.containerKinds)
+				? [['Разместить на форме', () => placeData(kind, name)]] : [];
 			const remove = kind === 'binding' ? [] : [['Удалить', () => run({ type: 'delete', selection: target })]];
 			const properties = kind === 'binding' ? [] : [['Свойства', () => showProperties(target)]];
 			showMenu(event, [...place, ...remove, ...properties]);
@@ -2109,16 +2116,20 @@
 			clearDrop();
 			if (value.kind === 'item') {
 				run({ type: 'moveItem', id: value.id, target, inside });
+			} else if (value.kind === 'command') {
+				run({ type: 'placeCommand', name: value.name, target, inside });
 			} else {
 				run({ type: 'placeAttribute', path: value.path, target, inside });
 			}
 		});
 	}
 
-	function placeAttribute(path) {
+	function placeData(kind, name) {
 		const item = placementItem && findNode(tree, placementItem)?.item;
-		run({ type: 'placeAttribute', path, target: structural(item) || container(item) ? item?.id : undefined,
-			inside: container(item) });
+		const target = structural(item) || container(item) ? item?.id : undefined;
+		const inside = container(item);
+		run(kind === 'commands' ? { type: 'placeCommand', name, target, inside }
+			: { type: 'placeAttribute', path: name, target, inside });
 	}
 
 	function updateActions() {
@@ -2135,7 +2146,8 @@
 			addData: [dataTab, true],
 			addColumn: [Boolean(isTable), true],
 			deleteData: [dataTab, chosenData],
-			placeAttribute: [state.dataTab === 'attributes', binding],
+			placeAttribute: [state.dataTab === 'attributes' || (state.dataTab === 'commands' && data.containerKinds),
+				binding || chosenData && state.dataTab === 'commands'],
 			commandHandler: [state.dataTab === 'commands', chosenData],
 			saveForm: [true, data.dirty],
 			prototype: [!data.prototype, !busy && !stale],
@@ -2156,7 +2168,12 @@
 	document.getElementById('addColumn').addEventListener('click', () =>
 		run({ type: 'addData', tab: 'attributes', parent: selection?.name }));
 	document.getElementById('deleteData').addEventListener('click', () => run({ type: 'delete', selection }));
-	document.getElementById('placeAttribute').addEventListener('click', () => placeAttribute(selection.name));
+	document.getElementById('placeAttribute').addEventListener('click', () => placeData(selection.kind, selection.name));
+	document.getElementById('serviceItems').addEventListener('click', (event) => {
+		showServiceItems = !showServiceItems;
+		event.currentTarget.setAttribute('aria-pressed', String(showServiceItems));
+		renderTree();
+	});
 	document.getElementById('commandHandler').addEventListener('click', () => run({ type: 'editEvent', selection }));
 	document.getElementById('saveForm').addEventListener('click', () => vscode.postMessage({ type: 'save' }));
 	document.getElementById('prototype').addEventListener('click', () => run({ type: 'prototype' }));

@@ -2,7 +2,7 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { MdSparrowRuntime } from './mdSparrowBootstrap';
 import { runMdSparrowParamsMutation, runMdSparrowParamsRead, supportEnabled, type MdSparrowParams } from './mdSparrowParams';
@@ -11,6 +11,31 @@ import { formTextChange } from './formEditing';
 import { designerXmlVersionToMdSparrowFlag } from './mdSparrowSchemaVersion';
 
 const CONDITIONAL_APPEARANCE = 'ConditionalAppearance.dcssca';
+
+/** Изменение связанного документа, рассчитанное по проверенной версии его текста. */
+export interface FormCompanionChange {
+	document: vscode.TextDocument;
+	version: number;
+	before: string;
+	after: string;
+}
+
+interface CompanionSnapshot {
+	document: vscode.TextDocument;
+	version: number;
+	before: string;
+	disk: Buffer;
+}
+
+interface CompanionDraft {
+	disk: Buffer;
+	/** Храним отпечатки состояний, к которым возвращают штатные Undo и Redo. */
+	structuredStates: Set<string>;
+}
+
+const formCompanions = new WeakMap<vscode.TextDocument, Map<string, CompanionDraft>>();
+const companionDocuments = new WeakMap<vscode.TextDocument, CompanionDraft>();
+const savingForms = new WeakSet<vscode.TextDocument>();
 
 async function readOptional(file: string): Promise<Buffer | undefined> {
 	try {
@@ -25,6 +50,118 @@ async function readOptional(file: string): Promise<Buffer | undefined> {
 
 function sameBytes(before?: Buffer, after?: Buffer): boolean {
 	return before && after ? before.equals(after) : before === after;
+}
+
+function textFingerprint(text: string): string {
+	return createHash('sha256').update(text).digest('hex');
+}
+
+function documentText(bytes: Buffer, document: vscode.TextDocument): string {
+	const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
+	return bytes.toString('utf8').replace(/^\uFEFF/, '').replace(/\r\n|\r|\n/g, eol);
+}
+
+function companionConflict(document: vscode.TextDocument): Error {
+	return new Error(`Связанный файл «${path.basename(document.fileName)}» изменился. Проверьте его и повторите действие.`);
+}
+
+async function readCompanion(form: vscode.TextDocument, document: vscode.TextDocument): Promise<CompanionSnapshot> {
+	const version = document.version;
+	const before = document.getText();
+	const disk = await readOptional(document.uri.fsPath);
+	if (!disk || document.version !== version) {
+		throw companionConflict(document);
+	}
+	const draft = formCompanions.get(form)?.get(document.uri.toString());
+	const knownDraft = draft?.structuredStates.has(textFingerprint(before)) && sameBytes(draft.disk, disk);
+	if (document.isDirty ? !knownDraft : documentText(disk, document) !== before) {
+		throw companionConflict(document);
+	}
+	if (draft) {
+		companionDocuments.set(document, draft);
+	}
+	return { document, version, before, disk };
+}
+
+function linkCompanion(form: vscode.TextDocument, snapshot: CompanionSnapshot, after: string): void {
+	const { document, disk, before } = snapshot;
+	const byUri = formCompanions.get(form) ?? new Map<string, CompanionDraft>();
+	const draft = byUri.get(document.uri.toString()) ?? { disk, structuredStates: new Set<string>() };
+	draft.disk = disk;
+	draft.structuredStates.add(textFingerprint(before));
+	draft.structuredStates.add(textFingerprint(after));
+	byUri.set(document.uri.toString(), draft);
+	formCompanions.set(form, byUri);
+	companionDocuments.set(document, draft);
+}
+
+export function affectsFormDocument(form: vscode.TextDocument, changed: vscode.TextDocument): boolean {
+	return form === changed || formCompanions.get(form)?.has(changed.uri.toString()) === true;
+}
+
+function dirtyCompanions(form: vscode.TextDocument): vscode.TextDocument[] {
+	const linked = formCompanions.get(form);
+	return linked ? vscode.workspace.textDocuments.filter((document) =>
+		document.isDirty && linked.has(document.uri.toString())) : [];
+}
+
+export function isFormDocumentDirty(form: vscode.TextDocument): boolean {
+	return form.isDirty || dirtyCompanions(form).length > 0;
+}
+
+/** Сохраняет форму и только те связанные буферы, которые менял её редактор. */
+export async function saveFormDocument(form: vscode.TextDocument): Promise<void> {
+	if (savingForms.has(form)) {
+		return;
+	}
+	savingForms.add(form);
+	try {
+		const version = form.version;
+		const snapshots = await Promise.all(dirtyCompanions(form).map((document) => readCompanion(form, document)));
+		if (form.version !== version || snapshots.some((snapshot) => snapshot.document.version !== snapshot.version)) {
+			throw new Error('Форма или связанный файл изменились во время сохранения. Повторите действие.');
+		}
+		if (form.isDirty && !await form.save()) {
+			throw new Error('Не удалось сохранить форму.');
+		}
+		for (const snapshot of snapshots) {
+			const { document } = snapshot;
+			const disk = await readOptional(document.uri.fsPath);
+			if (document.version !== snapshot.version || (document.isDirty && !sameBytes(disk, snapshot.disk))) {
+				throw companionConflict(document);
+			}
+			if (document.isDirty && !await document.save()) {
+				throw new Error(`Не удалось сохранить связанный файл «${path.basename(document.fileName)}».`);
+			}
+			const saved = await readOptional(document.uri.fsPath);
+			const draft = formCompanions.get(form)?.get(document.uri.toString());
+			if (draft && saved && documentText(saved, document) === snapshot.before) {
+				draft.disk = saved;
+			}
+		}
+	} finally {
+		savingForms.delete(form);
+	}
+}
+
+/** Перехватывает результат штатного сохранения формы через меню, Ctrl+S и автосохранение. */
+export function registerFormCompanionSaves(): vscode.Disposable {
+	return vscode.workspace.onDidSaveTextDocument((document) => {
+		const draft = companionDocuments.get(document);
+		if (draft) {
+			const text = document.getText();
+			void readOptional(document.uri.fsPath).then((disk) => {
+				if (disk && documentText(disk, document) === text) {
+					draft.disk = disk;
+				}
+			}).catch(() => undefined);
+		}
+		if (formCompanions.has(document) && !savingForms.has(document)) {
+			void saveFormDocument(document).catch((error: unknown) => {
+				void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+			});
+		}
+	});
 }
 
 export async function formReadonlyReason(runtime: MdSparrowRuntime, file: string, cwd: string): Promise<string | undefined> {
@@ -48,7 +185,7 @@ export async function withFormSnapshot<T>(
 	document: vscode.TextDocument,
 	text: string,
 	action: (file: string) => Promise<T>,
-	checkAppearance = false
+	appearance?: Buffer
 ): Promise<T> {
 	const file = document.uri.fsPath;
 	const edt = formatOfFile(file) === 'edt';
@@ -64,31 +201,11 @@ export async function withFormSnapshot<T>(
 	const directory = await fs.mkdtemp(path.join(path.dirname(path.dirname(file)), '.1cpt-form-'));
 	try {
 		const copy = path.join(directory, path.basename(file));
-		const appearance = path.join(directory, CONDITIONAL_APPEARANCE);
-		const originalPath = path.join(path.dirname(file), CONDITIONAL_APPEARANCE);
-		const isAppearanceDirty = () => vscode.workspace.textDocuments.some((document) =>
-			document.uri.fsPath === originalPath && document.isDirty);
-		if (checkAppearance && isAppearanceDirty()) {
-			throw new Error('Сохраните изменения условного оформления EDT перед правкой формы.');
-		}
-		const originalAppearance = checkAppearance
-			? await readOptional(originalPath)
-			: undefined;
 		await fs.writeFile(copy, text);
-		if (originalAppearance) {
-			await fs.writeFile(appearance, originalAppearance);
+		if (appearance) {
+			await fs.writeFile(path.join(directory, CONDITIONAL_APPEARANCE), appearance);
 		}
-		const result = await action(copy);
-		if (checkAppearance) {
-			const currentAppearance = await readOptional(originalPath);
-			if (isAppearanceDirty() || !sameBytes(originalAppearance, currentAppearance)) {
-				throw new Error('Условное оформление EDT изменилось. Повторите действие.');
-			}
-			if (!sameBytes(originalAppearance, await readOptional(appearance))) {
-				throw new Error('Переименование затрагивает условное оформление EDT. Сначала уберите ссылку из условного оформления.');
-			}
-		}
-		return result;
+		return await action(copy);
 	} finally {
 		await fs.rm(directory, { recursive: true, force: true });
 	}
@@ -102,7 +219,8 @@ export async function applyFormChanges<T>(
 	operations: readonly MdSparrowParams[],
 	version: number,
 	read: (file: string) => Promise<T>,
-	isOpen: () => boolean
+	isOpen: () => boolean,
+	companion?: FormCompanionChange
 ): Promise<{ content: T; answers: string[] }> {
 	const reason = await formReadonlyReason(runtime, document.uri.fsPath, cwd);
 	if (reason) {
@@ -112,10 +230,20 @@ export async function applyFormChanges<T>(
 		throw new Error('Форма изменилась во время правки. Повторите действие.');
 	}
 	const before = document.getText();
-	const checkAppearance = operations.some(({ op }) =>
+	const checkAppearance = formatOfFile(document.uri.fsPath) === 'edt' && operations.some(({ op }) =>
 		op === 'cf-form-item-rename' || op === 'cf-form-item-delete'
 		|| op === 'cf-form-attribute-rename' || op === 'cf-form-attribute-delete');
-	const { after, content, answers } = await withFormSnapshot(document, before, async (file) => {
+	const appearancePath = path.join(path.dirname(document.uri.fsPath), CONDITIONAL_APPEARANCE);
+	const appearanceUri = vscode.Uri.file(appearancePath);
+	const appearanceDocument = checkAppearance && (vscode.workspace.textDocuments.find(({ uri }) =>
+		uri.toString() === appearanceUri.toString()) ?? (await readOptional(appearancePath)
+		? await vscode.workspace.openTextDocument(appearanceUri) : undefined));
+	const appearance = appearanceDocument ? await readCompanion(document, appearanceDocument) : undefined;
+	const module = companion ? await readCompanion(document, companion.document) : undefined;
+	if (companion && (module?.version !== companion.version || module.before !== companion.before)) {
+		throw companionConflict(companion.document);
+	}
+	const { after, content, answers, afterAppearance } = await withFormSnapshot(document, before, async (file) => {
 		const result = await runMdSparrowParamsMutation(runtime, {
 			op: 'batch',
 			operations: operations.map((operation) => ({ ...operation, formXml: file, schemaVersion })),
@@ -123,21 +251,53 @@ export async function applyFormChanges<T>(
 		if (result.exitCode !== 0) {
 			throw new Error(result.stderr.trim() || result.stdout.trim() || `Код ${result.exitCode}`);
 		}
-		const [after, content] = await Promise.all([fs.readFile(file, 'utf8'), read(file)]);
-		return { after, content, answers: JSON.parse(result.stdout) as string[] };
-	}, checkAppearance);
+		const [after, content, afterAppearance] = await Promise.all([
+			fs.readFile(file, 'utf8'), read(file),
+			checkAppearance ? readOptional(path.join(path.dirname(file), CONDITIONAL_APPEARANCE)) : undefined,
+		]);
+		return { after, content, answers: JSON.parse(result.stdout) as string[], afterAppearance };
+	}, appearance && (appearance.document.isDirty ? Buffer.from(appearance.before, 'utf8') : appearance.disk));
+	const companions = [appearance, module].filter((snapshot): snapshot is CompanionSnapshot => Boolean(snapshot));
+	const current = await Promise.all(companions.map(({ document }) => readOptional(document.uri.fsPath)));
+	if (checkAppearance && (appearance ? !afterAppearance : afterAppearance || await readOptional(appearancePath))) {
+		throw new Error('Условное оформление EDT изменилось. Повторите действие.');
+	}
+	for (let index = 0; index < companions.length; index += 1) {
+		const snapshot = companions[index];
+		if (snapshot.document.version !== snapshot.version || !sameBytes(current[index], snapshot.disk)) {
+			throw companionConflict(snapshot.document);
+		}
+	}
 	if (!isOpen() || document.version !== version) {
 		throw new Error('Форма изменилась во время правки. Повторите действие.');
 	}
-	if (before !== after) {
-		const { start, end, text } = formTextChange(before, after);
-		const edit = new vscode.WorkspaceEdit();
-		edit.replace(document.uri, new vscode.Range(document.positionAt(start), document.positionAt(end)), text);
-		if (!await vscode.workspace.applyEdit(edit)) {
-			throw new Error('Не удалось применить правку формы.');
-		}
+	const edit = new vscode.WorkspaceEdit();
+	addTextChange(edit, document, before, after);
+	const updated: { snapshot: CompanionSnapshot; after: string }[] = [];
+	if (appearance && afterAppearance) {
+		updated.push({ snapshot: appearance, after: documentText(afterAppearance, appearance.document) });
+	}
+	if (module && companion) {
+		updated.push({ snapshot: module, after: companion.after });
+	}
+	const linked = updated.filter(({ snapshot, after }) => snapshot.before !== after);
+	for (const { snapshot, after } of linked) {
+		addTextChange(edit, snapshot.document, snapshot.before, after);
+	}
+	if (edit.size > 0 && !await vscode.workspace.applyEdit(edit)) {
+		throw new Error('Не удалось применить правку формы.');
+	}
+	for (const { snapshot, after } of linked) {
+		linkCompanion(document, snapshot, after);
 	}
 	return { content, answers };
+}
+
+function addTextChange(edit: vscode.WorkspaceEdit, document: vscode.TextDocument, before: string, after: string): void {
+	if (before !== after) {
+		const { start, end, text } = formTextChange(before, after);
+		edit.replace(document.uri, new vscode.Range(document.positionAt(start), document.positionAt(end)), text);
+	}
 }
 
 export async function createFormPrototype(document: vscode.TextDocument): Promise<string> {
@@ -149,7 +309,10 @@ export async function createFormPrototype(document: vscode.TextDocument): Promis
 		const file = path.join(directory, path.basename(document.uri.fsPath));
 		await fs.writeFile(file, document.getText());
 		if (edt) {
-			const appearance = await readOptional(path.join(path.dirname(document.uri.fsPath), CONDITIONAL_APPEARANCE));
+			const sourcePath = path.join(path.dirname(document.uri.fsPath), CONDITIONAL_APPEARANCE);
+			const source = vscode.Uri.file(sourcePath).toString();
+			const opened = vscode.workspace.textDocuments.find(({ uri, isDirty }) => uri.toString() === source && isDirty);
+			const appearance = opened ? Buffer.from(opened.getText(), 'utf8') : await readOptional(sourcePath);
 			if (appearance) {
 				await fs.writeFile(path.join(directory, CONDITIONAL_APPEARANCE), appearance);
 			}

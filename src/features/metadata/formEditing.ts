@@ -15,6 +15,19 @@ export const FORM_ITEM_KINDS = [
 	{ kind: 'page', type: 'Page', label: 'Страница', name: 'Страница' },
 ] as const;
 
+/** Вид, который библиотека может создать в схеме текущей формы. */
+export interface FormItemKindOption {
+	type: string;
+	label: string;
+	name: string;
+	parents?: string[];
+	kind?: string;
+}
+
+export function acceptsFormItem(option: FormItemKindOption, parent?: FormItemDto): boolean {
+	return option.parents?.includes(parent?.type ?? 'Form') ?? itemFits(option.type, parent);
+}
+
 const CONTAINERS = new Set(['UsualGroup', 'Page', 'Pages', 'Table', 'ColumnGroup']);
 const COLUMN_EXCLUSIONS = new Set(['UsualGroup', 'Page', 'Pages', 'Table', 'LabelDecoration']);
 const ATTACHED_ITEMS = new Set([
@@ -41,17 +54,24 @@ export type FormRequest = { version?: number } & (
 	| { type: 'delete'; selection: FormSelection }
 	| { type: 'moveItem'; id: string; target?: string; inside: boolean }
 	| { type: 'placeAttribute'; path: string; target?: string; inside: boolean }
+	| { type: 'placeCommand'; name: string; target?: string; inside: boolean }
 	| { type: 'openHandler'; handler: string }
 	| { type: 'editEvent'; selection: FormSelection }
 	| { type: 'openModule' | 'save' | 'saveRequested' | 'prototype' | 'ready' }
 );
 
-export function canContain(item: FormItemDto | undefined): boolean {
-	return Boolean(item?.id && CONTAINERS.has(item.type ?? ''));
+export function canContain(item: FormItemDto | undefined, catalog?: readonly FormItemKindOption[]): boolean {
+	const type = item?.type;
+	if (!item?.id || !type) {
+		return false;
+	}
+	return catalog
+		? catalog.some((kind) => kind.parents?.includes(type))
+		: CONTAINERS.has(type);
 }
 
 export function canChangeStructure(item: FormItemDto | undefined): boolean {
-	return Boolean(item?.id && !ATTACHED_ITEMS.has(item.type ?? ''));
+	return Boolean(item?.id && !(item.attached ?? ATTACHED_ITEMS.has(item.type ?? '')));
 }
 
 export function itemFits(type: string, parent?: FormItemDto): boolean {
@@ -100,12 +120,17 @@ export function formItemNames(items: readonly FormItemDto[]): string[] {
 
 const VALUE_TYPES = [
 	...PRIMITIVE_TYPES,
+	{ value: 'xs:base64Binary', label: 'Двоичные данные' },
 	{ value: 'v8:ValueTable', label: 'Таблица значений' },
 	{ value: 'v8:ValueTree', label: 'Дерево значений' },
 ];
 
 export function isFormTable(type: FormValueType | undefined): boolean {
-	return type?.types?.some((value) => ['v8:ValueTable', 'v8:ValueTree', 'cfg:DynamicList'].includes(value)) ?? false;
+	return hasFormColumns(type) || (type?.types?.includes('cfg:DynamicList') ?? false);
+}
+
+export function hasFormColumns(type: FormValueType | undefined): boolean {
+	return type?.types?.some((value) => value === 'v8:ValueTable' || value === 'v8:ValueTree') ?? false;
 }
 
 export function formTypeLabel(value: string, kinds?: Readonly<Record<string, string>>): string {
@@ -152,6 +177,93 @@ export async function pickFormValueType(
 	};
 }
 
+interface FormTypeQualifier {
+	key: string;
+	label: string;
+	options?: PropertyRow['options'];
+}
+
+const FORM_TYPE_QUALIFIERS: ReadonlyArray<{
+	type: string;
+	group: 'stringQualifiers' | 'numberQualifiers' | 'dateQualifiers' | 'binaryDataQualifiers';
+	fields: readonly FormTypeQualifier[];
+}> = [
+	{ type: 'xs:string', group: 'stringQualifiers', fields: [
+		{ key: 'length', label: 'Длина строки' },
+		{ key: 'allowedLength', label: 'Допустимая длина строки', options: [
+			{ value: 'VARIABLE', label: 'Переменная' }, { value: 'FIXED', label: 'Фиксированная' },
+		] },
+	] },
+	{ type: 'xs:decimal', group: 'numberQualifiers', fields: [
+		{ key: 'digits', label: 'Разрядность' },
+		{ key: 'fractionDigits', label: 'Точность' },
+		{ key: 'allowedSign', label: 'Допустимый знак', options: [
+			{ value: 'ANY', label: 'Любой' }, { value: 'NONNEGATIVE', label: 'Неотрицательное' },
+		] },
+	] },
+	{ type: 'xs:dateTime', group: 'dateQualifiers', fields: [
+		{ key: 'dateFractions', label: 'Состав даты', options: [
+			{ value: 'DATE', label: 'Дата' }, { value: 'TIME', label: 'Время' }, { value: 'DATE_TIME', label: 'Дата и время' },
+		] },
+	] },
+	{ type: 'xs:base64Binary', group: 'binaryDataQualifiers', fields: [
+		{ key: 'length', label: 'Длина двоичных данных' },
+		{ key: 'allowedLength', label: 'Допустимая длина двоичных данных', options: [
+			{ value: 'VARIABLE', label: 'Переменная' }, { value: 'FIXED', label: 'Фиксированная' },
+		] },
+	] },
+];
+
+function qualifierRows(type?: FormValueType): PropertyRow[] {
+	return FORM_TYPE_QUALIFIERS.filter(({ type: kind }) => type?.types?.includes(kind)).flatMap(({ type: kind, group, fields }) => {
+		const values: Record<string, string | undefined> = type?.[group]
+			?? TYPE_DEFAULT_QUALIFIERS[kind]?.[group] as Record<string, string | undefined> ?? {};
+		return fields.map(({ key, label, options }) => ({
+			key: `${group}.${key}`, label, value: values[key], kind: options ? 'select' : 'number', options,
+		}));
+	});
+}
+
+/** Накладывает квалификаторы на выбранные типы, сохраняя остальные части описания. */
+export function editedFormValueType(
+	current: FormValueType | undefined, edits: Readonly<Record<string, string>>
+): FormValueType | undefined {
+	const type = edits.type === undefined ? { ...current } : JSON.parse(edits.type) as FormValueType;
+	let changed = edits.type !== undefined;
+	for (const { type: kind, group, fields } of FORM_TYPE_QUALIFIERS) {
+		if (!type.types?.includes(kind)) {
+			continue;
+		}
+		const values: Record<string, unknown> = {
+			...TYPE_DEFAULT_QUALIFIERS[kind]?.[group] as object,
+			...type[group],
+		};
+		let groupChanged = false;
+		for (const { key, label, options } of fields) {
+			const raw = edits[`${group}.${key}`];
+			if (raw === undefined) {
+				continue;
+			}
+			const value = raw.trim();
+			if (options ? !options.some((option) => option.value === value) : !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
+				throw new Error(`Укажите допустимое значение свойства «${label}».`);
+			}
+			values[key] = value;
+			groupChanged = true;
+		}
+		if (groupChanged) {
+			type[group] = values;
+			changed = true;
+		}
+	}
+	const numeric = type.numberQualifiers;
+	if (changed && type.types?.includes('xs:decimal') && numeric?.digits && numeric.fractionDigits
+		&& Number(numeric.fractionDigits) > Number(numeric.digits)) {
+		throw new Error('Точность числа не может превышать разрядность.');
+	}
+	return changed ? type : undefined;
+}
+
 export function findFormAttribute(content: FormContentDto, name: string): FormAttributeDto | undefined {
 	const [attribute, column] = name.split('.');
 	const found = content.attributes?.find((value) => value.name === attribute);
@@ -173,7 +285,10 @@ export function dataOperation(
 }
 
 export function formDataProperties(
-	tab: FormDataTab, entry: { name?: string; title?: string; type?: FormValueType; key?: boolean; action?: string },
+	tab: FormDataTab, entry: {
+		name?: string; title?: string; toolTip?: string; type?: FormValueType; key?: boolean; action?: string;
+		main?: boolean; savedData?: boolean;
+	},
 	kinds?: Readonly<Record<string, string>>
 ): PropertyPaletteState {
 	const rows: PropertyRow[] = [{ key: 'name', label: 'Имя', kind: 'text', value: entry.name }];
@@ -181,16 +296,25 @@ export function formDataProperties(
 		rows.push({ key: 'title', label: 'Заголовок', kind: 'multiline', value: entry.title });
 	}
 	if (tab === 'commands') {
-		rows.push({ key: 'action', label: 'Действие', kind: 'text', value: entry.action });
+		rows.push(
+			{ key: 'toolTip', label: 'Подсказка', kind: 'multiline', value: entry.toolTip },
+			{ key: 'action', label: 'Действие', kind: 'text', value: entry.action },
+		);
 	} else {
 		rows.push({
-			key: 'type', label: 'Тип', kind: 'list',
+			key: 'type', label: 'Тип', kind: 'list', rebuilds: true,
 			value: JSON.stringify(entry.type ?? {}),
 			summary: formValueTypes(entry.type).map((value) => formTypeLabel(value, kinds)).join(', '),
 		});
+		rows.push(...qualifierRows(entry.type));
 	}
 	if (tab === 'parameters') {
 		rows.push({ key: 'key', label: 'Ключевой параметр', kind: 'boolean', value: String(Boolean(entry.key)) });
+	} else if (tab === 'attributes' && entry.savedData !== undefined) {
+		rows.push(
+			{ key: 'main', label: 'Основной реквизит', kind: 'boolean', value: String(Boolean(entry.main)) },
+			{ key: 'savedData', label: 'Сохраняемые данные', kind: 'boolean', value: String(entry.savedData) },
+		);
 	}
 	return { title: entry.name ?? FORM_DATA_TABS[tab].label, subtitle: FORM_DATA_TABS[tab].label, deferredSave: true, groups: [{ title: 'Основные', rows }] };
 }

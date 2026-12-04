@@ -28,19 +28,22 @@ import { beginOpenPanel, endOpenPanel, revealOpenPanel, renamedContentTitle, tra
 import { registerFormPanel } from '../editors/formPanels';
 import { edtRootOf, findConfigurationXmlAbove } from './dcsTargets';
 import { pickDumpFormat } from './dumpFormatPick';
-import { applyFormChanges, createBlankFormPrototype, createFormPrototype, formReadonlyReason, withFormSnapshot } from './formEditingDocument';
+import {
+	affectsFormDocument, applyFormChanges, createBlankFormPrototype, createFormPrototype, formReadonlyReason,
+	isFormDocumentDirty, registerFormCompanionSaves, saveFormDocument, withFormSnapshot, type FormCompanionChange,
+} from './formEditingDocument';
 import { mdObjectKindLabels } from './metadataObjectPropertiesPanel';
 import {
-	FORM_DATA_TABS, FORM_ITEM_KINDS, canChangeStructure, canContain, dataOperation, findFormAttribute,
-	formDataProperties, formItemNames, formNameConflict, formTypeLabel, formValueTypes, isFormTable, itemFits, itemLocation,
-	nextFormName, pickFormValueType, type FormDataTab, type FormRequest, type FormSelection,
+	FORM_DATA_TABS, FORM_ITEM_KINDS, acceptsFormItem, canChangeStructure, canContain, dataOperation, editedFormValueType, findFormAttribute,
+	formDataProperties, formItemNames, formNameConflict, formTypeLabel, formValueTypes, hasFormColumns, isFormTable, itemFits, itemLocation,
+	nextFormName, pickFormValueType, type FormDataTab, type FormItemKindOption, type FormRequest, type FormSelection,
 } from './formEditing';
-import { availableFormEvents, formEventLabel, formHandlerStub } from './formEvents';
+import { formEventChoices, formEventLabel, formHandlerProcedures, formHandlerStub, type FormEventContext } from './formEvents';
 import { runMdSparrowMutation } from './mdSparrowMutationQueue';
 import {
 	formContentFileOf, formModuleNextTo, formOwnerFileOf, formatOfFile, helpDirectoryOf, objectDirectoryOf,
 } from '../../shared/objectPaths';
-import { declaresMethod } from '../../shared/bslDeclaration';
+import { declaredMethodName, declaresMethod } from '../../shared/bslDeclaration';
 
 /** Обработчик события формы или элемента. */
 export interface FormEventDto {
@@ -65,6 +68,7 @@ export type FormItemPropertyDictionary = Record<string, FormItemPropertySpecDto[
 
 export interface FormItemDto {
 	type?: string;
+	attached?: boolean;
 	name?: string;
 	id?: string;
 	title?: string;
@@ -104,6 +108,7 @@ export interface FormAttributeDto {
 	title?: string;
 	type?: FormValueType;
 	main?: boolean;
+	savedData?: boolean;
 	columns?: FormAttributeDto[];
 	/** Основная таблица динамического списка: по её полям идут пути к данным списка. */
 	mainTable?: string;
@@ -123,7 +128,7 @@ export interface FormContentDto {
 	excludedCommands?: string[];
 	items?: FormItemDto[];
 	attributes?: FormAttributeDto[];
-	commands?: { name?: string; title?: string; action?: string }[];
+	commands?: { name?: string; title?: string; toolTip?: string; action?: string }[];
 	parameters?: { name?: string; type?: FormValueType; key?: boolean }[];
 	events?: FormEventDto[];
 }
@@ -261,6 +266,11 @@ async function loadStandardCommands(
 }
 
 const ERR_PREVIEW = 400;
+const WRITABLE_FORM_OBJECTS = new Set([
+	'CatalogObject', 'DocumentObject', 'ExchangePlanObject', 'ChartOfAccountsObject', 'ChartOfCalculationTypesObject',
+	'ChartOfCharacteristicTypesObject', 'BusinessProcessObject', 'TaskObject', 'InformationRegisterRecordManager',
+	'ConstantSet', 'ConstantsSet',
+]);
 
 export const FORM_EDITOR_VIEW_TYPE = '1c-platform-tools.formEditor';
 const requestedForms = new Map<string, OpenFormViewerParams>();
@@ -327,7 +337,7 @@ export function registerFormEditor(
 			void vscode.window.showErrorMessage(`Не удалось создать набросок формы. ${errorText(error)}`.slice(0, ERR_PREVIEW));
 		}
 	});
-	return vscode.Disposable.from(editor, prototype);
+	return vscode.Disposable.from(editor, prototype, registerFormCompanionSaves());
 }
 
 function errorText(error: unknown): string {
@@ -352,11 +362,12 @@ async function resolveFormEditor(
 		? withFormSnapshot(document, document.getText(), read)
 		: read(file);
 	let contentVersion = document.version;
-	const [initial, dictionary, getTitles, readonlyReason] = await Promise.all([
+	const [initial, dictionary, getTitles, readonlyReason, catalog] = await Promise.all([
 		readDocument(),
 		loadItemPropertyDictionary(runtime, schema, params.cwd),
 		loadTitleSource(runtime, params, schema),
 		params.prototype ? undefined : formReadonlyReason(runtime, file, params.cwd),
+		readFormItemKinds(runtime, file, schema, params.cwd),
 	]);
 	let content = initial;
 	let selection: FormSelection | undefined;
@@ -384,7 +395,9 @@ async function resolveFormEditor(
 		return {
 			title: params.title, formTitle: content.title ?? '', content, layoutDefaults: layoutDefaults(dictionary),
 			...titles, readonlyReason, prototype: params.prototype,
-			dirty: document.isDirty, version: contentVersion,
+			containerKinds: catalog && [...new Set(catalog.flatMap((kind) => kind.parents ?? []))],
+			itemKindLabels: catalog && Object.fromEntries(catalog.map(({ type, label }) => [type, label])),
+			dirty: isFormDocumentDirty(document), version: contentVersion,
 			typeLabels: Object.fromEntries(allDataTypes(content, titles).map((value) => [value, formTypeLabel(value, kinds)])),
 			eventLabels: Object.fromEntries((content.events ?? []).flatMap((event) => event.name
 				? [[event.name, formEventLabel(event.name)]] : [])),
@@ -407,23 +420,41 @@ async function resolveFormEditor(
 		contentVersion = version;
 		content = next;
 	};
-	const mutate = async (operations: readonly MdSparrowParams[], version = contentVersion): Promise<string[]> => {
+	const mutate = async (
+		operations: readonly MdSparrowParams[], version = contentVersion, companion?: FormCompanionChange
+	): Promise<string[]> => {
 		if (readonlyReason !== undefined || !isOpen()) {
 			throw new Error(readonlyReason ?? 'Форма закрыта.');
 		}
 		if (operations.length === 0) {
 			return [];
 		}
-		const result = await applyFormChanges(document, runtime, schema, params.cwd, operations, version, read, isOpen);
+		const result = await applyFormChanges(document, runtime, schema, params.cwd, operations, version, read, isOpen, companion);
 		content = result.content;
 		contentVersion = document.version;
 		return result.answers;
 	};
-	const saveDocument = async () => {
-		if (document.isDirty && !await document.save()) {
-			throw new Error('Не удалось сохранить форму.');
+	const saveDocument = () => saveFormDocument(document);
+	const applyRootProperties = (
+		edits: Readonly<Record<string, string>>, save: boolean | undefined, targetVersion: number
+	) => runMdSparrowMutation(async () => {
+		await refreshDocument();
+		if (targetVersion !== contentVersion) {
+			throw new Error('Форма изменилась. Выберите её снова.');
 		}
-	};
+		if (Object.keys(edits).length > 0) {
+			if (!catalog) {
+				throw new Error('Обновите компонент метаданных для редактирования свойств формы.');
+			}
+			await mutate(itemPropertyOperations({ type: 'Form', properties: content.properties }, dictionary, edits, []));
+		}
+		if (save) {
+			await saveDocument();
+		}
+		publish();
+		return true;
+	});
+
 	const pickType = async (current?: FormValueType): Promise<FormValueType | undefined> => {
 		const types = params.cfgPath ? await runMdSparrowParamsRead(runtime, {
 			op: 'cf-list-ref-types', configurationXml: params.cfgPath, schemaVersion: schema,
@@ -434,6 +465,33 @@ async function resolveFormEditor(
 		target.kind === 'attributes' ? findFormAttribute(content, target.name)
 			: content[target.kind]?.find((entry) => entry.name === target.name);
 
+	const eventContextFor = (item?: FormItemDto): FormEventContext => {
+		if (item) {
+			return {
+				type: item.type,
+				dynamicList: item.type === 'Table' && item.dataPath !== undefined
+					&& findFormAttribute(content, item.dataPath)?.type?.types?.includes('cfg:DynamicList'),
+			};
+		}
+		const kind = mainAttributeKind(content);
+		const writableObject = WRITABLE_FORM_OBJECTS.has(kind);
+		return { type: 'Form', formKind: kind === 'ReportObject' ? 'report' : writableObject ? 'object' : undefined };
+	};
+
+	const editPaletteEvent = (target: { kind: 'form' } | { kind: 'item'; id: string }, targetVersion: number) =>
+		async (key: string) => {
+			if (key.startsWith('event.')) {
+				await runMdSparrowMutation(async () => {
+					await refreshDocument();
+					if (targetVersion !== contentVersion) {
+						throw new Error('Форма изменилась. Выберите событие снова.');
+					}
+					await editEvent(target, key.slice('event.'.length));
+				});
+			}
+			return undefined;
+		};
+
 	const showSelection = () => {
 		if (!palette) {
 			return;
@@ -443,7 +501,7 @@ async function resolveFormEditor(
 		if (target?.kind === 'item') {
 			const item = findItemById(content.items ?? [], target.id);
 			if (item) {
-				palette.show(file, formItemProperties(item, dictionary, !readonlyReason), readonlyReason ? undefined : (edits, save) =>
+				palette.show(file, formItemProperties(item, dictionary, !readonlyReason, eventContextFor(item)), readonlyReason ? undefined : (edits, save) =>
 					runMdSparrowMutation(async () => {
 						await refreshDocument();
 						const current = findItemById(content.items ?? [], target.id);
@@ -455,25 +513,18 @@ async function resolveFormEditor(
 							await saveDocument();
 						}
 						publish();
-						return formItemProperties(findItemById(content.items ?? [], target.id) ?? {}, dictionary, true);
-					}), undefined, async (key) => {
-						if (key.startsWith('event.')) {
-							await runMdSparrowMutation(async () => {
-								await refreshDocument();
-								if (targetVersion !== contentVersion) {
-									throw new Error('Элемент изменился. Выберите его снова.');
-								}
-								await editEvent(target, key.slice('event.'.length));
-							});
-						}
-						return undefined;
-					});
+						const updated = findItemById(content.items ?? [], target.id) ?? {};
+						return formItemProperties(updated, dictionary, true, eventContextFor(updated));
+					}), undefined, editPaletteEvent(target, targetVersion));
 				return;
 			}
 		} else if (target?.kind === 'form') {
-			const state = formItemProperties({ type: 'Form', name: content.title || params.title,
-				properties: content.properties, events: content.events }, dictionary);
-			palette.show(file, state);
+			const rootProperties = () => formItemProperties({ type: 'Form', name: content.title || params.title,
+				properties: content.properties, events: content.events }, dictionary, !readonlyReason, eventContextFor());
+			palette.show(file, rootProperties(), readonlyReason ? undefined : async (edits, save) => {
+				await applyRootProperties(edits, save, targetVersion);
+				return rootProperties();
+			}, undefined, editPaletteEvent(target, targetVersion));
 			return;
 		} else if (target && target.kind !== 'binding' && 'name' in target) {
 			const entry = dataEntry(target);
@@ -496,7 +547,13 @@ async function resolveFormEditor(
 						publish();
 						const saved = dataEntry(next);
 						return saved && formDataProperties(target.kind, saved, kinds);
-					}), undefined, async (key, value) => {
+					}), async (edits) => {
+						if (edits.type === undefined) {
+							return undefined;
+						}
+						const type = JSON.parse(edits.type) as FormValueType;
+						return formDataProperties(target.kind, { ...entry, type }, kinds);
+					}, async (key, value) => {
 						if (key !== 'type') {
 							return undefined;
 						}
@@ -520,40 +577,126 @@ async function resolveFormEditor(
 		showSelection();
 		publish();
 	};
-	async function editEvent(target: { kind: 'form' } | { kind: 'item'; id: string }, eventName?: string): Promise<void> {
+	async function editEvent(target: { kind: 'form' } | { kind: 'item'; id: string }, eventKey?: string): Promise<void> {
 		const version = contentVersion;
 		const item = target.kind === 'item' ? findItemById(content.items ?? [], target.id) : undefined;
 		if (target.kind === 'item' && !item) {
 			throw new Error('В дереве больше нет выбранного элемента.');
 		}
-		const choices = formEventChoices(target.kind === 'form' ? content.events : item?.events, item?.type);
+		const context = eventContextFor(item);
+		const choices = formEventChoices(target.kind === 'form' ? content.events : item?.events, context);
 		if (choices.length === 0) {
 			void vscode.window.showInformationMessage('Нет доступных событий элемента.');
 			return;
 		}
-		const event = eventName
-			? choices.find((option) => option.name === eventName)
-			: await vscode.window.showQuickPick(choices, { title: 'Обработчик события' });
+		const event = eventKey
+			? choices.find((option) => option.key === eventKey)
+			: await vscode.window.showQuickPick(choices, { title: 'События', matchOnDescription: true });
 		if (!event) {
 			return;
 		}
-		const handler = event.handler ?? await askFormName('Обработчик события',
-			`${item?.name ?? ''}${event.label.split(' ').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join('')}`);
-		if (!handler) {
-			return;
-		}
-		const reason = readonlyReason ?? await formReadonlyReason(runtime, file, params.cwd);
-		if (reason && !event.handler) {
-			throw new Error(reason);
-		}
-		if (document.version !== version) {
-			throw new Error('Форма изменилась во время правки. Повторите действие.');
-		}
-		const opened = await openFormModuleAt(params.moduleFsPath, handler, panel.viewColumn,
-			reason ? undefined : formHandlerStub(handler, event.name), !reason);
-		if (opened && !event.handler) {
-			await mutate([{ op: 'cf-form-event-set', itemId: item?.id, event: event.name, handler }], version);
+		const defaultName = event.callType ? event.name
+			: event.label.split(' ').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join('');
+		const changed = await editHandler({
+			title: event.label,
+			current: event.handler,
+			suggestedName: `${item?.name ?? ''}${defaultName}`,
+			stub: (name) => event.callType ? undefined : formHandlerStub(name, { ...context, event: event.name }),
+			apply: (handler, companion) => mutate([{
+				op: 'cf-form-event-set', itemId: item?.id, event: event.name, handler, callType: event.callType,
+			}], version, companion),
+		});
+		if (changed) {
 			updateSelection(target);
+		}
+	}
+
+	async function editHandler(options: {
+		title: string;
+		current?: string;
+		suggestedName: string;
+		stub: (handler: string) => string | undefined;
+		apply: (handler: string, companion?: FormCompanionChange) => Promise<string[]>;
+	}): Promise<boolean> {
+		const reason = readonlyReason ?? await formReadonlyReason(runtime, file, params.cwd);
+		const choices: { label: string; action: 'open' | 'choose' | 'create' | 'clear'; description?: string }[] = [];
+		if (options.current) {
+			choices.push({ label: 'Открыть процедуру', action: 'open', description: options.current });
+		}
+		if (!reason) {
+			choices.push({ label: 'Назначить существующую процедуру', action: 'choose' });
+			if (options.stub('Обработчик')) {
+				choices.push({ label: 'Создать процедуру', action: 'create' });
+			}
+			if (options.current) {
+				choices.push({ label: 'Снять назначение', action: 'clear' });
+			}
+		}
+		if (choices.length === 0) {
+			return false;
+		}
+		const choice = await vscode.window.showQuickPick(choices, { title: options.title });
+		switch (choice?.action) {
+			case 'open':
+				await openFormModuleAt(params.moduleFsPath, options.current, panel.viewColumn, false);
+				return false;
+			case 'clear':
+				await options.apply('');
+				return true;
+			case 'choose': {
+				const module = await formModuleDocument(params.moduleFsPath, false);
+				const procedures = module ? formHandlerProcedures(module.getText()) : [];
+				if (procedures.length === 0) {
+					void vscode.window.showInformationMessage('В модуле формы нет процедур.');
+					return false;
+				}
+				const picked = await vscode.window.showQuickPick(procedures.map(({ name }) => ({ label: name })), {
+					title: 'Процедура модуля формы',
+				});
+				if (!picked || !module) {
+					return false;
+				}
+				if (!formHandlerProcedures(module.getText()).some(({ name }) => name === picked.label)) {
+					throw new Error('Список процедур изменился. Выберите процедуру снова.');
+				}
+				if (module.isDirty) {
+					const saved = await fs.readFile(params.moduleFsPath, 'utf8');
+					if (!formHandlerProcedures(saved).some(({ name }) => name === picked.label)) {
+						throw new Error('Сначала сохраните модуль с новой процедурой.');
+					}
+				}
+				const changed = options.current !== picked.label;
+				if (changed) {
+					await options.apply(picked.label);
+				}
+				await openFormModuleAt(params.moduleFsPath, picked.label, panel.viewColumn, false);
+				return changed;
+			}
+			case 'create': {
+				const existing = await formModuleDocument(params.moduleFsPath, false);
+				const names = existing?.getText().split(/\r?\n/).flatMap((line) => declaredMethodName(line) ?? []) ?? [];
+				const base = options.current ?? options.suggestedName;
+				const name = await askFormName('Имя процедуры', formNameConflict(base, names) ? nextFormName(base, names) : base,
+					names, (name) => options.stub(name) ? undefined : 'Введите имя процедуры на латинице или кириллице.');
+				const stub = name && options.stub(name);
+				if (!name || !stub) {
+					return false;
+				}
+				const module = existing ?? await formModuleDocument(params.moduleFsPath, true);
+				if (!module) {
+					return false;
+				}
+				const before = module.getText();
+				if (findHandlerLine(before, name) >= 0) {
+					throw new Error('Процедура с таким именем уже есть в модуле.');
+				}
+				const eol = module.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
+				const after = before + (before.trim() ? eol + eol : '') + stub.replaceAll('\n', eol) + eol;
+				await options.apply(name, { document: module, version: module.version, before, after });
+				await openFormModuleAt(params.moduleFsPath, name, panel.viewColumn, false);
+				return true;
+			}
+			default: return false;
 		}
 	}
 
@@ -577,7 +720,7 @@ async function resolveFormEditor(
 		}
 	});
 	const saves = vscode.workspace.onDidSaveTextDocument((saved) => {
-		if (saved === document) {
+		if (affectsFormDocument(document, saved)) {
 			publish();
 		}
 	});
@@ -645,8 +788,8 @@ async function resolveFormEditor(
 					return;
 				}
 				case 'addItem': {
-					const placement = resolvePlacement(content, message.target?.kind === 'item' ? message.target.id : undefined);
-					const operations = await pickNewItem(content, placement);
+					const placement = resolvePlacement(content, catalog, message.target?.kind === 'item' ? message.target.id : undefined);
+					const operations = await pickNewItem(content, placement, catalog);
 					if (operations) {
 						const [id] = await apply([operations]);
 						updateSelection({ kind: 'item', id });
@@ -655,12 +798,14 @@ async function resolveFormEditor(
 				}
 				case 'moveItem': {
 					const item = requireStructuralItem(content, message.id);
-					const placement = resolvePlacement(content, message.target, message.inside);
+					const placement = resolvePlacement(content, catalog, message.target, message.inside);
 					if (placement.parentId === item.id || placement.beforeId === item.id
 						|| (placement.parentId && itemLocation(item.items ?? [], placement.parentId))) {
 						return;
 					}
-					if (!itemFits(item.type ?? '', placement.parent)) {
+					const kind = catalog?.find((option) => option.type === item.type);
+					if (kind && !acceptsFormItem(kind, placement.parent)
+						|| !kind && !itemFits(item.type ?? '', placement.parent)) {
 						throw new Error('Элемент нельзя поместить в этот раздел.');
 					}
 					await apply([{ op: 'cf-form-item-move', itemId: item.id, parentId: placement.parentId, beforeId: placement.beforeId }]);
@@ -687,21 +832,33 @@ async function resolveFormEditor(
 					return;
 				}
 				case 'placeAttribute': {
-					const placement = resolvePlacement(content, message.target, message.inside);
+					const placement = resolvePlacement(content, catalog, message.target, message.inside);
 					const operation = placeFormAttribute(content, getTitles(content), message.path, placement);
 					const [id] = await apply([operation]);
+					updateSelection({ kind: 'item', id });
+					return;
+				}
+				case 'placeCommand': {
+					const placement = resolvePlacement(content, catalog, message.target, message.inside);
+					const button = catalog?.find((kind) => kind.type === 'Button');
+					const command = content.commands?.find((entry) => entry.name === message.name);
+					if (!button || !acceptsFormItem(button, placement.parent) || !command?.name) {
+						throw new Error('В этом месте нельзя разместить кнопку команды.');
+					}
+					const names = formItemNames(content.items ?? []);
+					const name = formNameConflict(command.name, names) ? nextFormName(command.name, names) : command.name;
+					const [id] = await apply([{
+						op: 'cf-form-item-add', parentId: placement.parentId, beforeId: placement.beforeId,
+						payloadJson: JSON.stringify({ type: 'Button', name, commandName: `Form.Command.${command.name}` }),
+					}]);
 					updateSelection({ kind: 'item', id });
 					return;
 				}
 				case 'openModule':
 				case 'openHandler': {
 					const handler = message.type === 'openHandler' ? message.handler : undefined;
-					const event = handler && handlerEvent(content, handler);
-					const knownCommand = content.commands?.some((command) => command.action === handler);
 					const reason = readonlyReason ?? await formReadonlyReason(runtime, file, params.cwd);
-					await openFormModuleAt(params.moduleFsPath, handler, panel.viewColumn,
-						!reason && handler && (event || knownCommand) ? formHandlerStub(handler, event || undefined) : undefined,
-						!reason);
+					await openFormModuleAt(params.moduleFsPath, handler, panel.viewColumn, !handler && !reason);
 					return;
 				}
 				case 'editEvent': {
@@ -711,12 +868,16 @@ async function resolveFormEditor(
 						if (!command) {
 							return;
 						}
-						const reason = readonlyReason ?? await formReadonlyReason(runtime, file, params.cwd);
-						const handler = command.action || target.name;
-						const opened = await openFormModuleAt(params.moduleFsPath, handler, panel.viewColumn,
-							reason ? undefined : formHandlerStub(handler), !reason);
-						if (opened && !command.action && !reason) {
-							await apply([dataOperation('commands', 'set', { name: target.name }, { action: handler })]);
+						const changed = await editHandler({
+							title: command.title || target.name,
+							current: command.action,
+							suggestedName: target.name,
+							stub: formHandlerStub,
+							apply: (handler, companion) => mutate([
+								dataOperation('commands', 'set', { name: target.name }, { action: handler }),
+							], version, companion),
+						});
+						if (changed) {
 							updateSelection(target);
 						}
 					} else if (target.kind === 'item' || target.kind === 'form') {
@@ -985,7 +1146,9 @@ interface FormPlacement {
 	beforeId?: string;
 }
 
-function resolvePlacement(content: FormContentDto, id?: string, inside?: boolean): FormPlacement {
+function resolvePlacement(
+	content: FormContentDto, catalog: readonly FormItemKindOption[] | undefined, id?: string, inside?: boolean
+): FormPlacement {
 	if (!id) {
 		return {};
 	}
@@ -993,7 +1156,8 @@ function resolvePlacement(content: FormContentDto, id?: string, inside?: boolean
 	if (!location) {
 		throw new Error('В дереве больше нет выбранного элемента.');
 	}
-	if ((inside ?? canContain(location.item)) && canContain(location.item)) {
+	const container = canContain(location.item, catalog);
+	if ((inside ?? container) && container) {
 		return { parent: location.item, parentId: id };
 	}
 	if (!canChangeStructure(location.item)) {
@@ -1017,15 +1181,19 @@ function formNameError(text: string, names: Iterable<string>, previous?: string)
 	return formNameConflict(text, names, previous) ? 'Это имя уже занято.' : undefined;
 }
 
-async function askFormName(title: string, value: string, names: readonly string[] = []): Promise<string | undefined> {
+async function askFormName(
+	title: string, value: string, names: readonly string[] = [], validate?: (name: string) => string | undefined,
+): Promise<string | undefined> {
 	return (await vscode.window.showInputBox({
 		title, value, prompt: 'Имя',
-		validateInput: (text) => formNameError(text.trim(), names),
+		validateInput: (text) => formNameError(text.trim(), names) ?? validate?.(text.trim()),
 	}))?.trim();
 }
 
-async function pickNewItem(content: FormContentDto, placement: FormPlacement): Promise<MdSparrowParams | undefined> {
-	const options = FORM_ITEM_KINDS.filter(({ type }) => itemFits(type, placement.parent))
+async function pickNewItem(
+	content: FormContentDto, placement: FormPlacement, catalog: readonly FormItemKindOption[] | undefined
+): Promise<MdSparrowParams | undefined> {
+	const options = (catalog ?? FORM_ITEM_KINDS).filter((option) => acceptsFormItem(option, placement.parent))
 		.map((definition) => ({ label: definition.label, definition }));
 	const choice = await vscode.window.showQuickPick(options, { title: 'Добавить элемент формы' });
 	if (!choice) {
@@ -1035,7 +1203,8 @@ async function pickNewItem(content: FormContentDto, placement: FormPlacement): P
 	const name = await askFormName(choice.label, nextFormName(choice.definition.name, names), names);
 	return name ? {
 		op: 'cf-form-item-add', parentId: placement.parentId, beforeId: placement.beforeId,
-		payloadJson: JSON.stringify({ [choice.definition.kind]: name }),
+		payloadJson: JSON.stringify(choice.definition.kind
+			? { [choice.definition.kind]: name } : { type: choice.definition.type, name }),
 	} : undefined;
 }
 
@@ -1050,7 +1219,7 @@ async function prepareNewData(
 		return undefined;
 	}
 	const table = tab === 'attributes' && parent ? findFormAttribute(content, parent) : undefined;
-	if (parent && (!table || !isFormTable(table.type) || parent.includes('.'))) {
+	if (parent && (!hasFormColumns(table?.type) || parent.includes('.'))) {
 		throw new Error('Выберите реквизит типа «Таблица значений» или «Дерево значений».');
 	}
 	const entries = parent ? table?.columns : content[tab];
@@ -1087,9 +1256,12 @@ function dataPropertyOperations(
 			operations.push(dataOperation(target.kind, 'rename', { oldName: target.name, newName: requestedName }));
 		}
 	}
-	const payload = target.kind === 'commands' ? { title: edits.title, action: edits.action?.trim() }
+	const payload = target.kind === 'commands' ? { title: edits.title, toolTip: edits.toolTip, action: edits.action?.trim() }
 		: { title: target.kind === 'attributes' ? edits.title : undefined,
-			type: edits.type === undefined ? undefined : JSON.parse(edits.type) as FormValueType,
+			main: target.kind === 'attributes' && edits.main !== undefined ? edits.main === 'true' : undefined,
+			savedData: target.kind === 'attributes' && edits.savedData !== undefined ? edits.savedData === 'true' : undefined,
+			type: editedFormValueType(target.kind === 'attributes' ? findFormAttribute(content, target.name)?.type
+				: content.parameters?.find((entry) => entry.name === target.name)?.type, edits),
 			key: target.kind === 'parameters' && edits.key !== undefined ? edits.key === 'true' : undefined };
 	if (Object.values(payload).some((value) => value !== undefined)) {
 		operations.push(dataOperation(target.kind, 'set', { name }, payload));
@@ -1172,25 +1344,18 @@ function placeFormAttribute(
 	};
 }
 
-function formEventChoices(events: FormEventDto[] = [], type?: string) {
-	const entries = new Map(Object.entries(availableFormEvents(type)).map(([name, spec]) =>
-		[name, { name, label: spec.label, handler: undefined as string | undefined }]));
-	for (const event of events) {
-		if (event.name) {
-			entries.set(event.name, { name: event.name, label: formEventLabel(event.name), handler: event.handler });
-		}
-	}
-	return [...entries.values()].map((item) => ({ ...item, description: item.handler }));
-}
-
-function handlerEvent(content: FormContentDto, handler: string): string | undefined {
-	const events = (items: FormItemDto[]): FormEventDto[] =>
-		items.flatMap((item) => [...(item.events ?? []), ...events(item.items ?? [])]);
-	return [...(content.events ?? []), ...events(content.items ?? [])]
-		.find((event) => event.handler === handler)?.name;
-}
-
 /** Содержимое формы от md-sparrow; ошибка чтения приходит текстом. */
+async function readFormItemKinds(
+	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>, file: string, schemaVersion: string, cwd: string
+): Promise<FormItemKindOption[] | undefined> {
+	const result = await runMdSparrowParamsRead(runtime, { op: 'cf-form-item-kinds', formXml: file, schemaVersion }, { cwd });
+	if (result.exitCode !== 0) {
+		// В выпущенной сборке остаются операции для семи первоначальных видов.
+		return undefined;
+	}
+	return JSON.parse(result.stdout) as FormItemKindOption[];
+}
+
 async function readFormContent(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	formXmlFsPath: string,
@@ -1305,7 +1470,10 @@ function itemSpecs(item: FormItemDto, dictionary?: FormItemPropertyDictionary): 
  * Без словаря (старая сборка md-sparrow) показываем то, что записано в файле.
  */
 export function formItemProperties(
-	item: FormItemDto, dictionary?: FormItemPropertyDictionary, withEventActions = false
+	item: FormItemDto,
+	dictionary?: FormItemPropertyDictionary,
+	withEventActions = false,
+	eventContext: FormEventContext = { type: item.type }
 ): PropertyPaletteState {
 	const written = item.properties ?? {};
 	const specs = itemSpecs(item, dictionary);
@@ -1326,15 +1494,14 @@ export function formItemProperties(
 		const group = propertyGroupName(spec.name);
 		byGroup.set(group, [...(byGroup.get(group) ?? []), row]);
 	}
-	const events = withEventActions ? formEventChoices(item.events, item.type)
-		: (item.events ?? []).map((event) => ({ ...event, label: event.name ? formEventLabel(event.name) : '' }));
+	const events = formEventChoices(item.events, eventContext).filter((event) => withEventActions || event.handler);
 	if (events.length > 0) {
 		byGroup.set('События', events.map((event) => ({
-			key: `event.${event.name}`,
+			key: `event.${event.key}`,
 			label: event.label,
 			kind: withEventActions ? 'list' : 'text',
 			value: event.handler,
-			summary: withEventActions ? event.handler || 'Создать обработчик' : undefined,
+			summary: withEventActions ? event.handler || 'Назначить…' : undefined,
 			readonly: !withEventActions,
 			hint: 'Обработчик события',
 		})));
@@ -1355,50 +1522,54 @@ export function formItemProperties(
 	};
 }
 
-/**
- * Открывает модуль формы соседней вкладкой и ставит курсор на процедуру-обработчик.
- * Модуля может не быть на диске: конфигуратор заводит его по факту файла, поэтому создаём пустой.
- */
+/** Возвращает текущий буфер модуля, включая несохранённые изменения. */
+async function formModuleDocument(moduleFsPath: string, create: boolean): Promise<vscode.TextDocument | undefined> {
+	const uri = vscode.Uri.file(moduleFsPath);
+	const open = vscode.workspace.textDocuments.find((document) => document.uri.toString() === uri.toString());
+	if (open) {
+		return open;
+	}
+	if (create) {
+		if (await ensureBslModuleFile(moduleFsPath) === 'binary') {
+			throw new Error('Модуль формы защищён паролем и хранится двоичным.');
+		}
+	} else {
+		try {
+			await fs.access(moduleFsPath);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+				return undefined;
+			}
+			throw error;
+		}
+	}
+	return vscode.workspace.openTextDocument(uri);
+}
+
+/** Открывает модуль формы и ставит курсор на записанный обработчик. */
 async function openFormModuleAt(
 	moduleFsPath: string,
-	handler?: string,
-	column?: vscode.ViewColumn,
-	stub?: string,
-	allowCreate = true
-): Promise<boolean> {
-	try {
-		if (allowCreate && await ensureBslModuleFile(moduleFsPath) === 'binary') {
-			void vscode.window.showInformationMessage(
-				`Модуль формы защищён паролем и хранится двоичным: ${path.basename(moduleFsPath, '.bsl')}.bin`
-			);
-			return false;
-		}
-		const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(moduleFsPath));
-		const editor = await vscode.window.showTextDocument(doc, { preview: false, viewColumn: column });
-		if (!handler) {
-			return true;
-		}
-		let line = findHandlerLine(doc.getText(), handler);
-		if (line < 0 && stub && /^[\p{L}_][\p{L}\p{N}_]*$/u.test(handler)) {
-			const eol = doc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
-			const end = doc.positionAt(doc.getText().length);
-			const gap = doc.getText().trim() ? eol + eol : '';
-			const applied = await editor.edit((builder) => builder.insert(end, gap + stub.replaceAll('\n', eol) + eol));
-			if (!applied) {
-				throw new Error('Не удалось добавить обработчик.');
-			}
-			line = findHandlerLine(doc.getText(), handler);
-		}
-		if (line >= 0) {
-			const position = new vscode.Position(line, 0);
-			editor.selection = new vscode.Selection(position, position);
-			editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
-		}
-		return line >= 0;
-	} catch {
-		void vscode.window.showWarningMessage(`Не удалось открыть модуль формы: ${path.basename(moduleFsPath)}`);
-		return false;
+	handler: string | undefined,
+	column: vscode.ViewColumn | undefined,
+	create: boolean
+): Promise<void> {
+	const doc = await formModuleDocument(moduleFsPath, create);
+	if (!doc) {
+		void vscode.window.showInformationMessage('Нет текстового модуля формы.');
+		return;
 	}
+	const editor = await vscode.window.showTextDocument(doc, { preview: false, viewColumn: column });
+	if (!handler) {
+		return;
+	}
+	const line = findHandlerLine(doc.getText(), handler);
+	if (line < 0) {
+		void vscode.window.showWarningMessage(`Процедура «${handler}» не найдена в модуле формы.`);
+		return;
+	}
+	const position = new vscode.Position(line, 0);
+	editor.selection = new vscode.Selection(position, position);
+	editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
 }
 
 /** Номер строки объявления процедуры или функции обработчика (-1, если не нашли). */
@@ -1408,6 +1579,8 @@ export function findHandlerLine(moduleText: string, handler: string): number {
 }
 
 interface FormViewerViewModel {
+	containerKinds?: string[];
+	itemKindLabels?: Record<string, string>;
 	dirty?: boolean;
 	version?: number;
 	prototype?: boolean;

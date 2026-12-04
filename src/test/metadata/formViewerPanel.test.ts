@@ -15,7 +15,10 @@ import {
 	layoutDefaults,
 } from '../../features/metadata/formViewerPanel';
 import type { FormItemDto } from '../../features/metadata/formViewerPanel';
-import { formNameConflict, formTextChange, itemFits, nextFormName } from '../../features/metadata/formEditing';
+import {
+	acceptsFormItem, canChangeStructure, canContain, editedFormValueType, formNameConflict, formTextChange, itemFits,
+	nextFormName,
+} from '../../features/metadata/formEditing';
 import { enumValueLabel, propertyLabel } from '../../features/metadata/formItemPropertySpec';
 
 suite('Просмотр формы: переход к обработчику', () => {
@@ -934,6 +937,28 @@ suite('Редактор формы: размещение и запись', () =>
 		assert.strictEqual(itemFits('Page'), false);
 		assert.strictEqual(itemFits('Table', { type: 'ColumnGroup' }), false);
 		assert.strictEqual(itemFits('CheckBoxField', { type: 'Table' }), true);
+	});
+
+	test('каталог схемы разрешает вложение в командную панель формы', () => {
+		const bar = { id: '-1', type: 'AutoCommandBar', attached: true };
+		const button = { type: 'Button', label: 'Кнопка', name: 'Кнопка', parents: ['Form', 'AutoCommandBar'] };
+		assert.strictEqual(canChangeStructure(bar), false);
+		assert.strictEqual(canContain(bar, [button]), true);
+		assert.strictEqual(acceptsFormItem(button, bar), true);
+		assert.strictEqual(acceptsFormItem(button, { type: 'Pages' }), false);
+	});
+
+	test('правка квалификатора сохраняет остальные части составного типа', () => {
+		const type = {
+			types: ['xs:string', 'xs:decimal'], typeSets: ['cfg:DefinedType.Товар'],
+			stringQualifiers: { length: '100', allowedLength: 'FIXED' },
+			numberQualifiers: { digits: '12', fractionDigits: '2', allowedSign: 'ANY' },
+		};
+		assert.deepStrictEqual(editedFormValueType(type, { 'numberQualifiers.fractionDigits': '3' }), {
+			...type, numberQualifiers: { ...type.numberQualifiers, fractionDigits: '3' },
+		});
+		assert.strictEqual(editedFormValueType(type, { title: 'Заголовок' }), undefined);
+		assert.throws(() => editedFormValueType(type, { 'numberQualifiers.digits': '1' }), /разрядность/);
 	});
 
 	test('имя нового элемента учитывает совпадение без регистра', () => {
