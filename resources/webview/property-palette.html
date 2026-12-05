@@ -120,6 +120,7 @@
 		opacity: 0.8;
 	}
 	.row-value input[type="text"],
+	.row-value textarea,
 	.row-value select,
 	.row-value .list-button {
 		width: 100%;
@@ -133,6 +134,7 @@
 		font-size: inherit;
 	}
 	.row-value input[type="text"]:hover,
+	.row-value textarea:hover,
 	.row-value select:hover,
 	.row-value .list-button:hover {
 		border-color: var(--vscode-input-border, var(--vscode-panel-border));
@@ -142,11 +144,16 @@
 		cursor: pointer;
 	}
 	.row-value input[type="text"]:focus,
+	.row-value textarea:focus,
 	.row-value select:focus {
 		background: var(--vscode-input-background);
 		color: var(--vscode-input-foreground);
 		outline: 1px solid var(--vscode-focusBorder);
 		outline-offset: -1px;
+	}
+	.row-value textarea {
+		display: block;
+		resize: vertical;
 	}
 	/* Раскрытый список рисует браузер: фон ему нужен непрозрачный, а схема тёмная в тёмных темах */
 	.row-value select:focus,
@@ -335,6 +342,14 @@
 				}
 				box.addEventListener('change', () => edit(row, line, box.value));
 				return box;
+			}
+			if (row.kind === 'multiline') {
+				const field = element('textarea');
+				field.rows = 3;
+				field.setAttribute('aria-label', row.label);
+				field.value = draftValue(row);
+				field.addEventListener('input', () => edit(row, line, field.value));
+				return field;
 			}
 			const field = element('input');
 			field.type = 'text';
