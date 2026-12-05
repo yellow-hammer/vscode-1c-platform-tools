@@ -4572,7 +4572,7 @@ function registerEditableSaveHandler(
 				const form = structure.ok
 					? structure.value.forms?.filter(isRecord).find((item) => item.name === name)
 					: undefined;
-				await openObjectFormViewer(context, {
+				await openObjectFormViewer({
 					objectXml: params.objectXmlFsPath,
 					name,
 					title,

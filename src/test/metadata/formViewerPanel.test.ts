@@ -1,6 +1,8 @@
 import * as assert from 'assert';
 import * as path from 'path';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as vscode from 'vscode';
 import {
 	findHandlerLine,
 	formItemProperties,
@@ -15,7 +17,12 @@ import {
 	layoutDefaults,
 } from '../../features/metadata/formViewerPanel';
 import type { FormItemDto } from '../../features/metadata/formViewerPanel';
+import {
+	acceptsFormItem, canChangeStructure, canContain, editedFormValueType, formItemsUsingData, formNameConflict, formTextChange, itemFits,
+	nextFormName,
+} from '../../features/metadata/formEditing';
 import { enumValueLabel, propertyLabel } from '../../features/metadata/formItemPropertySpec';
+import { createFormPrototype } from '../../features/metadata/formEditingDocument';
 
 suite('Просмотр формы: переход к обработчику', () => {
 	test('обработчик находится по объявлению процедуры', () => {
@@ -601,7 +608,13 @@ suite('Типы реквизитов объекта для превью форм
 	test('реквизит без типа в набор не попадает', () => {
 		const types = dataPathTypes({ attributes: [{ name: 'Сумма', type: { types: [] } }] }, 'Объект');
 
-		assert.deepStrictEqual(types, {}, 'определяемый тип записан набором типов, а не типом');
+		assert.deepStrictEqual(types, {});
+	});
+
+	test('определяемый тип доступен в составе данных формы', () => {
+		const types = dataPathTypes({ attributes: [{ name: 'Сумма', type: { typeSets: ['cfg:DefinedType.Сумма'] } }] }, 'Объект');
+
+		assert.deepStrictEqual(types['Объект.Сумма'], ['cfg:DefinedType.Сумма']);
 	});
 
 	test('список над чужим объектом типов владельца не получает', () => {
@@ -904,5 +917,114 @@ suite('Вид данных таблицы', () => {
 			'Объект.Сотрудники': 'ObjectTablePart',
 			'Объект.Контакты': 'ObjectTablePart',
 		});
+	});
+});
+
+suite('Редактор формы: свойства словаря', () => {
+	test('записанное свойство без описания видно, но закрыто для записи', () => {
+		const state = formItemProperties({ id: '1', type: 'InputField', properties: { Width: '12' } }, { InputField: [] });
+		const width = state.groups.flatMap((group) => group.rows).find((row) => row.key === 'Width');
+		assert.strictEqual(width?.value, '12');
+		assert.strictEqual(width?.readonly, true);
+	});
+
+	test('имя элемента правится через структурную операцию, а идентификатор только показывается', () => {
+		const state = formItemProperties({ id: '1', type: 'InputField', name: 'Поле' }, {
+			InputField: [{ name: 'name', kind: 'string', attribute: true }, { name: 'id', kind: 'number', attribute: true }],
+		});
+		const rows = state.groups.flatMap((group) => group.rows);
+		assert.strictEqual(rows.find((row) => row.key === 'name')?.value, 'Поле');
+		assert.strictEqual(rows.find((row) => row.key === 'name')?.readonly, false);
+		assert.strictEqual(rows.find((row) => row.key === 'id')?.readonly, true);
+	});
+});
+
+suite('Редактор формы: размещение и запись', () => {
+	test('страницы и таблицы принимают только подходящие элементы', () => {
+		assert.strictEqual(itemFits('InputField', { type: 'Pages' }), false);
+		assert.strictEqual(itemFits('Page', { type: 'Pages' }), true);
+		assert.strictEqual(itemFits('Page'), false);
+		assert.strictEqual(itemFits('Table', { type: 'ColumnGroup' }), false);
+		assert.strictEqual(itemFits('CheckBoxField', { type: 'Table' }), true);
+	});
+
+	test('каталог схемы разрешает вложение в командную панель формы', () => {
+		const bar = { id: '-1', type: 'AutoCommandBar', attached: true };
+		const button = { type: 'Button', label: 'Кнопка', name: 'Кнопка', parents: ['Form', 'AutoCommandBar'] };
+		assert.strictEqual(canChangeStructure(bar), false);
+		assert.strictEqual(canContain(bar, [button]), true);
+		assert.strictEqual(acceptsFormItem(button, bar), true);
+		assert.strictEqual(acceptsFormItem(button, { type: 'Pages' }), false);
+	});
+
+	test('правка квалификатора сохраняет остальные части составного типа', () => {
+		const type = {
+			types: ['xs:string', 'xs:decimal'], typeSets: ['cfg:DefinedType.Товар'],
+			stringQualifiers: { length: '100', allowedLength: 'FIXED' },
+			numberQualifiers: { digits: '12', fractionDigits: '2', allowedSign: 'ANY' },
+		};
+		assert.deepStrictEqual(editedFormValueType(type, { 'numberQualifiers.fractionDigits': '3' }), {
+			...type, numberQualifiers: { ...type.numberQualifiers, fractionDigits: '3' },
+		});
+		assert.strictEqual(editedFormValueType(type, { title: 'Заголовок' }), undefined);
+		assert.throws(() => editedFormValueType(type, { 'numberQualifiers.digits': '1' }), /разрядность/);
+	});
+
+	test('удаление данных включает только связанные элементы и не дублирует потомков', () => {
+		const items = [
+			{ id: '2', dataPath: 'Список', items: [{ id: '3', dataPath: 'Список.Цена' }] },
+			{ id: '4', dataPath: 'СписокЦен' },
+			{ id: '-1', attached: true, items: [{ id: '5', properties: { CommandName: 'Form.Command.Заполнить' } }] },
+		];
+		assert.deepStrictEqual(formItemsUsingData(items, 'attributes', 'Список'), ['2']);
+		assert.deepStrictEqual(formItemsUsingData(items, 'attributes', 'Список.Цена'), ['3']);
+		assert.deepStrictEqual(formItemsUsingData(items, 'commands', 'Заполнить'), ['5']);
+		assert.deepStrictEqual(formItemsUsingData(items, 'parameters', 'Список'), []);
+	});
+
+	test('набросок EDT использует версию платформы исходного проекта', async () => {
+		const project = fs.mkdtempSync(path.join(os.tmpdir(), 'form-prototype-project-'));
+		const manifest = 'Manifest-Version: 1.0\nRuntime-Version: 8.3.17\n';
+		let prototypeRoot: string | undefined;
+		try {
+			const form = path.join(project, 'src', 'CommonForms', 'Форма', 'Form.form');
+			fs.mkdirSync(path.dirname(form), { recursive: true });
+			fs.writeFileSync(form, '<Form/>');
+			fs.writeFileSync(path.join(project, '.project'), '');
+			fs.mkdirSync(path.join(project, 'DT-INF'));
+			fs.writeFileSync(path.join(project, 'DT-INF', 'PROJECT.PMF'), manifest);
+			const prototype = await createFormPrototype(await vscode.workspace.openTextDocument(form));
+			const [directory] = path.relative(os.tmpdir(), prototype).split(path.sep);
+			assert.match(directory, /^1cpt-form-/);
+			prototypeRoot = path.join(os.tmpdir(), directory);
+			assert.strictEqual(path.relative(prototypeRoot, prototype), path.join('src', 'CommonForms', 'Набросок', 'Form.form'));
+			assert.strictEqual(fs.readFileSync(path.join(prototypeRoot, 'DT-INF', 'PROJECT.PMF'), 'utf8'), manifest);
+			assert.strictEqual(fs.readFileSync(prototype, 'utf8'), '<Form/>');
+		} finally {
+			fs.rmSync(project, { recursive: true, force: true });
+			if (prototypeRoot) {
+				fs.rmSync(prototypeRoot, { recursive: true, force: true });
+			}
+		}
+	});
+
+	test('имя нового элемента учитывает совпадение без регистра', () => {
+		assert.strictEqual(nextFormName('Группа', ['группа1', 'Группа3']), 'Группа2');
+		assert.strictEqual(formNameConflict('поле', ['Поле', 'Другое'], 'Другое'), true);
+		assert.strictEqual(formNameConflict('поле', ['Поле', 'Другое'], 'Поле'), false);
+	});
+
+	test('замена сохраняет CRLF и содержимое вокруг изменённого свойства', () => {
+		const before = '\ufeff<Form>\r\n\t<Title>Валюты</Title>\r\n</Form>';
+		const after = before.replace('Валюты', 'Валюты ✨');
+		const edit = formTextChange(before, after);
+		assert.strictEqual(edit.text, ' ✨');
+		assert.strictEqual(edit.start, edit.end);
+		assert.strictEqual(before.slice(0, edit.start) + edit.text + before.slice(edit.end), after);
+	});
+
+	test('словарь значений использует только объявленные ключи', () => {
+		assert.strictEqual(propertyLabel('constructor'), 'constructor');
+		assert.strictEqual(enumValueLabel('TitleLocation', 'toString'), 'toString');
 	});
 });

@@ -53,7 +53,7 @@ import {
 } from './metadataObjectPropertiesPanel';
 import { pickChildTypes } from '../properties/childNodeTypePicker';
 import { childNodeDtoList } from '../properties/childNodePropertiesSpec';
-import { openFormViewer, openObjectFormViewer } from './formViewerPanel';
+import { openFormViewer, openObjectFormViewer, registerFormEditor } from './formViewerPanel';
 import {
 	configurationModuleFile,
 	formContentFileOf,
@@ -400,7 +400,7 @@ export function registerMetadataFeature(
 		title: string,
 		owner: { metadataRootAbs?: string; configurationXmlAbs?: string; resourceUri: vscode.Uri }
 	): Promise<void> {
-		await openFormViewer(context, {
+		await openFormViewer({
 			formXmlFsPath: formXml,
 			moduleFsPath,
 			title,
@@ -2278,7 +2278,7 @@ export function registerMetadataFeature(
 				// Вид формы и файл её содержимого знает md-sparrow: у обычной формы файл свой
 				const structure = await readObjectStructure(objectFile, cwd, owner.configurationXmlAbs);
 				const form = structure?.forms?.find((entry) => entry.name === node.name);
-				await openObjectFormViewer(context, {
+				await openObjectFormViewer({
 					objectXml: objectFile,
 					name: node.name,
 					title: `${owner.name}.${node.name}`,
@@ -3131,7 +3131,7 @@ export function registerMetadataFeature(
 
 	// Команды агента пишут в той же очереди правок, что дерево и вкладки СКД
 	metadataDisposables.push(...registerDcsAgentCommands(context, runMdSparrowMutation));
-	return [...metadataDisposables, ...paletteSource.disposables];
+	return [registerFormEditor(context, propertyPaletteProvider), ...metadataDisposables, ...paletteSource.disposables];
 }
 
 /** Собирает файл выбранного узла. */

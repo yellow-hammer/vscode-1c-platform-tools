@@ -12,6 +12,7 @@
 		<header class="form-header">
 			<h1 class="form-title">{{FORM_TITLE}}</h1>
 			<div id="readonlyNotice" class="form-readonly-notice hidden"></div>
+			<div id="formError" class="form-readonly-notice hidden" role="alert"></div>
 		</header>
 
 		<div class="form-layout" id="layout">
@@ -20,9 +21,17 @@
 			<div class="pane-split pane-split-h" id="splitH" role="separator" aria-orientation="horizontal"
 				title="Потяните, чтобы изменить высоту"></div>
 			<section class="pane pane-tree">
+				<div class="form-actions" id="elementActions" aria-label="Действия с элементами">
+					<button type="button" id="addItem">Добавить</button>
+					<button type="button" id="deleteItem">Удалить</button>
+					<button type="button" id="itemEvent">События</button>
+					<button type="button" id="serviceItems" aria-pressed="false">Служебные</button>
+				</div>
 				<div class="pane-body" id="elementsTree"></div>
-				<div class="pane-tabs pane-tabs-bottom">
-					<button class="pane-tab is-active" type="button">Элементы</button>
+				<div class="pane-body form-command-interface" id="formCommandInterface" hidden></div>
+				<div class="pane-tabs pane-tabs-bottom" id="structureTabs">
+					<button class="pane-tab is-active" type="button" data-tab="elements">Элементы</button>
+					<button class="pane-tab" type="button" data-tab="interface" hidden>Командный интерфейс</button>
 				</div>
 			</section>
 
@@ -32,6 +41,13 @@
 			</section>
 
 			<section class="pane pane-data">
+				<div class="form-actions" aria-label="Действия с данными формы">
+					<button type="button" id="addData">Добавить</button>
+					<button type="button" id="addColumn">Добавить колонку</button>
+					<button type="button" id="deleteData">Удалить</button>
+					<button type="button" id="placeAttribute">Разместить на форме</button>
+					<button type="button" id="commandHandler">Обработчик</button>
+				</div>
 				<div class="pane-body" id="dataBody"></div>
 				<div class="pane-tabs pane-tabs-bottom" id="dataTabs">
 					<button class="pane-tab is-active" type="button" data-tab="attributes">Реквизиты</button>
@@ -46,6 +62,10 @@
 		<footer class="form-tabs">
 			<button class="form-tab is-active" type="button" id="tabForm">Форма</button>
 			<button class="form-tab" type="button" id="tabModule">Модуль</button>
+			<div class="form-actions form-document-actions">
+				<button type="button" id="prototype">Открыть как набросок</button>
+				<button type="button" id="saveForm" disabled>Сохранить</button>
+			</div>
 		</footer>
 	</div>
 
