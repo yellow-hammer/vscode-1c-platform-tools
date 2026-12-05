@@ -264,6 +264,10 @@ body.vscode-high-contrast {
 }
 
 .tree-type {
+	min-width: 0;
+	max-width: 50%;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	font-size: 11px;
 	opacity: 0.6;
 }

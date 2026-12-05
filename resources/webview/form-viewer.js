@@ -458,8 +458,13 @@
 			}
 			row.append(twisty);
 			row.append(itemIcon(node.item.type));
-			row.append(element('span', 'tree-name', node.item.name || typeLabel(node.item.type)));
-			row.append(element('span', 'tree-type', typeLabel(node.item.type)));
+			const kind = typeLabel(node.item.type);
+			const name = node.item.name || kind;
+			const nameLabel = element('span', 'tree-name', name);
+			nameLabel.title = name;
+			const kindLabel = element('span', 'tree-type', kind);
+			kindLabel.title = kind;
+			row.append(nameLabel, kindLabel);
 			if (node.item.id !== undefined) {
 				treeTarget(row, { kind: 'item', id: node.item.id });
 				row.dataset.dropItem = node.item.id;
