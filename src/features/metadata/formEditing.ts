@@ -75,7 +75,8 @@ export function canContain(item: FormItemDto | undefined, catalog?: readonly For
 }
 
 export function canChangeStructure(item: FormItemDto | undefined): boolean {
-	return Boolean(item?.id && !(item.attached ?? ATTACHED_ITEMS.has(item.type ?? '')));
+	return Boolean(item?.id && (item.type === 'RowActionsPanel' || item.type === 'SelectedItemsActionsPanel'
+		|| !(item.attached ?? ATTACHED_ITEMS.has(item.type ?? ''))));
 }
 
 export function itemFits(type: string, parent?: FormItemDto): boolean {
