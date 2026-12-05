@@ -35,11 +35,17 @@ import {
 import { mdObjectKindLabels } from './metadataObjectPropertiesPanel';
 import {
 	FORM_DATA_TABS, FORM_ITEM_KINDS, acceptsFormItem, canChangeStructure, canContain, dataOperation, editedFormValueType, findFormAttribute,
-	formDataProperties, formItemNames, formItemsUsingData, formNameConflict, formTypeLabel, formValueTypes,
+	formDataProperties, formItemNames, formItemsUsingData, formNameConflict, formTables, formTypeLabel, formValueTypes,
 	hasFormColumns, isFormTable, itemFits, itemLocation,
 	nextFormName, pickFormValueType, type FormDataTab, type FormItemKindOption, type FormRequest, type FormSelection,
 } from './formEditing';
 import { formEventChoices, formEventLabel, formHandlerProcedures, formHandlerStub, type FormEventContext } from './formEvents';
+import { dynamicListEdits, dynamicListTableError, dynamicListTableNames, isDynamicList, type FormDynamicList } from './formDynamicList';
+import { FORM_INTERFACE_GROUP_LABELS, formInterfaceOperation, type FormInterfaceItem } from './formCommandInterface';
+import {
+	formAppearanceChange, formAppearanceSummary, formAppearanceVariants, isFormAppearanceKind,
+	pickFormAppearanceProperty, type FormStructuredProperty,
+} from './formAppearanceProperties';
 import { runMdSparrowMutation } from './mdSparrowMutationQueue';
 import {
 	formContentFileOf, formModuleNextTo, formOwnerFileOf, formatOfFile, helpDirectoryOf, objectDirectoryOf,
@@ -60,8 +66,17 @@ export interface FormItemPropertySpecDto {
 	kind: string;
 	defaultValue?: string;
 	values?: string[];
+	/** Редактируемые поля составного значения, которые формат умеет записать. */
+	fields?: string[];
 	/** Свойство записано атрибутом стартового тега: точечная запись его не меняет. */
 	attribute?: boolean;
+}
+
+interface FormItemPropertyChange {
+	itemId?: string;
+	property: string;
+	value?: string | null;
+	structuredValue?: FormStructuredProperty;
 }
 
 /** Словарь: вид элемента формы -> состав его свойств. */
@@ -74,6 +89,7 @@ export interface FormItemDto {
 	id?: string;
 	title?: string;
 	dataPath?: string;
+	additionSource?: string;
 	group?: string;
 	showTitle?: string;
 	titleLocation?: string;
@@ -91,6 +107,7 @@ export interface FormItemDto {
 	items?: FormItemDto[];
 	/** Свойства, записанные в файле: имя узла XML -> значение. */
 	properties?: Record<string, string>;
+	structuredProperties?: Record<string, FormStructuredProperty>;
 }
 
 /** Реквизит формы; у реквизита-таблицы заполнены колонки. */
@@ -113,6 +130,7 @@ export interface FormAttributeDto {
 	columns?: FormAttributeDto[];
 	/** Основная таблица динамического списка: по её полям идут пути к данным списка. */
 	mainTable?: string;
+	dynamicList?: FormDynamicList;
 }
 
 /** Содержимое формы, как его отдаёт md-sparrow. */
@@ -125,8 +143,10 @@ export interface FormContentDto {
 	 * элемента, поэтому приходят отдельно от свойств элементов.
 	 */
 	properties?: Record<string, string>;
+	structuredProperties?: Record<string, FormStructuredProperty>;
 	/** Команды, исключённые из состава формы. */
 	excludedCommands?: string[];
+	commandInterface?: FormInterfaceItem[];
 	items?: FormItemDto[];
 	attributes?: FormAttributeDto[];
 	commands?: { name?: string; title?: string; toolTip?: string; action?: string }[];
@@ -180,14 +200,18 @@ const itemPropertyDictionaryCache = new Map<string, FormItemPropertyDictionary>(
 async function loadItemPropertyDictionary(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	schema: string,
-	cwd: string
+	cwd: string,
+	formXml: string
 ): Promise<FormItemPropertyDictionary | undefined> {
-	const cacheKey = `${runtime.jarPath}|${runtime.releaseTag ?? ''}|${schema}`;
+	// В EDT доступный состав зависит от Runtime-Version проекта.
+	const cacheKey = `${runtime.jarPath}|${runtime.releaseTag ?? ''}|${schema || cwd}`;
 	const cached = itemPropertyDictionaryCache.get(cacheKey);
 	if (cached) {
 		return cached;
 	}
-	const result = await runMdSparrowParamsRead(runtime, { op: 'cf-form-item-properties', schemaVersion: schema }, { cwd });
+	const result = await runMdSparrowParamsRead(runtime, {
+		op: 'cf-form-item-properties', schemaVersion: schema, formXml: schema ? undefined : formXml,
+	}, { cwd });
 	if (result.exitCode !== 0) {
 		log.warn(`состав свойств элементов формы недоступен: ${result.stderr.trim() || `код ${result.exitCode}`}`);
 		return undefined;
@@ -363,7 +387,7 @@ async function resolveFormEditor(
 	let contentVersion = document.version;
 	const [initial, dictionary, getTitles, readonlyReason, catalog] = await Promise.all([
 		document.isDirty ? readBuffer() : read(file),
-		loadItemPropertyDictionary(runtime, schema, params.cwd),
+		loadItemPropertyDictionary(runtime, schema, params.cwd, file),
 		loadTitleSource(runtime, params, schema),
 		params.prototype ? undefined : formReadonlyReason(runtime, file, params.cwd),
 		readFormItemKinds(runtime, file, schema, params.cwd),
@@ -398,6 +422,7 @@ async function resolveFormEditor(
 			itemKindLabels: catalog && Object.fromEntries(catalog.map(({ type, label }) => [type, label])),
 			dirty: isFormDocumentDirty(document), version: contentVersion,
 			typeLabels: Object.fromEntries(allDataTypes(content, titles).map((value) => [value, formTypeLabel(value, kinds)])),
+			interfaceGroupLabels: FORM_INTERFACE_GROUP_LABELS,
 			eventLabels: Object.fromEntries((content.events ?? []).flatMap((event) => event.name
 				? [[event.name, formEventLabel(event.name)]] : [])),
 		};
@@ -436,7 +461,7 @@ async function resolveFormEditor(
 	};
 	const saveDocument = () => saveFormDocument(document);
 	const applyRootProperties = (
-		edits: Readonly<Record<string, string>>, save: boolean | undefined, targetVersion: number
+		edits: Readonly<Record<string, string>>, save: boolean | undefined, targetVersion: number, onApplied: () => void
 	) => runMdSparrowMutation(async () => {
 		await refreshDocument();
 		if (targetVersion !== contentVersion) {
@@ -446,8 +471,11 @@ async function resolveFormEditor(
 			if (!catalog) {
 				throw new Error('Обновите компонент метаданных для редактирования свойств формы.');
 			}
-			await mutate(itemPropertyOperations({ type: 'Form', properties: content.properties }, dictionary, edits, []));
+			await mutate(itemPropertyOperations({
+				type: 'Form', properties: content.properties, structuredProperties: content.structuredProperties,
+			}, dictionary, edits, []));
 		}
+		onApplied();
 		if (save) {
 			await saveDocument();
 		}
@@ -455,11 +483,29 @@ async function resolveFormEditor(
 		return true;
 	});
 
-	const pickType = async (current?: FormValueType): Promise<FormValueType | undefined> => {
+	const pickType = async (current?: FormValueType, allowDynamicList = false): Promise<FormValueType | undefined> => {
 		const types = params.cfgPath ? await runMdSparrowParamsRead(runtime, {
 			op: 'cf-list-ref-types', configurationXml: params.cfgPath, schemaVersion: schema,
 		}, { cwd: params.cwd }) : undefined;
-		return pickFormValueType(types?.exitCode === 0 ? JSON.parse(types.stdout) as Record<string, string[]> : {}, kinds, current);
+		return pickFormValueType(types?.exitCode === 0 ? JSON.parse(types.stdout) as Record<string, string[]> : {},
+			kinds, current, allowDynamicList);
+	};
+	const pickDynamicListTable = async (current = ''): Promise<string | undefined> => {
+		const result = params.cfgPath ? await runMdSparrowParamsRead(runtime, {
+			op: 'cf-list-all-child-objects', configurationXml: params.cfgPath, schemaVersion: schema,
+		}, { cwd: params.cwd }) : undefined;
+		const tables = result?.exitCode === 0 ? dynamicListTableNames(JSON.parse(result.stdout) as Record<string, string[]>) : [];
+		const choice = await vscode.window.showQuickPick([
+			{ label: 'Без основной таблицы', value: '' },
+			{ label: 'Указать вручную…', value: undefined },
+			...tables.map((table) => ({ label: table, value: table })),
+		], { title: 'Основная таблица' });
+		if (!choice || choice.value !== undefined) {
+			return choice?.value;
+		}
+		return (await vscode.window.showInputBox({
+			title: 'Основная таблица', value: current, placeHolder: 'Catalog.Номенклатура', validateInput: dynamicListTableError,
+		}))?.trim();
 	};
 	const dataEntry = (target: Extract<FormSelection, { kind: FormDataTab }>) =>
 		target.kind === 'attributes' ? findFormAttribute(content, target.name)
@@ -478,86 +524,118 @@ async function resolveFormEditor(
 		return { type: 'Form', formKind: kind === 'ReportObject' ? 'report' : writableObject ? 'object' : undefined };
 	};
 
-	const editPaletteEvent = (target: { kind: 'form' } | { kind: 'item'; id: string }, targetVersion: number) =>
-		async (key: string) => {
-			if (key.startsWith('event.')) {
-				await runMdSparrowMutation(async () => {
-					await refreshDocument();
-					if (targetVersion !== contentVersion) {
-						throw new Error('Форма изменилась. Выберите событие снова.');
-					}
-					await editEvent(target, key.slice('event.'.length));
-				});
-			}
+	const editPaletteList = (
+		target: { kind: 'form' } | { kind: 'item'; id: string }, targetVersion: () => number, item: FormItemDto
+	) => async (key: string, value: string) => {
+		if (key.startsWith('event.')) {
+			await runMdSparrowMutation(async () => {
+				await refreshDocument();
+				if (targetVersion() !== contentVersion) {
+					throw new Error('Форма изменилась. Выберите событие снова.');
+				}
+				await editEvent(target, key.slice('event.'.length));
+			});
 			return undefined;
-		};
+		}
+		const spec = itemSpecs(item, dictionary).find(({ name }) => name === key);
+		if (spec && isFormAppearanceKind(spec.kind) && editableSpec(spec)) {
+			if (targetVersion() !== document.version) {
+				throw new Error('Форма изменилась. Выберите свойство снова.');
+			}
+			return pickFormAppearanceProperty(spec.kind, propertyLabel(key), spec.values, spec.fields, value, !schema);
+		}
+		return undefined;
+	};
 
 	const showSelection = () => {
 		if (!palette) {
 			return;
 		}
 		const target = selection;
-		const targetVersion = contentVersion;
+		let targetVersion = contentVersion;
 		if (target?.kind === 'item') {
 			const item = findItemById(content.items ?? [], target.id);
 			if (item) {
-				palette.show(file, formItemProperties(item, dictionary, !readonlyReason, eventContextFor(item)), readonlyReason ? undefined : (edits, save) =>
+				let itemName = item.name;
+			const canChooseSource = catalog?.some((kind) => kind.requiresSourceTable);
+				const properties = (value: FormItemDto) => formItemProperties(value, dictionary, !readonlyReason,
+				eventContextFor(value), canChooseSource ? formTables(content.items ?? []) : []);
+				palette.show(file, properties(item), readonlyReason ? undefined : (edits, save) =>
 					runMdSparrowMutation(async () => {
 						await refreshDocument();
 						const current = findItemById(content.items ?? [], target.id);
-						if (targetVersion !== contentVersion || !current || current.name !== item.name || current.type !== item.type) {
+						if (targetVersion !== contentVersion || !current || current.name !== itemName || current.type !== item.type) {
 							throw new Error('Элемент изменился. Выберите его снова.');
 						}
 						await mutate(itemPropertyOperations(current, dictionary, edits, formItemNames(content.items ?? [])));
+						targetVersion = contentVersion;
+						const updated = findItemById(content.items ?? [], target.id) ?? {};
+						itemName = updated.name;
 						if (save) {
 							await saveDocument();
 						}
 						publish();
-						const updated = findItemById(content.items ?? [], target.id) ?? {};
-						return formItemProperties(updated, dictionary, true, eventContextFor(updated));
-					}), undefined, editPaletteEvent(target, targetVersion));
+						return properties(updated);
+					}), undefined, editPaletteList(target, () => targetVersion, item));
 				return;
 			}
 		} else if (target?.kind === 'form') {
 			const rootProperties = () => formItemProperties({ type: 'Form', name: content.title || params.title,
-				properties: content.properties, events: content.events }, dictionary, !readonlyReason, eventContextFor());
+				properties: content.properties, structuredProperties: content.structuredProperties, events: content.events },
+				dictionary, !readonlyReason, eventContextFor());
 			palette.show(file, rootProperties(), readonlyReason ? undefined : async (edits, save) => {
-				await applyRootProperties(edits, save, targetVersion);
+				await applyRootProperties(edits, save, targetVersion, () => { targetVersion = contentVersion; });
 				return rootProperties();
-			}, undefined, editPaletteEvent(target, targetVersion));
+			}, undefined, editPaletteList(target, () => targetVersion, { type: 'Form' }));
 			return;
 		} else if (target && target.kind !== 'binding' && 'name' in target) {
 			const entry = dataEntry(target);
 			if (entry) {
+				let dataTarget = target;
 				palette.show(file, formDataProperties(target.kind, entry, kinds), readonlyReason ? undefined : (edits, save) =>
 					runMdSparrowMutation(async () => {
 						await refreshDocument();
-						if (targetVersion !== contentVersion || !dataEntry(target)) {
+						if (targetVersion !== contentVersion || !dataEntry(dataTarget)) {
 							throw new Error('Состав формы изменился.');
 						}
-						const { operations, name } = dataPropertyOperations(content, target, edits);
+						const { operations, name } = dataPropertyOperations(content, dataTarget, edits);
 						await mutate(operations);
+						targetVersion = contentVersion;
 						if (save) {
 							await saveDocument();
 						}
-						const next: typeof target = { ...target, name };
-						if (selection === target) {
+						const next: typeof target = { ...dataTarget, name };
+						if (selection === dataTarget) {
 							selection = next;
 						}
+						dataTarget = next;
 						publish();
 						const saved = dataEntry(next);
 						return saved && formDataProperties(target.kind, saved, kinds);
 					}), async (edits) => {
-						if (edits.type === undefined) {
+						const source = dynamicListEdits(edits);
+						if (edits.type === undefined && !source) {
 							return undefined;
 						}
-						const type = JSON.parse(edits.type) as FormValueType;
-						return formDataProperties(target.kind, { ...entry, type }, kinds);
+						const current = dataEntry(dataTarget) ?? entry;
+						const type = edits.type === undefined
+							? ('type' in current ? current.type : undefined) : JSON.parse(edits.type) as FormValueType;
+						const existing = dataTarget.kind === 'attributes'
+							? findFormAttribute(content, dataTarget.name)?.dynamicList : undefined;
+						return formDataProperties(dataTarget.kind, { ...current, type, dynamicList: {
+							...existing,
+							customQuery: source?.customQuery ?? existing?.customQuery,
+						} }, kinds);
 					}, async (key, value) => {
+						if (key === 'dynamicList.mainTable') {
+							const table = await pickDynamicListTable(value);
+							return table === undefined ? undefined : { value: table, summary: table || 'Выбрать' };
+						}
 						if (key !== 'type') {
 							return undefined;
 						}
-						const type = await pickType(JSON.parse(value || '{}') as FormValueType);
+						const type = await pickType(JSON.parse(value || '{}') as FormValueType,
+							dataTarget.kind === 'attributes' && !dataTarget.name.includes('.'));
 						return type && {
 							value: JSON.stringify(type),
 							summary: formValueTypes(type).map((kind) => formTypeLabel(kind, kinds)).join(', '),
@@ -778,6 +856,22 @@ async function resolveFormEditor(
 				return mutate(operations, version);
 			};
 			switch (message?.type) {
+				case 'editCommandInterface': {
+					if (!content.commandInterface || readonlyReason) {
+						return;
+					}
+					const titles = getTitles(content);
+					const op = await formInterfaceOperation(message.edit, {
+						runtime, cwd: params.cwd, cfgPath: params.cfgPath, schemaVersion: schema,
+						ownerCommands: titles.interfaceCommands, dataPaths: titles.dataPathTitles, items: content.commandInterface,
+						knownDataPaths: Object.keys(titles.dataPathTypes),
+					});
+					if (op) {
+						await apply([op]);
+						publish();
+					}
+					return;
+				}
 				case 'prototype': {
 					const prototype = await createFormPrototype(document);
 					await openFormViewer({
@@ -813,7 +907,7 @@ async function resolveFormEditor(
 					return;
 				}
 				case 'addData': {
-					const operation = await prepareNewData(content, message.tab, pickType, message.parent);
+					const operation = await prepareNewData(content, message.tab, pickType, pickDynamicListTable, message.parent);
 					if (operation) {
 						await apply([operation]);
 						updateSelection({ kind: message.tab, name: operation.name! });
@@ -1101,6 +1195,7 @@ interface FormTitles {
 	dataPathTitles: Record<string, string>;
 	dataPathTypes: Record<string, string[]>;
 	commandTitles: Record<string, string>;
+	interfaceCommands: Record<string, string>;
 	commandsAtRight: string[];
 	autoCommandBar: StandardCommandDto[];
 	tableCommandBar: Record<string, StandardCommandDto[]>;
@@ -1130,12 +1225,19 @@ async function loadTitleSource(
 			log.warn('форма: структура объекта не разобрана, подписи останутся именами элементов');
 		}
 	}
+	const ownerKind = structure.kind ? structure.kind.charAt(0).toUpperCase() + structure.kind.slice(1) : '';
+	const interfaceCommands = ownerKind && structure.internalName ? Object.fromEntries(
+		(structure.commands ?? []).map((name) => [
+			`${ownerKind}.${structure.internalName}.Command.${name}`, structure.commandSynonyms?.[name] || name,
+		]),
+	) : {};
 	return (content) => {
 		const main = content.attributes?.find((attribute) => attribute.main)?.name ?? '';
 		return {
 			dataPathTitles: dataPathTitles(structure, main, content.attributes),
 			dataPathTypes: dataPathTypes(structure, main, content.attributes),
 			commandTitles: commandTitles(structure, content.commands, standardCommands.labels, standardCommands.tableLabels),
+			interfaceCommands,
 			commandsAtRight: commandsAtRight(standardCommands),
 			autoCommandBar: autoCommandBarButtons(content, standardCommands, hasHelp),
 			tableCommandBar: standardCommands.tableCommandBar ?? {},
@@ -1206,7 +1308,10 @@ async function askFormName(
 async function pickNewItem(
 	content: FormContentDto, placement: FormPlacement, catalog: readonly FormItemKindOption[] | undefined
 ): Promise<MdSparrowParams | undefined> {
-	const options = (catalog ?? FORM_ITEM_KINDS).filter((option) => acceptsFormItem(option, placement.parent))
+	const tables = formTables(content.items ?? []);
+	const definitions: readonly FormItemKindOption[] = catalog ?? FORM_ITEM_KINDS;
+	const options = definitions.filter((option) => acceptsFormItem(option, placement.parent)
+		&& (!option.requiresSourceTable || tables.length > 0))
 		.map((definition) => ({ label: definition.label, definition }));
 	const choice = await vscode.window.showQuickPick(options, { title: 'Добавить элемент формы' });
 	if (!choice) {
@@ -1214,17 +1319,26 @@ async function pickNewItem(
 	}
 	const names = formItemNames(content.items ?? []);
 	const name = await askFormName(choice.label, nextFormName(choice.definition.name, names), names);
-	return name ? {
+	if (!name) {
+		return undefined;
+	}
+	const additionSource = choice.definition.requiresSourceTable
+		? (await vscode.window.showQuickPick(tables, { title: 'Таблица-источник' }))?.value : undefined;
+	if (choice.definition.requiresSourceTable && !additionSource) {
+		return undefined;
+	}
+	return {
 		op: 'cf-form-item-add', parentId: placement.parentId, beforeId: placement.beforeId,
 		payloadJson: JSON.stringify(choice.definition.kind
-			? { [choice.definition.kind]: name } : { type: choice.definition.type, name }),
-	} : undefined;
+			? { [choice.definition.kind]: name } : { type: choice.definition.type, name, additionSource }),
+	};
 }
 
 async function prepareNewData(
 	content: FormContentDto,
 	tab: FormDataTab,
-	pickType: () => Promise<FormValueType | undefined>,
+	pickType: (current?: FormValueType, allowDynamicList?: boolean) => Promise<FormValueType | undefined>,
+	pickDynamicListTable: () => Promise<string | undefined>,
 	parent?: string
 ): Promise<MdSparrowParams | undefined> {
 	const config = Object.hasOwn(FORM_DATA_TABS, tab) ? FORM_DATA_TABS[tab] : undefined;
@@ -1242,12 +1356,20 @@ async function prepareNewData(
 	if (!name) {
 		return undefined;
 	}
-	const type = tab === 'commands' ? undefined : await pickType();
+	const type = tab === 'commands' ? undefined : await pickType(undefined, tab === 'attributes' && !parent);
 	if (tab !== 'commands' && !type) {
 		return undefined;
 	}
 	const fullName = parent ? `${parent}.${name}` : name;
-	return dataOperation(tab, 'add', { name: fullName }, { name: fullName, type });
+	let dynamicList: FormDynamicList | undefined;
+	if (isDynamicList(type)) {
+		const mainTable = await pickDynamicListTable();
+		if (mainTable === undefined) {
+			return undefined;
+		}
+		dynamicList = { mainTable };
+	}
+	return dataOperation(tab, 'add', { name: fullName }, { name: fullName, type, dynamicList });
 }
 
 function dataPropertyOperations(
@@ -1269,12 +1391,15 @@ function dataPropertyOperations(
 			operations.push(dataOperation(target.kind, 'rename', { oldName: target.name, newName: requestedName }));
 		}
 	}
+	const currentType = target.kind === 'attributes' ? findFormAttribute(content, target.name)?.type
+		: content.parameters?.find((entry) => entry.name === target.name)?.type;
+	const type = target.kind === 'commands' ? undefined : editedFormValueType(currentType, edits);
 	const payload = target.kind === 'commands' ? { title: edits.title, toolTip: edits.toolTip, action: edits.action?.trim() }
 		: { title: target.kind === 'attributes' ? edits.title : undefined,
 			main: target.kind === 'attributes' && edits.main !== undefined ? edits.main === 'true' : undefined,
 			savedData: target.kind === 'attributes' && edits.savedData !== undefined ? edits.savedData === 'true' : undefined,
-			type: editedFormValueType(target.kind === 'attributes' ? findFormAttribute(content, target.name)?.type
-				: content.parameters?.find((entry) => entry.name === target.name)?.type, edits),
+			type,
+			dynamicList: target.kind === 'attributes' && isDynamicList(type ?? currentType) ? dynamicListEdits(edits) : undefined,
 			key: target.kind === 'parameters' && edits.key !== undefined ? edits.key === 'true' : undefined };
 	if (Object.values(payload).some((value) => value !== undefined)) {
 		operations.push(dataOperation(target.kind, 'set', { name }, payload));
@@ -1288,7 +1413,7 @@ function itemPropertyOperations(
 ): MdSparrowParams[] {
 	const specs = itemSpecs(item, dictionary);
 	const operations: MdSparrowParams[] = [];
-	const changes = Object.entries(edits).flatMap(([property, value]) => {
+	const changes = Object.entries(edits).flatMap<FormItemPropertyChange>(([property, value]) => {
 		if (property === 'name' && canChangeStructure(item)) {
 			const name = value.trim();
 			const problem = formNameError(name, names, item.name);
@@ -1300,13 +1425,20 @@ function itemPropertyOperations(
 			}
 			return [];
 		}
+		if (property === 'AdditionSourceTable' && canChangeStructure(item) && isFormAddition(item)) {
+			operations.push({ op: 'cf-form-item-bind', itemId: item.id, dataPath: value });
+			return [];
+		}
 		const spec = specs.find((candidate) => candidate.name === property);
-		if (!spec || !editableSpec(spec)) {
+		if (!spec || !editableSpec(spec, item.structuredProperties?.[property])) {
 			throw new Error(`Свойство «${propertyLabel(property)}» доступно только для просмотра.`);
 		}
 		if (property === 'DataPath' && value.trim()) {
 			operations.push({ op: 'cf-form-item-bind', itemId: item.id, dataPath: value.trim() });
 			return [];
+		}
+		if (isFormAppearanceKind(spec.kind)) {
+			return [{ itemId: item.id, property, ...formAppearanceChange(spec.kind, spec.values, value) }];
 		}
 		if (spec.values?.length && value !== '' && !spec.values.includes(value)) {
 			throw new Error(`Выберите значение свойства «${propertyLabel(property)}» из списка.`);
@@ -1448,13 +1580,21 @@ function controlKind(kind: string): PropertyControlKind {
 		case 'localString':
 		case 'formattedString':
 			return 'multiline';
+		case 'color':
+		case 'font':
+		case 'picture':
+			return 'list';
 		default:
 			return 'text';
 	}
 }
 
-/** Свойства, которые md-sparrow пишет точечно: атрибуты и составные значения он не меняет. */
-function editableSpec(spec: FormItemPropertySpecDto): boolean {
+/** Редактируемые свойства и варианты, которые md-sparrow умеет писать точечно. */
+function editableSpec(spec: FormItemPropertySpecDto, current?: FormStructuredProperty): boolean {
+	if (isFormAppearanceKind(spec.kind)) {
+		return spec.attribute !== true && current?.variant !== 'unsupported'
+			&& formAppearanceVariants(spec.kind, spec.values).length > 0;
+	}
 	return spec.attribute !== true && spec.kind !== 'complex' && spec.name !== 'id'
 		&& (spec.kind !== 'enum' || Boolean(spec.values?.length));
 }
@@ -1486,23 +1626,36 @@ export function formItemProperties(
 	item: FormItemDto,
 	dictionary?: FormItemPropertyDictionary,
 	withEventActions = false,
-	eventContext: FormEventContext = { type: item.type }
+	eventContext: FormEventContext = { type: item.type },
+	sourceTables: readonly { label: string; value: string }[] = []
 ): PropertyPaletteState {
 	const written = item.properties ?? {};
 	const specs = itemSpecs(item, dictionary);
 
 	const byGroup = new Map<string, PropertyRow[]>();
+	if (isFormAddition(item) && (item.additionSource !== undefined || sourceTables.length > 0)) {
+		byGroup.set('Данные', [{
+			key: 'AdditionSourceTable', label: 'Таблица-источник', value: item.additionSource,
+			kind: 'select', options: [...sourceTables], readonly: !canChangeStructure(item) || !sourceTables.length,
+		}]);
+	}
 	for (const spec of specs) {
+		if (isFormAddition(item) && (spec.name === 'AdditionSource' || spec.name === 'Source')) {
+			continue;
+		}
 		const value = spec.name === 'name' ? item.name : spec.name === 'id' ? item.id
 			: (Object.hasOwn(written, spec.name) ? written[spec.name] : undefined) ?? spec.defaultValue;
+		const structured = item.structuredProperties?.[spec.name];
+		const appearance = isFormAppearanceKind(spec.kind) ? spec.kind : undefined;
 		const row: PropertyRow = {
 			key: spec.name,
 			label: propertyLabel(spec.name),
 			kind: controlKind(spec.kind),
-			value: value === '' ? undefined : value,
-			readonly: spec.name === 'name' ? !canChangeStructure(item) : !editableSpec(spec),
-			hint: written[spec.name] === undefined ? `${spec.name}, по умолчанию` : spec.name,
-			options: spec.values?.map((constant) => ({ value: constant, label: enumValueLabel(spec.name, constant) })),
+			value: appearance ? structured && JSON.stringify(structured) : value || undefined,
+			summary: appearance && formAppearanceSummary(appearance, structured, value),
+			readonly: spec.name === 'name' ? !canChangeStructure(item) : !editableSpec(spec, structured),
+			hint: !structured && written[spec.name] === undefined ? `${spec.name}, по умолчанию` : spec.name,
+			options: appearance ? undefined : spec.values?.map((constant) => ({ value: constant, label: enumValueLabel(spec.name, constant) })),
 		};
 		const group = propertyGroupName(spec.name);
 		byGroup.set(group, [...(byGroup.get(group) ?? []), row]);
@@ -1533,6 +1686,10 @@ export function formItemProperties(
 		deferredSave: withEventActions,
 		groups,
 	};
+}
+
+function isFormAddition(item: FormItemDto): boolean {
+	return item.type === 'SearchStringAddition' || item.type === 'ViewStatusAddition' || item.type === 'SearchControlAddition';
 }
 
 /** Возвращает текущий буфер модуля, включая несохранённые изменения. */
@@ -1633,7 +1790,9 @@ interface OwnerAttributeDto {
 
 /** Структура объекта-владельца: нужны имена, синонимы и типы реквизитов. */
 interface OwnerStructureDto {
+	kind?: string;
 	internalName?: string;
+	commands?: string[];
 	attributes?: OwnerAttributeDto[];
 	/** Синонимы полей данных: измерения, ресурсы, признаки учёта. */
 	childSynonyms?: Record<string, string>;

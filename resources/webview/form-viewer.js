@@ -81,7 +81,9 @@
 		Page: 'Страница',
 		InputField: 'Поле ввода',
 		LabelField: 'Поле надписи',
+		LableField: 'Поле надписи',
 		LabelDecoration: 'Надпись',
+		LableDecoration: 'Надпись',
 		PictureDecoration: 'Картинка',
 		CheckBoxField: 'Поле флажка',
 		RadioButtonField: 'Поле переключателя',
@@ -92,6 +94,8 @@
 		ButtonGroup: 'Группа кнопок',
 		CommandBar: 'Командная панель',
 		AutoCommandBar: 'Командная панель',
+		RowActionsPanel: 'Панель действий строки',
+		SelectedItemsActionsPanel: 'Панель действий множественного выделения',
 		ContextMenu: 'Контекстное меню',
 		Popup: 'Подменю',
 		ExtendedTooltip: 'Расширенная подсказка',
@@ -192,6 +196,7 @@
 		selected: null,
 		collapsed: new Set(),
 		dataTab: 'attributes',
+		structureTab: 'elements',
 		/** Открытая закладка каждой группы страниц: ключ группы -> ключ страницы. */
 		activePage: new Map(),
 	};
@@ -518,6 +523,7 @@
 		}
 		// Панель формы лежит над содержимым или под ним, а не внутри него, поэтому идёт соседом.
 		const form = element('div', 'pv-form');
+		applyPreviewAppearance(form, content);
 		for (const bar of place === 'top' ? bars : []) {
 			form.append(previewNode(bar));
 		}
@@ -881,9 +887,9 @@
 			box = previewPages(node);
 		} else if (type === 'UsualGroup' || type === 'Page' || type === 'ColumnGroup') {
 			box = previewGroup(node);
-		} else if (type === 'LabelField') {
+		} else if (type === 'LabelField' || type === 'LableField') {
 			box = previewLabelField(node);
-		} else if (type === 'CommandBar' || type === 'AutoCommandBar' || type === 'ButtonGroup') {
+		} else if (isCommandBar(type) || isTableActionPanel(type) || type === 'ButtonGroup') {
 			box = previewCommandBar(node);
 		} else if (type === 'Popup') {
 			// Подменю платформа рисует одной кнопкой, а его содержимое раскрывает только нажатием.
@@ -897,7 +903,7 @@
 			if (effective(item, 'DefaultButton', written(item, 'DefaultButton')) === 'true') {
 				box.classList.add('is-default');
 			}
-		} else if (type === 'LabelDecoration' || type === 'PictureDecoration') {
+		} else if (type === 'LabelDecoration' || type === 'LableDecoration' || type === 'PictureDecoration') {
 			box = element('div', 'pv-decoration', item.title || item.name);
 		} else if (type === 'CheckBoxField') {
 			box = element('div', 'pv-radio', '☐ ' + choiceLabel(item));
@@ -907,6 +913,9 @@
 			box = previewField(node);
 		} else {
 			box = element('div', 'pv-unknown', item.name);
+		}
+		if (!box.classList.contains('pv-field')) {
+			applyPreviewAppearance(box, item);
 		}
 		// Ширину поля берёт на себя его управляющая часть: заголовок платформа считает отдельно.
 		if (item.width && !box.classList.contains('pv-field')) {
@@ -927,6 +936,40 @@
 			select(node.key);
 		});
 		return box;
+	}
+
+	/** Явные RGB и параметры шрифта, доступные в схематичном превью. */
+	function applyPreviewAppearance(box, item, prefix = '') {
+		const properties = item.structuredProperties;
+		if (!properties) {
+			return;
+		}
+		for (const [property, css] of [['TextColor', 'color'], ['BackColor', 'backgroundColor'], ['BorderColor', 'borderColor']]) {
+			const color = own(properties, prefix + property);
+			if (color?.variant === 'rgb' && /^#[a-f\d]{6}$/i.test(color.color)) {
+				box.style[css] = color.color;
+			}
+		}
+		const font = own(properties, prefix + 'Font');
+		if (!font) {
+			return;
+		}
+		if (font.faceName) {
+			box.style.fontFamily = JSON.stringify(font.faceName);
+		}
+		if (Number.isFinite(font.height) && font.height > 0) {
+			const scale = Number.isFinite(font.scale) && font.scale > 0 ? font.scale / 100 : 1;
+			box.style.fontSize = font.height * scale + 'pt';
+		}
+		if (font.bold !== undefined) {
+			box.style.fontWeight = font.bold ? 'bold' : 'normal';
+		}
+		if (font.italic !== undefined) {
+			box.style.fontStyle = font.italic ? 'italic' : 'normal';
+		}
+		if (font.underline !== undefined || font.strikeout !== undefined) {
+			box.style.textDecorationLine = [font.underline && 'underline', font.strikeout && 'line-through'].filter(Boolean).join(' ') || 'none';
+		}
 	}
 
 	// Без заголовка платформа показывает синоним реквизита; его в форме нет, поэтому берём имя
@@ -1120,6 +1163,10 @@
 		}
 		const label = element('span', 'pv-label' + (side === 'right' || side === 'bottom' ? ' is-bare' : ''),
 			fieldLabel(item));
+		if (item.type === 'LabelField') {
+			applyPreviewAppearance(label, item);
+		}
+		applyPreviewAppearance(label, item, 'Title');
 		row.classList.add('is-title-' + side);
 		if ((side === 'right' || side === 'bottom') && control) {
 			row.append(control);
@@ -1136,7 +1183,9 @@
 	function previewField(node) {
 		const row = element('div', 'pv-field');
 		const control = element('div', 'pv-control');
-		control.append(element('div', 'pv-input', ''));
+		const input = element('div', 'pv-input', '');
+		applyPreviewAppearance(input, node.item);
+		control.append(input);
 		for (const kind of fieldButtons(node.item)) {
 			control.append(fieldButton(kind));
 		}
@@ -1272,7 +1321,9 @@
 		if (effective(node.item, 'United', written(node.item, 'United')) === 'false') {
 			framed.dataset.titleLeft = 'true';
 		}
-		framed.append(element('div', 'pv-group-title', node.item.title));
+		const title = element('div', 'pv-group-title', node.item.title);
+		applyPreviewAppearance(title, node.item, 'Title');
+		framed.append(title);
 		framed.append(box);
 		placeGroupTitle(framed);
 		return framed;
@@ -1311,6 +1362,7 @@
 		const strip = element('div', 'pv-tabs');
 		for (const page of pages) {
 			const tab = element('button', 'pv-tab' + (page.key === active ? ' is-active' : ''), fieldLabel(page.item));
+			applyPreviewAppearance(tab, page.item, 'Title');
 			tab.type = 'button';
 			if (page.item.visible === false) {
 				tab.classList.add('pv-hidden');
@@ -1584,7 +1636,8 @@
 		const children = visibleNodes(node.children);
 		const bars = children.filter((child) => isBar(child.item.type)
 			&& !(location === 'None' && isCommandBar(child.item.type))
-			&& (isCommandBar(child.item.type) || ['top', 'bottom'].indexOf(additionPlace(node.item, child.item.type)) >= 0));
+			&& (isCommandBar(child.item.type) || isTableActionPanel(child.item.type)
+				|| ['top', 'bottom'].indexOf(additionPlace(node.item, child.item.type)) >= 0));
 		const atBottom = (child) => (isCommandBar(child.item.type)
 			? location === 'Bottom'
 			: additionPlace(node.item, child.item.type) === 'bottom');
@@ -1698,7 +1751,9 @@
 	function tableColumnBody(node) {
 		const columns = columnGroupChildren(node);
 		if (columns.length === 0) {
-			return columnWidth(node.item, element('div', 'pv-table-cell', ' '));
+			const cell = columnWidth(node.item, element('div', 'pv-table-cell', ' '));
+			applyPreviewAppearance(cell, node.item);
+			return cell;
 		}
 		// «В ячейке» шапка занимает одну ячейку, поэтому и строка под ней должна быть одной ячейкой.
 		if (columnGrouping(node.item) === 'InCell') {
@@ -1778,6 +1833,7 @@
 
 	function tableHeadCell(node, text, extra) {
 		const cell = columnWidth(node.item, element('div', 'pv-table-cell' + (extra ? ' ' + extra : ''), text));
+		applyPreviewAppearance(cell, node.item, 'Title');
 		cell.addEventListener('click', (event) => {
 			event.stopPropagation();
 			select(node.key);
@@ -1792,8 +1848,12 @@
 		return type === 'CommandBar' || type === 'AutoCommandBar';
 	}
 
+	function isTableActionPanel(type) {
+		return type === 'RowActionsPanel' || type === 'SelectedItemsActionsPanel';
+	}
+
 	function isBar(type) {
-		return isCommandBar(type) || type === 'SearchStringAddition'
+		return isCommandBar(type) || isTableActionPanel(type) || type === 'SearchStringAddition'
 			|| type === 'SearchControlAddition' || type === 'ViewStatusAddition' || type === 'ContextMenu';
 	}
 
@@ -2132,7 +2192,78 @@
 			: { type: 'placeAttribute', path: name, target, inside });
 	}
 
+	function renderCommandInterface() {
+		const host = document.getElementById('formCommandInterface');
+		const available = Array.isArray(content.commandInterface);
+		const shown = available && state.structureTab === 'interface';
+		document.querySelector('#structureTabs [data-tab="interface"]').hidden = !available;
+		document.getElementById('elementsTree').hidden = shown;
+		document.getElementById('elementActions').hidden = shown;
+		host.hidden = !shown;
+		if (!shown) {
+			return;
+		}
+		host.textContent = '';
+		const send = (edit) => run({ type: 'editCommandInterface', edit });
+		const button = (label, title, action, enabled = true) => {
+			const control = element('button', '', label);
+			control.type = 'button';
+			control.title = title;
+			control.setAttribute('aria-label', title);
+			control.disabled = !editable() || !enabled;
+			control.addEventListener('click', action);
+			return control;
+		};
+		for (const [panel, heading] of [['navigation', 'Панель навигации'], ['bar', 'Командная панель']]) {
+			const section = element('section', '');
+			const actions = element('div', 'form-actions');
+			actions.append(button('Добавить', `Добавить команду. ${heading}`, () => send({ panel, action: 'add' })));
+			section.append(element('h3', '', heading), actions);
+			const groups = new Map();
+			for (const entry of content.commandInterface.filter((item) => item.panel === panel)) {
+				if (!groups.has(entry.group)) {
+					groups.set(entry.group, []);
+				}
+				groups.get(entry.group).push(entry);
+			}
+			if (!groups.size) {
+				section.append(element('div', 'empty-note', 'Настроек команд нет'));
+			}
+			for (const [group, entries] of groups) {
+				const label = data.interfaceGroupLabels?.[group] || group.replace(/^CommandGroup\./, '') || 'Группа по умолчанию';
+				section.append(element('h4', '', label));
+				entries.sort((a, b) => a.index - b.index || a.position - b.position).forEach((entry, index) => {
+					const row = element('div', 'form-command-row');
+					const name = data.interfaceCommands?.[entry.command] || entry.command.split('.').at(-1) || 'Команда';
+					const title = element('div', 'data-name', name);
+					title.title = entry.parameter ? `${entry.command} — ${entry.parameter}` : entry.command;
+					const controls = element('div', 'form-actions');
+					const update = (action, options) => send({ panel, action, command: entry.command, position: entry.position, ...options });
+					const visibilityLabel = element('label', '', 'Видимость ');
+					const visibility = element('select', '');
+					visibility.disabled = !editable();
+					for (const [value, text] of [['', 'По умолчанию'], ['true', 'Показать'], ['false', 'Скрыть']]) {
+						const option = element('option', '', text);
+						option.value = value;
+						option.disabled = value === '';
+						visibility.append(option);
+					}
+					visibility.value = entry.visible === undefined ? '' : String(entry.visible);
+					visibility.addEventListener('change', () => update('visibility', { visible: visibility.value === 'true' }));
+					visibilityLabel.append(visibility);
+					controls.append(visibilityLabel, button('↑', `Выше. ${name}`, () => update('up'), index > 0),
+						button('↓', `Ниже. ${name}`, () => update('down'), index < entries.length - 1),
+						button('Удалить', `Удалить настройку. ${name}`, () => update('remove')));
+					row.append(title, controls);
+					section.append(row);
+				});
+			}
+			host.append(section);
+		}
+	}
+
 	function updateActions() {
+		renderCommandInterface();
 		const item = selection?.kind === 'item' && findNode(tree, state.selected)?.item;
 		const chosenData = selection?.kind === state.dataTab;
 		const table = chosenData && state.dataTab === 'attributes' && (content.attributes || []).find((entry) => entry.name === selection.name);
@@ -2191,6 +2322,15 @@
 				renderData();
 				updateActions();
 			}
+		});
+	}
+	for (const tab of document.querySelectorAll('#structureTabs .pane-tab')) {
+		tab.addEventListener('click', () => {
+			state.structureTab = tab.dataset.tab;
+			for (const other of document.querySelectorAll('#structureTabs .pane-tab')) {
+				other.classList.toggle('is-active', other === tab);
+			}
+			renderCommandInterface();
 		});
 	}
 

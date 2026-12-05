@@ -172,6 +172,44 @@ body.vscode-high-contrast {
 	padding: 6px 8px;
 }
 
+#elementActions[hidden],
+#formCommandInterface[hidden],
+#structureTabs .pane-tab[hidden] {
+	display: none;
+}
+
+.form-command-interface section + section {
+	margin-top: 12px;
+}
+
+.form-command-interface h3,
+.form-command-interface h4 {
+	margin: 0;
+	font-size: inherit;
+}
+
+.form-command-interface h4 {
+	margin-top: 6px;
+	color: var(--vscode-descriptionForeground);
+}
+
+.form-command-row {
+	padding: 3px 4px;
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.form-command-row label {
+	margin-left: 4px;
+}
+
+.form-command-row select {
+	max-width: 100%;
+	color: var(--vscode-dropdown-foreground);
+	background: var(--vscode-dropdown-background);
+	border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
+	font: inherit;
+}
+
 /* Дерево элементов и списки данных */
 
 .item-icon {

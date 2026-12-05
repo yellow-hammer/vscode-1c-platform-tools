@@ -103,6 +103,7 @@ export type MdSparrowOp =
 	| 'cf-form-parameter-rename'
 	| 'cf-form-parameter-set'
 	| 'cf-form-event-set'
+	| 'cf-form-command-interface-edit'
 	| 'init-empty-cf'
 	| 'init-empty-cfe'
 	| 'add-md-object'

@@ -10,9 +10,15 @@ import { formContentFileOf, formatOfFile, formOwnerFileOf } from '../../shared/o
 import { enclosingEdtProject } from '../../shared/projectLayout';
 import { formTextChange } from './formEditing';
 import { designerXmlVersionToMdSparrowFlag } from './mdSparrowSchemaVersion';
+import {
+	addDynamicListEdits, changedDynamicListFiles, dynamicListPaths, readDynamicListFiles,
+	restoreDynamicListFiles, stageDynamicListFiles,
+} from './formDynamicListFiles';
 
 const CONDITIONAL_APPEARANCE = 'ConditionalAppearance.dcssca';
 const EDT_MANIFEST = path.join('DT-INF', 'PROJECT.PMF');
+const EDT_BASE_FORM = 'BaseForm';
+const EDT_FORM = 'Form.form';
 
 /** Изменение связанного документа, рассчитанное по проверенной версии его текста. */
 export interface FormCompanionChange {
@@ -167,6 +173,11 @@ export function registerFormCompanionSaves(): vscode.Disposable {
 }
 
 export async function formReadonlyReason(runtime: MdSparrowRuntime, file: string, cwd: string): Promise<string | undefined> {
+	const directory = path.dirname(file);
+	if (formatOfFile(file) === 'edt' && path.basename(directory) === EDT_BASE_FORM
+		&& await readOptional(path.join(path.dirname(directory), EDT_FORM))) {
+		return 'Сохранённая форма BaseForm доступна только для чтения.';
+	}
 	if (!supportEnabled()) {
 		return undefined;
 	}
@@ -204,12 +215,21 @@ export async function withFormSnapshot<T>(
 	try {
 		const copy = path.join(directory, path.basename(file));
 		await fs.writeFile(copy, text);
+		await copySavedBaseForm(file, directory);
 		if (appearance) {
 			await fs.writeFile(path.join(directory, CONDITIONAL_APPEARANCE), appearance);
 		}
 		return await action(copy);
 	} finally {
 		await fs.rm(directory, { recursive: true, force: true });
+	}
+}
+
+async function copySavedBaseForm(formFile: string, directory: string): Promise<void> {
+	const base = await readOptional(path.join(path.dirname(formFile), EDT_BASE_FORM, EDT_FORM));
+	if (base) {
+		await fs.mkdir(path.join(directory, EDT_BASE_FORM));
+		await fs.writeFile(path.join(directory, EDT_BASE_FORM, EDT_FORM), base);
 	}
 }
 
@@ -245,7 +265,12 @@ export async function applyFormChanges<T>(
 	if (companion && (module?.version !== companion.version || module.before !== companion.before)) {
 		throw companionConflict(companion.document);
 	}
-	const { after, content, answers, afterAppearance } = await withFormSnapshot(document, before, async (file) => {
+	const formDirectory = path.dirname(document.uri.fsPath);
+	const dynamicFiles = formatOfFile(document.uri.fsPath) === 'edt'
+		? await readDynamicListFiles(formDirectory, dynamicListPaths(operations)) : [];
+	const { after, content, answers, afterAppearance, changedLists } = await withFormSnapshot(document, before, async (file) => {
+		const directory = path.dirname(file);
+		await stageDynamicListFiles(directory, dynamicFiles);
 		const result = await runMdSparrowParamsMutation(runtime, {
 			op: 'batch',
 			operations: operations.map((operation) => ({ ...operation, formXml: file, schemaVersion })),
@@ -253,11 +278,12 @@ export async function applyFormChanges<T>(
 		if (result.exitCode !== 0) {
 			throw new Error(result.stderr.trim() || result.stdout.trim() || `Код ${result.exitCode}`);
 		}
-		const [after, content, afterAppearance] = await Promise.all([
+		const [after, content, afterAppearance, changedLists] = await Promise.all([
 			fs.readFile(file, 'utf8'), read(file),
-			checkAppearance ? readOptional(path.join(path.dirname(file), CONDITIONAL_APPEARANCE)) : undefined,
+			checkAppearance ? readOptional(path.join(directory, CONDITIONAL_APPEARANCE)) : undefined,
+			changedDynamicListFiles(directory, dynamicFiles),
 		]);
-		return { after, content, answers: JSON.parse(result.stdout) as string[], afterAppearance };
+		return { after, content, answers: JSON.parse(result.stdout) as string[], afterAppearance, changedLists };
 	}, appearance && (appearance.document.isDirty ? Buffer.from(appearance.before, 'utf8') : appearance.disk));
 	const companions = [appearance, module].filter((snapshot): snapshot is CompanionSnapshot => Boolean(snapshot));
 	const current = await Promise.all(companions.map(({ document }) => readOptional(document.uri.fsPath)));
@@ -270,10 +296,11 @@ export async function applyFormChanges<T>(
 			throw companionConflict(snapshot.document);
 		}
 	}
+	const edit = new vscode.WorkspaceEdit();
+	await addDynamicListEdits(edit, formDirectory, changedLists);
 	if (!isOpen() || document.version !== version) {
 		throw new Error('Форма изменилась во время правки. Повторите действие.');
 	}
-	const edit = new vscode.WorkspaceEdit();
 	addTextChange(edit, document, before, after);
 	const updated: { snapshot: CompanionSnapshot; after: string }[] = [];
 	if (appearance && afterAppearance) {
@@ -286,8 +313,15 @@ export async function applyFormChanges<T>(
 	for (const { snapshot, after } of linked) {
 		addTextChange(edit, snapshot.document, snapshot.before, after);
 	}
-	if (edit.size > 0 && !await vscode.workspace.applyEdit(edit)) {
-		throw new Error('Не удалось применить правку формы.');
+	if (edit.size > 0) {
+		try {
+			if (!await vscode.workspace.applyEdit(edit)) {
+				throw new Error('Не удалось применить правку формы.');
+			}
+		} catch (error) {
+			await restoreDynamicListFiles(formDirectory, changedLists);
+			throw error;
+		}
 	}
 	for (const { snapshot, after } of linked) {
 		linkCompanion(document, snapshot, after);

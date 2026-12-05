@@ -1,9 +1,11 @@
 /** Сценарии редактирования управляемой формы поверх операций md-sparrow. */
 import * as vscode from 'vscode';
 import type { FormAttributeDto, FormContentDto, FormItemDto, FormValueType } from './formViewerPanel';
+import type { FormInterfaceAction } from './formCommandInterface';
 import type { MdSparrowParams } from './mdSparrowParams';
 import { PRIMITIVE_TYPES, TYPE_DEFAULT_QUALIFIERS, typeDisplayText } from './metadataObjectEditSpec';
 import type { PropertyPaletteState, PropertyRow } from '../properties/propertyPaletteView';
+import { dynamicListGroup, FORM_DYNAMIC_LIST_TYPE, isDynamicList, type FormDynamicList } from './formDynamicList';
 
 export const FORM_ITEM_KINDS = [
 	{ kind: 'input', type: 'InputField', label: 'Поле ввода', name: 'Поле' },
@@ -21,6 +23,7 @@ export interface FormItemKindOption {
 	label: string;
 	name: string;
 	parents?: string[];
+	requiresSourceTable?: boolean;
 	kind?: string;
 }
 
@@ -57,6 +60,7 @@ export type FormRequest = { version?: number } & (
 	| { type: 'placeCommand'; name: string; target?: string; inside: boolean }
 	| { type: 'openHandler'; handler: string }
 	| { type: 'editEvent'; selection: FormSelection }
+	| { type: 'editCommandInterface'; edit: FormInterfaceAction }
 	| { type: 'openModule' | 'save' | 'saveRequested' | 'prototype' | 'ready' }
 );
 
@@ -118,6 +122,13 @@ export function formItemNames(items: readonly FormItemDto[]): string[] {
 	return items.flatMap((item) => [item.name ?? '', ...formItemNames(item.items ?? [])]);
 }
 
+export function formTables(items: readonly FormItemDto[]): { value: string; label: string }[] {
+	return items.flatMap((item) => [
+		...(item.type === 'Table' && item.name ? [{ value: item.name, label: item.name }] : []),
+		...formTables(item.items ?? []),
+	]);
+}
+
 /** Возвращает связанные элементы. Удаление контейнера уже включает его потомков. */
 export function formItemsUsingData(
 	items: readonly FormItemDto[], tab: FormDataTab, name: string
@@ -141,7 +152,7 @@ const VALUE_TYPES = [
 ];
 
 export function isFormTable(type: FormValueType | undefined): boolean {
-	return hasFormColumns(type) || (type?.types?.includes('cfg:DynamicList') ?? false);
+	return hasFormColumns(type) || isDynamicList(type);
 }
 
 export function hasFormColumns(type: FormValueType | undefined): boolean {
@@ -150,7 +161,7 @@ export function hasFormColumns(type: FormValueType | undefined): boolean {
 
 export function formTypeLabel(value: string, kinds?: Readonly<Record<string, string>>): string {
 	return VALUE_TYPES.find((type) => type.value === value)?.label
-		?? (value === 'cfg:DynamicList' ? 'Динамический список' : typeDisplayText(value, kinds));
+		?? (value === FORM_DYNAMIC_LIST_TYPE ? 'Динамический список' : typeDisplayText(value, kinds));
 }
 
 export function formValueTypes(type?: FormValueType): string[] {
@@ -160,10 +171,14 @@ export function formValueTypes(type?: FormValueType): string[] {
 export async function pickFormValueType(
 	dictionary: Record<string, string[]>,
 	kinds: Readonly<Record<string, string>>,
-	current?: FormValueType
+	current?: FormValueType,
+	allowDynamicList = false
 ): Promise<FormValueType | undefined> {
 	const original = formValueTypes(current);
 	const options = new Set([...VALUE_TYPES.map((type) => type.value), ...Object.values(dictionary).flat(), ...original]);
+	if (allowDynamicList) {
+		options.add(FORM_DYNAMIC_LIST_TYPE);
+	}
 	const picked = await vscode.window.showQuickPick(
 		[...options].map((value) => ({
 			value, label: formTypeLabel(value, kinds), picked: original.includes(value),
@@ -174,6 +189,10 @@ export async function pickFormValueType(
 		return undefined;
 	}
 	const selected = new Set(picked.map((type) => type.value));
+	if (selected.has(FORM_DYNAMIC_LIST_TYPE) && selected.size !== 1) {
+		void vscode.window.showErrorMessage('Выберите тип «Динамический список» отдельно.');
+		return undefined;
+	}
 	if (selected.size === original.length && original.every((value) => selected.has(value))) {
 		return undefined;
 	}
@@ -302,7 +321,7 @@ export function dataOperation(
 export function formDataProperties(
 	tab: FormDataTab, entry: {
 		name?: string; title?: string; toolTip?: string; type?: FormValueType; key?: boolean; action?: string;
-		main?: boolean; savedData?: boolean;
+		main?: boolean; savedData?: boolean; dynamicList?: FormDynamicList;
 	},
 	kinds?: Readonly<Record<string, string>>
 ): PropertyPaletteState {
@@ -331,7 +350,9 @@ export function formDataProperties(
 			{ key: 'savedData', label: 'Сохраняемые данные', kind: 'boolean', value: String(entry.savedData) },
 		);
 	}
-	return { title: entry.name ?? FORM_DATA_TABS[tab].label, subtitle: FORM_DATA_TABS[tab].label, deferredSave: true, groups: [{ title: 'Основные', rows }] };
+	const groups = [{ title: 'Основные', rows }, ...(isDynamicList(entry.type) && tab === 'attributes'
+		? [dynamicListGroup(entry.dynamicList)] : [])];
+	return { title: entry.name ?? FORM_DATA_TABS[tab].label, subtitle: FORM_DATA_TABS[tab].label, deferredSave: true, groups };
 }
 
 /** Одна правка VS Code сохраняет всё вокруг изменившегося диапазона и даёт одну операцию отмены. */

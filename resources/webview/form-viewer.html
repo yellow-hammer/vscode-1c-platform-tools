@@ -21,15 +21,17 @@
 			<div class="pane-split pane-split-h" id="splitH" role="separator" aria-orientation="horizontal"
 				title="Потяните, чтобы изменить высоту"></div>
 			<section class="pane pane-tree">
-				<div class="form-actions" aria-label="Действия с элементами">
+				<div class="form-actions" id="elementActions" aria-label="Действия с элементами">
 					<button type="button" id="addItem">Добавить</button>
 					<button type="button" id="deleteItem">Удалить</button>
 					<button type="button" id="itemEvent">События</button>
 					<button type="button" id="serviceItems" aria-pressed="false">Служебные</button>
 				</div>
 				<div class="pane-body" id="elementsTree"></div>
-				<div class="pane-tabs pane-tabs-bottom">
-					<button class="pane-tab is-active" type="button">Элементы</button>
+				<div class="pane-body form-command-interface" id="formCommandInterface" hidden></div>
+				<div class="pane-tabs pane-tabs-bottom" id="structureTabs">
+					<button class="pane-tab is-active" type="button" data-tab="elements">Элементы</button>
+					<button class="pane-tab" type="button" data-tab="interface" hidden>Командный интерфейс</button>
 				</div>
 			</section>
 
