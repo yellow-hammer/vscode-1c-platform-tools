@@ -1311,8 +1311,6 @@ async function pickNewItem(
 	const tables = formTables(content.items ?? []);
 	const definitions: readonly FormItemKindOption[] = catalog ?? FORM_ITEM_KINDS;
 	const options = definitions.filter((option) => acceptsFormItem(option, placement.parent)
-		&& (!(option.type === 'RowActionsPanel' || option.type === 'SelectedItemsActionsPanel')
-			|| !placement.parent?.items?.some((item) => item.type === option.type))
 		&& (!option.requiresSourceTable || tables.length > 0))
 		.map((definition) => ({ label: definition.label, definition }));
 	const choice = await vscode.window.showQuickPick(options, { title: 'Добавить элемент формы' });

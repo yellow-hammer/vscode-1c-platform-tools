@@ -1994,9 +1994,8 @@
 	}
 
 	function structural(item) {
-		return item && (isTableActionPanel(item.type)
-			|| !(item.attached ?? ['AutoCommandBar', 'ContextMenu', 'ExtendedTooltip', 'SearchStringAddition',
-				'ViewStatusAddition', 'SearchControlAddition'].includes(item.type)));
+		return item && !(item.attached ?? ['AutoCommandBar', 'ContextMenu', 'ExtendedTooltip', 'SearchStringAddition',
+			'ViewStatusAddition', 'SearchControlAddition'].includes(item.type));
 	}
 
 	function container(item) {
