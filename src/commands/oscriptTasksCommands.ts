@@ -5,16 +5,16 @@ import { BaseCommand } from './baseCommand';
 import { logger } from '../shared/logger';
 import { notifyQuiet } from '../shared/notify';
 import { oneScriptTasksDirectory } from '../shared/oneScriptLayout';
+import { readOneScriptTaskFiles, readOneScriptTaskTemplateId, type OneScriptTaskFile } from '../shared/oneScriptTaskTemplates';
+import { ensureWorkspaceTrusted } from '../shared/workspaceTrust';
+import { runOneScriptTaskTemplate } from './runOneScriptTaskTemplate';
 
 const log = logger.scope('commands');
 
 /**
  * Результат получения списка задач oscript из каталога tasks
  */
-export interface OscriptTask {
-	/** Имя задачи (имя файла без расширения .os) */
-	name: string;
-}
+export type OscriptTask = OneScriptTaskFile;
 
 /** Содержимое по умолчанию для нового файла задачи oscript */
 const DEFAULT_TASK_CONTENT = '//Вставить содержимое скрипта ';
@@ -66,13 +66,10 @@ export async function createOneScriptTask(root: string): Promise<string | undefi
  * Команды для работы с задачами oscript: каталог из настройки path.onescriptTasks, по умолчанию tasks
  */
 export class OscriptTasksCommands extends BaseCommand {
-	private static readonly OS_EXTENSION = '.os';
-
 	/**
 	 * Получает список задач oscript из каталога задач
 	 *
-	 * Читает каталог задач OneScript (настройка path.onescriptTasks, по умолчанию tasks) и возвращает имена файлов *.os
-	 * без расширения (для выполнения через opm run &lt;имя&gt;).
+	 * Читает каталог задач OneScript (настройка path.onescriptTasks, по умолчанию tasks) и возвращает задачи по имени файла без расширения.
 	 *
 	 * @returns Промис, который разрешается массивом задач.
 	 *          Возвращает пустой массив, если workspace не открыт, каталог задач
@@ -84,67 +81,58 @@ export class OscriptTasksCommands extends BaseCommand {
 			return [];
 		}
 
-		const tasksPath = oneScriptTasksDirectory(workspaceRoot);
-		try {
-			const entries = await fs.readdir(tasksPath, { withFileTypes: true });
-			const files = entries
-				.filter(
-					entry =>
-						entry.isFile() &&
-						entry.name.toLowerCase().endsWith(OscriptTasksCommands.OS_EXTENSION)
-				)
-				.map(entry => path.basename(entry.name, OscriptTasksCommands.OS_EXTENSION))
-				.map(name => ({ name }));
-			return files;
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-				return [];
-			}
-			throw error;
-		}
+		return readOneScriptTaskFiles(oneScriptTasksDirectory(workspaceRoot));
 	}
 
 	/**
-	 * Запускает задачу oscript через opm run
-	 *
-	 * Выполняет команду opm run &lt;имя&gt; в терминале VS Code.
-	 * Если taskName не передан (вызов из палитры команд), показывает выбор задачи из списка.
+	 * Запускает шаблон на движке проекта или обычную задачу через opm run.
 	 *
 	 * @param taskName - Имя задачи (имя файла без .os). Опционально при вызове из палитры
 	 * @returns Промис, который разрешается после запуска команды в терминале или отмены выбора
 	 */
 	async runOscriptTask(taskName?: string): Promise<void> {
-		if (!this.ensureWorkspace()) {
+		const root = this.ensureWorkspace();
+		if (!root || !ensureWorkspaceTrusted('Запуск задачи OneScript')) {
 			return;
 		}
-		if (!this.vrunner.ensureEnvironmentReady()) {
-			return;
-		}
-		if (!(await this.ensureLocalOscriptAvailable())) {
-			return;
-		}
-
-		let nameToRun = taskName;
-		if (nameToRun === undefined) {
-			const tasks = await this.getOscriptTasks();
-			if (tasks.length === 0) {
-				log.warn('Нет задач oscript в каталоге задач');
-				vscode.window.showWarningMessage('Нет задач oscript в каталоге задач');
-				return;
+		const tasks = await this.getOscriptTasks();
+		const selected = taskName === undefined
+			? await this.pickTask(tasks)
+			: tasks.find((task) => task.name === taskName);
+		if (!selected) {
+			if (taskName !== undefined) {
+				void vscode.window.showWarningMessage(`Задача OneScript «${taskName}» не найдена.`);
 			}
-			const chosen = await vscode.window.showQuickPick(
-				tasks.map(t => ({ label: t.name, description: `opm run ${t.name}` })),
-				{ placeHolder: 'Выберите задачу oscript для запуска' }
-			);
-			if (!chosen) {
-				return;
-			}
-			nameToRun = chosen.label;
+			return;
 		}
+		const templateId = await readOneScriptTaskTemplateId(selected.filePath);
+		if (selected.templateId !== templateId) {
+			void vscode.window.showWarningMessage('Файл задачи изменился. Выберите задачу заново.');
+			return;
+		}
+		if (templateId) {
+			if (this.vrunner.ensureLaunchReady() && await this.ensureLocalOscriptAvailable(false)) {
+				await runOneScriptTaskTemplate(this.vrunner, root, selected.filePath, templateId);
+			}
+		} else if (this.vrunner.ensureEnvironmentReady() && await this.ensureLocalOscriptAvailable()) {
+			this.vrunner.executeOpmInTerminal(['run', selected.name], { name: `opm run ${selected.name}` });
+		}
+	}
 
-		this.vrunner.executeOpmInTerminal(['run', nameToRun], {
-			name: `opm run ${nameToRun}`,
-		});
+	private async pickTask(tasks: OscriptTask[]): Promise<OscriptTask | undefined> {
+		if (tasks.length === 0) {
+			void vscode.window.showWarningMessage('Нет задач oscript в каталоге задач');
+			return undefined;
+		}
+		const chosen = await vscode.window.showQuickPick(
+			tasks.map((task) => ({
+				label: task.name,
+				description: task.templateId ? undefined : `opm run ${task.name}`,
+				task,
+			})),
+			{ placeHolder: 'Выберите задачу oscript для запуска' }
+		);
+		return chosen?.task;
 	}
 
 	/**

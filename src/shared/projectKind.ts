@@ -32,8 +32,8 @@ export const PROJECT_KIND_LABELS: Readonly<Record<ProjectKind, string>> = {
 export const PROJECT_KINDS: readonly ProjectKind[] = ['designer', 'edt', 'onec', 'onescript'];
 
 /** Проект работает с платформой 1С. */
-export function isOneCProjectKind(kind: ProjectKind): boolean {
-	return kind !== 'onescript';
+export function isOneCProjectKind(kind: ProjectKind | undefined): kind is Exclude<ProjectKind, 'onescript'> {
+	return kind !== undefined && kind !== 'onescript';
 }
 
 /** Инструменты разработки на платформе 1С: зависимость от них делает проект проектом 1С. */

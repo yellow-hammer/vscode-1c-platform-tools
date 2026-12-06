@@ -164,6 +164,7 @@ describe('шаблоны packagedef расширения', () => {
 		const manifest = parsePackagedef(template('packagedef-1c.template'));
 
 		assert.equal(dependsOn(manifest, 'vanessa-runner'), true);
+		assert.equal(manifest.dependencies.find((item) => item.name === 'v8runner')?.dev, true);
 		assert.equal(dependsOn(manifest, 'depos'), true);
 		assert.equal(manifest.dependencies.find((item) => item.name === 'depos')?.dev, true);
 		assert.equal(declaresPackageApi(manifest), false);

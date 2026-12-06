@@ -20,6 +20,7 @@ import {
 } from '../testing/profileLinks';
 import { showTextTask } from '../tasks/vrunnerTask';
 import { showWorkspaceRequired } from '../../shared/configurationWriteTarget';
+import { pickOneScriptTaskTemplates } from '../../commands/installOneScriptTaskTemplates';
 
 export interface MainTreeViewRegistration {
 	treeDataProvider: PlatformTreeDataProvider;
@@ -74,6 +75,18 @@ export function registerMainTreeView(context: vscode.ExtensionContext): MainTree
 		serviceFilesProvider.refresh();
 		notifyQuiet('Дерево обновлено');
 	});
+	const addTaskTemplates = vscode.commands.registerCommand('1c-platform-tools.tasks.addOscriptTemplates', async (mode?: unknown) => {
+		const root = currentRoot();
+		if (!root) {
+			showWorkspaceRequired();
+			return;
+		}
+		if (await pickOneScriptTaskTemplates(root, context.extensionPath, mode === 'recreate' ? 'recreate' : 'add')) {
+			serviceFilesProvider.refresh();
+			treeDataProvider.refresh();
+			await vscode.commands.executeCommand('1c-platform-tools.metadata.refresh');
+		}
+	});
 	const serviceFilesOpen = vscode.commands.registerCommand('1c-platform-tools.serviceFiles.open', (element?: unknown) =>
 		openServiceFile(element)
 	);
@@ -122,6 +135,7 @@ export function registerMainTreeView(context: vscode.ExtensionContext): MainTree
 		profileTreeView,
 		helpTreeView,
 		serviceFilesProvider,
+		addTaskTemplates,
 		serviceFilesCheck,
 		serviceFilesRefresh,
 		serviceFilesOpen,

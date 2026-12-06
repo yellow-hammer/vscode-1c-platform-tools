@@ -2384,13 +2384,19 @@
       },
       {
         "command": "1c-platform-tools.tasks.runOscript",
-        "title": "Запустить oscript (opm run)",
+        "title": "Запустить скрипт OneScript",
         "category": "1С: Задачи"
       },
       {
         "command": "1c-platform-tools.tasks.addOscript",
         "title": "Добавить oscript",
         "category": "1С: Задачи"
+      },
+      {
+        "command": "1c-platform-tools.tasks.addOscriptTemplates",
+        "title": "Добавить задачи проекта 1С",
+        "category": "1С: Служебные файлы",
+        "icon": "$(add)"
       },
       {
         "command": "1c-platform-tools.tasks.edit",
@@ -2723,6 +2729,10 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "1c-platform-tools.tasks.addOscriptTemplates",
+          "when": "1c-platform-tools.project.kind =~ /^(designer|edt|onec)$/"
+        },
         {
           "command": "1c-platform-tools.help.showHolidayGreeting",
           "when": "config.1c-platform-tools.holidayGreeting.enabled"

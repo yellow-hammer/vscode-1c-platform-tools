@@ -63,7 +63,7 @@ export async function readSettingsJson(filePath: string): Promise<unknown> {
 	return parseSettingsJson(await fsPromises.readFile(filePath, 'utf8'));
 }
 
-function isJsonObject(value: unknown): value is Record<string, unknown> {
+export function isJsonObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 

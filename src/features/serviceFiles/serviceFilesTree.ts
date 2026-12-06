@@ -11,7 +11,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { VRunnerManager } from '../../shared/vrunnerManager';
-import { currentRoot, isOneScriptProject, onDidChangeCurrentProject, projectByRoot } from '../../shared/workspaceProjects';
+import { currentRoot, isOneScriptProject, onDidChangeCurrentProject, onDidChangeProjects, projectByRoot } from '../../shared/workspaceProjects';
+import { isOneCProjectKind, type ProjectKind } from '../../shared/projectKind';
 import { projectStructureDirectories } from '../../shared/projectStructure';
 import { SERVICE_FILES_EXPANDED_GROUPS_STATE, projectMemento } from '../../shared/projectState';
 import { detectSettingsFormat, parseEnvFileName, type SettingsFileFormat, type SettingsSchema } from '../../shared/envProfiles';
@@ -22,6 +23,8 @@ import { canRecreateServiceFile } from './recreate';
 import { referencedSettingFiles } from '../testing/projectTestConfig';
 import { readPipelines } from '../../shared/pipelines/pipelineFile';
 import { PIPELINE_TEMPLATE_ID_PREFIX } from '../../shared/pipelines/pipelineTemplates';
+import { oneScriptTasksDirectory } from '../../shared/oneScriptLayout';
+import { ADD_PROJECT_TASKS_TITLE, projectTaskTemplates, readOneScriptTaskFiles } from '../../shared/oneScriptTaskTemplates';
 import {
 	BUILD_KINDS,
 	pathIsNotable,
@@ -43,18 +46,20 @@ import {
 class ServiceNode extends vscode.TreeItem {
 	readonly group: ServiceFileKind | 'repo' | 'automation' | undefined;
 	readonly row: ServiceFileRow | undefined;
-	/** Строка «1cpt: типовые пайплайны». */
-	pipelineTemplates = false;
 
 	constructor(
 		label: string,
 		group: ServiceFileKind | 'repo' | 'automation' | undefined,
 		row: ServiceFileRow | undefined,
-		collapsible: vscode.TreeItemCollapsibleState
+		collapsible: vscode.TreeItemCollapsibleState,
+		readonly recreateTemplates?: vscode.Command
 	) {
 		super(label, collapsible);
 		this.group = group;
 		this.row = row;
+		if (recreateTemplates) {
+			this.contextValue = 'serviceFileRecreatable';
+		}
 	}
 }
 
@@ -91,9 +96,16 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		this.disposables.push(
 			this.vrunner.onDidChangeActiveEnvProfile(() => this.refresh()),
 			this.vrunner.onDidChangeActiveEnvironment(() => this.refresh()),
+			onDidChangeProjects(() => this.refresh()),
 			onDidChangeCurrentProject(() => {
 				this.watch(currentRoot());
 				this.refresh();
+			}),
+			vscode.workspace.onDidChangeConfiguration((event) => {
+				if (event.affectsConfiguration('1c-platform-tools.path.onescriptTasks')) {
+					this.watch(currentRoot());
+					this.refresh();
+				}
 			}),
 			vscode.workspace.onDidCreateFiles((event) => {
 				if (event.files.some((uri) => this.affectsTree(uri))) {
@@ -207,7 +219,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		if (group === 'repo') {
 			const structure = new ServiceNode('Структура проекта', undefined, undefined, vscode.TreeItemCollapsibleState.None);
 			structure.iconPath = new vscode.ThemeIcon(this.missingStructure.length === 0 ? 'check' : 'add');
-			structure.tooltip = this.missingStructure.length === 0 ? undefined : `Нет каталогов: ${this.missingStructure.join(', ')}`;
+			structure.tooltip = this.missingStructure.length === 0 ? undefined : `Отсутствуют: ${this.missingStructure.join(', ')}`;
 			structure.command = { command: '1c-platform-tools.dependencies.initializeProjectStructure', title: 'Структура проекта' };
 			return [
 				...this.fileNodes('gitignore', 'repo'),
@@ -218,21 +230,38 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 			];
 		}
 		if (group === 'automation') {
+			const kind = projectByRoot(root)?.kind;
 			const installed = (await readPipelines(root)).some((pipeline) => pipeline.id.startsWith(PIPELINE_TEMPLATE_ID_PREFIX));
-			const templates = new ServiceNode('1cpt: типовые пайплайны', undefined, undefined, vscode.TreeItemCollapsibleState.None);
-			templates.pipelineTemplates = true;
-			templates.contextValue = installed ? 'serviceFileRecreatable' : undefined;
+			const addTemplates = { command: '1c-platform-tools.pipelines.addTemplates', title: 'Типовые пайплайны' };
+			const templates = new ServiceNode('1cpt: типовые пайплайны', undefined, undefined,
+				vscode.TreeItemCollapsibleState.None, installed ? addTemplates : undefined);
 			templates.iconPath = new vscode.ThemeIcon(installed ? 'check' : 'add');
 			templates.tooltip = installed ? 'Открыть редактор' : 'Добавить типовые пайплайны';
 			templates.command = installed
 				? { command: '1c-platform-tools.pipelines.openEditor', title: 'Пайплайны' }
-				: { command: '1c-platform-tools.pipelines.addTemplates', title: 'Типовые пайплайны' };
-			return [...this.fileNodes('hooks', 'automation'), ...this.fileNodes('pipelines', 'automation'), templates];
+				: addTemplates;
+			return [
+				...this.fileNodes('hooks', 'automation'), ...this.fileNodes('pipelines', 'automation'),
+				templates, ...(isOneCProjectKind(kind) ? [await this.oneScriptTaskTemplatesNode(root, kind)] : []),
+			];
 		}
 		if (group === 'profile' || group === 'environment' || variantPath(group, 'ci')) {
 			return [...this.fileNodes(group, group), addNode(group)];
 		}
 		return this.fileNodes(group, group);
+	}
+
+	private async oneScriptTaskTemplatesNode(root: string, kind: Exclude<ProjectKind, 'onescript'>): Promise<ServiceNode> {
+		const available = projectTaskTemplates(kind);
+		const installed = await readOneScriptTaskFiles(oneScriptTasksDirectory(root))
+			.then((tasks) => tasks.some((task) => available.some(({ id }) => id === task.templateId)), () => false);
+		const addTasks = { command: '1c-platform-tools.tasks.addOscriptTemplates', title: ADD_PROJECT_TASKS_TITLE };
+		const node = new ServiceNode(ADD_PROJECT_TASKS_TITLE, undefined, undefined, vscode.TreeItemCollapsibleState.None,
+			installed ? { ...addTasks, arguments: ['recreate'] } : undefined);
+		node.iconPath = new vscode.ThemeIcon(installed ? 'check' : 'add');
+		node.tooltip = 'Выбрать задачи OneScript для работы с платформой 1С';
+		node.command = addTasks;
+		return node;
 	}
 
 	private roots(oneScript: boolean): ServiceNode[] {
@@ -296,7 +325,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 
 	private async load(root: string): Promise<void> {
 		this.discovered = await scanServiceFiles(root);
-		this.missingStructure = await missingDirectories(root, projectStructureDirectories(projectByRoot(root)?.kind));
+		this.missingStructure = await missingStructurePaths(root, projectByRoot(root)?.kind);
 		await this.rememberProfileCalls();
 		void vscode.commands.executeCommand('setContext', BASE_SET_READY, baseSetReady(root, this.vrunner.getActiveSettingsSchema()));
 	}
@@ -328,8 +357,15 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 			`{**/vrunner*.json,**/VAParams*.json,**/xUnitParams*.json,**/yaxunit*.json,**/vanessaConf.json,**/syntax-check*.txt,**/.env*,**/env*.json,**/autumn-properties*.json,.gitignore,.gitattributes,packagedef,.1cpt,**/.1cpt/**,${[...STRUCTURE_DIRECTORIES].join(',')}}`
 		));
 		const refresh = (): void => this.scheduleRefresh();
+		const taskWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(
+			oneScriptTasksDirectory(root), '{*.[oO][sS],oscript.cfg}'
+		));
 		this.watcher = vscode.Disposable.from(
 			watcher,
+			taskWatcher,
+			taskWatcher.onDidCreate(refresh),
+			taskWatcher.onDidChange(refresh),
+			taskWatcher.onDidDelete(refresh),
 			watcher.onDidCreate(refresh),
 			watcher.onDidChange(refresh),
 			watcher.onDidDelete(refresh)
@@ -353,9 +389,17 @@ const BASE_SET_READY = '1c-platform-tools.serviceFiles.baseSetReady';
 /** Каталоги шаблона у проектов всех видов: их появление и удаление меняет отметку структуры. */
 const STRUCTURE_DIRECTORIES = new Set([...projectStructureDirectories('designer'), ...projectStructureDirectories('onescript')]);
 
-async function missingDirectories(root: string, dirs: readonly string[]): Promise<string[]> {
+async function missingStructurePaths(root: string, kind: ProjectKind | undefined): Promise<string[]> {
+	const dirs = projectStructureDirectories(kind);
 	const present = await Promise.all(dirs.map((dir) => fs.promises.stat(path.join(root, dir)).then((stat) => stat.isDirectory(), () => false)));
-	return dirs.filter((_, index) => !present[index]);
+	const missing = dirs.filter((_, index) => !present[index]);
+	if (isOneCProjectKind(kind)) {
+		const config = path.join(oneScriptTasksDirectory(root), 'oscript.cfg');
+		if (!await fs.promises.stat(config).then((stat) => stat.isFile(), () => false)) {
+			missing.push(path.relative(root, config));
+		}
+	}
+	return missing;
 }
 
 /** Раскрытые группы проекта. Пока человек ничего не раскрывал, групп в списке нет. */
@@ -584,9 +628,9 @@ export function serviceRowOf(element: unknown): ServiceFileRow | undefined {
 	return element instanceof ServiceNode ? element.row : undefined;
 }
 
-/** Узел «1cpt: типовые пайплайны»: пересоздание ставит цепочки шаблона заново. */
-export function isPipelineTemplatesNode(element: unknown): boolean {
-	return element instanceof ServiceNode && element.pipelineTemplates;
+/** Команда пересоздания для строки установленных шаблонов. */
+export function templateRecreationOf(element: unknown): vscode.Command | undefined {
+	return element instanceof ServiceNode ? element.recreateTemplates : undefined;
 }
 
 /**
