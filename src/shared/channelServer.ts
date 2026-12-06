@@ -190,7 +190,7 @@ async function handleExecuteCommandSync(
 
 		if (rawResult === undefined || rawResult === null) {
 			log.warn(
-				`sync: команда ${commandId} вернула undefined при wait: true — ` +
+				`sync: команда ${commandId} вернула undefined при wait: true. ` +
 				'синхронный режим не реализован'
 			);
 			const fallback: StructuredCommandResultWithTiming = {

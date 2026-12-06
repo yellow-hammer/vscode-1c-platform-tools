@@ -12,6 +12,7 @@
 		<header class="form-header">
 			<h1 class="form-title">{{FORM_TITLE}}</h1>
 			<div id="readonlyNotice" class="form-readonly-notice hidden"></div>
+			<div id="formError" class="form-readonly-notice hidden" role="alert"></div>
 		</header>
 
 		<div class="form-layout" id="layout">
@@ -20,9 +21,22 @@
 			<div class="pane-split pane-split-h" id="splitH" role="separator" aria-orientation="horizontal"
 				title="Потяните, чтобы изменить высоту"></div>
 			<section class="pane pane-tree">
-				<div class="pane-body" id="elementsTree"></div>
-				<div class="pane-tabs pane-tabs-bottom">
-					<button class="pane-tab is-active" type="button">Элементы</button>
+				<div class="form-actions" id="elementActions" aria-label="Действия с элементами">
+					<button type="button" class="form-tool-icon" id="addItem" aria-label="Добавить элемент" title="Добавить элемент"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg></button>
+					<button type="button" class="form-tool-icon" id="editItem" aria-label="Свойства элемента" title="Свойства элемента"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 10.5 11.5 2l2.5 2.5L5.5 13 2 14zM10 3.5 12.5 6"/></svg></button>
+					<button type="button" class="form-tool-icon" id="deleteItem" aria-label="Удалить элемент" title="Удалить элемент"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9m0-9-9 9"/></svg></button>
+					<button type="button" class="form-tool-icon" id="moveItemUp" aria-label="Переместить вверх" title="Переместить вверх" disabled><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 14V2m-5 5 5-5 5 5"/></svg></button>
+					<button type="button" class="form-tool-icon" id="moveItemDown" aria-label="Переместить вниз" title="Переместить вниз" disabled><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 2v12m-5-5 5 5 5-5"/></svg></button>
+					<button type="button" id="serviceItems" aria-pressed="false">Служебные</button>
+				</div>
+				<div class="pane-body" id="elementsTree">
+					<div class="tree-row tree-root" id="formRoot">Форма</div>
+					<div id="formElementItems"></div>
+				</div>
+				<div class="pane-body form-command-interface" id="formCommandInterface" hidden></div>
+				<div class="pane-tabs pane-tabs-bottom" id="structureTabs">
+					<button class="pane-tab is-active" type="button" data-tab="elements">Элементы</button>
+					<button class="pane-tab" type="button" data-tab="interface" hidden>Командный интерфейс</button>
 				</div>
 			</section>
 
@@ -32,6 +46,13 @@
 			</section>
 
 			<section class="pane pane-data">
+				<div class="form-actions" aria-label="Действия с данными формы">
+					<button type="button" class="form-tool-icon" id="addData" aria-label="Добавить реквизит" title="Добавить реквизит"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg></button>
+					<button type="button" class="form-tool-icon" id="editData" aria-label="Свойства реквизита" title="Свойства реквизита"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 10.5 11.5 2l2.5 2.5L5.5 13 2 14zM10 3.5 12.5 6"/></svg></button>
+					<button type="button" id="addColumn">Добавить колонку</button>
+					<button type="button" class="form-tool-icon" id="deleteData" aria-label="Удалить реквизит" title="Удалить реквизит"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9m0-9-9 9"/></svg></button>
+					<button type="button" id="placeAttribute">Разместить на форме</button>
+				</div>
 				<div class="pane-body" id="dataBody"></div>
 				<div class="pane-tabs pane-tabs-bottom" id="dataTabs">
 					<button class="pane-tab is-active" type="button" data-tab="attributes">Реквизиты</button>
@@ -46,6 +67,9 @@
 		<footer class="form-tabs">
 			<button class="form-tab is-active" type="button" id="tabForm">Форма</button>
 			<button class="form-tab" type="button" id="tabModule">Модуль</button>
+			<div class="form-actions form-document-actions">
+				<button type="button" id="saveForm" disabled>Сохранить</button>
+			</div>
 		</footer>
 	</div>
 

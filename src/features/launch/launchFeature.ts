@@ -54,7 +54,7 @@ import type { StructuredCommandResult } from '../../shared/commandExecutionTypes
 const log = logger.scope('launch');
 
 /** Приложение на Осени читает свой autumn-properties.json само: другой файл ему не подставить */
-const ONE_PROFILE_MESSAGE = 'У проекта OneScript профиль один — autumn-properties.json.';
+const ONE_PROFILE_MESSAGE = 'Проект OneScript использует один профиль: autumn-properties.json.';
 
 /** Изменяемая ссылка на признак проекта 1С */
 interface ProjectRef {
@@ -118,7 +118,7 @@ async function suggestGitignoreForLocalOverrides(workspaceRoot: string): Promise
 	suggestedLocalOverridesGitignore = true;
 	const addAction = 'Добавить в .gitignore';
 	const picked = await vscode.window.showWarningMessage(
-		`${LOCAL_OVERRIDES_FILE} не игнорируется git — локальные перекрытия могут попасть в коммит.`,
+		`${LOCAL_OVERRIDES_FILE} не игнорируется Git. Локальные перекрытия могут попасть в коммит.`,
 		addAction
 	);
 	if (picked !== addAction) {

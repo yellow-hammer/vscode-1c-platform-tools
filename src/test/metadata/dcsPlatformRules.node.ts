@@ -857,7 +857,7 @@ describe('Плашка «Проверка схемы»: предупрежден
 	// Правила связей и заглушка list нужны, чтобы плашка назвала связь номером таблицы
 	const notice = load<ValidationNotice>(
 		'function validationNoticeLines(',
-		"validateBtn.addEventListener('click'",
+		'let validateQueued = false;',
 		['validationNoticeLines', 'validationNoticeTone', 'setLinks'],
 		between(SCRIPT, 'const LINK_REQUIRED_REASON =', 'function renderLinks(') +
 			"\nlet testLinks = [];\nfunction list(key) { return key === 'dataSetLinks' ? testLinks : []; }\nfunction setLinks(links) { testLinks = links; }\n"

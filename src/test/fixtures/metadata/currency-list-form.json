@@ -1,0 +1,157 @@
+{
+  "items": [
+    {
+      "id": "-1",
+      "type": "AutoCommandBar",
+      "name": "ФормаКоманднаяПанель",
+      "attached": true
+    },
+    {
+      "id": "64",
+      "type": "CommandBar",
+      "name": "КоманднаяПанель",
+      "attached": false,
+      "items": [
+        {
+          "id": "65",
+          "type": "ExtendedTooltip",
+          "name": "КоманднаяПанельРасширеннаяПодсказка",
+          "attached": true
+        },
+        {
+          "id": "77",
+          "type": "Popup",
+          "name": "Создать",
+          "attached": false,
+          "items": [
+            {
+              "id": "44",
+              "type": "Button",
+              "name": "ФормаПодборИзКлассификатора",
+              "attached": false,
+              "properties": {
+                "CommandName": "Form.Command.ПодборИзКлассификатора"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "25",
+      "type": "Table",
+      "name": "Валюты",
+      "attached": false,
+      "dataPath": "Список",
+      "items": [
+        {
+          "id": "26",
+          "type": "ContextMenu",
+          "name": "ВалютыКонтекстноеМеню",
+          "attached": true
+        },
+        {
+          "id": "27",
+          "type": "AutoCommandBar",
+          "name": "ВалютыКоманднаяПанель",
+          "attached": true
+        },
+        {
+          "id": "52",
+          "type": "ExtendedTooltip",
+          "name": "ВалютыРасширеннаяПодсказка",
+          "attached": true
+        },
+        {
+          "id": "40",
+          "type": "InputField",
+          "name": "НаименованиеПолное",
+          "attached": false,
+          "dataPath": "Список.НаименованиеПолное"
+        },
+        {
+          "id": "28",
+          "type": "InputField",
+          "name": "Код",
+          "attached": false,
+          "dataPath": "Список.Код"
+        },
+        {
+          "id": "32",
+          "type": "InputField",
+          "name": "Наименование",
+          "attached": false,
+          "dataPath": "Список.Наименование"
+        },
+        {
+          "id": "38",
+          "type": "LabelField",
+          "name": "Курс",
+          "attached": false,
+          "dataPath": "Список.Курс"
+        },
+        {
+          "id": "36",
+          "type": "LabelField",
+          "name": "Кратность",
+          "attached": false,
+          "dataPath": "Список.Кратность"
+        },
+        {
+          "id": "61",
+          "type": "LabelField",
+          "name": "Ссылка",
+          "attached": false,
+          "dataPath": "Список.Ссылка"
+        }
+      ]
+    }
+  ],
+  "catalog": [
+    {
+      "type": "InputField",
+      "label": "Поле ввода",
+      "name": "Поле",
+      "parents": [
+        "Form",
+        "UsualGroup",
+        "Page",
+        "Table",
+        "ColumnGroup"
+      ]
+    },
+    {
+      "type": "Button",
+      "label": "Кнопка",
+      "name": "Кнопка",
+      "parents": [
+        "Form",
+        "UsualGroup",
+        "Page",
+        "AutoCommandBar",
+        "ContextMenu",
+        "CommandBar",
+        "ButtonGroup",
+        "Popup"
+      ]
+    },
+    {
+      "type": "Table",
+      "label": "Таблица",
+      "name": "Таблица",
+      "parents": [
+        "Form",
+        "UsualGroup",
+        "Page"
+      ]
+    },
+    {
+      "type": "Page",
+      "label": "Страница",
+      "name": "Страница",
+      "parents": [
+        "Pages"
+      ]
+    }
+  ]
+}

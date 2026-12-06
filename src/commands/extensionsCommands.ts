@@ -625,7 +625,7 @@ export class ExtensionsCommands extends BaseCommand {
 	async loadFromFilesByList(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
 		const reject = this.rejectIfWait(
 			opts,
-			'Частичная загрузка расширений по objlist — несколько шагов; wait: true недоступен'
+			'Частичная загрузка расширений по objlist выполняется в несколько шагов. Параметр wait: true недоступен'
 		);
 		if (reject) {
 			return reject;

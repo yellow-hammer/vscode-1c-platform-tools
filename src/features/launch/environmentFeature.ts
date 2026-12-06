@@ -239,7 +239,7 @@ export function registerEnvironmentCommands(vrunner: VRunnerManager, refresh: ()
 				if (typeof environment === 'string') {
 					return selectEnvironmentById(vrunner, refresh, environment);
 				}
-				const hint = 'Передайте имя окружения: параметр environment (MCP) или строка-аргумент; пустая строка — по умолчанию.';
+				const hint = 'Передайте имя окружения: параметр environment (MCP) или строка-аргумент; пустая строка выбирает окружение по умолчанию.';
 				return {
 					success: false,
 					exitCode: 1,
@@ -251,7 +251,7 @@ export function registerEnvironmentCommands(vrunner: VRunnerManager, refresh: ()
 			return selectEnvironment(vrunner, refresh);
 		})),
 		vscode.commands.registerCommand('1c-platform-tools.env.createEnvironment', uiOnlyHandler(
-			'Имя окружения запрашивается в окне VS Code; окружение — файл .env.<имя> в корне проекта.',
+			'Имя окружения запрашивается в окне VS Code; файл окружения .env.<имя> находится в корне проекта.',
 			inCurrentProject(() => createEnvironment(vrunner, refresh))
 		)),
 		vscode.commands.registerCommand('1c-platform-tools.env.openEnvironment', uiOnlyHandler(

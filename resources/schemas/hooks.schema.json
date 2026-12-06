@@ -17,7 +17,7 @@
     },
     "hooks": {
       "type": "object",
-      "description": "Таблица хуков: ключ — VS Code command id или \"*\" для всех команд",
+      "description": "Таблица хуков: ключ - VS Code command id или \"*\" для всех команд",
       "propertyNames": {
         "enum": [
           "*",

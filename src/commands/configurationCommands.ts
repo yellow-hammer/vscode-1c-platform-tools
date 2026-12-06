@@ -365,7 +365,7 @@ export class ConfigurationCommands extends BaseCommand {
 		let shaInput = typeof opts?.sha === 'string' ? opts.sha : undefined;
 		if (shaInput === undefined && opts !== undefined) {
 			return this.executionError(
-				'Инкрементальная загрузка без параметра sha требует ввода в UI; передайте sha (пустая строка — полная загрузка)'
+				'Инкрементальная загрузка без параметра sha требует ввода в UI; передайте sha (пустая строка запускает полную загрузку)'
 			);
 		}
 

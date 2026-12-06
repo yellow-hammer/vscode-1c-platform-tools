@@ -14,7 +14,7 @@ export function catalogNameInputError(trimmedName: string): string | null {
 		return 'Введите имя';
 	}
 	if (!CATALOG_NAME_PATTERN.test(trimmedName)) {
-		return 'Первый символ — буква или «_», далее буквы, цифры и «_»';
+		return 'Начните имя с буквы или «_». Далее допустимы буквы, цифры и «_»';
 	}
 	return null;
 }

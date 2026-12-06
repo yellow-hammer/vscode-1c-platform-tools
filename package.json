@@ -147,7 +147,7 @@
           },
           "environment": {
             "type": "string",
-            "description": "Окружение на этот прогон вместо выбранного в редакторе; пустая строка — по умолчанию"
+            "description": "Окружение для этого прогона. Пустая строка выбирает окружение по умолчанию"
           },
           "project": {
             "type": "string",
@@ -190,7 +190,7 @@
           "id": "1c-platform-tools-properties",
           "title": "1С: Свойства",
           "icon": "resources/activitybar-properties.svg",
-          "when": "1c-platform-tools.is1CProject == true"
+          "when": "1c-platform-tools.is1CProject == true || activeCustomEditorId == '1c-platform-tools.formEditor'"
         }
       ],
       "panel": [
@@ -326,7 +326,7 @@
           "name": "Палитра",
           "type": "webview",
           "icon": "resources/activitybar-properties.svg",
-          "when": "1c-platform-tools.is1CProject == true"
+          "when": "1c-platform-tools.is1CProject == true || activeCustomEditorId == '1c-platform-tools.formEditor'"
         }
       ],
       "1c-platform-tools-todo": [
@@ -680,6 +680,15 @@
       }
     ],
     "customEditors": [
+      {
+        "viewType": "1c-platform-tools.formEditor",
+        "displayName": "Управляемая форма 1С",
+        "selector": [
+          { "filenamePattern": "**/Ext/Form.xml" },
+          { "filenamePattern": "**/Form.form" }
+        ],
+        "priority": "option"
+      },
       {
         "viewType": "1c-platform-tools.artifactPreview",
         "displayName": "Файл 1С",
@@ -1147,6 +1156,11 @@
         "command": "1c-platform-tools.metadata.openFormModule",
         "title": "Открыть модуль формы",
         "shortTitle": "Модуль формы",
+        "category": "1С: Метаданные"
+      },
+      {
+        "command": "1c-platform-tools.metadata.newFormPrototype",
+        "title": "Создать набросок формы",
         "category": "1С: Метаданные"
       },
       {
@@ -4708,7 +4722,7 @@
         "command": "1c-platform-tools.editors.save",
         "key": "ctrl+s",
         "mac": "cmd+s",
-        "when": "1c-platform-tools.propertiesPaletteFocused || focusedView == '1c-platform-tools-properties-palette' || activeCustomEditorId == '1c-platform-tools.pipelineEditor' || activeCustomEditorId == '1c-platform-tools.hooksEditor' || activeWebviewPanelId == '1cMetadataObjectProperties' || activeWebviewPanelId == '1cMetadataSourceProperties' || activeWebviewPanelId == '1cClusterObjectProperties' || activeWebviewPanelId == '1cClusterAdminProperties' || activeWebviewPanelId == '1cClusterConnections'"
+        "when": "1c-platform-tools.propertiesPaletteFocused || focusedView == '1c-platform-tools-properties-palette' || activeCustomEditorId == '1c-platform-tools.formEditor' || activeCustomEditorId == '1c-platform-tools.pipelineEditor' || activeCustomEditorId == '1c-platform-tools.hooksEditor' || activeWebviewPanelId == '1cMetadataObjectProperties' || activeWebviewPanelId == '1cMetadataSourceProperties' || activeWebviewPanelId == '1cClusterObjectProperties' || activeWebviewPanelId == '1cClusterAdminProperties' || activeWebviewPanelId == '1cClusterConnections'"
       },
       {
         "command": "1c-platform-tools.metadata.revealInTree",
@@ -5624,6 +5638,9 @@
       }
     ],
     "configurationDefaults": {
+      "files.exclude": {
+        "**/.1cpt-form-*": true
+      },
       "material-icon-theme.folders.associations": {
         ".1cpt": "tools"
       },

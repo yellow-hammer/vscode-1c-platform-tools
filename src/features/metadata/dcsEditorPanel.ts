@@ -34,6 +34,7 @@ import { revealOpenPanel, renamedContentTitle, trackOpenContentPanel } from '../
 import {
 	dcsCommonAttributeNames,
 	dcsEditorUnsupportedReason,
+	edtRootOf,
 	findConfigurationXmlAbove,
 	resolveDcsDescribeTarget,
 	resolveDcsQueryTablesTarget,
@@ -437,6 +438,7 @@ export interface DcsSettingsInfoDto {
 }
 
 export interface DcsEditorInput {
+	formList?: { mode: 'query' | 'settings'; formFile: string; query: string; finish: (result?: string) => void };
 	/** Файл содержимого схемы: `Templates/<Имя>/Ext/Template.xml`. */
 	templateXmlFsPath: string;
 	title: string;
@@ -453,7 +455,7 @@ export interface DcsEditorInput {
 export async function openDcsEditorPanel(
 	context: vscode.ExtensionContext,
 	input: DcsEditorInput
-): Promise<void> {
+): Promise<vscode.WebviewPanel | undefined> {
 	// Формат проверяется до запуска md-sparrow: схемы 2.10 и 2.11 он не читает
 	const unsupported = dcsEditorUnsupportedReason(input.schemaFlag);
 	if (unsupported) {
@@ -508,21 +510,27 @@ export async function openDcsEditorPanel(
 	}
 
 	// Конструктор запроса строит дерево по выгрузке, в которой лежит макет: вне её кнопки нет
-	const constructorConfigurationXml = await findConfigurationXmlAbove(input.templateXmlFsPath);
+	const metadataFile = input.formList?.formFile ?? input.templateXmlFsPath;
+	const designerConfig = await findConfigurationXmlAbove(metadataFile);
+	const edtRoot = input.formList && !designerConfig ? await edtRootOf(metadataFile) : undefined;
+	const constructorConfigurationXml = designerConfig ?? (edtRoot && path.join(edtRoot, 'Configuration', 'Configuration.mdo'));
 	// Выгрузка расширения: проверка имён запроса по ней дала бы ложные предупреждения
 	const constructorExtension = constructorConfigurationXml !== undefined
 		&& (await fileReader.metadata(constructorConfigurationXml).catch(() => undefined))?.configurationExtension !== false;
 	// Общие реквизиты — поля таблиц, которых нет в описаниях md-sparrow: о них проверка имён молчит
 	const constructorCommonAttributes =
-		constructorConfigurationXml === undefined ? [] : await dcsCommonAttributeNames(path.dirname(constructorConfigurationXml));
+		constructorConfigurationXml === undefined ? [] : await dcsCommonAttributeNames(edtRoot ?? path.dirname(constructorConfigurationXml));
 
 	const webviewRoot = vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview');
 	const panel = vscode.window.createWebviewPanel(
 		'1cDcsEditor',
-		`СКД: ${input.title}`,
+		input.formList ? input.title : `СКД: ${input.title}`,
 		vscode.ViewColumn.Active,
 		{ enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [webviewRoot] }
 	);
+	if (input.formList) {
+		panel.onDidDispose(() => input.formList?.finish());
+	}
 	registerFormPanel(panel);
 	const isOpen = trackOpenContentPanel('dcsEditor', input.templateXmlFsPath, panel, (file, name) => {
 		input.templateXmlFsPath = file;
@@ -530,13 +538,14 @@ export async function openDcsEditorPanel(
 		panel.title = `СКД: ${input.title}`;
 		void panel.webview.postMessage({ type: 'metadataTitleChanged', title: input.title });
 	});
+	const initial = { ...info, ...(input.formList ? { formListMode: input.formList.mode, formListQuery: input.formList.query } : {}) };
 	panel.webview.html = await loadHtml(
 		panel.webview,
 		context.extensionUri,
 		constructorConfigurationXml === undefined
-			? info
+			? initial
 			: {
-					...info,
+					...initial,
 					queryConstructor: true,
 					...(constructorExtension ? { configurationExtension: true } : {}),
 					...(constructorCommonAttributes.length > 0 ? { configurationCommonAttributes: constructorCommonAttributes } : {}),
@@ -615,6 +624,15 @@ export async function openDcsEditorPanel(
 			if (!msg || typeof msg !== 'object') {
 				return;
 			}
+			if (input.formList && msg.type === 'formList/close') {
+				panel.dispose();
+				return;
+			}
+			if (input.formList?.mode === 'settings' && msg.type === 'formList/accept') {
+				input.formList.finish('accept');
+				panel.dispose();
+				return;
+			}
 			if (msg.type === 'setQuery' && typeof msg.text === 'string') {
 				void applyAndReport(() => ({
 					op: 'cf-dcs-set-query',
@@ -674,6 +692,11 @@ export async function openDcsEditorPanel(
 				if ('error' in request) {
 					log.warn(`СКД: ${DCS_APPLY_QUERY_MESSAGE}: ${request.error}`);
 					post({ type: 'saved', ok: false, error: request.error });
+					return;
+				}
+				if (input.formList?.mode === 'query') {
+					input.formList.finish(request.text);
+					panel.dispose();
 					return;
 				}
 				void applyQueryAndReport(request);
@@ -874,7 +897,7 @@ export async function openDcsEditorPanel(
 				});
 				return;
 			}
-			const dumpRoot = path.dirname(constructorConfigurationXml);
+			const dumpRoot = path.dirname(edtRoot ?? constructorConfigurationXml);
 			const answer = await metadataTreeCache.get(
 				constructorConfigurationXml,
 				() => loadMetadataTree(dumpRoot),
@@ -926,7 +949,7 @@ export async function openDcsEditorPanel(
 		}
 		const echo = { relativePath: request.relativePath, lang: request.lang };
 		try {
-			const resolved = await resolveDcsQueryTablesTarget(input.templateXmlFsPath, request.relativePath, fileReader.metadata);
+			const resolved = await resolveDcsQueryTablesTarget(metadataFile, request.relativePath, fileReader.metadata);
 			if ('outside' in resolved) {
 				post({ type: 'queryTables', ...echo, outside: true, note: 'Макет вне выгрузки конфигурации: таблиц объектов нет.' });
 				return;
@@ -1025,7 +1048,7 @@ export async function openDcsEditorPanel(
 		}
 		const answerEcho = { ...request.echo, lang };
 		try {
-			const resolved = await resolveDcsDescribeTarget(input.templateXmlFsPath, request.folder, request.name, fileReader.metadata);
+			const resolved = await resolveDcsDescribeTarget(metadataFile, request.folder, request.name, fileReader.metadata);
 			if ('outside' in resolved) {
 				post({ type: 'describeType', ...answerEcho, outside: true });
 				return;
@@ -1066,6 +1089,7 @@ export async function openDcsEditorPanel(
 			post({ type: 'variant', variant, error });
 		}
 	}
+	return panel;
 }
 
 async function loadHtml(

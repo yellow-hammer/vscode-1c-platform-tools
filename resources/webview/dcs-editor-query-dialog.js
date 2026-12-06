@@ -5912,4 +5912,8 @@
 	}
 
 	window.DcsQueryDialog = Object.freeze({ open: openConstructor });
+	if (window.__INITIAL_DATA__?.formListMode === 'query') {
+		openConstructor({ dataSet: 'Список', text: window.__INITIAL_DATA__.formListQuery || '',
+			refocus: () => { if (!api.isSaving()) { api.send('formList/close', {}); } } });
+	}
 })();

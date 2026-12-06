@@ -201,9 +201,9 @@ function buildDecorations(document: vscode.TextDocument): vscode.DecorationOptio
 				},
 			},
 			hoverMessage: new vscode.MarkdownString(
-				`Замер производительности: выполнений — ${line.count}, ` +
-					`время — ${formatSeconds(line.seconds)}, ` +
-					`без вложенных вызовов — ${formatSeconds(line.ownSeconds)}` +
+				`Замер производительности: выполнений: ${line.count}, ` +
+					`время: ${formatSeconds(line.seconds)}, ` +
+					`без вложенных вызовов: ${formatSeconds(line.ownSeconds)}` +
 					(line.serverCall ? ', есть серверный вызов' : '')
 			),
 		});
