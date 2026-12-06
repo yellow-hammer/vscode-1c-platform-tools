@@ -98,14 +98,19 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 		const [args, ...additionalArgs] = await Promise.all(scenarios.map(async (scenario) => {
 			const [args] = await this.vrunner.planIntent({
 				kind: 'test.vanessaSessionRun',
+				noWait: true,
 				featurePath: unit.fileUri.fsPath,
 				scenario,
 			});
 			return args;
 		}));
+		const [status, stop] = await this.vrunner.planIntents([
+			{ kind: 'test.vanessaSessionStatus' }, { kind: 'test.vanessaSessionStop' },
+		]);
 		return {
 			tool: 'vrunner',
 			args,
+			sessionControl: { status, stop },
 			...(additionalArgs.length > 0 ? { additionalArgs } : {}),
 			onThisMachine: true,
 			noReportHint: 'Нужен открытый сеанс Vanessa Automation и отчёт в его настройках.',

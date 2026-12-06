@@ -168,7 +168,7 @@ export type VRunnerIntent =
 	 */
 	| { kind: 'test.vanessaSessionStart'; vanessaPath?: string; vanessaSettings?: string; common?: CommonArgs }
 	/** Выполнить файл .feature или один его сценарий в открытом сеансе. */
-	| { kind: 'test.vanessaSessionRun'; featurePath: string; scenario?: string; common?: CommonArgs }
+	| { kind: 'test.vanessaSessionRun'; featurePath: string; scenario?: string; noWait?: boolean; common?: CommonArgs }
 	/** Состояние сеанса и результаты прогона; `runId`: прогон, о котором спрашивают. */
 	| { kind: 'test.vanessaSessionStatus'; runId?: string; common?: CommonArgs }
 	/** Остановить выполнение сценариев; сеанс остаётся открытым. */

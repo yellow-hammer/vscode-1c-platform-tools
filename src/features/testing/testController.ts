@@ -38,6 +38,7 @@ import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
 import { environmentLabel } from '../../shared/environments';
 import { resolveOneScriptRunner, type OneScriptRunner } from './adapters/onescriptAdapter';
 import { ensureOnecDebugSession } from './debugTestRun';
+import { runPanelSession } from './vanessaPanelSession';
 import { TEST_DEBUG_ADDRESS_REQUIRED } from '../debug/debugServerAddress';
 import type { StructuredCommandResult } from '../../shared/commandExecutionTypes';
 
@@ -1558,7 +1559,10 @@ export class TestingController implements vscode.Disposable {
 				if (plan.reportTarget) {
 					await this.clearReportTarget(plan.reportTarget);
 				}
-				const result = await this.executeStep(plan.tool, args, plan.env, token, onOutput, root, plan.onThisMachine);
+				const result = plan.sessionControl
+					? await runPanelSession(args, plan.sessionControl, token, (command, quiet) =>
+						this.executeStep('vrunner', command, plan.env, undefined, quiet ? undefined : onOutput, root, true))
+					: await this.executeStep(plan.tool, args, plan.env, token, onOutput, root, plan.onThisMachine);
 				if (result.cancelled) {
 					return 'failed';
 				}
@@ -1600,8 +1604,8 @@ export class TestingController implements vscode.Disposable {
 		tool: 'vrunner' | 'shell',
 		args: string[],
 		env: NodeJS.ProcessEnv | undefined,
-		token: vscode.CancellationToken,
-		onOutput: (chunk: string) => void,
+		token: vscode.CancellationToken | undefined,
+		onOutput: ((chunk: string) => void) | undefined,
 		root: string,
 		onThisMachine = false
 	): Promise<CancellableProcessResult> {

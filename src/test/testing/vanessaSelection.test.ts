@@ -56,20 +56,24 @@ suite('vanessa: состав прогона по выбору', () => {
 suite('vanessa: отбор сценариев', () => {
 	test('два выбранных сценария в сеансе дают два адресных прогона', async () => {
 		const cli = new V3CliAdapter();
-		const vrunner: Pick<VRunnerManager, 'getWorkspaceRoot' | 'getVRunnerVersion' | 'readActiveSettings' | 'planIntent' | 'runOnThisMachine'> = {
+		const vrunner: Pick<VRunnerManager, 'getWorkspaceRoot' | 'getVRunnerVersion' | 'readActiveSettings' | 'planIntent' | 'planIntents' | 'runOnThisMachine'> = {
 			getWorkspaceRoot: () => root,
 			getVRunnerVersion: async () => parseVRunnerVersion('3.1.0'),
 			readActiveSettings: async () => ({ settings: {}, schema: 'v3' }),
 			planIntent: async (intent) => cli.plan(intent),
+			planIntents: async (intents) => intents.flatMap((intent) => cli.plan(intent)),
 			runOnThisMachine: (action) => action(),
 		};
 		const fileUri = catalogs[0];
 		const plan = await new VanessaAdapter(vrunner as VRunnerManager).buildRunPlan({
 			fileUri, session: true, caseNames: ['Открыть список', 'Закрыть форму'],
 		}, '');
+		assert.deepStrictEqual(plan.sessionControl, {
+			status: ['test', 'vanessa-mcp', 'status'], stop: ['test', 'vanessa-mcp', 'stop'],
+		});
 		assert.deepStrictEqual([plan.args, ...(plan.additionalArgs ?? [])], [
-			['test', 'vanessa-mcp', 'run', '--feature-path', fileUri.fsPath, '--scenario', 'Открыть список'],
-			['test', 'vanessa-mcp', 'run', '--feature-path', fileUri.fsPath, '--scenario', 'Закрыть форму'],
+			['test', 'vanessa-mcp', 'run', '--feature-path', fileUri.fsPath, '--scenario', 'Открыть список', '--no-wait'],
+			['test', 'vanessa-mcp', 'run', '--feature-path', fileUri.fsPath, '--scenario', 'Закрыть форму', '--no-wait'],
 		]);
 	});
 

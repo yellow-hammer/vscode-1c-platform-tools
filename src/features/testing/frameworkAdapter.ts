@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { SessionControlCommands } from './vanessaPanelSession';
 import { DiscoveredFile } from './parsers/parserTypes';
 import { JUnitCase } from './parsers/junitParser';
 import { ReportTarget } from './projectTestConfig';
@@ -69,6 +70,8 @@ export interface AdapterRunPlan {
 	noReportHint?: string;
 	/** Выполнять на этой машине и в проекте с Docker: прогон обращается к локальному сеансу */
 	onThisMachine?: boolean;
+	/** Опрос и остановка прогона, принятого открытым менеджером Vanessa. */
+	sessionControl?: SessionControlCommands;
 }
 
 /**

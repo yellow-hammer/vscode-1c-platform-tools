@@ -353,6 +353,9 @@ export class V3CliAdapter implements VRunnerCliAdapter {
 				if (intent.scenario !== undefined) {
 					options.push(...valued('--scenario', intent.scenario));
 				}
+				if (intent.noWait) {
+					options.push('--no-wait');
+				}
 				return [cmd(['test', 'vanessa-mcp', 'run'], [...options, ...common(intent)], [])];
 			}
 			case 'test.vanessaSessionStatus': {
