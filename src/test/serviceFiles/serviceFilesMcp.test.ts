@@ -28,6 +28,23 @@ suite('Служебные файлы через MCP', () => {
 		await assert.rejects(ensureBslMcpReady(async () => false, async () => {}, 0), /не ответил/);
 	});
 
+	for (const afterTimeout of [false, true]) {
+		test(`BSL MCP дожидается ответа при состоянии starting ${afterTimeout ? 'после тайм-аута' : 'при первом запуске'}`, async () => {
+			let probes = 0;
+			let restarts = 0;
+			const restart = async () => {
+				restarts++;
+				if (afterTimeout && restarts === 1) {
+					throw new Error('Stopping the server timed out');
+				}
+				throw new Error("Client is not running and can't be stopped. It's current state is: starting");
+			};
+			await ensureBslMcpReady(async () => ++probes === 2, restart, 0);
+			assert.equal(probes, 2);
+			assert.equal(restarts, afterTimeout ? 2 : 1);
+		});
+	}
+
 	test('базовый набор сообщает записанные файлы, повтор и ошибку записи', async () => {
 		const root = await fs.mkdtemp(path.join(os.tmpdir(), 'service-files-mcp-'));
 		const vrunner = VRunnerManager.getInstance();

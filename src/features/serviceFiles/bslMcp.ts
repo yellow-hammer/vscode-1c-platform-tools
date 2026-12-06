@@ -214,16 +214,21 @@ export async function ensureBslMcpReady(
 		return;
 	}
 	if (restart) {
-		try {
-			await restart();
-		} catch (error) {
-			// Language 1C (BSL) 2.1.4 после тайм-аута stop оставляет клиент
-			// в Stopped. Следующий restart пропускает stop и запускает клиент.
-			if (!(error instanceof Error) || !/stopping (the )?server timed out/i.test(error.message)) {
-				throw error;
+		for (let attempt = 1; attempt <= 2; attempt++) {
+			try {
+				await restart();
+				break;
+			} catch (error) {
+				if (error instanceof Error && /current state is: starting\.?$/i.test(error.message)) {
+					// Language 1C уже поднимает сервер после выхода процесса.
+					break;
+				}
+				// После тайм-аута stop клиент переходит в Stopped, повторный restart его запускает.
+				if (attempt === 2 || !(error instanceof Error) || !/stopping (the )?server timed out/i.test(error.message)) {
+					throw error;
+				}
+				log.warn('Тайм-аут остановки BSL Language Server. Повторяем запуск.');
 			}
-			log.warn('Тайм-аут остановки BSL Language Server. Повторяем запуск.');
-			await restart();
 		}
 	}
 	const deadline = Date.now() + timeout;
