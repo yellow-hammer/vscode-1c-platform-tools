@@ -17,6 +17,11 @@ const windows = { skip: process.platform !== 'win32' };
 const posix = { skip: process.platform === 'win32' };
 
 describe('findExecutable', () => {
+	test('относительный каталог PATH считается от рабочего каталога процесса', () => {
+		const name = process.platform === 'win32' ? 'oscript.bat' : 'oscript';
+		assert.equal(findExecutable('oscript', { PATH: 'bin' }, path.dirname(FDD)), path.join(FDD, name));
+	});
+
 	test('на Windows берётся первый каталог PATH, где есть файл с расширением из PATHEXT', windows, () => {
 		const env = { Path: pathOf(FDD, SCD), PATHEXT: '.COM;.EXE;.BAT;.CMD' };
 		assert.equal(findExecutable('oscript', env), path.join(FDD, 'oscript.bat'));

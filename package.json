@@ -5695,6 +5695,7 @@
   },
   "dependencies": {
     "@vscode/debugadapter": "^1.68.0",
+    "cross-spawn": "^7.1.2",
     "cytoscape": "^3.35.0",
     "cytoscape-elk": "^2.4.0",
     "elkjs": "^0.12.2",
@@ -5705,6 +5706,7 @@
     "yauzl": "^3.4.0"
   },
   "devDependencies": {
+    "@types/cross-spawn": "^6.0.6",
     "@types/cytoscape": "^3.31.0",
     "@types/minimatch": "^6.0.0",
     "@types/node": "26.x",

@@ -58,7 +58,7 @@ export function findExecutable(name: string, env: NodeJS.ProcessEnv, cwd = proce
 		if (dir.trim() === '') {
 			continue;
 		}
-		const found = candidates(path.join(dir.replace(/^"(.*)"$/, '$1'), name)).find(isExecutableFile);
+		const found = candidates(path.resolve(cwd, dir.replace(/^"(.*)"$/, '$1'), name)).find(isExecutableFile);
 		if (found) {
 			return found;
 		}
