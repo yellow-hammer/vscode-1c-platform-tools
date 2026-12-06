@@ -31,8 +31,36 @@ import { writeBuildFile } from '../features/serviceFiles/buildFile';
 import { variantPath, type ServiceFileKind } from '../features/serviceFiles/catalog';
 import { isVrunnerFile, writeVrunnerLink } from '../features/serviceFiles/vrunnerLink';
 import { OBJLIST_REL_PATH } from '../shared/pathDefaults';
+import type { CommandExecutionOptions, StructuredCommandResult } from '../shared/commandExecutionTypes';
 
 const log = logger.scope('serviceFiles');
+
+/** Возвращает true только для файла, созданного этим вызовом. */
+async function createMissingFile(file: string, content: () => Promise<string>): Promise<boolean> {
+	const existing = await fs.stat(file).catch((error: NodeJS.ErrnoException) => {
+		if (error.code !== 'ENOENT') {
+			throw error;
+		}
+		return undefined;
+	});
+	if (existing?.isFile()) {
+		return false;
+	}
+	if (existing) {
+		throw new Error(`Ожидался файл: ${file}`);
+	}
+	const text = await content();
+	await fs.mkdir(path.dirname(file), { recursive: true });
+	try {
+		await fs.writeFile(file, text, { encoding: 'utf8', flag: 'wx' });
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'EEXIST' && (await fs.stat(file)).isFile()) {
+			return false;
+		}
+		throw error;
+	}
+	return true;
+}
 
 /**
  * Команды создания служебных файлов проекта 1С из шаблонов.
@@ -72,38 +100,28 @@ export class ServiceFilesCommands extends BaseCommand {
 		}
 		const fullPath = path.join(workspaceRoot, spec.relPath);
 
-		if (fsSync.existsSync(fullPath)) {
-			if (openExisting) {
-				const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(fullPath));
-				await vscode.window.showTextDocument(doc);
-			}
-			return false;
-		}
-
-		if (!spec.templateName) {
-			log.warn(`createFromSpec вызван для файла без шаблона: ${spec.id}`);
-			return false;
-		}
-
-		const extensionPath = this.vrunner.getExtensionPath();
-		if (!extensionPath) {
-			vscode.window.showErrorMessage('Расширение не активировано, путь к ресурсам недоступен');
-			return false;
-		}
-
-		let template: string;
 		try {
-			template = await readTemplate(extensionPath, spec.templateName);
+			const created = await this.createTemplateFile(fullPath, spec);
+			if (!created && openExisting) {
+				await this.openText(fullPath, false);
+			}
+			return created;
 		} catch (error) {
-			const errMsg = (error as Error).message;
-			log.error(`Не удалось прочитать шаблон ${spec.templateName}: ${errMsg}`);
-			vscode.window.showErrorMessage(`Не найден шаблон ${spec.templateName}`);
+			const message = `Не удалось подготовить ${spec.relPath}: ${(error as Error).message}`;
+			log.error(message);
+			void vscode.window.showErrorMessage(message);
 			return false;
 		}
+	}
 
-		await fs.mkdir(path.dirname(fullPath), { recursive: true });
-		await fs.writeFile(fullPath, template, 'utf8');
-		return true;
+	private createTemplateFile(fullPath: string, spec: ServiceFileSpec): Promise<boolean> {
+		return createMissingFile(fullPath, async () => {
+			const extensionPath = this.vrunner.getExtensionPath();
+			if (!extensionPath || !spec.templateName) {
+				throw new Error(`Недоступен шаблон для ${spec.relPath}`);
+			}
+			return readTemplate(extensionPath, spec.templateName);
+		});
 	}
 
 	/**
@@ -382,50 +400,56 @@ export class ServiceFilesCommands extends BaseCommand {
 	 * Создаёт рекомендованный набор служебных файлов (только отсутствующие).
 	 * Профиль пишется со всеми секциями команд.
 	 */
-	async createRecommendedSet(): Promise<void> {
-		const workspaceRoot = this.ensureWorkspace();
+	async createRecommendedSet(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		const workspaceRoot = opts?.wait ? this.getExecutionCwd(opts) : this.ensureWorkspace();
 		if (!workspaceRoot) {
-			return;
+			return opts?.wait ? this.executionError('Откройте проект для создания служебных файлов.') : undefined;
 		}
 		const specs = serviceFilesFor(isOneScriptProject(workspaceRoot)).filter((spec) => spec.recommended);
-		const profileWanted = specs.some((spec) => spec.id === 'launchProfile');
-		let profileName = '';
-		let profilePath = '';
-		let profileContent: string | undefined;
-		if (profileWanted) {
-			await this.vrunner.getVRunnerVersion();
-			const schema = this.vrunner.getActiveSettingsSchema();
-			profileName = baseSettingsFileName(schema);
-			profilePath = path.join(workspaceRoot, profileName);
-			if (!fsSync.existsSync(profilePath)) {
-				profileContent = schema === 'v3'
-					? await buildAutumnPropertiesWithSections(workspaceRoot, true)
-					: await buildEnvJsonWithSections(true);
-			}
-		}
 		const created: string[] = [];
-		let envCreated = false;
-		for (const spec of specs) {
-			if (spec.id === 'launchProfile') {
-				if (profileContent !== undefined && !fsSync.existsSync(profilePath)) {
-					await fs.writeFile(profilePath, profileContent, 'utf8');
-					log.info(`Создан ${profileName}`);
-					created.push(profileName);
-					envCreated = true;
+		try {
+			for (const spec of specs) {
+				if (spec.id === 'launchProfile') {
+					await this.vrunner.getVRunnerVersion();
+					const schema = this.vrunner.getActiveSettingsSchema();
+					const profileName = baseSettingsFileName(schema);
+					const written = await createMissingFile(path.join(workspaceRoot, profileName), async () => {
+						const content = schema === 'v3'
+							? await buildAutumnPropertiesWithSections(workspaceRoot, true)
+							: await buildEnvJsonWithSections(true);
+						if (content === undefined) {
+							throw new Error(`Не удалось подготовить ${profileName}`);
+						}
+						return content;
+					});
+					if (written) {
+						created.push(profileName);
+						await this.vrunner.setActiveEnvProfileId(DEFAULT_PROFILE_ID);
+						this.refreshProfileStatusBar();
+					}
+				} else if (await this.createTemplateFile(path.join(workspaceRoot, spec.relPath), spec)) {
+					created.push(spec.relPath);
 				}
-			} else if (await this.createFromSpec(spec, false)) {
-				created.push(spec.relPath);
+			}
+		} catch (error) {
+			const message = `Не удалось создать базовый набор: ${(error as Error).message}`;
+			log.error(message);
+			if (opts?.wait) {
+				return { ...this.executionError(message), stdout: created.join(', '), data: { created } };
+			}
+			void vscode.window.showErrorMessage(message);
+			return;
+		} finally {
+			if (created.length > 0) {
+				this.refreshTree();
 			}
 		}
-		if (envCreated) {
-			await this.vrunner.setActiveEnvProfileId(DEFAULT_PROFILE_ID);
-			this.refreshProfileStatusBar();
-		}
-		if (created.length > 0) {
-			this.refreshTree();
-			notifyQuiet(`Базовый набор служебных файлов готов, созданы: ${created.join(', ')}`);
-		} else {
-			notifyQuiet('Базовый набор служебных файлов уже есть');
+		const message = created.length > 0
+			? `Базовый набор служебных файлов готов, созданы: ${created.join(', ')}`
+			: 'Базовый набор служебных файлов уже есть';
+		notifyQuiet(message);
+		if (opts?.wait) {
+			return { success: true, exitCode: 0, stdout: message, stderr: '', data: { created } };
 		}
 	}
 

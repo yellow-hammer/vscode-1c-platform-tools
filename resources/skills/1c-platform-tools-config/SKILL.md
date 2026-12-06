@@ -34,7 +34,7 @@ description: Конфигурации запуска и служебные фа�
 | Определить версию vanessa-runner заново | `1c-platform-tools.env.refreshVersion` | `env_refreshVersion` | результат |
 | Открыть env.json | `1c-platform-tools.env.editSettingsFile` | `env_editSettingsFile` | пустой |
 | Открыть редактор профиля | `1c-platform-tools.env.openProfileEditor` | `env_openProfileEditor` | пустой |
-| Создать базовый набор служебных файлов | `1c-platform-tools.serviceFiles.createRecommendedSet` | `serviceFiles_createRecommendedSet` | пустой |
+| Создать базовый набор служебных файлов | `1c-platform-tools.serviceFiles.createRecommendedSet` | `serviceFiles_createRecommendedSet` | результат |
 | Создать .gitignore | `1c-platform-tools.serviceFiles.createGitignore` | `serviceFiles_createGitignore` | пустой |
 | Создать .gitattributes | `1c-platform-tools.serviceFiles.createGitattributes` | `serviceFiles_createGitattributes` | пустой |
 | Создать env.json | `1c-platform-tools.serviceFiles.createEnvJson` | `serviceFiles_createEnvJson` | пустой |
@@ -43,7 +43,9 @@ description: Конфигурации запуска и служебные фа�
 | Открыть launch.json | `1c-platform-tools.launch.editConfigurations` | нет | |
 | Меню выбора служебного файла | `1c-platform-tools.serviceFiles.create` | нет | |
 
-`env_editSettingsFile` и `env_openProfileEditor` открывают файл и исход не возвращают. Служебный файл, который уже есть, открывается и не перезаписывается; отсутствующий создаётся. `serviceFiles_createEnvJson` при создании спрашивает секции `vanessa`, `xunit`, `syntax-check` флажками: команда этот выбор у агента не принимает. `serviceFiles_createRecommendedSet` пишет отсутствующие .gitignore, .gitattributes, .bsl-language-server.json и основной профиль со всеми секциями команд, без вопросов. Вызывай их с `wait: false`. При `wait: true` канал ответит, что wait не поддерживается, хотя файл уже мог открыться или создаться. Повтор из-за этой фразы не делай: проверь файл на диске.
+`serviceFiles_createRecommendedSet` с обычным ожиданием возвращает список созданных файлов. Для OneScript набор включает .gitignore, .gitattributes и .bsl-language-server.json. Для проекта 1С в набор входит также основной профиль со всеми секциями команд. Если набор уже есть, команда сообщает об этом.
+
+`env_editSettingsFile` и `env_openProfileEditor` открывают файл и исход не возвращают. Для создания отдельного файла используй `wait: false`. Команда открывает существующий файл или создаёт отсутствующий. При создании `serviceFiles_createEnvJson` предлагает выбрать секции `vanessa`, `xunit`, `syntax-check` в редакторе.
 
 Явный `settingsFile` у команды vanessa-runner отменяет перекрытия активного профиля и не отменяет `ibConnection`. Явный `ibConnection` убирает из перекрытий подключение, пользователя и пароль и передаётся в команду. В stdout это строки `[контекст]`: «Перекрытия активного профиля не применены: в вызове задан settingsFile.», «Из перекрытий профиля исключено подключение к ИБ: в вызове задана явная строка подключения.» и «Подключение из вызова: …». Если перекрытия применены, та же приставка показывает, какие именно.
 

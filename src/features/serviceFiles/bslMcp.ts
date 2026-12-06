@@ -11,8 +11,11 @@
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import * as vscode from 'vscode';
 import * as jsonc from 'jsonc-parser';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { configurationWriteTarget } from '../../shared/configurationWriteTarget';
 import { logger } from '../../shared/logger';
 import { notifyQuiet } from '../../shared/notify';
@@ -201,6 +204,59 @@ export function withWorkspaceSettings(text: string, values: Record<string, strin
 	return source.endsWith('\n') ? source : `${source}\n`;
 }
 
+/** Запускает BSL LS при необходимости и дожидается ответа MCP на порту проекта. */
+export async function ensureBslMcpReady(
+	probe: () => Promise<boolean>,
+	restart?: () => PromiseLike<unknown>,
+	timeout = 60_000
+): Promise<void> {
+	if (await probe()) {
+		return;
+	}
+	if (restart) {
+		try {
+			await restart();
+		} catch (error) {
+			// Language 1C (BSL) 2.1.4 после тайм-аута stop оставляет клиент
+			// в Stopped. Следующий restart пропускает stop и запускает клиент.
+			if (!(error instanceof Error) || !/stopping (the )?server timed out/i.test(error.message)) {
+				throw error;
+			}
+			log.warn('Тайм-аут остановки BSL Language Server. Повторяем запуск.');
+			await restart();
+		}
+	}
+	const deadline = Date.now() + timeout;
+	while (!(await probe())) {
+		if (Date.now() >= deadline) {
+			throw new Error('Сервер не ответил на запрос инструментов BSL.');
+		}
+		await delay(1000);
+	}
+}
+
+/** Проверяет MCP на настроенном порту и завершает только свою проверочную сессию. */
+async function bslMcpResponds(url: string): Promise<boolean> {
+	const client = new Client({ name: '1c-platform-tools', version: '1' });
+	const signal = AbortSignal.timeout(3_000);
+	const transport = new StreamableHTTPClientTransport(new URL(url), {
+		fetch: (input, init) => fetch(input, {
+			...init,
+			signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
+		}),
+	});
+	try {
+		await client.connect(transport, { signal });
+		const { tools } = await client.listTools(undefined, { signal });
+		return tools.some((tool) => tool.name === 'hover') && tools.some((tool) => tool.name === 'definition');
+	} catch {
+		return false;
+	} finally {
+		await transport.terminateSession().catch(() => undefined);
+		await client.close();
+	}
+}
+
 /**
  * Включает MCP BSL LS: настройки Language 1C (BSL) и запись сервера у агента.
  *
@@ -235,11 +291,18 @@ export async function enableBslMcp(root: string): Promise<void> {
 		void vscode.window.showErrorMessage(`Нет свободного порта для MCP: задайте его в настройке ${BSL_SECTION}.${PORT_KEY}.`);
 		return;
 	}
+	if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
+		void vscode.window.showErrorMessage(`Укажите порт от 1 до 65535 в настройке ${BSL_SECTION}.${PORT_KEY}.`);
+		return;
+	}
+	const active = bsl.isActive;
+	const changed = !settings.get<boolean>(ENABLED_KEY) || port !== settings.get<string>(PORT_KEY)?.trim();
+	const url = bslMcpUrl(port);
 	const config = agentMcpConfig();
 	let text: string;
 	try {
 		text = fs.existsSync(configPath) ? await fs.promises.readFile(configPath, 'utf8') : '';
-		text = withBslServer(text, config, bslMcpUrl(port));
+		text = withBslServer(text, config, url);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		void vscode.window.showErrorMessage(`Не удалось разобрать ${config.relPath}: ${message}`);
@@ -247,7 +310,13 @@ export async function enableBslMcp(root: string): Promise<void> {
 	}
 
 	try {
-		await rememberProjectSettings(root, BSL_SECTION, { [PORT_KEY]: port, [ENABLED_KEY]: true });
+		const values = { [PORT_KEY]: port, [ENABLED_KEY]: true };
+		// У Language 1C один клиент на окно. Настройки соседних папок менять нельзя.
+		if (configurationWriteTarget(root) === vscode.ConfigurationTarget.WorkspaceFolder) {
+			await writeProjectSettingsFile(root, BSL_SECTION, values);
+		} else {
+			await rememberProjectSettings(root, BSL_SECTION, values);
+		}
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		void vscode.window.showErrorMessage(`Не удалось записать настройки MCP: ${message}`);
@@ -255,12 +324,34 @@ export async function enableBslMcp(root: string): Promise<void> {
 	}
 	await fs.promises.mkdir(path.dirname(configPath), { recursive: true });
 	await fs.promises.writeFile(configPath, text, 'utf8');
-	log.info(`MCP для BSL Language Server: ${bslMcpUrl(port)} записан в ${configPath}`);
+	log.info(`MCP для BSL Language Server: ${url} записан в ${configPath}`);
 
 	try {
-		await vscode.commands.executeCommand(RESTART_COMMAND);
+		if (configurationWriteTarget(root) === vscode.ConfigurationTarget.WorkspaceFolder) {
+			const windowSettings = vscode.workspace.getConfiguration(BSL_SECTION);
+			if (!windowSettings.get<boolean>(ENABLED_KEY) || windowSettings.get<string>(PORT_KEY)?.trim() !== port) {
+				void vscode.window.showWarningMessage('Настройки MCP сохранены. Откройте папку проекта в отдельном окне для запуска BSL Language Server.');
+				return;
+			}
+		}
+		await bsl.activate();
+		await ensureBslMcpReady(() => bslMcpResponds(url), active ? async () => {
+			if (changed) {
+				// Команда restart повторно использует аргументы, сохранённые при активации Language 1C.
+				throw new Error('Новые настройки вступят в силу после перезагрузки окна.');
+			}
+			await vscode.commands.executeCommand(RESTART_COMMAND);
+		} : undefined);
 	} catch (error) {
-		log.debug(`перезапуск BSL Language Server не выполнен: ${error instanceof Error ? error.message : String(error)}`);
+		const message = `Настройки сохранены. BSL MCP недоступен по адресу ${url}. ${error instanceof Error ? error.message : String(error)}`;
+		log.warn(message);
+		const reload = 'Перезагрузить окно';
+		void vscode.window.showWarningMessage(message, reload).then((action) => {
+			if (action === reload) {
+				return vscode.commands.executeCommand('workbench.action.reloadWindow');
+			}
+		});
+		return;
 	}
 	if (config === CURSOR_MCP) {
 		void vscode.window.showInformationMessage(

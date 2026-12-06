@@ -250,8 +250,8 @@ export function registerCommands(
 		registerProjectCommand('1c-platform-tools.serviceFiles.createEnvJson', () =>
 			commands.serviceFiles.createEnvJson()
 		),
-		registerProjectCommand('1c-platform-tools.serviceFiles.createRecommendedSet', () =>
-			commands.serviceFiles.createRecommendedSet()
+		registerProjectCommand('1c-platform-tools.serviceFiles.createRecommendedSet', (target?: unknown) =>
+			commands.serviceFiles.createRecommendedSet(agentOptionsOf(target))
 		),
 		registerProjectCommand('1c-platform-tools.serviceFiles.baseSetReady', () =>
 			commands.serviceFiles.createRecommendedSet()

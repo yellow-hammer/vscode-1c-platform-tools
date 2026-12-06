@@ -199,7 +199,7 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `env_refreshVersion` | `1c-platform-tools.env.refreshVersion` | результат |
 | `env_editSettingsFile` | `1c-platform-tools.env.editSettingsFile` | пустой |
 | `env_openProfileEditor` | `1c-platform-tools.env.openProfileEditor` | пустой |
-| `serviceFiles_createRecommendedSet` | `1c-platform-tools.serviceFiles.createRecommendedSet` | пустой |
+| `serviceFiles_createRecommendedSet` | `1c-platform-tools.serviceFiles.createRecommendedSet` | список созданных файлов |
 | `serviceFiles_createGitignore` | `1c-platform-tools.serviceFiles.createGitignore` | пустой |
 | `serviceFiles_createGitattributes` | `1c-platform-tools.serviceFiles.createGitattributes` | пустой |
 | `serviceFiles_createEnvJson` | `1c-platform-tools.serviceFiles.createEnvJson` | пустой |
