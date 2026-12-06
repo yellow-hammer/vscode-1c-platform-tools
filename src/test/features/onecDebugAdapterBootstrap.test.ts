@@ -87,8 +87,9 @@ suite('onecDebugAdapterBootstrap', () => {
 		const { root, dir } = releaseLayout('1cpt-dap-sc-', true);
 
 		const runtime = resolveAdapterRuntime(root);
-		assert.strictEqual(runtime?.command, path.join(dir, adapterHostName()));
-		assert.deepStrictEqual(runtime?.args, []);
+		assert.ok(runtime);
+		assert.strictEqual(path.relative(dir, runtime.command), adapterHostName());
+		assert.deepStrictEqual(runtime.args, []);
 	});
 
 	test('в универсальном архиве запуск идёт через dotnet, а не через чужой хост', () => {
@@ -96,7 +97,7 @@ suite('onecDebugAdapterBootstrap', () => {
 
 		const runtime = resolveAdapterRuntime(root);
 		assert.strictEqual(runtime?.command, 'dotnet');
-		assert.deepStrictEqual(runtime?.args, [path.join(dir, 'OnecDebugAdapter.dll')]);
+		assert.deepStrictEqual(runtime?.args.map((arg) => path.relative(dir, arg)), ['OnecDebugAdapter.dll']);
 	});
 
 	test('без runtimeconfig.json запуск идёт через dotnet', () => {

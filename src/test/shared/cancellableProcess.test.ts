@@ -8,6 +8,22 @@ import { runCancellableCommand } from '../../shared/cancellableProcess';
 const SLEEP = 'node -e "setTimeout(() => {}, 20000)"';
 
 suite('отменяемый процесс', () => {
+	test('немедленная отмена выполняет уборку до запуска программы', async () => {
+		const cts = new vscode.CancellationTokenSource();
+		const calls: string[] = [];
+		// Нулевой байт заставит spawn бросить исключение, если запуск всё же начнётся.
+		const running = runCancellableCommand({ file: 'invalid\0program', args: [] }, {
+			token: cts.token,
+			onCancel: () => { calls.push('cancel'); },
+			onCancelled: () => calls.push('cancelled'),
+			onExit: () => calls.push('exit'),
+		});
+		cts.cancel();
+
+		assert.deepStrictEqual(await running, { success: false, stdout: '', stderr: '', exitCode: -1, cancelled: true });
+		assert.deepStrictEqual(calls, ['cancel', 'cancelled', 'exit']);
+	});
+
 	test('отменённый заранее запуск не стартует и уборку не вызывает', async () => {
 		const cts = new vscode.CancellationTokenSource();
 		cts.cancel();
@@ -29,15 +45,14 @@ suite('отменяемый процесс', () => {
 		this.timeout(15000);
 		const cts = new vscode.CancellationTokenSource();
 		const calls: string[] = [];
-		const running = runCancellableCommand(SLEEP, {
+		const result = await runCancellableCommand('node -e "console.log(process.pid); setTimeout(() => {}, 20000)"', {
 			token: cts.token,
+			onOutput: () => cts.cancel(),
 			onCancel: () => { calls.push('cancel'); },
 			onCancelled: () => calls.push('cancelled'),
 		});
-		setTimeout(() => cts.cancel(), 300);
 
-		const result = await running;
-
+		assert.match(result.stdout, /^\d+\r?\n$/);
 		assert.strictEqual(result.cancelled, true);
 		assert.strictEqual(result.success, false);
 		assert.deepStrictEqual(calls, ['cancel', 'cancelled']);
