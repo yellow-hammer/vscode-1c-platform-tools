@@ -16,6 +16,7 @@ suite('регистрация БСП в объектном модуле', () => 
 		test(title, async () => {
 			const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bsp-registration-'));
 			const modulePath = path.join(root, 'ObjectModule.bsl');
+			const moduleUri = vscode.Uri.file(modulePath);
 			const window = vscode.window as unknown as {
 				showInputBox: () => Thenable<string | undefined>;
 				showTextDocument: (document: vscode.TextDocument, options: vscode.TextDocumentShowOptions) => Thenable<void>;
@@ -35,14 +36,14 @@ suite('регистрация БСП в объектном модуле', () => 
 				};
 				window.showTextDocument = async (document, options) => {
 					opened++;
-					assert.equal(document.uri.fsPath, modulePath);
+					assert.equal(document.uri.fsPath, moduleUri.fsPath);
 					assert.ok(options.selection);
 					assert.match(document.lineAt(options.selection.start.line).text, /^Функция СведенияОВнешнейОбработке\(/iu);
 				};
 				window.showInformationMessage = async (message) => assert.fail(message);
 				window.setStatusBarMessage = (message) => assert.fail(message);
 
-				assert.equal(await addBspRegistration(vscode.Uri.file(modulePath), false, 'Демо'), added);
+				assert.equal(await addBspRegistration(moduleUri, false, 'Демо'), added);
 				assert.equal(opened, 1);
 				assert.equal(prompts, added ? 1 : 0);
 				const written = await fs.readFile(modulePath, 'utf8');
