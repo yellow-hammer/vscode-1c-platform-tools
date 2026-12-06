@@ -95,10 +95,10 @@ export class RacClient {
 		const elapsed = Date.now() - startedAt;
 
 		if (result.ok) {
-			log.info(`${commandForLog} — готово за ${elapsed} мс, объектов: ${result.records.length}`);
+			log.info(`${commandForLog}: готово за ${elapsed} мс, объектов: ${result.records.length}`);
 		} else {
 			log.warn(
-				`${commandForLog} — неудача за ${elapsed} мс: ${result.failure.output ?? result.failure.message}`
+				`${commandForLog}: ошибка через ${elapsed} мс: ${result.failure.output ?? result.failure.message}`
 			);
 		}
 		return result;

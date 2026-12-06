@@ -115,7 +115,7 @@ export class OneScriptAdapter implements TestFrameworkAdapter {
 			args: [args.join(' ')],
 			reportTarget: { format: 'junit', path: reportFile },
 			noReportHint:
-				'Отчёт xddReportPath не создан — возможно, установлена старая версия 1testrunner. ' +
+				'Отчёт xddReportPath не создан. Возможно, установлена старая версия 1testrunner. ' +
 				'Обновите зависимости проекта (opm update 1testrunner).'
 		};
 	}
@@ -174,7 +174,7 @@ export class OneScriptAdapter implements TestFrameworkAdapter {
 			args: [args.join(' ')],
 			reportTarget: { format: 'junit', path: reportFile },
 			noReportHint:
-				'Отчёт xddReportPath не создан — возможно, установлена старая версия 1testrunner. ' +
+				'Отчёт xddReportPath не создан. Возможно, установлена старая версия 1testrunner. ' +
 				'Обновите зависимости проекта (opm update 1testrunner).'
 		};
 	}

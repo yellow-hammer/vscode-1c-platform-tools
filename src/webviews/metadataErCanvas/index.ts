@@ -464,7 +464,7 @@ function updateLabelPickerButton(): void {
 	if (opts.showSynonym) {
 		parts.push('Синоним');
 	}
-	btn.textContent = `${parts.length > 0 ? parts.join('+') : '—'} ▾`;
+	btn.textContent = `${parts.length > 0 ? parts.join('+') : '-'} ▾`;
 }
 
 function rebuildCanvas(): void {
@@ -587,9 +587,9 @@ function showNodePanel(node: NodeSingular): void {
 	setText('#er-side-title', erNode.synonym || erNode.name);
 	setText('#er-side-type', erNode.objectType);
 	setText('#er-side-name', erNode.name);
-	setText('#er-side-synonym', erNode.synonym || '—');
+	setText('#er-side-synonym', erNode.synonym || '-');
 	setText('#er-side-source', erNode.sourceId);
-	setText('#er-side-path', erNode.relativePath || '—');
+	setText('#er-side-path', erNode.relativePath || '-');
 
 	const incoming = state.subgraph.edges.filter((e) => e.targetKey === key);
 	const outgoing = state.subgraph.edges.filter((e) => e.sourceKey === key);
@@ -645,7 +645,7 @@ function showEdgePanel(edge: EdgeSingular): void {
 	setText('#er-side-name', `${sourceKey} → ${targetKey}`);
 	setText('#er-side-synonym', cardinality);
 	setText('#er-side-source', '');
-	setText('#er-side-path', via.join('\n') || '—');
+	setText('#er-side-path', via.join('\n') || '-');
 
 	const outEl = document.querySelector<HTMLUListElement>('#er-side-out');
 	const inEl = document.querySelector<HTMLUListElement>('#er-side-in');
@@ -684,7 +684,7 @@ function renderEdgeList(
 	list.innerHTML = '';
 	if (edges.length === 0) {
 		const empty = document.createElement('li');
-		empty.textContent = '—';
+		empty.textContent = '-';
 		list.append(empty);
 		return;
 	}

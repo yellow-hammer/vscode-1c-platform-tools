@@ -214,7 +214,7 @@ function render() {
 			if (visible.length === 0 && !filter) {
 				const empty = document.createElement('div');
 				empty.className = 'empty';
-				empty.textContent = 'Параметры ещё не заданы — нажмите «＋ Параметр».';
+				empty.textContent = 'Параметров пока нет.';
 				content.appendChild(empty);
 			}
 			for (const groupId of order) {

@@ -204,7 +204,7 @@
 						mode.disabled = !enabled;
 						mode.addEventListener('change', () => value.set(mode.value));
 						tr.insertCell().append(mode);
-						tr.insertCell().textContent = row.conditionalSeparation || '—';
+						tr.insertCell().textContent = row.conditionalSeparation || '-';
 					}
 				}
 			}
@@ -513,7 +513,7 @@
 					return `<td colspan="${colspan}" title="${escapeHtml(path)}">${canPick
 						? `<button type="button" class="edit-input struct-input characteristic-field" data-characteristic-field="${field}"
 							aria-label="${title}">${escapeHtml(label || (source ? 'Выбрать…' : 'По умолчанию'))}</button>`
-						: escapeHtml(label || '—')}</td>`;
+						: escapeHtml(label || '-')}</td>`;
 				}
 
 				function fields(definitions, source) {
@@ -1021,7 +1021,7 @@
 				const available = options.subcontoTypes.filter((ref) => !account.subconto.some((entry) => entry.type === ref))
 					.map((ref) => ({ value: ref, label: referenceLabel(ref) }));
 				return `<div class="section-title">Признаки учёта</div><div class="predefined-flags">
-					${flags(account.flags, options.accountFlags, 'data-account-flag', disabled) || '—'}</div>
+					${flags(account.flags, options.accountFlags, 'data-account-flag', disabled) || '-'}</div>
 					<div class="section-title">Виды субконто</div><div class="struct-list">
 					${account.subconto.map((entry, at) => `<div class="struct-item predefined-subconto">
 						<span class="struct-item-name">${escapeHtml(referenceLabel(entry.type))}</span>

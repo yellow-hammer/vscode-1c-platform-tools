@@ -563,7 +563,7 @@ export class SkillsCommands {
 					const rulesWhere = displayDestination(placement.dir, workspaceRoot);
 					notifyQuiet(
 						rulesCopied > 0
-							? `Навыки ${title} установлены в ${where}, правила — в ${rulesWhere}`
+							? `Навыки ${title} установлены в ${where}, правила в ${rulesWhere}`
 							: `Навыки ${title} установлены в ${where}`
 					);
 				} catch (error) {
