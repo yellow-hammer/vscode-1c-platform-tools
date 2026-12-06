@@ -536,6 +536,7 @@ describe('dcs/query-tables и язык описаний', () => {
 		const objectMdo = write(src, 'Catalogs/Валюты/Валюты.mdo', '<mdclass:Catalog/>');
 		const template = write(src, 'Reports/Отчёт/Templates/Схема/Template.dcs', '<DataCompositionSchema/>');
 		const resolved = await resolveDcsQueryTablesTarget(template, 'Catalogs/Валюты/Валюты.mdo', readMetadata);
+		assert.deepEqual(await resolveDcsQueryTablesTarget(template, 'src/Catalogs/Валюты/Валюты.mdo', readMetadata), resolved);
 		assert.deepEqual(resolved, { target: { objectXml: path.normalize(objectMdo), cwd: src, schemaVersion: '' } });
 		assert.ok('error' in (await resolveDcsQueryTablesTarget(template, 'Catalogs/Валюты.xml', readMetadata)));
 	});

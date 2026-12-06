@@ -172,6 +172,44 @@ body.vscode-high-contrast {
 	padding: 6px 8px;
 }
 
+#elementActions[hidden],
+#formCommandInterface[hidden],
+#structureTabs .pane-tab[hidden] {
+	display: none;
+}
+
+.form-command-interface section + section {
+	margin-top: 12px;
+}
+
+.form-command-interface h3,
+.form-command-interface h4 {
+	margin: 0;
+	font-size: inherit;
+}
+
+.form-command-interface h4 {
+	margin-top: 6px;
+	color: var(--vscode-descriptionForeground);
+}
+
+.form-command-row {
+	padding: 3px 4px;
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.form-command-row label {
+	margin-left: 4px;
+}
+
+.form-command-row select {
+	max-width: 100%;
+	color: var(--vscode-dropdown-foreground);
+	background: var(--vscode-dropdown-background);
+	border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
+	font: inherit;
+}
+
 /* Дерево элементов и списки данных */
 
 .item-icon {
@@ -220,12 +258,37 @@ body.vscode-high-contrast {
 	flex: none;
 }
 
+#elementsTree {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+#elementsTree[hidden] {
+	display: none;
+}
+
+#formElementItems {
+	min-height: 0;
+	overflow: auto;
+}
+
+.tree-root {
+	flex: none;
+	padding-inline-start: 20px;
+	font-weight: 600;
+}
+
 .tree-name {
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
 .tree-type {
+	min-width: 0;
+	max-width: 50%;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	font-size: 11px;
 	opacity: 0.6;
 }
@@ -580,6 +643,11 @@ body.vscode-high-contrast {
 	font-size: 12px;
 }
 
+.pv-decoration.is-hyperlink {
+	color: var(--vscode-textLink-foreground);
+	text-decoration: underline;
+}
+
 .pv-commandbar {
 	display: flex;
 	gap: 6px;
@@ -816,9 +884,19 @@ body.vscode-high-contrast {
 	background: var(--vscode-list-hoverBackground);
 }
 
-.data-row.is-column {
-	padding-left: 18px;
+.attribute-toggle {
+	display: inline-grid;
+	place-items: center;
+	flex: 0 0 15px;
+	width: 15px;
+	min-height: 18px;
+	background: transparent;
+	border: 0;
+	padding: 0;
+	color: inherit;
 }
+button.attribute-toggle:hover { background: var(--vscode-toolbar-hoverBackground); }
+button.attribute-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 
 .data-name {
 	flex: 1;
@@ -852,6 +930,36 @@ body.vscode-high-contrast {
 	text-decoration: underline;
 }
 
+.event-actions {
+	display: flex;
+	align-items: baseline;
+	gap: 4px;
+}
+
+.event-actions .link-button {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.row-event-action {
+	padding: 0 3px;
+	border: 1px solid transparent;
+	border-radius: 2px;
+	background: transparent;
+	color: var(--vscode-foreground);
+	font: inherit;
+}
+
+.row-event-action:hover:not(:disabled) {
+	border-color: var(--vscode-panel-border);
+	cursor: pointer;
+}
+
+.row-event-action:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+}
+
 .empty-note {
 	font-size: 12px;
 	opacity: 0.6;
@@ -862,6 +970,7 @@ body.vscode-high-contrast {
 
 .form-tabs {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 2px;
 	margin-top: 8px;
 	border-top: 1px solid var(--vscode-panel-border);
@@ -899,3 +1008,111 @@ body.vscode-high-contrast {
 .form-readonly-notice.hidden {
 	display: none;
 }
+
+.form-actions {
+	display: flex;
+	flex: 0 0 auto;
+	flex-wrap: wrap;
+	gap: 4px;
+	padding: 4px;
+}
+
+.form-actions:not(:has(> button:not([hidden]))) {
+	display: none;
+}
+
+.form-actions button,
+.form-menu button {
+	padding: 2px 6px;
+	border: 1px solid transparent;
+	border-radius: 2px;
+	color: var(--vscode-foreground);
+	background: transparent;
+	font: inherit;
+	cursor: pointer;
+}
+
+.form-actions button:hover:not(:disabled),
+.form-menu button:hover,
+.form-menu button:focus-visible {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.form-actions button:focus-visible,
+.form-menu button:focus-visible,
+.tree-row:focus-visible,
+.data-row:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.form-actions .form-tool-icon {
+	display: inline-grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	padding: 3px;
+	background: transparent;
+	border-color: transparent;
+}
+.form-tool-icon svg {
+	width: 16px;
+	height: 16px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.5;
+	stroke-linejoin: round;
+	stroke-linecap: round;
+}
+.form-actions .form-tool-icon[hidden] { display: none; }
+.form-actions button[aria-disabled="true"],
+.form-actions button:disabled {
+	color: var(--vscode-disabledForeground);
+	cursor: default;
+}
+
+.form-document-actions {
+	margin-inline-start: auto;
+}
+
+.form-actions #saveForm:not(:disabled) {
+	color: var(--vscode-button-foreground);
+	background: var(--vscode-button-background);
+}
+
+.data-row.is-selected {
+	color: var(--vscode-list-activeSelectionForeground);
+	background: var(--vscode-list-activeSelectionBackground);
+}
+
+.form-drop-before {
+	box-shadow: inset 0 2px var(--vscode-focusBorder);
+}
+
+.form-drop-inside {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.form-menu {
+	position: fixed;
+	z-index: 20;
+	display: grid;
+	min-width: 150px;
+	padding: 4px;
+	border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border));
+	color: var(--vscode-menu-foreground, var(--vscode-foreground));
+	background: var(--vscode-menu-background, var(--vscode-editor-background));
+}
+
+.form-menu button {
+	text-align: start;
+}
+
+.data-row.is-main .data-name {
+	font-weight: 600;
+}
+
+.form-menu [aria-haspopup="menu"]::after { content: '▸'; float: right; margin-inline-start: 1em; }
+.form-menu.event-submenu { max-height: calc(100vh - 8px); max-width: 100vw; overflow: auto; }
+.form-menu.event-submenu[hidden] { display: none; }

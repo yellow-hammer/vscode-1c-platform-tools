@@ -35,6 +35,7 @@ export interface DcsQueryPosition {
 
 /** Функции модели запроса, которые нужны хосту; полный API описан в модуле webview. */
 export interface DcsQueryModelApi {
+	autofillSelection(text: string): { fields: { name: string }[] } | { error: string };
 	parse(text: string): { model: Record<string, unknown>; diagnostics: Array<{ message?: string } & Partial<DcsQueryPosition>> };
 	/** Сборка с отчётом: сколько комментариев пропало в запросах пакета, собранных заново. */
 	buildWithReport(model: unknown, options?: { lang?: 'ru' | 'en'; eol?: '\r\n' | '\n' }): { text: string; comments: { total: number; dropped: number } };

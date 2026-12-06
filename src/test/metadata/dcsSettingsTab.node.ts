@@ -292,7 +292,6 @@ describe('«Настройки»: раскладка и порядок вкла�
 		}
 		assert.ok(render.includes("const row = focusKeys.get(focusKey(['varrow', name]));") && render.includes("focusKeyed(focusKey(['node', pathKey(uiState.nodePath)]));"));
 		const panels = topFunction('renderNodePanels(host, settings, variantName) {');
-		assert.ok(panels.includes("const captionText = 'Настройки: ' + nodeCaption(settings, path);"));
 		assert.ok(panels.includes("strip.setAttribute('role', 'tablist');") && panels.includes("strip.setAttribute('aria-label', captionText);"));
 		assert.ok(panels.includes("button.tabIndex = active ? 0 : -1;") && panels.includes("keyed(button, focusKey(['subtab', panel.id]));"));
 		assert.ok(panels.includes("body.setAttribute('role', 'tabpanel');"));
@@ -697,7 +696,7 @@ describe('«Настройки»: таблица вариантов', () => {
 		};
 		let variantsList: Array<{ name: string }> = [];
 		const code =
-			'let focusVariantRow = false; let focusStructureRow = false;\n' +
+			'const formListMode = undefined; let focusVariantRow = false; let focusStructureRow = false;\n' +
 			topFunction('focusKeyed(key) {') +
 			topFunction('renderVariants(host) {') +
 			topFunction('focusGridRow(tr) {') +
@@ -2513,6 +2512,7 @@ describe('«Настройки»: полоса вкладок узла испо�
 			focusKey,
 			uiState,
 			nodeCaption: () => 'Отчет',
+			core: {},
 			isPseudoPath: () => false,
 			nodeAt: () => ({}),
 			nodeKindAt: () => kind,

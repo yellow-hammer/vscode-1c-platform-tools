@@ -309,6 +309,12 @@ window.DcsEditorSettings = function (core) {
 		const variants = list('settingsVariants');
 		const name = activeVariantName();
 		const layout = el('div', 'dcs-setv');
+		if (core.formListMode === 'settings') {
+			host.appendChild(layout);
+			const settings = name ? loadedVariantSettings(layout, name) : null;
+			if (settings) { renderNodePanels(layout, settings, name); }
+			return;
+		}
 		const top = el('div', 'dcs-setv-top');
 		const variantPane = el('div', 'dcs-setv-pane');
 		renderVariantList(variantPane, variants, name);

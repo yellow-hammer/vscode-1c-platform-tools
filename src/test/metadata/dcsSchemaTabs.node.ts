@@ -1331,7 +1331,7 @@ describe('Текст запроса набора: запись по концу �
 
 	test('«Проверить схему» ждёт правку в полёте: сначала запись текста запроса, проверка — когда канал свободен', () => {
 		const code =
-			'let validating = false;\nlet saving = false;\n' +
+			'const formListMode = undefined;\nlet validating = false;\nlet saving = false;\n' +
 			section('\t/**\n\t * Проверка схемы ждёт правку в полёте', '\t// ---------- конструктор запроса ----------') +
 			'\nreturn { runQueuedValidate, setSaving: (v) => { saving = v; }, state: () => ({ validating, saving }) };';
 		interface ValidateApi {

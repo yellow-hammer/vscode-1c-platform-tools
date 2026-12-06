@@ -201,7 +201,9 @@ export async function resolveDcsQueryTablesTarget(
 		return { error: `Путь «${relativePath}» не адресует объект внутри выгрузки: нужен путь от её корня без «..».` };
 	}
 	// Путь собирается из сегментов: на POSIX обратная косая черта осталась бы в имени файла
-	const objectXml = path.normalize(path.join(root, ...segments));
+	// Дерево EDT отсчитывает путь от проекта (src/…), а подсказки используют каталог исходников.
+	const objectSegments = edtRoot && segments[0] === path.basename(edtRoot) ? segments.slice(1) : segments;
+	const objectXml = path.normalize(path.join(root, ...objectSegments));
 	const relative = path.relative(root, objectXml);
 	if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
 		return { error: `Путь «${relativePath}» выходит за выгрузку ${root}.` };

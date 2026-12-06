@@ -190,6 +190,12 @@ suite('пути по файлу описания объекта', () => {
 		assert.strictEqual(formModuleNextTo(edtContent), path.join(path.dirname(edtContent), 'Module.bsl'));
 	});
 
+	test('в абсолютном пути владельца формы сохраняется корень диска', () => {
+		for (const owner of [path.resolve(designerObject), path.resolve(edtObject)]) {
+			assert.strictEqual(formOwnerFileOf(formContentFileOf(owner, 'ФормаСписка')), owner);
+		}
+	});
+
 	test('владелец находится по содержимому формы, у общей формы владельца нет', () => {
 		assert.strictEqual(formOwnerFileOf(formContentFileOf(designerObject, 'ФормаСписка')), designerObject);
 		assert.strictEqual(formOwnerFileOf(formContentFileOf(edtObject, 'ФормаСписка')), edtObject);

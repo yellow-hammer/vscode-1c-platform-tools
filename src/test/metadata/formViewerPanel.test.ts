@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import * as path from 'path';
 import * as fs from 'node:fs';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import {
 	findHandlerLine,
 	formItemProperties,
@@ -15,7 +16,49 @@ import {
 	layoutDefaults,
 } from '../../features/metadata/formViewerPanel';
 import type { FormItemDto } from '../../features/metadata/formViewerPanel';
+import {
+	acceptsFormItem, canChangeStructure, canContain, editedFormValueType, formItemsUsingData, formNameConflict, formTextChange, itemFits,
+	formDataProperties, formTypeLabel, formValueTypeOptions, nextFormName, resolvePlacement, type FormItemKindOption,
+} from '../../features/metadata/formEditing';
 import { enumValueLabel, propertyLabel } from '../../features/metadata/formItemPropertySpec';
+
+function currencyListForm(): { items: FormItemDto[]; catalog: FormItemKindOption[] } {
+	return JSON.parse(fs.readFileSync(fixturePath('metadata', 'currency-list-form.json'), 'utf8'));
+}
+
+suite('Порядок элементов формы', () => {
+	const content = currencyListForm();
+	const { catalog } = content;
+	const [, bar, table] = content.items;
+
+	test('срез формы валют содержит командную панель, таблицу и её колонки', () => {
+		assert.strictEqual(bar.type, 'CommandBar');
+		assert.strictEqual(table.dataPath, 'Список');
+		assert.deepStrictEqual(table.items?.filter(canChangeStructure).map((item) => item.name),
+			['НаименованиеПолное', 'Код', 'Наименование', 'Курс', 'Кратность', 'Ссылка']);
+	});
+
+	test('после колонки вставляем перед соседней колонкой или в конец таблицы', () => {
+		const columns = table.items!.filter(canChangeStructure);
+		const place = resolvePlacement(content, catalog, columns[0].id);
+		assert.strictEqual(place.parentId, table.id);
+		assert.strictEqual(place.beforeId, columns[1].id);
+		assert.strictEqual(resolvePlacement(content, catalog, columns.at(-1)!.id).beforeId, undefined);
+	});
+
+	test('выделение группы добавляет последним ребёнком, выделение формы добавляет в корень', () => {
+		assert.deepStrictEqual(resolvePlacement(content, catalog, bar.id), { parent: bar, parentId: bar.id });
+		assert.deepStrictEqual(resolvePlacement(content, catalog), {});
+	});
+
+	test('стрелки и перетаскивание могут поставить элемент рядом с группой', () => {
+		assert.strictEqual(resolvePlacement(content, catalog, bar.id, 'before').beforeId, bar.id);
+		const after = resolvePlacement(content, catalog, bar.id, 'after');
+		assert.strictEqual(after.parentId, undefined);
+		assert.strictEqual(after.beforeId, table.id);
+		assert.throws(() => resolvePlacement(content, catalog, bar.items![0].id, 'after'), /обычный элемент/);
+	});
+});
 
 suite('Просмотр формы: переход к обработчику', () => {
 	test('обработчик находится по объявлению процедуры', () => {
@@ -381,7 +424,7 @@ suite('Свойства элемента формы для палитры', () =
 			dictionary
 		);
 
-		const rows = state.groups.flatMap((group) => group.rows);
+		const rows = state.groups.filter((group) => group.title !== 'События').flatMap((group) => group.rows);
 		assert.strictEqual(rows.length, 6, 'состав берётся из словаря, а не из файла');
 		const byKey = new Map(rows.map((row) => [row.key, row]));
 		assert.strictEqual(byKey.get('Width')?.value, '3', 'записанное значение важнее умолчания');
@@ -418,7 +461,7 @@ suite('Свойства элемента формы для палитры', () =
 
 		assert.deepStrictEqual(
 			state.groups.map((group) => group.title),
-			['Основные', 'Использование', 'Расположение', 'Оформление', 'Данные'],
+			['Основные', 'Использование', 'Расположение', 'Оформление', 'Данные', 'События'],
 			'группы идут в порядке палитры'
 		);
 	});
@@ -430,7 +473,7 @@ suite('Свойства элемента формы для палитры', () =
 
 		assert.deepStrictEqual(
 			state.groups.map((group) => group.title),
-			['Прочие']
+			['События', 'Прочие']
 		);
 	});
 
@@ -442,12 +485,26 @@ suite('Свойства элемента формы для палитры', () =
 			events: [{ name: 'OnChange', handler: 'КодПриИзменении' }],
 		});
 
-		const rows = state.groups.flatMap((group) => group.rows);
+		const rows = state.groups.filter((group) => group.title !== 'События').flatMap((group) => group.rows);
 		assert.deepStrictEqual(
 			rows.map((row) => row.key),
-			['name', 'DataPath', 'event.OnChange']
+			['name', 'DataPath']
 		);
+		const onChange = state.groups.find((group) => group.title === 'События')?.rows.find((row) => row.key === 'event.OnChange');
+		assert.ok(onChange?.actions?.some((action) => action.id === 'open' && action.link && !action.requiresEditable));
 		assert.strictEqual(state.subtitle, 'Поле ввода');
+	});
+
+	test('палитра формы показывает свойства корня, открытие назначенного и создание пустого обработчика', () => {
+		const state = formItemProperties({ type: 'Form', events: [{ name: 'OnCreateAtServer', handler: 'Инициализация' }] }, {
+			Form: [{ name: 'WindowOpeningMode', kind: 'enum' }],
+		}, true, { type: 'Form', formKind: 'object' });
+		const rows = state.groups.flatMap((group) => group.rows);
+		assert.ok(rows.some((row) => row.key === 'WindowOpeningMode' && row.label === 'Режим открытия окна'));
+		assert.ok(rows.find((row) => row.key === 'event.OnCreateAtServer')?.actions
+			?.some((action) => action.id === 'open' && action.label === 'Инициализация'));
+		assert.ok(rows.find((row) => row.key === 'event.OnOpen')?.actions
+			?.some((action) => action.id === 'create' && action.requiresEditable));
 	});
 
 	test('у элемента без имени в заголовке вид элемента', () => {
@@ -461,6 +518,8 @@ suite('Подписи свойств и значений элемента фор
 	test('подпись свойства из словаря, неизвестное - именем узла', () => {
 		assert.strictEqual(propertyLabel('TitleLocation'), 'Положение заголовка');
 		assert.strictEqual(propertyLabel('MinWidth'), 'Минимальная ширина');
+		assert.strictEqual(propertyLabel('ChoiceButtonPicture'), 'Картинка кнопки выбора');
+		assert.strictEqual(propertyLabel('MultipleValuesFont'), 'Шрифт множественных значений');
 		assert.strictEqual(propertyLabel('ПоканеизвестноеСвойство'), 'ПоканеизвестноеСвойство');
 	});
 
@@ -476,10 +535,31 @@ suite('Подписи свойств и значений элемента фор
 		assert.strictEqual(enumValueLabel('Representation', 'Line'), 'Линия');
 		assert.strictEqual(enumValueLabel('HorizontalSpacing', 'Single'), 'Одинарный');
 		assert.strictEqual(enumValueLabel('SelectionMode', 'Single'), 'Одиночный');
+		assert.strictEqual(enumValueLabel('WindowOpeningMode', 'LockOwnerWindow'), 'Блокировать окно владельца');
+		assert.strictEqual(enumValueLabel('EnterKeyBehavior', 'ControlNavigation'), 'Переход по элементам формы');
+		assert.strictEqual(enumValueLabel('EnterKeyBehavior', 'DefaultButton'), 'Кнопка по умолчанию');
 	});
 
 	test('незнакомая константа остаётся как есть', () => {
 		assert.strictEqual(enumValueLabel('Representation', 'ПоканеизвестноеЗначение'), 'ПоканеизвестноеЗначение');
+	});
+});
+
+suite('Типы реквизитов формы', () => {
+	test('подписи строк и палитры используют виды объектов и встроенные типы', () => {
+		const kinds = { Catalog: 'Справочник', DefinedType: 'Определяемый тип' };
+		assert.strictEqual(formTypeLabel('cfg:CatalogObject.Валюты', kinds), 'Справочник (объект): Валюты');
+		const type = { types: ['xs:string', 'v8:ValueListType'], typeSets: ['cfg:DefinedType.Пользователь'] };
+		const property = formDataProperties('attributes', { name: 'Реквизит', type }, kinds).groups[0].rows
+			.find(({ key }) => key === 'type');
+		assert.strictEqual(property?.summary, 'Строка, Список значений, Определяемый тип: Пользователь');
+	});
+
+	test('выбор типа дополняет словарь конфигурации встроенными типами формы', () => {
+		const options = formValueTypeOptions({ DefinedType: ['cfg:DefinedType.Любой'], Catalog: ['cfg:CatalogRef.Валюты'] }, { types: ['mxl:CustomType'] }, true);
+		for (const type of ['cfg:CatalogRef.Валюты', 'cfg:CatalogObject.Валюты', 'v8:ValueListType', 'cfg:DefinedType.Любой', 'mxl:CustomType', 'cfg:DynamicList']) {
+			assert.ok(options.includes(type));
+		}
 	});
 });
 
@@ -601,7 +681,13 @@ suite('Типы реквизитов объекта для превью форм
 	test('реквизит без типа в набор не попадает', () => {
 		const types = dataPathTypes({ attributes: [{ name: 'Сумма', type: { types: [] } }] }, 'Объект');
 
-		assert.deepStrictEqual(types, {}, 'определяемый тип записан набором типов, а не типом');
+		assert.deepStrictEqual(types, {});
+	});
+
+	test('определяемый тип доступен в составе данных формы', () => {
+		const types = dataPathTypes({ attributes: [{ name: 'Сумма', type: { typeSets: ['cfg:DefinedType.Сумма'] } }] }, 'Объект');
+
+		assert.deepStrictEqual(types['Объект.Сумма'], ['cfg:DefinedType.Сумма']);
 	});
 
 	test('список над чужим объектом типов владельца не получает', () => {
@@ -904,5 +990,86 @@ suite('Вид данных таблицы', () => {
 			'Объект.Сотрудники': 'ObjectTablePart',
 			'Объект.Контакты': 'ObjectTablePart',
 		});
+	});
+});
+
+suite('Редактор формы: свойства словаря', () => {
+	test('записанное свойство без описания видно, но закрыто для записи', () => {
+		const state = formItemProperties({ id: '1', type: 'InputField', properties: { Width: '12' } }, { InputField: [] });
+		const width = state.groups.flatMap((group) => group.rows).find((row) => row.key === 'Width');
+		assert.strictEqual(width?.value, '12');
+		assert.strictEqual(width?.readonly, true);
+	});
+
+	test('имя элемента правится через структурную операцию, а идентификатор только показывается', () => {
+		const state = formItemProperties({ id: '1', type: 'InputField', name: 'Поле' }, {
+			InputField: [{ name: 'name', kind: 'string', attribute: true }, { name: 'id', kind: 'number', attribute: true }],
+		});
+		const rows = state.groups.flatMap((group) => group.rows);
+		assert.strictEqual(rows.find((row) => row.key === 'name')?.value, 'Поле');
+		assert.strictEqual(rows.find((row) => row.key === 'name')?.readonly, false);
+		assert.strictEqual(rows.find((row) => row.key === 'id')?.readonly, true);
+	});
+});
+
+suite('Редактор формы: размещение и запись', () => {
+	test('страницы и таблицы принимают только подходящие элементы', () => {
+		assert.strictEqual(itemFits('InputField', { type: 'Pages' }), false);
+		assert.strictEqual(itemFits('Page', { type: 'Pages' }), true);
+		assert.strictEqual(itemFits('Page'), false);
+		assert.strictEqual(itemFits('Table', { type: 'ColumnGroup' }), false);
+		assert.strictEqual(itemFits('CheckBoxField', { type: 'Table' }), true);
+	});
+
+	test('каталог схемы разрешает вложение в командную панель формы', () => {
+		const { items: [bar], catalog } = currencyListForm();
+		const button = catalog.find((kind) => kind.type === 'Button')!;
+		const field = catalog.find((kind) => kind.type === 'InputField')!;
+		assert.strictEqual(canChangeStructure(bar), false);
+		assert.strictEqual(canContain(bar, catalog), true);
+		assert.strictEqual(acceptsFormItem(button, bar), true);
+		assert.strictEqual(acceptsFormItem(field, bar), false);
+		assert.strictEqual(acceptsFormItem(button, { type: 'Pages' }), false);
+	});
+
+	test('правка квалификатора сохраняет остальные части составного типа', () => {
+		const type = {
+			types: ['xs:string', 'xs:decimal'], typeSets: ['cfg:DefinedType.Товар'],
+			stringQualifiers: { length: '100', allowedLength: 'FIXED' },
+			numberQualifiers: { digits: '12', fractionDigits: '2', allowedSign: 'ANY' },
+		};
+		assert.deepStrictEqual(editedFormValueType(type, { 'numberQualifiers.fractionDigits': '3' }), {
+			...type, numberQualifiers: { ...type.numberQualifiers, fractionDigits: '3' },
+		});
+		assert.strictEqual(editedFormValueType(type, { title: 'Заголовок' }), undefined);
+		assert.throws(() => editedFormValueType(type, { 'numberQualifiers.digits': '1' }), /разрядность/);
+	});
+
+	test('удаление данных включает только связанные элементы и не дублирует потомков', () => {
+		const { items } = currencyListForm();
+		assert.deepStrictEqual(formItemsUsingData(items, 'attributes', 'Список'), ['25']);
+		assert.deepStrictEqual(formItemsUsingData(items, 'attributes', 'Список.Наименование'), ['32']);
+		assert.deepStrictEqual(formItemsUsingData(items, 'commands', 'ПодборИзКлассификатора'), ['44']);
+		assert.deepStrictEqual(formItemsUsingData(items, 'parameters', 'Список'), []);
+	});
+
+	test('имя нового элемента учитывает совпадение без регистра', () => {
+		assert.strictEqual(nextFormName('Группа', ['группа1', 'Группа3']), 'Группа2');
+		assert.strictEqual(formNameConflict('поле', ['Поле', 'Другое'], 'Другое'), true);
+		assert.strictEqual(formNameConflict('поле', ['Поле', 'Другое'], 'Поле'), false);
+	});
+
+	test('замена сохраняет CRLF и содержимое вокруг изменённого свойства', () => {
+		const before = '\ufeff<Form>\r\n\t<Title>Валюты</Title>\r\n</Form>';
+		const after = before.replace('Валюты', 'Валюты ✨');
+		const edit = formTextChange(before, after);
+		assert.strictEqual(edit.text, ' ✨');
+		assert.strictEqual(edit.start, edit.end);
+		assert.strictEqual(before.slice(0, edit.start) + edit.text + before.slice(edit.end), after);
+	});
+
+	test('словарь значений использует только объявленные ключи', () => {
+		assert.strictEqual(propertyLabel('constructor'), 'constructor');
+		assert.strictEqual(enumValueLabel('TitleLocation', 'toString'), 'toString');
 	});
 });

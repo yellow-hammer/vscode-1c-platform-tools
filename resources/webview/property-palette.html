@@ -120,6 +120,7 @@
 		opacity: 0.8;
 	}
 	.row-value input[type="text"],
+	.row-value textarea,
 	.row-value select,
 	.row-value .list-button {
 		width: 100%;
@@ -133,6 +134,7 @@
 		font-size: inherit;
 	}
 	.row-value input[type="text"]:hover,
+	.row-value textarea:hover,
 	.row-value select:hover,
 	.row-value .list-button:hover {
 		border-color: var(--vscode-input-border, var(--vscode-panel-border));
@@ -141,12 +143,62 @@
 		text-align: left;
 		cursor: pointer;
 	}
+	.row-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 2px 6px;
+		align-items: baseline;
+	}
+	.row-action {
+		padding: 0 3px;
+		border: 1px solid transparent;
+		border-radius: 2px;
+		color: inherit;
+		background: transparent;
+		font: inherit;
+		text-align: left;
+		overflow-wrap: anywhere;
+		cursor: pointer;
+	}
+	.row-action.is-more {
+		flex: 0 0 auto;
+		margin-inline-start: auto;
+	}
+	.row-actions:has(.is-more) {
+		flex-wrap: nowrap;
+	}
+	.row-actions:has(.is-more) .is-link {
+		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.row-action:hover {
+		border-color: var(--vscode-input-border, var(--vscode-panel-border));
+	}
+	.row-action:focus-visible {
+		outline: 1px solid var(--vscode-focusBorder);
+		outline-offset: -1px;
+	}
+	.row-action.is-link {
+		padding: 0;
+		color: var(--vscode-textLink-foreground);
+	}
+	.row-action.is-link:hover {
+		border-color: transparent;
+		text-decoration: underline;
+	}
 	.row-value input[type="text"]:focus,
+	.row-value textarea:focus,
 	.row-value select:focus {
 		background: var(--vscode-input-background);
 		color: var(--vscode-input-foreground);
 		outline: 1px solid var(--vscode-focusBorder);
 		outline-offset: -1px;
+	}
+	.row-value textarea {
+		display: block;
+		resize: vertical;
 	}
 	/* Раскрытый список рисует браузер: фон ему нужен непрозрачный, а схема тёмная в тёмных темах */
 	.row-value select:focus,
@@ -305,7 +357,7 @@
 				button.type = 'button';
 				button.title = row.label;
 				button.addEventListener('click', () => vscode.postMessage({
-					type: 'editList', key: row.key, value: draftValue(row)
+					type: 'editList', key: row.key, value: draftValue(row), edits: Object.fromEntries(draft)
 				}));
 				return button;
 			}
@@ -336,6 +388,22 @@
 				box.addEventListener('change', () => edit(row, line, box.value));
 				return box;
 			}
+			if (row.kind === 'multiline') {
+				const field = element('textarea');
+				field.rows = 3;
+				field.setAttribute('aria-label', row.label);
+				field.value = draftValue(row);
+				field.addEventListener('input', () => edit(row, line, field.value));
+				if (row.editorLabel) {
+					const group = element('div');
+					const button = element('button', 'list-button', row.editorLabel);
+					button.type = 'button';
+					button.addEventListener('click', () => vscode.postMessage({ type: 'editList', key: row.key, value: field.value, edits: Object.fromEntries(draft) }));
+					group.append(field, button);
+					return group;
+				}
+				return field;
+			}
 			const field = element('input');
 			field.type = 'text';
 			field.value = draftValue(row);
@@ -347,6 +415,7 @@
 			const line = element('div', 'row'
 				+ (selectedKey === row.key ? ' is-selected' : '')
 				+ (draft.has(row.key) ? ' is-changed' : ''));
+			line.dataset.propertyKey = row.key;
 			const label = element('div', 'row-label', row.label);
 			if (row.state) {
 				const state = element('span', 'row-state' + (row.state.changed ? ' is-extended' : ''), row.state.label);
@@ -355,7 +424,21 @@
 			}
 			line.append(label);
 			const value = element('div', 'row-value');
-			if (editable && !row.readonly) {
+			if (row.actions) {
+				const actions = element('div', 'row-actions');
+				for (const action of row.actions) {
+					if (action.requiresEditable && (!editable || row.readonly)) { continue; }
+					const button = element('button', 'row-action' + (action.link ? ' is-link' : ''), action.label);
+					button.type = 'button';
+					button.classList.toggle('is-more', action.label === '…');
+					button.title = action.title || action.label;
+					button.setAttribute('aria-label', button.title);
+					button.addEventListener('click', () =>
+						vscode.postMessage({ type: 'rowAction', key: row.key, action: action.id }));
+					actions.append(button);
+				}
+				value.append(actions);
+			} else if (editable && !row.readonly) {
 				value.append(editor(row, line));
 			} else {
 				value.textContent = row.kind === 'list' ? row.summary : displayText(row);
@@ -424,17 +507,20 @@
 			render();
 		});
 
-		saveBtn.addEventListener('click', () => {
-			if (draft.size === 0) { return; }
+		function apply(saveDocument = false) {
+			if (draft.size === 0 && !saveDocument) { return; }
 			saveBtn.disabled = true;
 			saveStatus.classList.remove('is-error');
-			saveStatus.textContent = 'Записываем...';
-			vscode.postMessage({ type: 'apply', edits: Object.fromEntries(draft) });
-		});
+			saveStatus.textContent = current?.deferredSave && !saveDocument ? 'Применяем...' : 'Записываем...';
+			vscode.postMessage({ type: 'apply', edits: Object.fromEntries(draft), saveDocument });
+		}
+
+		saveBtn.addEventListener('click', () => apply());
 
 		function reset(state, canEdit) {
 			current = state;
 			editable = canEdit;
+			saveBtn.textContent = state?.deferredSave ? 'Применить' : 'Записать';
 			draft.clear();
 			listSummaries.clear();
 			initialValues.clear();
@@ -451,11 +537,19 @@
 			const message = event.data;
 			if (!message) { return; }
 			if (message.type === 'state') {
+				if (message.focusKey) { search.value = ''; }
 				reset(message.state, message.editable === true);
+				if (message.focusKey) {
+					const row = Array.from(list.querySelectorAll('.row')).find(el => el.dataset.propertyKey === message.focusKey);
+					const input = row?.querySelector('input');
+					input?.focus();
+					input?.select();
+					vscode.postMessage({ type: 'propertyFocused', key: message.focusKey });
+				}
 				saveStatus.textContent = '';
 			} else if (message.type === 'listEdited') {
 				const row = current?.groups.flatMap((group) => group.rows).find((item) => item.key === message.key);
-				if (row?.kind !== 'list' || row.readonly) { return; }
+				if (!row || (row.kind !== 'list' && !row.editorLabel) || row.readonly) { return; }
 				if (message.value === (initialValues.get(row.key) ?? row.value ?? '')) {
 					draft.delete(row.key);
 					listSummaries.delete(row.key);
@@ -478,13 +572,15 @@
 				if (active && active !== saveBtn && typeof active.blur === 'function') {
 					active.blur();
 				}
-				if (!saveBtn.disabled) {
+				if (editable && current?.deferredSave) {
+					apply(true);
+				} else if (!saveBtn.disabled) {
 					saveBtn.click();
 				}
 			} else if (message.type === 'applied') {
 				if (message.ok) {
 					reset(message.state || current, editable);
-					saveStatus.textContent = 'Записано';
+					saveStatus.textContent = current?.deferredSave && !message.savedDocument ? 'Применено' : 'Записано';
 				} else {
 					saveBtn.disabled = draft.size === 0;
 					saveStatus.classList.add('is-error');
