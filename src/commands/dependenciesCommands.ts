@@ -23,7 +23,7 @@ import type { CommandExecutionOptions, StructuredCommandResult } from '../shared
 import { ONESCRIPT_PROJECT_DIRECTORIES, ONESCRIPT_PROJECT_FILES, projectStructureItems } from '../shared/projectStructure';
 import { detectProjectKind } from '../shared/projectKind';
 import { getEngineBinaryCandidates, getOvmBaseDir, getOvmRootDir } from '../shared/ovmPaths';
-import { readPackageManifest } from '../shared/oneScriptLayout';
+import { oneScriptTasksDirectory, readPackageManifest } from '../shared/oneScriptLayout';
 import { MODULES_DIRECTORY } from '../shared/oneScriptModules';
 import { adoptExistingOneScriptMembers } from '../shared/oneScriptMembers';
 import { oscriptConfigDirectories } from '../shared/packagedef';
@@ -217,6 +217,19 @@ async function showGitAdminCommands(): Promise<void> {
  */
 export function gitConfigArgs(scopeArgs: readonly string[], key: string, value: string): string[] {
 	return ['config', ...scopeArgs, key, value];
+}
+
+/** При повторной инициализации файлы проекта остаются пользовательскими. */
+async function createStructureFile(file: string, content: string): Promise<boolean> {
+	try {
+		await fs.writeFile(file, content, { encoding: 'utf8', flag: 'wx' });
+		return true;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+			return false;
+		}
+		throw error;
+	}
 }
 
 export class DependenciesCommands extends BaseCommand {
@@ -500,13 +513,8 @@ export class DependenciesCommands extends BaseCommand {
 			}
 		}
 		for (const file of ONESCRIPT_PROJECT_FILES) {
-			try {
-				await fs.writeFile(path.join(targetRoot, file.path), file.content, { encoding: 'utf-8', flag: 'wx' });
+			if (await createStructureFile(path.join(targetRoot, file.path), file.content)) {
 				createdFiles += 1;
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
-					throw error;
-				}
 			}
 		}
 		return { createdDirs, createdFiles };
@@ -517,28 +525,35 @@ export class DependenciesCommands extends BaseCommand {
 	 * У проекта 1С:EDT нет каталога src и выгрузки тестов конфигуратора.
 	 * @param targetRoot - корень проекта
 	 * @param format - проект в формате 1С:Конфигуратор или 1С:EDT
-	 * @returns количество новых каталогов и README
+	 * @returns количество новых каталогов и файлов
 	 */
 	private async createProjectStructureInFolder(
 		targetRoot: string,
 		format: 'designer' | 'edt'
-	): Promise<{ createdDirs: number; createdReadmes: number }> {
+	): Promise<{ createdDirs: number; createdFiles: number }> {
 		let createdDirs = 0;
-		let createdReadmes = 0;
-		for (const item of projectStructureItems(format)) {
-			const dirPath = path.join(targetRoot, item.path);
-			const readmePath = path.join(dirPath, 'README.md');
-			if (await fs.mkdir(dirPath, { recursive: true })) {
+		let createdFiles = 0;
+		const tasksDir = oneScriptTasksDirectory(targetRoot);
+		const libraries = path.relative(tasksDir, path.join(targetRoot, MODULES_DIRECTORY)) || '.';
+		const templatePath = path.join(this.context.extensionPath, 'resources', 'templates', 'oscript.cfg.template');
+		const template = await fs.readFile(templatePath, 'utf8');
+		const files = projectStructureItems(format).map((item) => ({
+			path: path.join(targetRoot, item.path, 'README.md'),
+			content: item.readmeContent,
+		}));
+		files.push({
+			path: path.join(tasksDir, 'oscript.cfg'),
+			content: template.replace('{{modulesPath}}', () => libraries.split(path.sep).join('/')),
+		});
+		for (const file of files) {
+			if (await fs.mkdir(path.dirname(file.path), { recursive: true })) {
 				createdDirs += 1;
 			}
-			try {
-				await fs.access(readmePath);
-			} catch {
-				await fs.writeFile(readmePath, item.readmeContent, 'utf-8');
-				createdReadmes += 1;
+			if (await createStructureFile(file.path, file.content)) {
+				createdFiles += 1;
 			}
 		}
-		return { createdDirs, createdReadmes };
+		return { createdDirs, createdFiles };
 	}
 
 	/** Ключ globalState: путь к папке, в которой после открытия нужно запустить установку зависимостей */
@@ -690,8 +705,7 @@ export class DependenciesCommands extends BaseCommand {
 					const created = oneScriptDirectories
 						? await this.createOneScriptStructureInFolder(targetDir)
 						: await this.createProjectStructureInFolder(targetDir, format ?? 'designer');
-					const files = 'createdFiles' in created ? created.createdFiles : created.createdReadmes;
-					log.info(`Структура проекта создана: каталогов=${created.createdDirs}, новых файлов=${files}. Путь: ${targetDir}`);
+					log.info(`Структура проекта создана: каталогов=${created.createdDirs}, новых файлов=${created.createdFiles}. Путь: ${targetDir}`);
 					notifyQuiet(`${projectLabel} создан: packagedef и ${created.createdDirs} каталогов. Открываю папку…`);
 				} catch (error) {
 					const errMsg = (error as Error).message;
@@ -759,14 +773,14 @@ export class DependenciesCommands extends BaseCommand {
 				format = choice;
 			}
 
-			const { createdDirs, createdReadmes } = await this.createProjectStructureInFolder(workspaceRoot, format);
+			const { createdDirs, createdFiles } = await this.createProjectStructureInFolder(workspaceRoot, format);
 
 			log.info(
-				`Структура проекта создана: каталогов=${createdDirs}, новых README=${createdReadmes}. Workspace: ${workspaceRoot}`
+				`Структура проекта создана: каталогов=${createdDirs}, новых файлов=${createdFiles}. Workspace: ${workspaceRoot}`
 			);
-			notifyQuiet(createdDirs + createdReadmes === 0
+			notifyQuiet(createdDirs + createdFiles === 0
 				? 'Структура проекта уже есть'
-				: `Структура проекта создана: ${createdDirs} каталогов, ${createdReadmes} файлов README`);
+				: `Структура проекта создана: ${createdDirs} каталогов, ${createdFiles} файлов`);
 		} catch (error) {
 			const errMsg = (error as Error).message;
 			log.error(`Не удалось создать структуру проекта: ${errMsg}. Workspace: ${workspaceRoot}`);

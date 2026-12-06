@@ -2,13 +2,14 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { mock } from 'node:test';
 import * as vscode from 'vscode';
-import { isPipelineTemplatesNode, ServiceFilesTreeProvider } from '../../features/serviceFiles/serviceFilesTree';
+import { ServiceFilesTreeProvider, templateRecreationOf } from '../../features/serviceFiles/serviceFilesTree';
 import { writePipelines } from '../../shared/pipelines/pipelineFile';
 import { PIPELINE_TEMPLATE_ID_PREFIX } from '../../shared/pipelines/pipelineTemplates';
 import { projectStructureDirectories } from '../../shared/projectStructure';
 import { VRunnerManager } from '../../shared/vrunnerManager';
-import { runWithProject } from '../../shared/workspaceProjects';
+import { runWithProject, sameProjectRoot, WorkspaceProjects } from '../../shared/workspaceProjects';
 import { ServiceFilesCommands } from '../../commands/serviceFilesCommands';
 import { OBJLIST_REL_PATH } from '../../shared/pathDefaults';
 
@@ -104,35 +105,84 @@ suite('служебные файлы: группа «Репозиторий»', 
 		}
 	});
 
-	test('структура отмечена, когда на месте все каталоги шаблона', async function () {
+	test('структура проекта 1С отмечена, когда на месте каталоги шаблона и oscript.cfg задач', async function () {
 		this.timeout(60_000);
 		const root = emptyRoot('структура');
+		const lookup = mock.method(WorkspaceProjects.prototype, 'projectByRoot', () => ({ root, kind: 'designer' }));
 		const provider = new ServiceFilesTreeProvider(VRunnerManager.getInstance());
 		try {
 			const before = (await runWithProject(root, () => repoRows(provider))).find((row) => row.label === 'Структура проекта');
 			assert.ok(before);
 			assert.strictEqual(iconOf(before), 'add');
 
-			for (const dir of projectStructureDirectories(undefined)) {
+			for (const dir of projectStructureDirectories('designer')) {
 				fs.mkdirSync(path.join(root, dir), { recursive: true });
 			}
+			const onlyConfigMissing = (await runWithProject(root, () => repoRows(provider))).find((row) => row.label === 'Структура проекта')!;
+			assert.strictEqual(iconOf(onlyConfigMissing), 'add');
+			assert.match(String(onlyConfigMissing.tooltip), /oscript\.cfg/);
+			fs.writeFileSync(path.join(root, 'tasks', 'oscript.cfg'), 'lib.additional=../oscript_modules\n');
 			const after = (await runWithProject(root, () => repoRows(provider))).find((row) => row.label === 'Структура проекта');
 			assert.ok(after);
 			assert.strictEqual(iconOf(after), 'check');
 			assert.strictEqual(after.command?.command, '1c-platform-tools.dependencies.initializeProjectStructure');
 		} finally {
 			provider.dispose();
+			lookup.mock.restore();
 		}
 	});
 });
 
 suite('служебные файлы: группа «Автоматизация»', () => {
+	test('в проекте 1С задачи идут сразу после типовых пайплайнов, в OneScript команда скрыта', async function () {
+		this.timeout(60_000);
+		const root = emptyRoot('задачи');
+		const directory = path.join(root, 'tasks');
+		fs.mkdirSync(directory);
+		fs.writeFileSync(path.join(directory, 'enterprise.os'), 'Сообщить("Своя задача");');
+		const project = { root, name: 'задачи', kind: 'onescript' as 'onescript' | 'designer' | 'edt', folder: root, subProject: false };
+		const lookup = mock.method(WorkspaceProjects.prototype, 'projectByRoot', (dir: string) => sameProjectRoot(dir, root) ? project : undefined);
+		const provider = new ServiceFilesTreeProvider(VRunnerManager.getInstance());
+		try {
+			const repo = await runWithProject(root, () => repoRows(provider));
+			assert.deepStrictEqual(repo.map((row) => row.label), ['.gitignore', '.gitattributes', 'packagedef', 'Структура проекта']);
+			const rows = () => runWithProject(root, () => groupRows(provider, 'automation'));
+			assert.deepStrictEqual((await rows()).map((row) => row.label), ['1cpt: hooks', '1cpt: пайплайны', '1cpt: типовые пайплайны']);
+			project.kind = 'designer';
+			const before = await rows();
+			assert.deepStrictEqual(before.map((row) => row.label), ['1cpt: hooks', '1cpt: пайплайны', '1cpt: типовые пайплайны', 'Добавить задачи проекта 1С']);
+			assert.strictEqual(iconOf(before.at(-1)!), 'add');
+			assert.strictEqual(before.at(-1)!.contextValue, undefined);
+			fs.writeFileSync(path.join(directory, 'dump.os'), '// 1cpt: xml-dump-cf\n');
+			project.kind = 'edt';
+			const edt = (await rows()).at(-1)!;
+			assert.strictEqual(iconOf(edt), 'add');
+			assert.strictEqual(edt.contextValue, undefined);
+			fs.writeFileSync(path.join(directory, 'start.os'), '// 1cpt: enterprise\n');
+			const row = (await rows()).at(-1)!;
+			assert.strictEqual(iconOf(row), 'check');
+			assert.strictEqual(row.contextValue, 'serviceFileRecreatable');
+			assert.strictEqual(row.command?.command, '1c-platform-tools.tasks.addOscriptTemplates');
+			const execute = mock.method(vscode.commands, 'executeCommand', async () => undefined);
+			try {
+				await runWithProject(root, () => new ServiceFilesCommands().recreate(row));
+				assert.ok(execute.mock.calls.some(({ arguments: args }) =>
+					args[0] === '1c-platform-tools.tasks.addOscriptTemplates' && args[1] === 'recreate'));
+			} finally {
+				execute.mock.restore();
+			}
+		} finally {
+			provider.dispose();
+			lookup.mock.restore();
+		}
+	});
+
 	test('хуки и пайплайны пересоздаются, типовые пайплайны только когда уже стоят', async function () {
 		this.timeout(60_000);
 		const root = emptyRoot('типовые');
 		const provider = new ServiceFilesTreeProvider(VRunnerManager.getInstance());
 		const templatesRow = async (): Promise<vscode.TreeItem | undefined> =>
-			(await runWithProject(root, () => groupRows(provider, 'automation'))).find(isPipelineTemplatesNode);
+			(await runWithProject(root, () => groupRows(provider, 'automation'))).find((row) => row.label === '1cpt: типовые пайплайны');
 		try {
 			const before = await templatesRow();
 			assert.ok(before);
@@ -144,6 +194,7 @@ suite('служебные файлы: группа «Автоматизация�
 			const after = await templatesRow();
 			assert.ok(after);
 			assert.strictEqual(after.contextValue, 'serviceFileRecreatable');
+			assert.strictEqual(templateRecreationOf(after)?.command, '1c-platform-tools.pipelines.addTemplates');
 			assert.strictEqual(after.command?.command, '1c-platform-tools.pipelines.openEditor');
 			const rows = await runWithProject(root, () => groupRows(provider, 'automation'));
 			assert.deepStrictEqual(

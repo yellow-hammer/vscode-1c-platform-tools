@@ -232,15 +232,16 @@ export abstract class BaseCommand {
 	}
 
 	/**
-	 * Проверяет OneScript (oscript и opm) на этой машине. При отсутствии предлагает установить через OVM.
+	 * Проверяет движок OneScript и, если он нужен команде, opm на этой машине.
 	 *
 	 * Нужен командам, которые запускают opm и oscript сами, в обход Docker.
 	 *
-	 * @returns Промис, который разрешается true, если oscript и opm доступны; false, если нет
+	 * @param requireOpm - Проверять также менеджер пакетов
+	 * @returns Промис, который разрешается true, если инструменты доступны
 	 */
-	protected async ensureLocalOscriptAvailable(): Promise<boolean> {
+	protected async ensureLocalOscriptAvailable(requireOpm = true): Promise<boolean> {
 		const oscriptOk = await this.vrunner.checkOscriptAvailable();
-		const opmOk = await this.vrunner.checkOpmAvailable();
+		const opmOk = !requireOpm || await this.vrunner.checkOpmAvailable();
 		if (oscriptOk && opmOk) {
 			void this.vrunner.warnIfEngineUnfit();
 			return true;

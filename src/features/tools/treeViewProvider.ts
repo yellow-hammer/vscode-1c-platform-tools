@@ -702,18 +702,18 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 		try {
 			const tasks = await this.oscriptTasksCommands.getOscriptTasks();
 			for (const task of tasks) {
-				items.push(
-					this.createTreeItem(
-						`▶️ ${task.name}`,
-						TreeItemType.Launch,
-						vscode.TreeItemCollapsibleState.None,
-						{
-							command: '1c-platform-tools.tasks.runOscript',
-							title: 'Запустить задачу oscript',
-							arguments: [task.name],
-						}
-					)
+				const item = this.createTreeItem(
+					`▶️ ${task.name}`,
+					TreeItemType.Launch,
+					vscode.TreeItemCollapsibleState.None,
+					{
+						command: '1c-platform-tools.tasks.runOscript',
+						title: 'Запустить задачу oscript',
+						arguments: [task.name],
+					}
 				);
+				item.tooltip = task.filePath;
+				items.push(item);
 			}
 
 			if (items.length === 1) {
