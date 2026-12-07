@@ -145,7 +145,7 @@ suite('служебные файлы: группа «Автоматизация�
 		const provider = new ServiceFilesTreeProvider(VRunnerManager.getInstance());
 		try {
 			const repo = await runWithProject(root, () => repoRows(provider));
-			assert.deepStrictEqual(repo.map((row) => row.label), ['.gitignore', '.gitattributes', 'packagedef', 'Структура проекта']);
+			assert.deepStrictEqual(repo.map((row) => row.label), ['.gitignore', '.gitattributes', '.bsl-language-server.json', 'packagedef', 'Структура проекта']);
 			const rows = () => runWithProject(root, () => groupRows(provider, 'automation'));
 			assert.deepStrictEqual((await rows()).map((row) => row.label), ['1cpt: hooks', '1cpt: пайплайны', '1cpt: типовые пайплайны']);
 			project.kind = 'designer';
