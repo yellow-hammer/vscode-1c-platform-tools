@@ -7,6 +7,7 @@
  */
 
 const EMPTY_LIST_MARK = /установленных расширений нет/i;
+const MISSING_RESULT_WARNING = /^(?:ПРЕДУПРЕЖДЕНИЕ - .*?)?Обработка не записала файл результата(?=:|$)/m;
 
 /** Строка похожа на имя расширения в базе, а не на строку журнала. */
 const EXTENSION_NAME_LINE = /^[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*$/;
@@ -18,10 +19,13 @@ const LOG_LEVEL_LINE = /^(INFOS|DEBUG|ERROR|WARN|TRACE|INFO)$/i;
  * Извлекает имена установленных расширений из stdout/stderr vanessa-runner.
  *
  * @param output - Вывод команды list (stdout и при необходимости stderr)
- * @returns Имена в порядке вывода; пустой список, если расширений нет
+ * @returns Имена в порядке вывода или причина, по которой vrunner не вернул список
  */
-export function parseInfobaseExtensionsList(output: string): string[] {
+export function parseInfobaseExtensionsList(output: string): string[] | { error: string } {
 	const text = output.trim();
+	if (MISSING_RESULT_WARNING.test(text)) {
+		return { error: 'Не удалось получить список расширений. Обработка не записала файл результата.' };
+	}
 	if (text === '') {
 		return [];
 	}

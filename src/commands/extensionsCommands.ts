@@ -448,6 +448,10 @@ export class ExtensionsCommands extends BaseCommand {
 			const names = viaDesigner
 				? await this.extensionNamesFromDumpDir(listAbs)
 				: parseInfobaseExtensionsList(`${result.stdout}\n${result.stderr}`);
+			if (!Array.isArray(names)) {
+				log.error(names.error);
+				return { error: names.error, level: 'error' };
+			}
 			log.info(
 				names.length > 0
 					? `Из информационной базы: ${names.join(', ')}`

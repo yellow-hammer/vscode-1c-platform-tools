@@ -35,6 +35,18 @@ suite('infobaseExtensionsList', () => {
 		assert.deepStrictEqual(parseInfobaseExtensionsList('[]'), []);
 	});
 
+	test('предупреждение vrunner об отсутствующем результате возвращает причину ошибки', () => {
+		for (const warning of [
+			'ПРЕДУПРЕЖДЕНИЕ - Обработка не записала файл результата',
+			'ПРЕДУПРЕЖДЕНИЕ - [vrunner] - Обработка не записала файл результата: result.json',
+		]) {
+			const output = `ИНФОРМАЦИЯ - 1С:Предприятие завершено\r\n${warning}`;
+			assert.deepStrictEqual(parseInfobaseExtensionsList(output), {
+				error: 'Не удалось получить список расширений. Обработка не записала файл результата.',
+			});
+		}
+	});
+
 	test('текстовый режим: по одному имени на строку, журнал отбрасывается', () => {
 		const stdout = [
 			'INFOS - list',
