@@ -61,7 +61,7 @@ function main(): void {
 		const yaml = buildServerConfigYaml({
 			host: 'localhost',
 			port: Number(port ?? 8314),
-			dbPath: path.resolve(dbPath),
+			database: { kind: 'file', path: path.resolve(dbPath) },
 			infobaseName: 'ПроверкаOData',
 			distributeLicenses: true,
 			base: 'ib',

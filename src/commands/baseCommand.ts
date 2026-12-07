@@ -14,6 +14,7 @@ import {
 	keepsInfobaseAfterRun,
 } from '../shared/exclusiveInfobase';
 import { DEFAULT_IB_CONNECTION, resolveFileIbAbsolutePath } from '../shared/ibConnectionPath';
+import { parseServerIbConnection } from '../shared/serverInfobase';
 import { currentRoot, runWithProject } from '../shared/workspaceProjects';
 import { projectLabel, projectRelativePath } from './projectScope';
 import { configurationScope, NO_CONFIGURATION_SOURCES } from '../shared/activeConfiguration';
@@ -649,8 +650,8 @@ export abstract class BaseCommand {
 	 * Освобождает информационную базу на время команды, если её держит
 	 * автономный сервер, а намерению нужен монопольный доступ.
 	 *
-	 * Держатель ищется по абсолютному пути базы команды: сервер другого проекта
-	 * с другой базой не останавливается.
+	 * Держатель ищется по базе команды: путь файловой или строка `/S` серверной.
+	 * Сервер другого проекта с другой базой не останавливается.
 	 *
 	 * Базу возвращает {@link InfobaseHolder.restore}: он попадает в план как
 	 * `onComplete` и срабатывает после фактического завершения работы. Когда
@@ -686,9 +687,11 @@ export abstract class BaseCommand {
 				connection
 			)
 		);
-		const infobase = root !== undefined && connection.startsWith('/F')
-			? resolveFileIbAbsolutePath(connection, root)
-			: undefined;
+		const infobase = parseServerIbConnection(connection)
+			? connection.trim()
+			: root !== undefined && connection.startsWith('/F')
+				? resolveFileIbAbsolutePath(connection, root)
+				: undefined;
 		const holder = infobase === undefined ? undefined : infobaseHolder(infobase);
 		if (!holder) {
 			return {};

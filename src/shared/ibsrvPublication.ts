@@ -43,14 +43,39 @@ export interface PublicationOptions {
 	httpServices: ServiceSelection;
 }
 
+/** Файловая база. */
+export interface FileDatabase {
+	kind: 'file';
+	/** Абсолютный путь к каталогу файловой ИБ. */
+	path: string;
+}
+
+/** База в СУБД. */
+export interface DbmsDatabase {
+	kind: 'dbms';
+	/** Тип СУБД: MSSQLServer, PostgreSQL, IBMDB2, OracleDatabase. */
+	dbms: string;
+	/** Имя сервера СУБД. */
+	server: string;
+	/** Имя базы данных. */
+	name: string;
+	/** Пользователь СУБД. */
+	user?: string;
+	/** Пароль пользователя СУБД. */
+	password?: string;
+}
+
+/** База, которую автономный сервер открывает сам. */
+export type PublicationDatabase = FileDatabase | DbmsDatabase;
+
 /** Параметры генерации конфигурации автономного сервера. */
 export interface ServerConfigOptions {
 	/** Сетевой интерфейс (localhost/any/IP). */
 	host: string;
 	/** HTTP-порт. */
 	port: number;
-	/** Абсолютный путь к каталогу файловой ИБ. */
-	dbPath: string;
+	/** База, которую публикует сервер. */
+	database: PublicationDatabase;
 	/** Имя информационной базы автономного сервера. */
 	infobaseName: string;
 	/** Разрешить выдачу клиентских лицензий. */
@@ -69,6 +94,12 @@ export interface ParsedServerParams {
 	port?: number;
 	/** Каталог файловой базы (database.path). */
 	dbPath?: string;
+	/** Тип СУБД (database.dbms). */
+	dbms?: string;
+	/** Сервер СУБД (database.server). */
+	dbServer?: string;
+	/** Имя базы данных (database.name). */
+	dbName?: string;
 	/** Базовый путь публикации (http[].base). */
 	base?: string;
 	/** Выдача лицензий (infobase.distribute-licenses). */
@@ -91,6 +122,7 @@ export function parseServerConfigParams(yaml: string): ParsedServerParams {
 	const host = yaml.match(/^\s*address:\s*(\S+)\s*$/m)?.[1];
 	const portStr = yaml.match(/^\s*port:\s*(\d+)\s*$/m)?.[1];
 	const dbPath = yaml.match(/^database:[ \t]*\r?\n[ \t]+path:[ \t]*(.+?)[ \t]*\r?$/m)?.[1];
+	const database = readYamlSection(yaml, 'database');
 	const base = yaml.match(/^\s*-\s*base:\s*(\S+)\s*$/m)?.[1];
 	const lic = yaml.match(/^\s*distribute-licenses:\s*(yes|no)\b/m)?.[1];
 	const odata = yaml.match(/^\s*odata:\s*\r?\n\s*publish:\s*(yes|no|true|false)\b/m)?.[1];
@@ -98,10 +130,94 @@ export function parseServerConfigParams(yaml: string): ParsedServerParams {
 		host: host || undefined,
 		port: portStr ? Number(portStr) : undefined,
 		dbPath: dbPath || undefined,
+		dbms: database.dbms || undefined,
+		dbServer: database.server || undefined,
+		dbName: database.name || undefined,
 		base: base || undefined,
 		distributeLicenses: lic ? lic === 'yes' : undefined,
 		odata: odata ? odata === 'yes' || odata === 'true' : undefined,
 	};
+}
+
+/**
+ * Плоские поля секции YAML.
+ *
+ * @param yaml - Текст YAML
+ * @param section - Имя секции
+ * @returns Поля секции; пустой объект, если секции нет
+ */
+function readYamlSection(yaml: string, section: string): Record<string, string> {
+	const fields: Record<string, string> = {};
+	let inside = false;
+	for (const line of yaml.split(/\r?\n/)) {
+		if (!inside) {
+			if (line === `${section}:`) {
+				inside = true;
+			}
+			continue;
+		}
+		if (line.length > 0 && !/^[ \t]/.test(line)) {
+			break;
+		}
+		const match = /^[ \t]+([A-Za-z0-9-]+):[ \t]*(.*)$/.exec(line);
+		if (!match) {
+			continue;
+		}
+		fields[match[1]] = unquoteYamlScalar(match[2]);
+	}
+	return fields;
+}
+
+/**
+ * Снимает двойные кавычки YAML-скаляра.
+ *
+ * @param raw - Текст после двоеточия
+ * @returns Значение без обрамления
+ */
+function unquoteYamlScalar(raw: string): string {
+	const value = raw.trim();
+	if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+		return value.slice(1, -1).replaceAll('\\"', '"').replaceAll('\\\\', '\\');
+	}
+	return value;
+}
+
+/**
+ * Скаляр секции database, кроме пути файловой базы.
+ *
+ * @param value - Значение поля
+ * @returns Текст поля
+ */
+function yamlScalar(value: string): string {
+	if (value !== '' && !/[\n\r:#"'\\]/.test(value) && !/^\s|\s$/.test(value)) {
+		return value;
+	}
+	return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('\r', '\\r').replaceAll('\n', '\\n')}"`;
+}
+
+/**
+ * Секция `database` конфига ibsrv.
+ *
+ * @param database - Файловая база или база в СУБД
+ * @returns Строки YAML
+ */
+function databaseLines(database: PublicationDatabase): string[] {
+	if (database.kind === 'file') {
+		return ['database:', `  path: ${database.path}`];
+	}
+	const lines = [
+		'database:',
+		`  dbms: ${yamlScalar(database.dbms)}`,
+		`  server: ${yamlScalar(database.server)}`,
+		`  name: ${yamlScalar(database.name)}`,
+	];
+	if (database.user !== undefined) {
+		lines.push(`  user: ${yamlScalar(database.user)}`);
+	}
+	if (database.password !== undefined) {
+		lines.push(`  password: ${yamlScalar(database.password)}`);
+	}
+	return lines;
 }
 
 /** Адреса опубликованной информационной базы. */
@@ -181,10 +297,9 @@ export function buildServerConfigYaml(options: ServerConfigOptions): string {
 		'server:',
 		`  address: ${options.host}`,
 		`  port: ${options.port}`,
-		'database:',
-		`  path: ${options.dbPath}`,
+		...databaseLines(options.database),
 		'infobase:',
-		`  name: ${options.infobaseName}`,
+		`  name: ${yamlScalar(options.infobaseName)}`,
 		`  distribute-licenses: ${yamlBool(options.distributeLicenses)}`,
 		'http:',
 		`  - base: ${base}`,

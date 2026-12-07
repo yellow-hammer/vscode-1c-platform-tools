@@ -4935,7 +4935,7 @@
           {
             "id": "step14-server",
             "title": "Автономный сервер",
-            "description": "Публикация файловой информационной базы: запуск, выбор сервисов, открытие в браузере и отладка.\n\n[Запустить сервер](command:1c-platform-tools.server.start)\n[Выбрать публикуемые сервисы](command:1c-platform-tools.server.selectServices)",
+            "description": "Публикация информационной базы: запуск, выбор сервисов, открытие в браузере и отладка.\n\n[Запустить сервер](command:1c-platform-tools.server.start)\n[Выбрать публикуемые сервисы](command:1c-platform-tools.server.selectServices)",
             "media": {
               "markdown": "walkthrough/step14-server.md"
             }

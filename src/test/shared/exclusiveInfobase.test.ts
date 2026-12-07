@@ -119,6 +119,15 @@ suite('монопольный доступ к информационной ба�
 		assert.strictEqual(infobaseHolder(infobase), undefined);
 	});
 
+	test('кавычки и регистр строки /S не мешают найти держателя', () => {
+		const connection = String.raw`/Slocalhost\ib`;
+		const server = holderOf('Автономный сервер', connection);
+		registrations.push(registerInfobaseHolder(server));
+
+		assert.strictEqual(infobaseHolder(String.raw`/S"LOCALHOST\ib"`), server);
+		assert.strictEqual(infobaseHolder(String.raw`/Sдругой\ib`), undefined);
+	});
+
 	test('строка журнала называет проект, профиль и базу', () => {
 		assert.strictEqual(
 			exclusiveInfobaseLogLine('X', 'env.json', '/F./build/ib'),

@@ -1,11 +1,11 @@
 /**
  * Менеджер автономного сервера 1С (ibsrv).
  *
- * Поднимает долгоживущий процесс `ibsrv` для файловой ИБ проекта: находит бинарь
- * платформы, генерирует конфиг публикации, следит за жизненным циклом процесса и
- * готовностью HTTP-эндпоинта. Параметры сервера (порт, путь данных, версия
- * платформы) берутся из настроек расширения — env.json регламентирован vanessa-runner
- * и здесь не используется как источник порта.
+ * Поднимает долгоживущий процесс `ibsrv` для информационной базы профиля: находит
+ * бинарь платформы, генерирует конфиг публикации, следит за жизненным циклом
+ * процесса и готовностью HTTP-эндпоинта. Файловая база берётся из `/F`. Серверная
+ * (`/S`) открывается по параметрам СУБД из профиля запуска. Порт и
+ * версия платформы берутся из настроек расширения: env.json здесь не источник порта.
  *
  * Стабильный порт делает сервер attach-совместимым с vanessa-runner 3
  * (`--ibsrv-attach --ibsrv-port`).
@@ -19,6 +19,10 @@ import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { resolveFileIbAbsolutePath } from '../../shared/ibConnectionPath';
+import {
+	parseServerIbConnection,
+	serverDbmsFromProfile,
+} from '../../shared/serverInfobase';
 import { logger, revealOutputChannel } from '../../shared/logger';
 import { showWorkspaceRequired } from '../../shared/configurationWriteTarget';
 import { notifyQuiet } from '../../shared/notify';
@@ -26,6 +30,8 @@ import { ProcessOutputDecoder } from '../../shared/processOutput';
 import { PLATFORM_PATH_SETTING_TITLE, resolvePlatformBinaryInRoots } from '../../shared/platformBinary';
 import { projectPlatformRoots } from '../../shared/platformSettings';
 import {
+	ParsedServerParams,
+	PublicationDatabase,
 	PublicationOptions,
 	PublishedService,
 	ServerUrls,
@@ -35,7 +41,7 @@ import {
 } from '../../shared/ibsrvPublication';
 import { loadProjectMetadataTree } from '../metadata/metadataTreeService';
 import { extractPublishableServices, readHttpServiceRoots, PublishableService, PublishableServices } from './serverServices';
-import type { InfobaseHolder } from '../../shared/exclusiveInfobase';
+import { infobaseKey, type InfobaseHolder } from '../../shared/exclusiveInfobase';
 import { projectConfiguration } from '../../shared/projectConfiguration';
 import { BUILD_SUBDIRS, DEFAULT_PATHS } from '../../shared/pathDefaults';
 import { projectMemento, SERVER_PUBLICATION_STATE } from '../../shared/projectState';
@@ -55,8 +61,18 @@ import { findDataDirHolder } from '../../shared/ibsrvDataLock';
 
 const log = logger.scope('server');
 
-/** Имя информационной базы автономного сервера. */
+/** Имя информационной базы автономного сервера для файловой ИБ. */
 const INFOBASE_NAME = 'DefAlias';
+
+/** База профиля, которую публикует автономный сервер. */
+interface ResolvedInfobase {
+	/** Путь файловой базы или строка `/S`: по ним ищется держатель. */
+	hold: string;
+	/** Секция `database` конфига ibsrv. */
+	database: PublicationDatabase;
+	/** Имя информационной базы в конфиге ibsrv. */
+	infobaseName: string;
+}
 
 /** Кнопка перезапуска сервера для другого проекта. */
 export const SWITCH_SERVER_PROJECT_ACTION = 'Остановить и запустить';
@@ -188,10 +204,39 @@ export function buildServerArgs(
 	return args;
 }
 
+/**
+ * Подпись базы для журнала сервера.
+ *
+ * @param target - База профиля
+ * @returns Путь файловой базы или тип, сервер и имя базы СУБД
+ */
+function describeInfobase(target: ResolvedInfobase): string {
+	if (target.database.kind === 'file') {
+		return target.database.path;
+	}
+	return `${target.database.dbms} ${target.database.server}/${target.database.name}`;
+}
+
+/**
+ * Конфиг уже публикует базу профиля.
+ *
+ * @param published - Параметры из существующего конфига
+ * @param target - База профиля
+ * @returns true, если перегенерировать конфиг не нужно
+ */
+function publishesSameDatabase(published: ParsedServerParams, target: ResolvedInfobase): boolean {
+	if (target.database.kind === 'file') {
+		return published.dbPath !== undefined && sameProjectRoot(published.dbPath, target.database.path);
+	}
+	return published.dbms === target.database.dbms
+		&& published.dbServer === target.database.server
+		&& published.dbName === target.database.name;
+}
+
 export class PlatformServerManager {
 	private child: ChildProcess | undefined;
 	private _state: ServerState = 'stopped';
-	/** Каталог ИБ, с которым сервер реально запущен (для детекта смены профиля). */
+	/** База, с которой сервер реально запущен: путь файловой или строка `/S`. */
 	private runningIbPath: string | undefined;
 	/** Корень проекта, для которого сервер запущен. */
 	private owner: string | undefined;
@@ -375,20 +420,21 @@ export class PlatformServerManager {
 			return;
 		}
 
-		const ibPath = await this.resolveFileInfobasePath(workspaceRoot);
-		if (!ibPath) {
+		const target = await this.resolveInfobaseTarget(workspaceRoot);
+		if (!target) {
 			return;
 		}
 		const dataDir = this.getDataDir(workspaceRoot);
 		if (!(await this.freeDataDir(dataDir))) {
 			return;
 		}
-		this.runningIbPath = ibPath;
+		this.runningIbPath = target.hold;
 		this.owner = workspaceRoot;
 
 		this.setState('starting');
 		this.output.show(true);
 		this.output.appendLine(`[${new Date().toLocaleTimeString()}] Запуск ibsrv: ${binary}`);
+		this.output.appendLine(`База: ${describeInfobase(target)}`);
 
 		const configPath = path.join(dataDir, 'publication.yaml');
 		let params: { host: string; port: number; base: string; odata: boolean };
@@ -399,7 +445,7 @@ export class PlatformServerManager {
 				await this.writeConfigFile(
 					configPath,
 					{ host: settings.host, port: settings.port, base: settings.httpBase, distributeLicenses: settings.distributeLicenses },
-					ibPath,
+					target,
 					settings.publication
 				);
 			}
@@ -573,18 +619,15 @@ export class PlatformServerManager {
 		const configPath = this.getConfigPath(workspaceRoot);
 
 		if (!(await fileExists(configPath))) {
-			const ibPath = await this.resolveFileInfobasePath(workspaceRoot, true);
-			if (!ibPath) {
-				vscode.window.showInformationMessage(
-					'Конфиг публикации создаётся при запуске сервера. Для файловой ИБ укажите /F в профиле запуска.'
-				);
+			const target = await this.resolveInfobaseTarget(workspaceRoot);
+			if (!target) {
 				return;
 			}
 			await fs.mkdir(path.dirname(configPath), { recursive: true });
 			await this.writeConfigFile(
 				configPath,
 				{ host: settings.host, port: settings.port, base: settings.httpBase, distributeLicenses: settings.distributeLicenses },
-				ibPath,
+				target,
 				settings.publication
 			);
 		}
@@ -694,9 +737,9 @@ export class PlatformServerManager {
 	 * Реакция на смену активного профиля запуска.
 	 *
 	 * Профиль задаёт строку подключения к ИБ (`--ibconnection`), а автономный
-	 * сервер публикует именно её каталог. Конфиг публикации проекта, который
-	 * публикует другую базу, перегенерируется под ИБ профиля; если сервер этого
-	 * проекта уже запущен на другой базе — пользователю предлагается перезапуск.
+	 * сервер публикует именно её. Конфиг публикации проекта, который публикует
+	 * другую базу, перегенерируется под ИБ профиля; если сервер этого проекта
+	 * уже запущен на другой базе, пользователю предлагается перезапуск.
 	 */
 	public async onActiveProfileChanged(): Promise<void> {
 		const workspaceRoot = currentRoot();
@@ -710,8 +753,8 @@ export class PlatformServerManager {
 		if (this._state !== 'running' || owner === undefined || !sameProjectRoot(owner, workspaceRoot)) {
 			return;
 		}
-		const currentIbPath = await this.resolveFileInfobasePath(workspaceRoot, true);
-		if (currentIbPath && this.runningIbPath && currentIbPath !== this.runningIbPath) {
+		const current = await this.resolveInfobaseTarget(workspaceRoot, true);
+		if (current && this.runningIbPath && infobaseKey(current.hold) !== infobaseKey(this.runningIbPath)) {
 			const restart = 'Перезапустить сервер';
 			const action = await vscode.window.showWarningMessage(
 				'Профиль запуска сменил информационную базу, а автономный сервер публикует прежнюю. ' +
@@ -728,8 +771,8 @@ export class PlatformServerManager {
 	 * Перегенерирует существующий конфиг публикации под текущий выбор сервисов.
 	 *
 	 * Конфига нет, пока сервер не запускали и конфиг не открывали: его создаст
-	 * запуск. Серверные параметры сохраняются из существующего файла; путь к ИБ
-	 * берётся из активного env-профиля. Если файловой ИБ нет — перегенерация
+	 * запуск. Серверные параметры сохраняются из существующего файла; база
+	 * берётся из активного профиля. Если базу прочитать не удалось, перегенерация
 	 * пропускается.
 	 *
 	 * @param workspaceRoot - Корень проекта
@@ -745,18 +788,18 @@ export class PlatformServerManager {
 		if (!published) {
 			return;
 		}
-		const ibPath = await this.resolveFileInfobasePath(workspaceRoot, true);
-		if (!ibPath) {
+		const target = await this.resolveInfobaseTarget(workspaceRoot, true);
+		if (!target) {
 			return;
 		}
-		if (onlyOtherInfobase && published.dbPath !== undefined && sameProjectRoot(published.dbPath, ibPath)) {
+		if (onlyOtherInfobase && publishesSameDatabase(published, target)) {
 			return;
 		}
 		const params = await this.readConfigParams(configPath, settings);
 		await this.writeConfigFile(
 			configPath,
 			{ host: params.host, port: params.port, base: params.base, distributeLicenses: params.distributeLicenses },
-			ibPath,
+			target,
 			settings.publication
 		);
 	}
@@ -822,28 +865,49 @@ export class PlatformServerManager {
 	}
 
 	/**
-	 * Определяет абсолютный путь к каталогу файловой ИБ из активного env-профиля.
-	 *
-	 * Поддерживается только файловая ИБ (/F). Для серверной (/S) выводит ошибку.
+	 * База активного профиля: каталог файловой ИБ или параметры СУБД серверной.
 	 *
 	 * @param workspaceRoot - Корень рабочей области
-	 * @returns Абсолютный путь к каталогу ИБ или undefined при ошибке
+	 * @param silent - Не показывать ошибку
+	 * @returns База для конфига ibsrv или undefined при ошибке
 	 */
-	private async resolveFileInfobasePath(workspaceRoot: string, silent = false): Promise<string | undefined> {
-		const connection = await runWithProject(workspaceRoot, () => this.vrunner.getActiveIbConnectionValue());
-		const trimmed = connection.trim();
+	private async resolveInfobaseTarget(
+		workspaceRoot: string,
+		silent = false
+	): Promise<ResolvedInfobase | undefined> {
+		const profile = await runWithProject(workspaceRoot, async () => ({
+			connection: await this.vrunner.getActiveIbConnectionValue(),
+			type: this.vrunner.readActiveProfileSettingSync('dbms-type'),
+			server: this.vrunner.readActiveProfileSettingSync('dbms-server'),
+			base: this.vrunner.readActiveProfileSettingSync('dbms-base'),
+			user: this.vrunner.readActiveProfileSettingSync('dbms-user'),
+			password: this.vrunner.readActiveProfileSettingSync('dbms-pwd'),
+		}));
+		const trimmed = profile.connection.trim();
+		if (trimmed.startsWith('/F')) {
+			const ibPath = resolveFileIbAbsolutePath(trimmed, workspaceRoot);
+			return { hold: ibPath, database: { kind: 'file', path: ibPath }, infobaseName: INFOBASE_NAME };
+		}
 
-		if (!trimmed.startsWith('/F')) {
+		const address = parseServerIbConnection(trimmed);
+		if (!address) {
 			if (!silent) {
-				vscode.window.showErrorMessage(
-					'Автономный сервер поддерживает только файловую ИБ (/F). ' +
-					`Текущее подключение: ${trimmed.slice(0, 24) || '(пусто)'}…`
-				);
+				vscode.window.showErrorMessage('Укажите в профиле запуска подключение /F или /S.');
 			}
 			return undefined;
 		}
-
-		return resolveFileIbAbsolutePath(trimmed, workspaceRoot);
+		const dbms = serverDbmsFromProfile(profile);
+		if (!dbms.ok) {
+			if (!silent) {
+				vscode.window.showErrorMessage(dbms.message);
+			}
+			return undefined;
+		}
+		return {
+			hold: `/S${address.host}\\${address.name}`,
+			database: dbms.database,
+			infobaseName: address.name,
+		};
 	}
 
 	/**
@@ -867,14 +931,14 @@ export class PlatformServerManager {
 	private async writeConfigFile(
 		configPath: string,
 		serverParams: { host: string; port: number; base: string; distributeLicenses: boolean },
-		ibPath: string,
+		target: ResolvedInfobase,
 		publication: PublicationOptions
 	): Promise<void> {
 		const yaml = buildServerConfigYaml({
 			host: serverParams.host,
 			port: serverParams.port,
-			dbPath: ibPath,
-			infobaseName: INFOBASE_NAME,
+			database: target.database,
+			infobaseName: target.infobaseName,
 			distributeLicenses: serverParams.distributeLicenses,
 			base: serverParams.base,
 			publication,
