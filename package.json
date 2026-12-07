@@ -15,7 +15,7 @@
     "oscript",
     "cursor"
   ],
-  "version": "0.9.31",
+  "version": "0.9.40",
   "publisher": "yellow-hammer",
   "extensionKind": [
     "workspace"
@@ -684,8 +684,12 @@
         "viewType": "1c-platform-tools.formEditor",
         "displayName": "Управляемая форма 1С",
         "selector": [
-          { "filenamePattern": "**/Ext/Form.xml" },
-          { "filenamePattern": "**/Form.form" }
+          {
+            "filenamePattern": "**/Ext/Form.xml"
+          },
+          {
+            "filenamePattern": "**/Form.form"
+          }
         ],
         "priority": "option"
       },
