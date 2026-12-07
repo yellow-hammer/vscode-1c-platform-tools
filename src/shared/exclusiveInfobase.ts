@@ -1,22 +1,22 @@
 /**
- * Монопольный доступ к файловой информационной базе.
+ * Монопольный доступ к информационной базе.
  *
- * Пока базу держит автономный сервер, конфигуратор её не откроет: загрузка,
- * выгрузка и обновление конфигурации БД падают. Держатель базы регистрируется
- * тем, кто её занял, а команды на время работы просят освободить ту базу, с
- * которой работают сами.
+ * Пока базу держит автономный сервер, другой процесс её не откроет.
+ * Держатель базы регистрируется тем, кто её занял, а команды на время работы
+ * просят освободить ту базу, с которой работают сами.
  *
  * @module exclusiveInfobase
  */
 
 import * as path from 'node:path';
+import { parseServerIbConnection, serverInfobaseKey } from './serverInfobase';
 import type { VRunnerIntent } from './vrunnerCli/intents';
 
 /** Тот, кто держит файловую базу открытой. */
 export interface InfobaseHolder {
 	/** Название для сообщений: «Автономный сервер остановлен на время загрузки». */
 	readonly label: string;
-	/** Абсолютный путь базы, которую держатель занимает сейчас; undefined, когда не держит. */
+	/** Путь файловой базы или строка `/S` серверной; undefined, когда базу не держит. */
 	heldInfobase(): string | undefined;
 	/** Отпускает базу; false - отпустить не удалось. */
 	release(): Promise<boolean>;
@@ -42,11 +42,18 @@ export function registerInfobaseHolder(holder: InfobaseHolder): { dispose(): voi
 }
 
 /**
- * Ключ базы: абсолютный путь, на Windows без учёта регистра.
+ * Ключ базы.
  *
- * @param infobase - Каталог файловой базы
+ * Файловая сравнивается по абсолютному пути, на Windows без учёта регистра.
+ * Серверная (`/S`) сравнивается по хосту и имени без учёта регистра.
+ *
+ * @param infobase - Каталог файловой базы или строка подключения `/S`
  */
 export function infobaseKey(infobase: string): string {
+	const server = parseServerIbConnection(infobase);
+	if (server) {
+		return serverInfobaseKey(server);
+	}
 	const resolved = path.resolve(infobase);
 	return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }

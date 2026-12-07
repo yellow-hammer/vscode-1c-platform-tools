@@ -21,7 +21,7 @@ suite('ibsrvPublication', () => {
 		const yaml = buildServerConfigYaml({
 			host: 'localhost',
 			port: 8314,
-			dbPath: 'C:\\proj\\build\\ib',
+			database: { kind: 'file', path: 'C:\\proj\\build\\ib' },
 			infobaseName: 'DefAlias',
 			distributeLicenses: true,
 			base: 'ib',
@@ -61,7 +61,7 @@ suite('ibsrvPublication', () => {
 		const yaml = buildServerConfigYaml({
 			host: 'localhost',
 			port: 8314,
-			dbPath: '/srv/ib',
+			database: { kind: 'file', path: '/srv/ib' },
 			infobaseName: 'DefAlias',
 			distributeLicenses: true,
 			base: 'ib',
@@ -90,7 +90,7 @@ suite('ibsrvPublication', () => {
 		const yaml = buildServerConfigYaml({
 			host: 'any',
 			port: 8400,
-			dbPath: '/srv/ib',
+			database: { kind: 'file', path: '/srv/ib' },
 			infobaseName: 'DefAlias',
 			distributeLicenses: false,
 			base: '/',
@@ -130,7 +130,7 @@ suite('ibsrvPublication', () => {
 		const yaml = buildServerConfigYaml({
 			host: 'localhost',
 			port: 8314,
-			dbPath: 'C:\\proj\\build\\ib',
+			database: { kind: 'file', path: 'C:\\proj\\build\\ib' },
 			infobaseName: 'DefAlias',
 			distributeLicenses: true,
 			base: 'ib',
@@ -144,6 +144,9 @@ suite('ibsrvPublication', () => {
 			host: 'localhost',
 			port: 8314,
 			dbPath: 'C:\\proj\\build\\ib',
+			dbms: undefined,
+			dbServer: undefined,
+			dbName: undefined,
 			base: '/ib',
 			distributeLicenses: true,
 			odata: true,
@@ -170,11 +173,43 @@ suite('ibsrvPublication', () => {
 		assert.strictEqual(parseServerConfigParams(yaml).dbPath, 'C:\\Мои проекты\\build\\ib');
 	});
 
+	test('buildServerConfigYaml: серверная база пишет параметры СУБД', () => {
+		const yaml = buildServerConfigYaml({
+			host: 'localhost',
+			port: 8314,
+			database: {
+				kind: 'dbms',
+				dbms: 'PostgreSQL',
+				server: 'localhost',
+				name: 'ib',
+				user: 'postgres',
+				password: 'a:b',
+			},
+			infobaseName: 'ib',
+			distributeLicenses: true,
+			base: 'ib',
+			publication: {
+				odata: true,
+				webServices: { publishByDefault: true, services: [] },
+				httpServices: { publishByDefault: true, services: [] },
+			},
+		});
+		assert.ok(yaml.includes('database:\n  dbms: PostgreSQL\n  server: localhost\n  name: ib\n  user: postgres\n  password: "a:b"\n'));
+		const parsed = parseServerConfigParams(yaml);
+		assert.strictEqual(parsed.dbms, 'PostgreSQL');
+		assert.strictEqual(parsed.dbServer, 'localhost');
+		assert.strictEqual(parsed.dbName, 'ib');
+		assert.strictEqual(parsed.dbPath, undefined);
+	});
+
 	test('parseServerConfigParams: пустой ввод → пусто', () => {
 		assert.deepStrictEqual(parseServerConfigParams(''), {
 			host: undefined,
 			port: undefined,
 			dbPath: undefined,
+			dbms: undefined,
+			dbServer: undefined,
+			dbName: undefined,
 			base: undefined,
 			distributeLicenses: undefined,
 			odata: undefined,
