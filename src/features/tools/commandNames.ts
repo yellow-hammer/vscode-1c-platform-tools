@@ -566,14 +566,14 @@ export function getVanessaTestsCommandName(mode: 'normal' | 'currentFile' = 'nor
 	if (mode === 'currentFile') {
 		return {
 			id: '1c-platform-tools.test.vanessa',
-			name: 'Vanessa тесты (текущий файл)',
+			name: 'VA тесты (текущий файл)',
 			title: 'Запустить текущий feature'
 		};
 	}
 	return {
 		id: '1c-platform-tools.test.vanessa',
-		name: 'Vanessa тесты',
-		title: 'Vanessa тесты'
+		name: 'VA тесты',
+		title: 'VA тесты'
 	};
 }
 
@@ -583,8 +583,8 @@ export function getVanessaTestsCommandName(mode: 'normal' | 'currentFile' = 'nor
 export function getVanessaSessionStartCommandName(): CommandNameAndTitle {
 	return {
 		id: '1c-platform-tools.test.vanessaSessionStart',
-		name: 'Сеанс Vanessa Automation',
-		title: 'Открыть сеанс Vanessa Automation'
+		name: 'Сеанс VA',
+		title: 'Запустить сеанс VA'
 	};
 }
 

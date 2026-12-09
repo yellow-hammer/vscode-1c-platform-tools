@@ -130,7 +130,7 @@ function readWindowsProcessCommandLineOnce(
 				'-NoProfile',
 				'-NonInteractive',
 				'-Command',
-				`(Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = ${pid}").CommandLine`,
+				`[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); (Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = ${pid}").CommandLine`,
 			],
 			{ encoding: 'utf8', windowsHide: true, timeout: timeoutMs },
 			(error, stdout) => {

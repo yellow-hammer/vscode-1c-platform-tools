@@ -9,9 +9,10 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 import type { SettingsSchema } from '../../shared/envProfiles';
 import { parseSettingsJson } from '../../shared/settingsJson';
-import { jsonProperty, settingValue } from '../../shared/vrunnerSettings';
+import { settingValue } from '../../shared/vrunnerSettings';
 import { resolveConfigPath, vanessaSettingsPathFromEnv } from './projectTestConfig';
 
 /** Переменная окружения, из которой vanessa-runner берёт обработку для test vanessa. */
@@ -22,13 +23,12 @@ const SESSION_PATH_VARIABLE = 'VRUNNER_VANESSA_AUTOMATION_PATH';
 
 /** Настройки, с которыми сеанс не открывается: запуск сценариев и закрытие 1С. */
 const AUTORUN_SETTINGS = ['ВыполнитьСценарии', 'ЗавершитьРаботуСистемы', 'ЗакрытьTestClientПослеЗапускаСценариев'];
+const SESSION_FLAGS = new Set([...AUTORUN_SETTINGS.map(key => key.toLowerCase()), 'vanessarun', 'vanessashutdown', 'closetestclient']);
 
 const WORKSPACE_MACROS = ['$workspaceRoot', '$workspace'];
 
 /** Каталог сеанса в каталоге сборки: копия настроек Vanessa Automation. */
 export const VANESSA_SESSION_DIR = 'vanessa-session';
-
-const SESSION_SETTINGS_FILE = path.join(VANESSA_SESSION_DIR, 'VAParams.json');
 
 /**
  * Сценарии выполняет Vanessa Automation, а не bddRunner.epf из Vanessa-ADD.
@@ -69,8 +69,14 @@ export function vanessaRunnerPath(
  * @param option - Имя опции без префикса
  */
 function sessionOption(settings: Record<string, unknown>, option: string): unknown {
-	const session = jsonProperty(jsonProperty(jsonProperty(settings, 'vrunner'), 'test'), 'vanessa-mcp');
-	return jsonProperty(jsonProperty(session, 'start'), option) ?? jsonProperty(session, option);
+	return settingValue(settings, 'v3', 'vanessa-mcp-start', option);
+}
+
+/** Адрес MCP из тех же опций, что использует test vanessa-mcp start. */
+export function vanessaSessionEndpoint(settings: Record<string, unknown>, env: NodeJS.ProcessEnv): string {
+	const host = String(sessionOption(settings, 'mcp-host') ?? env.VRUNNER_VANESSA_MCP_HOST ?? 'localhost');
+	const port = Number(sessionOption(settings, 'mcp-port') ?? env.VRUNNER_VANESSA_MCP_PORT ?? 9874);
+	return new URL(`http://${host}:${port}/mcp`).href;
 }
 
 /**
@@ -82,19 +88,23 @@ function sessionOption(settings: Record<string, unknown>, option: string): unkno
  */
 export function sessionSettingsDocument(document: unknown, workspaceRoot: string): unknown {
 	const root = workspaceRoot.replace(/\\/g, '/');
-	const expand = (node: unknown): unknown => {
+	const expand = (node: unknown, scope: 'root' | 'client' | 'other' = 'other'): unknown => {
 		if (typeof node === 'string') {
 			return WORKSPACE_MACROS.reduce((text, macro) => text.split(macro).join(root), node);
 		}
 		if (Array.isArray(node)) {
-			return node.map(expand);
+			return node.map(value => expand(value));
 		}
 		if (typeof node === 'object' && node !== null) {
-			return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, expand(value)]));
+			return Object.fromEntries(Object.entries(node).map(([key, value]) => {
+				const name = key.toLowerCase();
+				const client = scope === 'root' && (name === 'клиенттестирования' || name === 'testclient');
+				return [key, scope !== 'other' && SESSION_FLAGS.has(name) ? false : expand(value, client ? 'client' : 'other')];
+			}));
 		}
 		return node;
 	};
-	const result = expand(document);
+	const result = expand(document, 'root');
 	if (typeof result === 'object' && result !== null && !Array.isArray(result)) {
 		for (const key of AUTORUN_SETTINGS) {
 			(result as Record<string, unknown>)[key] = false;
@@ -140,6 +150,12 @@ export interface VanessaSessionLaunch {
 	debuggerUrl?: string;
 }
 
+/** Сеанс, который подтвердил загрузку настроек выбранной ИБ. */
+export interface OpenVanessaManager {
+	endpoint: string;
+	settingsFile: string;
+}
+
 /**
  * Готовит открытие сеанса: обработку и копию настроек проекта.
  *
@@ -152,6 +168,8 @@ export interface VanessaSessionLaunch {
  * @param workspaceRoot - Корень проекта
  * @param outDir - Каталог сборки, абсолютный
  * @param debuggerUrl - Адрес сервера отладки; клиент тестирования подключается к нему
+ * @param profileIdentity - ИБ и окружение запуска
+ * @param writeSettings - При проверке открытого менеджера достаточно вычислить путь
  * @returns Опции открытия
  * @throws {Error} Если обработка не Vanessa Automation или настройки не читаются
  */
@@ -160,7 +178,9 @@ export async function prepareVanessaSession(
 	env: NodeJS.ProcessEnv,
 	workspaceRoot: string,
 	outDir: string,
-	debuggerUrl?: string
+	debuggerUrl?: string,
+	profileIdentity?: string,
+	writeSettings = true
 ): Promise<VanessaSessionLaunch> {
 	const launch: VanessaSessionLaunch = {};
 	if (sessionOption(settings, 'vanessa-path') === undefined && !env[SESSION_PATH_VARIABLE]) {
@@ -170,20 +190,27 @@ export async function prepareVanessaSession(
 		}
 		launch.vanessaPath = String(runner);
 	}
-	const ownSettings = sessionOption(settings, 'vanessasettings');
-	const settingsToCopy = debuggerUrl
-		? sessionReportSettings(settings)
-		: ownSettings === undefined ? vanessaSettingsPathFromEnv(settings, 'v3') : undefined;
-	if (settingsToCopy) {
-		const source = resolveConfigPath(settingsToCopy, workspaceRoot);
-		const document = parseSettingsJson(await fs.readFile(source, 'utf8'));
-		const session = sessionSettingsDocument(document, workspaceRoot);
-		const withDebugger = debuggerUrl ? attachTestClientToDebugger(session, debuggerUrl) : session;
-		const target = path.join(outDir, SESSION_SETTINGS_FILE);
-		await fs.mkdir(path.dirname(target), { recursive: true });
-		await fs.writeFile(target, JSON.stringify(withDebugger, null, '\t'), 'utf8');
-		launch.vanessaSettings = target;
-		launch.debuggerUrl = debuggerUrl;
+	const source = sessionReportSettings(settings);
+	const document = source ? parseSettingsJson(await fs.readFile(resolveConfigPath(source, workspaceRoot), 'utf8')) : {};
+	const session = sessionSettingsDocument(document, workspaceRoot);
+	const withDebugger = debuggerUrl ? attachTestClientToDebugger(session, debuggerUrl) : session;
+	// VA сообщает путь загруженного файла. Разные настройки и ИБ не должны делить этот путь.
+	const key = createHash('sha256').update(JSON.stringify([
+		profileIdentity, settings, launch.vanessaPath ?? env[SESSION_PATH_VARIABLE], withDebugger,
+	])).digest('hex').slice(0, 24);
+	const target = path.join(outDir, VANESSA_SESSION_DIR, key, 'VAParams.json');
+	launch.vanessaSettings = target;
+	launch.debuggerUrl = debuggerUrl;
+	if (!writeSettings) {
+		return launch;
+	}
+	await fs.mkdir(path.dirname(target), { recursive: true });
+	const tmp = `${target}.${randomUUID()}.tmp`;
+	try {
+		await fs.writeFile(tmp, JSON.stringify(withDebugger, null, '\t'), 'utf8');
+		await fs.rename(tmp, target);
+	} finally {
+		await fs.rm(tmp, { force: true });
 	}
 	return launch;
 }

@@ -70,7 +70,6 @@ import {
 	getConvertSourcesCommandName,
 	getConvertExtensionSourcesCommandName,
 	getVanessaTestsCommandName,
-	getVanessaSessionStartCommandName,
 	getAddVanessaMcpCommandName,
 	getAllureReportCommandName,
 	getYAxUnitTestsCommandName,
@@ -302,6 +301,7 @@ export const TREE_GROUPS: TreeGroup[] = [
 		commands: [
 			{ command: '1c-platform-tools.run.enterprise', title: getRunEnterpriseCommandName().title, treeLabel: '▶️ Запустить Предприятие' },
 			{ command: '1c-platform-tools.run.designer', title: getRunDesignerCommandName().title, treeLabel: '▶️ Запустить Конфигуратор' },
+			{ command: '1c-platform-tools.test.vanessaSessionStart', title: 'Запустить сеанс VA', treeLabel: '▶️ Запустить сеанс VA' },
 			{ command: '1c-platform-tools.run.edt', title: getRunEdtCommandName().title, treeLabel: '▶️ Запустить EDT', formats: ['edt'] },
 		],
 	},
@@ -329,8 +329,7 @@ export const TREE_GROUPS: TreeGroup[] = [
 		commands: [
 			{ command: '1c-platform-tools.syntaxCheck.run', title: getSyntaxCheckCommandName().title, treeLabel: '🧪 Синтаксический контроль', projects: ONEC },
 			{ command: '1c-platform-tools.edt.validate', title: getEdtValidateCommandName().title, treeLabel: '🧪 Проверка проекта EDT', formats: ['edt'], projects: ONEC },
-			{ command: '1c-platform-tools.test.vanessa', title: getVanessaTestsCommandName('normal').title, treeLabel: '🧪 Vanessa тесты', projects: ONEC },
-			{ command: '1c-platform-tools.test.vanessaSessionStart', title: getVanessaSessionStartCommandName().title, treeLabel: '🧪 Сеанс Vanessa Automation', projects: ONEC },
+			{ command: '1c-platform-tools.test.vanessa', title: getVanessaTestsCommandName('normal').title, treeLabel: '🧪 VA тесты', projects: ONEC },
 			{ command: '1c-platform-tools.test.xunit', title: getXUnitTestsCommandName().title, treeLabel: '🧪 XUnit тесты', projects: ONEC },
 			{ command: '1c-platform-tools.test.yaxunit', title: getYAxUnitTestsCommandName().title, treeLabel: '🧪 YAxUnit тесты', projects: ONEC },
 			{ command: '1c-platform-tools.test.onescript', title: getOneScriptTestsCommandName().title, treeLabel: '🧪 OneScript тесты' },

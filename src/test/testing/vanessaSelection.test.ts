@@ -66,15 +66,12 @@ suite('vanessa: отбор сценариев', () => {
 		};
 		const fileUri = catalogs[0];
 		const plan = await new VanessaAdapter(vrunner as VRunnerManager).buildRunPlan({
-			fileUri, session: true, caseNames: ['Открыть список', 'Закрыть форму'],
+			fileUri, session: 'http://localhost:9874/mcp', caseNames: ['Открыть список', 'Закрыть форму'],
 		}, '');
 		assert.deepStrictEqual(plan.sessionControl, {
+			endpoint: 'http://localhost:9874/mcp', scenarios: ['Открыть список', 'Закрыть форму'],
 			status: ['test', 'vanessa-mcp', 'status'], stop: ['test', 'vanessa-mcp', 'stop'],
 		});
-		assert.deepStrictEqual([plan.args, ...(plan.additionalArgs ?? [])], [
-			['test', 'vanessa-mcp', 'run', '--feature-path', fileUri.fsPath, '--scenario', 'Открыть список', '--no-wait'],
-			['test', 'vanessa-mcp', 'run', '--feature-path', fileUri.fsPath, '--scenario', 'Закрыть форму', '--no-wait'],
-		]);
 	});
 
 	test('обработка Vanessa Automation принимает --scenario', () => {

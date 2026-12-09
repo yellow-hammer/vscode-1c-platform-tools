@@ -8,7 +8,9 @@ import {
 	prepareVanessaSession,
 	sessionReportSettings,
 	sessionSettingsDocument,
+	vanessaSessionEndpoint,
 } from '../../features/testing/vanessaSession';
+import { isVanessaManager } from '../../features/testing/vanessaManagerProcess';
 
 function fixturePath(name: string): string {
 	let dir = __dirname;
@@ -49,6 +51,22 @@ suite('vanessa: ответ сеанса', () => {
 });
 
 suite('vanessa: настройки сеанса', () => {
+	test('адрес MCP следует настройкам запуска, общим настройкам и окружению', () => {
+		const env = { VRUNNER_VANESSA_MCP_PORT: '12500' };
+		assert.strictEqual(vanessaSessionEndpoint({}, env), 'http://localhost:12500/mcp');
+		const settings = { vrunner: { 'mcp-host': '127.0.0.1', test: { 'vanessa-mcp': { start: { 'mcp-port': 13000 } } } } };
+		assert.strictEqual(vanessaSessionEndpoint(settings, env), 'http://127.0.0.1:13000/mcp');
+	});
+
+	test('закрытие относится к менеджеру с тем же портом и файлом настроек', () => {
+		const manager = { settingsFile: path.resolve('test db', 'VAParams.json'), endpoint: 'http://localhost:9874/mcp' };
+		const command = `1cv8c /C"runMcp;mcpPort=9874;VBParams=${manager.settingsFile}" /TESTMANAGER`;
+		assert.ok(isVanessaManager(command, manager));
+		assert.ok(isVanessaManager(command.replaceAll('"', ''), manager));
+		assert.ok(!isVanessaManager(command.replace('9874', '9875'), manager));
+		assert.ok(!isVanessaManager(command.replace('VAParams.json', 'VAParams.json.other'), manager));
+		assert.ok(!isVanessaManager(command.replace('/TESTMANAGER', '/TESTCLIENT'), manager));
+	});
 	const project = {
 		'ВыполнитьСценарии': true,
 		'ЗавершитьРаботуСистемы': true,
@@ -63,6 +81,15 @@ suite('vanessa: настройки сеанса', () => {
 		assert.strictEqual(result['ВыполнитьСценарии'], false);
 		assert.strictEqual(result['ЗавершитьРаботуСистемы'], false);
 		assert.strictEqual(result['ЗакрытьTestClientПослеЗапускаСценариев'], false);
+	});
+
+	test('вложенные настройки и имена VA на английском отключены только в копии', () => {
+		const source = { VanessaRun: true, VanessaShutdown: true, КлиентТестирования: { CloseTestClient: true } };
+		const copy = sessionSettingsDocument(source, '') as typeof source;
+		assert.strictEqual(copy.VanessaRun, false);
+		assert.strictEqual(copy.VanessaShutdown, false);
+		assert.strictEqual(copy.КлиентТестирования.CloseTestClient, false);
+		assert.strictEqual(source.КлиентТестирования.CloseTestClient, true);
 	});
 
 	test('пути от корня проекта раскрыты, исходный документ не меняется', () => {
@@ -96,7 +123,11 @@ suite('vanessa: настройки сеанса', () => {
 				profile({ 'bddrunner-path': runner, vanessasettings: './tools/VAParams.json' }), {}, root, outDir
 			);
 			assert.strictEqual(launch.vanessaPath, runner);
-			assert.strictEqual(launch.vanessaSettings, path.join(outDir, VANESSA_SESSION_DIR, 'VAParams.json'));
+			assert.ok(launch.vanessaSettings);
+			assert.strictEqual(path.dirname(path.dirname(launch.vanessaSettings)), path.join(outDir, VANESSA_SESSION_DIR));
+			const other = await prepareVanessaSession(profile({ 'bddrunner-path': runner, vanessasettings: './tools/VAParams.json' }),
+				{}, root, outDir, undefined, 'другая ИБ');
+			assert.notEqual(other.vanessaSettings, launch.vanessaSettings);
 			const written = JSON.parse(fs.readFileSync(launch.vanessaSettings, 'utf8')) as Record<string, unknown>;
 			assert.strictEqual(written['ВыполнитьСценарии'], false);
 			assert.strictEqual(written['ЗавершитьРаботуСистемы'], false);
@@ -110,14 +141,18 @@ suite('vanessa: настройки сеанса', () => {
 			);
 		});
 
-		test('заданные для сеанса обработка и настройки остаются за vanessa-runner', async () => {
+		test('настройки сеанса имеют приоритет и получают проверяемый путь даже без файла в профиле', async () => {
+			fs.writeFileSync(path.join(root, 'tools', 'own.json'), '{"КаталогФич":"свой"}');
 			const launch = await prepareVanessaSession(
 				profile({ vanessasettings: './tools/VAParams.json' }, { 'vanessa-path': './va.epf', start: { vanessasettings: './tools/own.json' } }),
 				{}, root, root
 			);
-			assert.deepStrictEqual(launch, {});
+			assert.equal(launch.vanessaPath, undefined);
+			assert.ok(launch.vanessaSettings);
+			assert.equal(JSON.parse(fs.readFileSync(launch.vanessaSettings, 'utf8')).КаталогФич, 'свой');
 			const fromEnv = await prepareVanessaSession(profile({}), { VRUNNER_VANESSA_AUTOMATION_PATH: './va.epf' }, root, root);
-			assert.deepStrictEqual(fromEnv, {});
+			assert.equal(fromEnv.vanessaPath, undefined);
+			assert.ok(fromEnv.vanessaSettings && fs.existsSync(fromEnv.vanessaSettings));
 		});
 	});
 

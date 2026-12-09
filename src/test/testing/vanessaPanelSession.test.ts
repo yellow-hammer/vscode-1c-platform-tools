@@ -26,16 +26,18 @@ suite('Vanessa: повторная отладка и отмена из пане�
 		let running = true;
 		const execute = async (args: string[]) => {
 			calls.push(args);
-			if (args[0] === 'run') {
-				token.isCancellationRequested = true;
-			}
 			if (args[0] === 'stop') {
 				running = false;
 			}
 			return { success: true, stdout: JSON.stringify({ runId: 'ours', isRunning: running }, null, 2),
 				stderr: '', exitCode: 0, cancelled: false };
 		};
-		const result = await runPanelSession(['run'], { status: ['status'], stop: ['stop'] }, token, execute);
+		const start = async () => {
+			calls.push(['run']);
+			token.isCancellationRequested = true;
+			return 'ours';
+		};
+		const result = await runPanelSession(start, { status: ['status'], stop: ['stop'] }, token, execute);
 		assert.equal(result.cancelled, true);
 		assert.deepEqual(calls, [['run'], ['status', '--run-id', 'ours'], ['stop'], ['status', '--run-id', 'ours']]);
 	});
@@ -46,7 +48,7 @@ suite('Vanessa: повторная отладка и отмена из пане�
 				state: { currentScenario: { counters: { failed: 1, broken: 0 } } } };
 			return { success: true, stdout: JSON.stringify(state, null, 2), stderr: '', exitCode: 0, cancelled: false };
 		};
-		const result = await runPanelSession(['run'], { status: ['status'], stop: ['stop'] }, { isCancellationRequested: false }, execute);
+		const result = await runPanelSession(async () => 'ours', { status: ['status'], stop: ['stop'] }, { isCancellationRequested: false }, execute);
 		assert.equal(result.success, false);
 	});
 
@@ -56,11 +58,11 @@ suite('Vanessa: повторная отладка и отмена из пане�
 		const execute = async (args: string[]) => {
 			calls.push(args[0]);
 			token.isCancellationRequested = true;
-			const runId = args[0] === 'run' ? 'ours' : 'foreign';
+			const runId = 'foreign';
 			return { success: true, stdout: JSON.stringify({ runId, isRunning: true }, null, 2),
 				stderr: '', exitCode: 0, cancelled: false };
 		};
-		await assert.rejects(runPanelSession(['run'], { status: ['status'], stop: ['stop'] }, token, execute), /ours/);
-		assert.deepEqual(calls, ['run', 'status']);
+		await assert.rejects(runPanelSession(async () => 'ours', { status: ['status'], stop: ['stop'] }, token, execute), /ours/);
+		assert.deepEqual(calls, ['status']);
 	});
 });

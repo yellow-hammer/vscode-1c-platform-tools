@@ -97,6 +97,15 @@
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "icons": {
+      "platform-tools-va-session": {
+        "description": "Сеанс Vanessa Automation",
+        "default": {
+          "fontPath": "./resources/va-session.woff",
+          "fontCharacter": "\\E001"
+        }
+      }
+    },
     "jsonValidation": [
       {
         "fileMatch": "**/.1cpt/hooks.json",
@@ -2284,7 +2293,7 @@
       },
       {
         "command": "1c-platform-tools.test.vanessa",
-        "title": "Vanessa тесты",
+        "title": "VA тесты",
         "category": "1С: Тестирование"
       },
       {
@@ -2294,8 +2303,22 @@
       },
       {
         "command": "1c-platform-tools.test.vanessaSessionStart",
-        "title": "Открыть сеанс Vanessa Automation",
-        "category": "1С: Тестирование"
+        "title": "Запустить сеанс VA",
+        "category": "1С: Запуск",
+        "icon": "$(platform-tools-va-session)"
+      },
+      {
+        "command": "1c-platform-tools.test.vanessaSessionClose",
+        "title": "Завершить сеанс VA",
+        "category": "1С: Запуск",
+        "icon": "$(primitive-square)"
+      },
+      {
+        "command": "1c-platform-tools.test.vanessaSessionBusy",
+        "title": "Изменение состояния сеанса VA…",
+        "category": "1С: Запуск",
+        "icon": "$(loading~spin)",
+        "enablement": "false"
       },
       {
         "command": "1c-platform-tools.test.vanessaSessionRun",
@@ -2764,6 +2787,18 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "1c-platform-tools.test.vanessaSessionStart",
+          "when": "1c-platform-tools.is1CProject && 1c-platform-tools.project.kind != onescript && 1c-platform-tools.vaSession != busy && 1c-platform-tools.vaSession != open"
+        },
+        {
+          "command": "1c-platform-tools.test.vanessaSessionBusy",
+          "when": "false"
+        },
+        {
+          "command": "1c-platform-tools.test.vanessaSessionClose",
+          "when": "1c-platform-tools.is1CProject && 1c-platform-tools.project.kind != onescript && 1c-platform-tools.vaSession == open"
+        },
         {
           "command": "1c-platform-tools.tasks.addOscriptTemplates",
           "when": "1c-platform-tools.project.kind =~ /^(designer|edt|onec)$/"
@@ -3439,6 +3474,21 @@
       ],
       "testing/item/context": [
         {
+          "command": "1c-platform-tools.test.vanessaSessionStart",
+          "when": "controllerId == '1c-platform-tools-tests' && testId == 'framework:vanessa' && 1c-platform-tools.vaSession != busy && 1c-platform-tools.vaSession != open",
+          "group": "navigation"
+        },
+        {
+          "command": "1c-platform-tools.test.vanessaSessionBusy",
+          "when": "controllerId == '1c-platform-tools-tests' && testId == 'framework:vanessa' && 1c-platform-tools.vaSession == busy",
+          "group": "navigation"
+        },
+        {
+          "command": "1c-platform-tools.test.vanessaSessionClose",
+          "when": "controllerId == '1c-platform-tools-tests' && testId == 'framework:vanessa' && 1c-platform-tools.vaSession == open",
+          "group": "navigation"
+        },
+        {
           "command": "1c-platform-tools.test.mutatosItem",
           "when": "controllerId == '1c-platform-tools-tests' && testId =~ /^onescript\\|file:/ && 1c-platform-tools.test.onescriptRunner == 'oneunit'",
           "group": "1c-platform-tools@1"
@@ -3471,6 +3521,21 @@
         }
       ],
       "view/title": [
+        {
+          "command": "1c-platform-tools.test.vanessaSessionStart",
+          "when": "view == workbench.view.testing && 1c-platform-tools.is1CProject && 1c-platform-tools.project.kind != onescript && 1c-platform-tools.vaSession != busy && 1c-platform-tools.vaSession != open",
+          "group": "navigation@12.5"
+        },
+        {
+          "command": "1c-platform-tools.test.vanessaSessionBusy",
+          "when": "view == workbench.view.testing && 1c-platform-tools.is1CProject && 1c-platform-tools.project.kind != onescript && 1c-platform-tools.vaSession == busy",
+          "group": "navigation@12.5"
+        },
+        {
+          "command": "1c-platform-tools.test.vanessaSessionClose",
+          "when": "view == workbench.view.testing && 1c-platform-tools.is1CProject && 1c-platform-tools.project.kind != onescript && 1c-platform-tools.vaSession == open",
+          "group": "navigation@12.5"
+        },
         {
           "command": "1c-platform-tools.infobaseList.openStartWindow",
           "when": "view == 1c-platform-tools-admin-infobases",
@@ -4962,7 +5027,7 @@
           {
             "id": "step13-testing",
             "title": "Тестирование",
-            "description": "Тесты Vanessa, xUnit, YAxUnit, OneScript и 1bdd в панели тестирования: запуск из редактора, статусы, переход к падению.\n\n[Открыть панель «Тестирование»](command:workbench.view.testing.focus)\n[Настроить тесты](command:1c-platform-tools.test.configure)",
+            "description": "Запускайте тесты из редактора или панели тестирования. Для VA, xUnit, YAxUnit, OneScript и 1bdd доступны результаты и переход к месту ошибки.\n\n[Открыть панель «Тестирование»](command:workbench.view.testing.focus)\n[Настроить тесты](command:1c-platform-tools.test.configure)",
             "media": {
               "markdown": "walkthrough/step13-testing.md"
             }

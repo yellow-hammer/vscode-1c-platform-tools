@@ -551,6 +551,10 @@ export function registerCommands(
 		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStart', (opts) =>
 			vrunnerManager.runOnThisMachine(() => commands.test.startVanessaSession(opts))
 		),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionClose', () =>
+			vrunnerManager.runOnThisMachine(() => commands.test.closeVanessaSession())
+		),
+		vscode.commands.registerCommand('1c-platform-tools.test.vanessaSessionBusy', () => undefined),
 		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionRun', (opts) =>
 			vrunnerManager.runOnThisMachine(() => commands.test.runVanessaSession(opts))
 		),

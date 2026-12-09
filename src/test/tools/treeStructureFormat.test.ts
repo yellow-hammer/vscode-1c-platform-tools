@@ -51,6 +51,14 @@ suite('дерево команд под формат исходников', () =
 		assert.ok(!commands('run', 'designer').includes('1c-platform-tools.run.edt'));
 	});
 
+	test('управление сеансом VA находится только в группе Запуск', () => {
+		const groups = TREE_GROUPS.filter(group => group.commands.some(c => c.command === '1c-platform-tools.test.vanessaSessionStart'));
+		assert.deepStrictEqual(groups.map(group => group.sectionType), ['run']);
+		const start = group('run').commands.find(c => c.command === '1c-platform-tools.test.vanessaSessionStart');
+		assert.strictEqual(start?.treeLabel, '▶️ Запустить сеанс VA');
+		assert.strictEqual(group('test').commands.find(c => c.command === '1c-platform-tools.test.vanessa')?.treeLabel, '🧪 VA тесты');
+	});
+
 	test('в группе установки версии четыре команды для обоих форматов', () => {
 		const expected = [
 			'1c-platform-tools.cf.setVersion',
@@ -72,7 +80,6 @@ suite('дерево команд под формат исходников', () =
 		const testing = [
 			'1c-platform-tools.syntaxCheck.run',
 			'1c-platform-tools.test.vanessa',
-			'1c-platform-tools.test.vanessaSessionStart',
 			'1c-platform-tools.test.xunit',
 			'1c-platform-tools.test.yaxunit',
 			'1c-platform-tools.test.onescript',

@@ -15,12 +15,12 @@ import {
 	getDecompileTestEpfCommandName,
 	getYAxUnitTestsCommandName,
 	getVanessaSessionStartCommandName,
-	getVanessaSessionRunCommandName,
 	getVanessaSessionStatusCommandName,
 	getVanessaSessionStopCommandName
 } from '../features/tools/commandNames';
 import { parseSessionOutput, prepareVanessaSession, sessionReportSettings } from '../features/testing/vanessaSession';
-import { readOpenSessionDebuggerUrl } from '../features/testing/vanessaPanelSession';
+import { closeVanessaManager, openSessionDebuggerUrl, readManagerSettings, startVanessaRun, waitForSessionRun } from '../features/testing/vanessaPanelSession';
+import { findOpenVanessaManager, vanessaProfileIdentity, vanessaSessionButton } from '../features/testing/vanessaSessionControls';
 import { configuredDebugServerUrl, TEST_DEBUG_ADDRESS_REQUIRED } from '../features/debug/debugServerAddress';
 import { activeOnecDebugSession } from '../features/testing/debugTestRun';
 import { uniqueResultDirs, type DeclaredResultDir } from '../utils/allureResults';
@@ -84,6 +84,9 @@ export class TestCommands extends BaseCommand {
 	 */
 	constructor(private readonly context?: vscode.ExtensionContext) {
 		super();
+		if (context) {
+			vanessaSessionButton.watch(context, this.vrunner);
+		}
 	}
 
 	/**
@@ -495,6 +498,29 @@ export class TestCommands extends BaseCommand {
 	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
 	 */
 	async startVanessaSession(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		try {
+			return await vanessaSessionButton.transition(this.vrunner, () => this.openVanessaManager(opts));
+		} catch (error) {
+			return this.sessionRefusal(opts, error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	/** Закрывает менеджер и клиент активного профиля. */
+	async closeVanessaSession(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		try {
+			return await vanessaSessionButton.transition(this.vrunner, async () => {
+				const manager = await findOpenVanessaManager(this.vrunner);
+				if (manager) {
+					await closeVanessaManager(manager);
+				}
+				return { success: true, exitCode: 0, stdout: '', stderr: '' };
+			});
+		} catch (error) {
+			return this.sessionRefusal(opts, error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	private async openVanessaManager(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
 		const workspaceRoot = this.vrunner.getWorkspaceRoot();
 		const problem = await this.vanessaSessionProblem(workspaceRoot);
 		if (problem || !workspaceRoot) {
@@ -506,14 +532,13 @@ export class TestCommands extends BaseCommand {
 			return this.sessionRefusal(opts, TEST_DEBUG_ADDRESS_REQUIRED);
 		}
 		let launch;
-		let settingsPath: string | undefined;
 		try {
 			const { settings } = await this.readRunSettings(opts);
 			const outDir = resolveConfigPath(this.vrunner.getOutPath(), workspaceRoot);
-			const configured = sessionReportSettings(settings);
-			settingsPath = configured && resolveConfigPath(configured, workspaceRoot);
+			const env = this.vrunner.launchEnv();
+			const identity = vanessaProfileIdentity(this.vrunner, env, opts);
 			launch = await prepareVanessaSession(
-				settings, this.vrunner.launchEnv(), workspaceRoot, outDir, debuggerUrl
+				settings, env, workspaceRoot, outDir, debuggerUrl, identity
 			);
 		} catch (error) {
 			return this.sessionRefusal(opts, error instanceof Error ? error.message : String(error));
@@ -522,10 +547,28 @@ export class TestCommands extends BaseCommand {
 		const { debuggerUrl: writtenUrl, ...sessionLaunch } = launch;
 		const result = await this.runIntent(
 			{ kind: 'test.vanessaSessionStart', ...sessionLaunch },
-			opts, commandName.title, undefined, commandName.id
+			{ ...opts, wait: true }, commandName.title, undefined, commandName.id
 		);
-		const settingsPaths = [sessionLaunch.vanessaSettings, settingsPath].filter((file): file is string => !!file);
-		return withDebugAttachNote(result, debuggerUrl, writtenUrl, settingsPaths);
+		if (!result?.success) {
+			return this.sessionRefusal(opts, result?.stderr || result?.stdout || 'Не удалось открыть сеанс VA.');
+		}
+		const endpoint = /Сеанс Vanessa Automation (?:уже )?запущен:\s*(https?:\/\/\S+)/i.exec(result.stdout)?.[1];
+		try {
+			if (!endpoint || !sessionLaunch.vanessaSettings) {
+				throw new Error('Не удалось определить адрес или настройки сеанса VA.');
+			}
+			const live = await readManagerSettings(endpoint);
+			const source = live.launch_file?.path;
+			if (!live.ok || !source || path.relative(sessionLaunch.vanessaSettings, source) !== '') {
+				throw new Error('На порту VA открыт менеджер с другими настройками. Закройте его или выберите другой порт в профиле ИБ.');
+			}
+			if (debuggerUrl && !openSessionDebuggerUrl(live, debuggerUrl, [source])) {
+				throw new Error('Менеджер VA открыт с другим адресом отладки. Закройте его и повторите Debug Test.');
+			}
+		} catch (error) {
+			return this.sessionRefusal(opts, error instanceof Error ? error.message : String(error));
+		}
+		return { ...result, data: { endpoint, debuggerUrl: writtenUrl } };
 	}
 
 	/**
@@ -552,13 +595,27 @@ export class TestCommands extends BaseCommand {
 		const reportTarget = await this.vanessaReportTargetOf(sessionReportSettings(settings), workspaceRoot);
 		await this.ensureReportDir('vanessa', reportTarget);
 		const startedAtMs = Date.now();
-		const commandName = getVanessaSessionRunCommandName();
-		const result = await this.runIntent(
-			{ kind: 'test.vanessaSessionRun', featurePath, ...(scenario ? { scenario } : {}) },
-			opts, commandName.title, undefined, commandName.id
-		);
-		if (result === undefined) {
-			return undefined;
+		const start = await this.startVanessaSession({ ...opts, wait: true });
+		const data = start?.data as { endpoint?: string } | undefined;
+		if (!start?.success || !data?.endpoint) {
+			return this.sessionRefusal(opts, start?.stderr || 'Сеанс VA недоступен.');
+		}
+		let result: StructuredCommandResult;
+		try {
+			const runId = await startVanessaRun(data.endpoint, path.resolve(workspaceRoot, featurePath), scenario);
+			if (!opts?.wait) {
+				const accepted = { runId, isRunning: true };
+				return { success: true, exitCode: 0, stdout: JSON.stringify(accepted), stderr: '', data: accepted };
+			}
+			result = await waitForSessionRun(runId, async () => {
+				const status = await this.vanessaSessionStatus({ ...opts, runId });
+				if (!status) {
+					throw new Error(`Нет ответа о прогоне VA ${runId}.`);
+				}
+				return { ...status, cancelled: false };
+			});
+		} catch (error) {
+			return this.sessionRefusal(opts, error instanceof Error ? error.message : String(error));
 		}
 		const stats = reportTarget ? await readRunSummary(reportTarget.path, startedAtMs, reportTarget.format) : undefined;
 		return {
@@ -1004,44 +1061,4 @@ export class TestCommands extends BaseCommand {
 		terminal.show();
 		/* eslint-enable no-restricted-syntax */
 	}
-}
-
-/**
- * Строка агенту: подключился ли клиент тестирования к текущей отладке.
- *
- * Уже открытый сеанс настройки не перечитывает.
- */
-async function withDebugAttachNote(
-	result: StructuredCommandResult | void,
-	debuggerUrl: string | undefined,
-	writtenUrl: string | undefined,
-	settingsPaths: string[]
-): Promise<StructuredCommandResult | void> {
-	if (result === undefined || !result.success || !debuggerUrl) {
-		return result;
-	}
-	const alreadyOpen = /Сеанс Vanessa Automation уже запущен/i.test(result.stdout);
-	let preparedUrl = writtenUrl;
-	if (alreadyOpen) {
-		const endpoint = /Сеанс Vanessa Automation уже запущен:\s*(https?:\/\/\S+)/i.exec(result.stdout)?.[1];
-		preparedUrl = undefined;
-		if (endpoint) {
-			try {
-				preparedUrl = await readOpenSessionDebuggerUrl(endpoint, debuggerUrl, settingsPaths);
-			} catch (error) {
-				log.warn(`Не удалось прочитать настройки открытого сеанса Vanessa: ${String(error)}`);
-			}
-		}
-	}
-	const note = preparedUrl
-		? `Сеанс Vanessa настроен для отладки по адресу ${preparedUrl}.`
-		: alreadyOpen
-			? 'Не удалось подтвердить настройки отладки открытого сеанса Vanessa. Закройте менеджер тестирования и повторите запуск.'
-			: 'Укажите файл настроек Vanessa Automation в профиле запуска и повторите отладку.';
-	log.info(note);
-	return {
-		...result,
-		stdout: [note, result.stdout].filter((line) => line !== '').join('\n'),
-		...(preparedUrl ? { data: { debuggerUrl: preparedUrl } } : {}),
-	};
 }

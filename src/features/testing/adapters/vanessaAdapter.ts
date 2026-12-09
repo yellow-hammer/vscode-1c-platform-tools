@@ -69,7 +69,8 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 
 	public async buildRunPlan(unit: RunUnit, _reportDir: string): Promise<AdapterRunPlan> {
 		if (unit.session) {
-			return this.vrunner.runOnThisMachine(() => this.buildSessionPlan(unit));
+			const endpoint = unit.session;
+			return this.vrunner.runOnThisMachine(() => this.buildSessionPlan(unit, endpoint));
 		}
 		// --settings активного профиля подставляет planIntent централизованно.
 		const reportTarget = await this.findProjectReportTarget();
@@ -87,7 +88,7 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 	 *
 	 * @throws {Error} Если vanessa-runner не работает с сеансом
 	 */
-	private async buildSessionPlan(unit: RunUnit): Promise<AdapterRunPlan> {
+	private async buildSessionPlan(unit: RunUnit, endpoint: string): Promise<AdapterRunPlan> {
 		const version = await this.vrunner.getVRunnerVersion();
 		if (version === undefined || !isAtLeast(version, VRUNNER_FEATURES.vanessaSession)) {
 			throw new Error('Открытый сеанс Vanessa Automation есть в vanessa-runner 3.1.');
@@ -95,23 +96,13 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 		const { settings } = await this.vrunner.readActiveSettings();
 		const reportTarget = await this.reportTargetOf(sessionReportSettings(settings));
 		const scenarios = unit.caseNames?.length ? unit.caseNames : [undefined];
-		const [args, ...additionalArgs] = await Promise.all(scenarios.map(async (scenario) => {
-			const [args] = await this.vrunner.planIntent({
-				kind: 'test.vanessaSessionRun',
-				noWait: true,
-				featurePath: unit.fileUri.fsPath,
-				scenario,
-			});
-			return args;
-		}));
 		const [status, stop] = await this.vrunner.planIntents([
 			{ kind: 'test.vanessaSessionStatus' }, { kind: 'test.vanessaSessionStop' },
 		]);
 		return {
 			tool: 'vrunner',
-			args,
-			sessionControl: { status, stop },
-			...(additionalArgs.length > 0 ? { additionalArgs } : {}),
+			args: [],
+			sessionControl: { status, stop, endpoint, scenarios },
 			onThisMachine: true,
 			noReportHint: 'Нужен открытый сеанс Vanessa Automation и отчёт в его настройках.',
 			...(reportTarget ? { reportTarget } : {}),

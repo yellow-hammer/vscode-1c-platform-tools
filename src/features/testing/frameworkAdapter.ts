@@ -23,7 +23,7 @@ export interface RunUnit {
 	/** Теги OneUnit: прогоняются только тесты хотя бы с одним из них; undefined — все */
 	tags?: string[];
 	/** Прогон в уже открытом сеансе фреймворка, без запуска 1С */
-	session?: boolean;
+	session?: string;
 	/** Адрес сервера отладки: клиент этого прогона подключается к нему */
 	debuggerUrl?: string;
 }
@@ -58,8 +58,6 @@ export interface AdapterRunPlan {
 	tool: 'vrunner' | 'shell';
 	/** Аргументы vrunner (для tool: 'vrunner') либо полная команда (для tool: 'shell' — args[0]) */
 	args: string[];
-	/** Следующие запуски той же единицы. Контроллер читает отчёт после каждого. */
-	additionalArgs?: string[][];
 	/** Подготовительные шаги перед запуском (выполняются последовательно) */
 	prepare?: AdapterRunStep[];
 	/** Дополнительные переменные окружения */
@@ -71,7 +69,7 @@ export interface AdapterRunPlan {
 	/** Выполнять на этой машине и в проекте с Docker: прогон обращается к локальному сеансу */
 	onThisMachine?: boolean;
 	/** Опрос и остановка прогона, принятого открытым менеджером Vanessa. */
-	sessionControl?: SessionControlCommands;
+	sessionControl?: SessionControlCommands & { endpoint: string; scenarios: (string | undefined)[] };
 }
 
 /**

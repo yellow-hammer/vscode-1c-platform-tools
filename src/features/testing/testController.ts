@@ -38,7 +38,10 @@ import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
 import { environmentLabel } from '../../shared/environments';
 import { resolveOneScriptRunner, type OneScriptRunner } from './adapters/onescriptAdapter';
 import { ensureOnecDebugSession } from './debugTestRun';
-import { runPanelSession } from './vanessaPanelSession';
+import { runPanelSession, startVanessaRun } from './vanessaPanelSession';
+import { vanessaSessionButton } from './vanessaSessionControls';
+import { runsVanessaAutomation, vanessaRunnerPath } from './vanessaSession';
+import { isAtLeast, VRUNNER_FEATURES } from '../../shared/vrunnerVersion';
 import { TEST_DEBUG_ADDRESS_REQUIRED } from '../debug/debugServerAddress';
 import type { StructuredCommandResult } from '../../shared/commandExecutionTypes';
 
@@ -64,17 +67,6 @@ function setOneScriptRunnerContext(runner: OneScriptRunner | undefined): void {
  */
 function frameworkTag(adapterId: TestFrameworkId): vscode.TestTag {
 	return new vscode.TestTag(frameworkRootId(adapterId));
-}
-
-/**
- * Файлы Vanessa Automation запроса для прогона в открытом сеансе.
- *
- * @param units - Файлы запроса
- * @returns Те же файлы Vanessa с признаком сеанса; undefined, если таких нет
- */
-function inVanessaSession(units: readonly RequestUnit[]): RequestUnit[] | undefined {
-	const vanessa = units.filter((unit) => unit.entry.adapter.id === 'vanessa').map((unit) => ({ ...unit, session: true }));
-	return vanessa.length > 0 ? vanessa : undefined;
 }
 
 /**
@@ -184,7 +176,7 @@ interface RequestUnit {
 	/** Теги OneUnit, которыми отобраны тесты файла */
 	tags?: string[];
 	/** Прогон в открытом сеансе Vanessa Automation */
-	session?: boolean;
+	session?: string;
 	/** Адрес сервера отладки для клиента этого прогона */
 	debuggerUrl?: string;
 }
@@ -299,13 +291,6 @@ export class TestingController implements vscode.Disposable {
 			(request, token) => this.runHandler(request, token, (units, root) => this.selectByTags(units, root)),
 			false,
 			frameworkTag('onescript')
-		);
-		this.controller.createRunProfile(
-			'Запуск в сеансе Vanessa Automation',
-			vscode.TestRunProfileKind.Run,
-			(request, token) => this.runHandler(request, token, async (units) => inVanessaSession(units)),
-			false,
-			frameworkTag('vanessa')
 		);
 		this.controller.createRunProfile(
 			'Отладка',
@@ -973,11 +958,8 @@ export class TestingController implements vscode.Disposable {
 				runWithProject(root, async () => {
 					let passed = false;
 					try {
-						if (debug) {
-							const ready = await this.prepareDebugRun(root, launch.units, run);
-							if (!ready || launch.units.length === 0) {
-								return;
-							}
+						if (token.isCancellationRequested || !await this.prepareRun(root, launch.units, run, debug)) {
+							return;
 						}
 						passed = await this.runUnits(run, launch.units, token, root);
 					} catch (error) {
@@ -1318,7 +1300,7 @@ export class TestingController implements vscode.Disposable {
 		const tags = picked.map((item) => item.label);
 		return oneScript
 			.filter((unit) => tagsOf(unit).some((tag) => tags.includes(tag)))
-			.map((unit) => ({ entry: unit.entry, tags }));
+			.map((unit) => ({ ...unit, tags }));
 	}
 
 	/**
@@ -1395,7 +1377,7 @@ export class TestingController implements vscode.Disposable {
 			fileUri,
 			...(unit.caseNames ? { caseNames: unit.caseNames } : {}),
 			...(unit.tags ? { tags: unit.tags } : {}),
-			...(unit.session ? { session: true } : {}),
+			...(unit.session ? { session: unit.session } : {}),
 			...(unit.debuggerUrl ? { debuggerUrl: unit.debuggerUrl } : {}),
 		};
 	}
@@ -1410,16 +1392,18 @@ export class TestingController implements vscode.Disposable {
 	 * @param run - Прогон панели
 	 * @returns false, если запускать больше нечего
 	 */
-	private async prepareDebugRun(root: string, units: RequestUnit[], run: vscode.TestRun): Promise<boolean> {
+	private async prepareRun(root: string, units: RequestUnit[], run: vscode.TestRun, debug: boolean): Promise<boolean> {
 		const onec = units.filter((unit) =>
 			unit.entry.adapter.id === 'vanessa' || unit.entry.adapter.id === 'xunit' || unit.entry.adapter.id === 'yaxunit'
 		);
 		if (onec.length === 0) {
-			run.appendOutput('Тесты OneScript и 1bdd идут без отладки 1С.\r\n');
+			if (debug) {
+				run.appendOutput('Тесты OneScript и 1bdd идут без отладки 1С.\r\n');
+			}
 			return true;
 		}
-		const url = await ensureOnecDebugSession(root);
-		if (!url) {
+		const url = debug ? await ensureOnecDebugSession(root) : undefined;
+		if (debug && !url) {
 			this.dropUnits(run, units, onec, TEST_DEBUG_ADDRESS_REQUIRED);
 			return units.length > 0;
 		}
@@ -1433,20 +1417,37 @@ export class TestingController implements vscode.Disposable {
 		if (vanessa.length === 0) {
 			return true;
 		}
+		if (!debug) {
+			const { settings, schema } = await this.vrunner.readActiveSettings();
+			const version = await this.vrunner.getVRunnerVersion();
+			if (!version || !isAtLeast(version, VRUNNER_FEATURES.vanessaSession)
+				|| !runsVanessaAutomation(vanessaRunnerPath(settings, schema, this.vrunner.launchEnv()))) {
+				this.dropUnits(run, units, vanessa.filter((unit) => unit.caseNames?.length),
+					'Для запуска одного сценария выберите Vanessa Automation и vanessa-runner 3.1 или новее. Целиком файл можно запустить с его строки.');
+				return units.length > 0;
+			}
+			if (!await this.vrunner.shouldUseDocker()) {
+				const manager = await vanessaSessionButton.forTestRun(this.vrunner);
+				for (const unit of vanessa) {
+					unit.session = manager?.endpoint;
+				}
+			}
+			return true;
+		}
 		const started = await vscode.commands.executeCommand<StructuredCommandResult | void>(
 			'1c-platform-tools.test.vanessaSessionStart',
 			{ wait: true, testDebuggerUrl: url }
 		);
 		const stdout = started && typeof started === 'object' ? started.stdout : '';
 		const stderr = started && typeof started === 'object' ? started.stderr : '';
-		const data = started && typeof started === 'object' && started.success ? started.data : undefined;
-		const prepared = data !== null && typeof data === 'object' && 'debuggerUrl' in data && data.debuggerUrl === url;
-		if (!prepared) {
-			this.dropUnits(run, units, vanessa, (stdout || stderr || 'Сеанс Vanessa не готов к отладке.').trim());
+		const data = started?.success ? started.data as { endpoint?: string; debuggerUrl?: string } | undefined : undefined;
+		const endpoint = data?.endpoint;
+		if (!endpoint || (url && data.debuggerUrl !== url)) {
+			this.dropUnits(run, units, vanessa, (stderr || stdout || 'Сеанс VA не готов к запуску.').trim());
 			return units.length > 0;
 		}
 		for (const unit of vanessa) {
-			unit.session = true;
+			unit.session = endpoint;
 		}
 		if (stdout.trim() !== '') {
 			run.appendOutput(`${stdout.replaceAll(/(?<!\r)\n/g, '\r\n')}\r\n`);
@@ -1552,17 +1553,18 @@ export class TestingController implements vscode.Disposable {
 			if (plan.reportTarget) {
 				await this.ensureConfiguredReportDir(plan.reportTarget, adapter.id);
 			}
-			for (const args of [plan.args, ...(plan.additionalArgs ?? [])]) {
+			const session = plan.sessionControl;
+			for (const scenario of session?.scenarios ?? [undefined]) {
 				if (token.isCancellationRequested) {
 					return 'failed';
 				}
 				if (plan.reportTarget) {
 					await this.clearReportTarget(plan.reportTarget);
 				}
-				const result = plan.sessionControl
-					? await runPanelSession(args, plan.sessionControl, token, (command, quiet) =>
-						this.executeStep('vrunner', command, plan.env, undefined, quiet ? undefined : onOutput, root, true))
-					: await this.executeStep(plan.tool, args, plan.env, token, onOutput, root, plan.onThisMachine);
+				const result = session
+					? await runPanelSession(() => startVanessaRun(session.endpoint, runUnit.fileUri.fsPath, scenario), session, token,
+						(command, quiet) => this.executeStep('vrunner', command, plan.env, undefined, quiet ? undefined : onOutput, root, true))
+					: await this.executeStep(plan.tool, plan.args, plan.env, token, onOutput, root, plan.onThisMachine);
 				if (result.cancelled) {
 					return 'failed';
 				}
