@@ -42,9 +42,9 @@ suite('служебные файлы: группа «Репозиторий»', 
 		const provider = new ServiceFilesTreeProvider(VRunnerManager.getInstance());
 		try {
 			const rows = await runWithProject(root, () => repoRows(provider));
-			assert.deepStrictEqual(rows.map((row) => String(row.label)), ['.gitignore', '.gitattributes', 'objlist.txt', 'packagedef', 'Структура проекта']);
-			assert.strictEqual(rows[2].description, '');
-			const structure = rows[4];
+			assert.deepStrictEqual(rows.map((row) => String(row.label)), ['.gitignore', '.gitattributes', '.bsl-language-server.json', 'objlist.txt', 'packagedef', 'Структура проекта']);
+			assert.strictEqual(rows[3].description, '');
+			const structure = rows[5];
 			assert.strictEqual(structure.command?.command, '1c-platform-tools.dependencies.initializeProjectStructure');
 		} finally {
 			provider.dispose();
@@ -145,7 +145,7 @@ suite('служебные файлы: группа «Автоматизация�
 		const provider = new ServiceFilesTreeProvider(VRunnerManager.getInstance());
 		try {
 			const repo = await runWithProject(root, () => repoRows(provider));
-			assert.deepStrictEqual(repo.map((row) => row.label), ['.gitignore', '.gitattributes', 'packagedef', 'Структура проекта']);
+			assert.deepStrictEqual(repo.map((row) => row.label), ['.gitignore', '.gitattributes', '.bsl-language-server.json', 'packagedef', 'Структура проекта']);
 			const rows = () => runWithProject(root, () => groupRows(provider, 'automation'));
 			assert.deepStrictEqual((await rows()).map((row) => row.label), ['1cpt: hooks', '1cpt: пайплайны', '1cpt: типовые пайплайны']);
 			project.kind = 'designer';

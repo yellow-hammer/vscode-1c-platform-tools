@@ -407,6 +407,15 @@ suite('vrunnerCli: адаптеры v2/v3', () => {
 		);
 	});
 
+	test('test.xunit с отладкой: --additional до пути', () => {
+		const additional = '/DEBUG -http -attach /DEBUGGERURL "http://localhost:1550"';
+		check(
+			{ kind: 'test.xunit', testsPath: 'tests/smoke', additional, common: ['--settings', 'env.json'] },
+			[['xunit', 'tests/smoke', '--additional', additional, '--settings', 'env.json']],
+			[['test', 'xunit', '--additional', additional, '--settings', 'env.json', 'tests/smoke']]
+		);
+	});
+
 	test('test.xunit с путём: в v3 путь после опций', () => {
 		check(
 			{ kind: 'test.xunit', testsPath: 'build/out/tests/epf/Тест.epf', common: ['--settings', 'env.json'] },
@@ -440,6 +449,34 @@ suite('vrunnerCli: адаптеры v2/v3', () => {
 			{ kind: 'test.vanessa', featurePath: 'features/Смоук/x.feature', vanessaSettings: 'tools/VAParams.json', common: conn },
 			[['vanessa', '--vanessasettings', 'tools/VAParams.json', '--path', 'features/Смоук/x.feature', ...conn]],
 			[['test', 'vanessa', '--vanessasettings', 'tools/VAParams.json', '--feature-path', 'features/Смоук/x.feature', ...conn]]
+		);
+	});
+
+	test('test.vanessa: каждый сценарий своей опцией --scenario в v3', () => {
+		assert.deepStrictEqual(
+			v3.plan({ kind: 'test.vanessa', featurePath: 'features/x.feature', scenarios: ['Первый', 'Второй'], common: conn }),
+			[['test', 'vanessa', '--feature-path', 'features/x.feature', '--scenario', 'Первый', '--scenario', 'Второй', ...conn]]
+		);
+	});
+
+	test('сеанс Vanessa Automation: подкоманды test vanessa-mcp в v3, отказ в v2', () => {
+		assert.deepStrictEqual(
+			v3.plan({ kind: 'test.vanessaSessionStart', vanessaPath: 'va.epf', vanessaSettings: 'build/out/vanessa-session/VAParams.json', common: conn }),
+			[['test', 'vanessa-mcp', 'start', '--vanessa-path', 'va.epf', '--vanessasettings', 'build/out/vanessa-session/VAParams.json', ...conn]]
+		);
+		assert.deepStrictEqual(
+			v3.plan({ kind: 'test.vanessaSessionRun', featurePath: 'features/x.feature', scenario: 'Первый' }),
+			[['test', 'vanessa-mcp', 'run', '--feature-path', 'features/x.feature', '--scenario', 'Первый']]
+		);
+		assert.deepStrictEqual(v3.plan({ kind: 'test.vanessaSessionStatus', runId: 'abc' }), [['test', 'vanessa-mcp', 'status', '--run-id', 'abc']]);
+		assert.deepStrictEqual(v3.plan({ kind: 'test.vanessaSessionStop' }), [['test', 'vanessa-mcp', 'stop']]);
+		assert.throws(() => v2.plan({ kind: 'test.vanessaSessionStart' }), /3\.x/);
+	});
+
+	test('прогон в сеансе не получает подключения к базе', () => {
+		assert.deepStrictEqual(
+			v3.plan({ kind: 'test.vanessaSessionRun', featurePath: 'x.feature', common: [...conn, '--additional', '/L ru'] }),
+			[['test', 'vanessa-mcp', 'run', '--feature-path', 'x.feature']]
 		);
 	});
 

@@ -110,6 +110,9 @@ const WITH_SYNC_RESULT_EXACT = [
  * «open», «removeView» или «toggleVisibility».
  */
 const HIDDEN_EXACT = [
+	// Представления кнопки сеанса VA. Агент управляет прогонами отдельными MCP-командами.
+	`${COMMAND_PREFIX}test.vanessaSessionBusy`,
+	`${COMMAND_PREFIX}test.vanessaSessionClose`,
 	`${COMMAND_PREFIX}open`,
 	`${COMMAND_PREFIX}removeView`,
 	`${COMMAND_PREFIX}toggleVisibility`,

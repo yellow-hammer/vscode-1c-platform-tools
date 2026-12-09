@@ -89,6 +89,8 @@ suite('onescriptAdapter', () => {
 			const tagged = await adapter.buildRunPlan({ fileUri, tags: ['Быстрый', 'Сеть'] }, '');
 			assert.ok(tagged.args[0].includes(' execute '));
 			assert.ok(tagged.args[0].includes(' -t "Быстрый,Сеть" '));
+			const methods = await adapter.buildRunPlan({ fileUri, caseNames: ['Первый', 'Второй'], tags: ['Сеть'] }, '');
+			assert.ok(methods.args[0].includes(' -m "Первый,Второй" -t "Сеть" '));
 
 			const other = vscode.Uri.file('C:\\proj\\tests os\\test_other.os');
 			const batch = await adapter.buildBatchRunPlan([{ fileUri, tags: ['Быстрый'] }, { fileUri: other, tags: ['Быстрый'] }], '');

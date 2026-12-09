@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { SessionControlCommands } from './vanessaPanelSession';
 import { DiscoveredFile } from './parsers/parserTypes';
 import { JUnitCase } from './parsers/junitParser';
 import { ReportTarget } from './projectTestConfig';
@@ -11,8 +12,8 @@ export type TestFrameworkId = 'vanessa' | 'xunit' | 'yaxunit' | 'onescript' | 'o
 /**
  * Единица запуска: файл целиком либо файл с подмножеством кейсов
  *
- * caseNames заполняется только для фреймворков с точечным запуском (YAxUnit);
- * для остальных запускается файл целиком.
+ * caseNames приходит, когда выбраны отдельные кейсы. Адаптер без точечного
+ * запуска его не использует и запускает файл целиком.
  */
 export interface RunUnit {
 	/** URI тестового файла */
@@ -21,6 +22,10 @@ export interface RunUnit {
 	caseNames?: string[];
 	/** Теги OneUnit: прогоняются только тесты хотя бы с одним из них; undefined — все */
 	tags?: string[];
+	/** Прогон в уже открытом сеансе фреймворка, без запуска 1С */
+	session?: string;
+	/** Адрес сервера отладки: клиент этого прогона подключается к нему */
+	debuggerUrl?: string;
 }
 
 /**
@@ -61,6 +66,10 @@ export interface AdapterRunPlan {
 	reportTarget?: ReportTarget;
 	/** Подсказка пользователю, если прогон завершился без отчёта (диагностика окружения) */
 	noReportHint?: string;
+	/** Выполнять на этой машине и в проекте с Docker: прогон обращается к локальному сеансу */
+	onThisMachine?: boolean;
+	/** Опрос и остановка прогона, принятого открытым менеджером Vanessa. */
+	sessionControl?: SessionControlCommands & { endpoint: string; scenarios: (string | undefined)[] };
 }
 
 /**

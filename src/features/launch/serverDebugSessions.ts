@@ -111,7 +111,7 @@ export class ServerDebugSessions implements vscode.Disposable {
 			),
 			debugServerHost: DEBUG_SERVER_HOST,
 			debugServerPort: this.manager.debugPort,
-			autoAttachTypes: ['Server', 'ManagedClient'],
+			autoAttachTypes: ['Server', 'ManagedClient', 'HttpService', 'WebService', 'OData'],
 		});
 		if (!started) {
 			vscode.window.showErrorMessage('Не удалось запустить отладку через автономный сервер.');

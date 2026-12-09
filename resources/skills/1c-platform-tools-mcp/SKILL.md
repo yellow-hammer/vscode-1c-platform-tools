@@ -113,8 +113,9 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `test_compileExts` | `1c-platform-tools.test.compileExtensions` | результат |
 | `test_decompileExts` | `1c-platform-tools.test.decompileExtensions` | результат |
 | `test_addYaxunit` | `1c-platform-tools.test.addYaxunit` | результат |
+| `test_addVanessaMcp` | `1c-platform-tools.test.addVanessaMcp` | результат |
 
-У четырёх команд с `Exts` в имени есть параметр `extensions`. У `test_addYaxunit` его нет.
+У четырёх команд с `Exts` в имени есть параметр `extensions`. У `test_addYaxunit` и `test_addVanessaMcp` его нет.
 
 ## Информационная база
 
@@ -164,7 +165,7 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `debug_measure_showResults` | `1c-platform-tools.debug.measure.showResults` | без исхода |
 | `debug_showVariableInWindow` | `1c-platform-tools.debug.showVariableInWindow` | без исхода |
 
-`debug_showVariableInWindow` открывает значение переменной текущего сеанса отладки. Замер относится к сеансу отладки 1С. `server_selectServices` открывает окно выбора сервисов и параметров не принимает: состав публикации отмечает человек, агенту инструмент не вызывай.
+`debug_showVariableInWindow` открывает значение переменной текущего сеанса отладки. Замер относится к сеансу отладки 1С. Точек останова, шагов и переменных у этого сервера нет: их дают инструменты сервера DebugMCP, порядок вызовов в навыке 1c-platform-tools-debug. `server_selectServices` открывает окно выбора сервисов и параметров не принимает: состав публикации отмечает человек, агенту инструмент не вызывай.
 
 ## Зависимости
 
@@ -198,7 +199,7 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `env_refreshVersion` | `1c-platform-tools.env.refreshVersion` | результат |
 | `env_editSettingsFile` | `1c-platform-tools.env.editSettingsFile` | пустой |
 | `env_openProfileEditor` | `1c-platform-tools.env.openProfileEditor` | пустой |
-| `serviceFiles_createRecommendedSet` | `1c-platform-tools.serviceFiles.createRecommendedSet` | пустой |
+| `serviceFiles_createRecommendedSet` | `1c-platform-tools.serviceFiles.createRecommendedSet` | список созданных файлов |
 | `serviceFiles_createGitignore` | `1c-platform-tools.serviceFiles.createGitignore` | пустой |
 | `serviceFiles_createGitattributes` | `1c-platform-tools.serviceFiles.createGitattributes` | пустой |
 | `serviceFiles_createEnvJson` | `1c-platform-tools.serviceFiles.createEnvJson` | пустой |
@@ -213,6 +214,10 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 |---|---|---|
 | `test_xunit` | `1c-platform-tools.test.xunit` | результат |
 | `test_vanessa` | `1c-platform-tools.test.vanessa` | результат |
+| `test_vanessaSessionStart` | `1c-platform-tools.test.vanessaSessionStart` | результат |
+| `test_vanessaSessionRun` | `1c-platform-tools.test.vanessaSessionRun` | результат |
+| `test_vanessaSessionStatus` | `1c-platform-tools.test.vanessaSessionStatus` | результат |
+| `test_vanessaSessionStop` | `1c-platform-tools.test.vanessaSessionStop` | результат |
 | `test_yaxunit` | `1c-platform-tools.test.yaxunit` | результат |
 | `test_onescript` | `1c-platform-tools.test.onescript` | результат |
 | `test_mutatos` | `1c-platform-tools.test.mutatos` | результат |
@@ -224,6 +229,8 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `test_compileEpf` | `1c-platform-tools.test.compileEpf` | результат |
 | `test_decompileEpf` | `1c-platform-tools.test.decompileEpf` | результат |
 | `test_validateEdt` | `1c-platform-tools.test.validateEdt` | результат |
+
+`test_vanessaSessionRun` принимает featurePath (обязателен) и scenario, `test_vanessaSessionStatus` принимает runId. Ответ vanessa-runner у обоих в data. Порядок работы с сеансом в навыке 1c-platform-tools-test.
 
 `test_allure` при `wait: true` отвечает «Allure-отчёт открывается в браузере; wait: true недоступен» и отчёт не строит. Вызов с `wait: false` строит отчёт и открывает его в браузере.
 

@@ -83,15 +83,14 @@ export class OneScriptAdapter implements TestFrameworkAdapter {
 		const quotedFile = `"${unit.fileUri.fsPath}"`;
 		// Точечный запуск надёжен только у OneUnit (явный --junit <файл>).
 		// У 1testrunner имя отчёта выбирается раннером — фильтр его ломает (см. ниже).
-		const singleCase = unit.caseNames?.length === 1 ? unit.caseNames[0] : undefined;
 
 		const reportsDir = await this.ensureReportsDir();
 		const reportFile = path.join(reportsDir, `${path.basename(unit.fileUri.fsPath)}.xml`);
 
 		if (runner.kind === 'oneunit') {
 			const args = [runner.command, 'execute', '-f', quotedFile];
-			if (singleCase) {
-				args.push('-m', `"${singleCase}"`);
+			if (unit.caseNames?.length) {
+				args.push('-m', `"${unit.caseNames.join(',')}"`);
 			}
 			args.push(...tagsFilter(unit.tags), '--junit', `"${reportFile}"`);
 			return {

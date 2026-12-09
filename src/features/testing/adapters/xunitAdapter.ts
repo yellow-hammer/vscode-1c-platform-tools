@@ -19,6 +19,7 @@ import {
 	resolveConfigPath
 } from '../projectTestConfig';
 import { normalizeGlobBase, directorySegments, testProcessorGlobBases } from './adapterUtils';
+import { withDebuggerArguments } from '../debugLaunchArguments';
 
 /**
  * Описание исходника тестовой обработки
@@ -121,11 +122,11 @@ export class XUnitAdapter implements TestFrameworkAdapter {
 		if (epfInfo) {
 			const binariesPath = path.join(this.vrunner.getOutPath(), BUILD_SUBDIRS.testsEpf);
 			const builtEpf = path.join(binariesPath, `${epfInfo.processorName}.epf`);
-			const basePlan = await this.buildXunitPlan(builtEpf);
+			const basePlan = await this.buildXunitPlan(builtEpf, unit.debuggerUrl);
 			return { ...basePlan, prepare: await this.buildSteps([epfInfo], binariesPath) };
 		}
 
-		return this.buildXunitPlan(unit.fileUri.fsPath);
+		return this.buildXunitPlan(unit.fileUri.fsPath, unit.debuggerUrl);
 	}
 
 	/**
@@ -237,7 +238,7 @@ export class XUnitAdapter implements TestFrameworkAdapter {
 			run: () => collectRunBinaries(binariesFsPath, runDir, selected),
 		});
 
-		const basePlan = await this.buildXunitPlan(runDir);
+		const basePlan = await this.buildXunitPlan(runDir, units.find((unit) => unit.debuggerUrl)?.debuggerUrl);
 		return { ...basePlan, prepare };
 	}
 
@@ -247,12 +248,19 @@ export class XUnitAdapter implements TestFrameworkAdapter {
 	 * Отчёт ищется по генератору jUnit из профиля.
 	 *
 	 * @param targetPath - Файл или каталог тестов
+	 * @param debuggerUrl - Адрес сервера отладки, если прогон идёт из отладки панели
 	 */
-	private async buildXunitPlan(targetPath: string): Promise<AdapterRunPlan> {
+	private async buildXunitPlan(targetPath: string, debuggerUrl?: string): Promise<AdapterRunPlan> {
 		const workspaceRoot = this.vrunner.getWorkspaceRoot();
 		const reportTarget = workspaceRoot ? await this.junitTarget(workspaceRoot) : undefined;
 		// --settings активного профиля подставляет planIntent централизованно.
-		const [args] = await this.vrunner.planIntent({ kind: 'test.xunit', testsPath: targetPath });
+		const [args] = await this.vrunner.planIntent({
+			kind: 'test.xunit',
+			testsPath: targetPath,
+			...(debuggerUrl
+				? { additional: withDebuggerArguments(this.vrunner.readActiveProfileSettingSync('additional'), debuggerUrl) }
+				: {}),
+		});
 		return reportTarget
 			? { tool: 'vrunner', args, reportTarget, noReportHint: XUNIT_NO_REPORT_HINT }
 			: { tool: 'vrunner', args, noReportHint: XUNIT_NO_REPORT_HINT };

@@ -13,8 +13,16 @@ import {
 	getAllureReportCommandName,
 	getBuildTestEpfCommandName,
 	getDecompileTestEpfCommandName,
-	getYAxUnitTestsCommandName
+	getYAxUnitTestsCommandName,
+	getVanessaSessionStartCommandName,
+	getVanessaSessionStatusCommandName,
+	getVanessaSessionStopCommandName
 } from '../features/tools/commandNames';
+import { parseSessionOutput, prepareVanessaSession, sessionReportSettings } from '../features/testing/vanessaSession';
+import { closeVanessaManager, openSessionDebuggerUrl, readManagerSettings, startVanessaRun, waitForSessionRun } from '../features/testing/vanessaPanelSession';
+import { findOpenVanessaManager, vanessaProfileIdentity, vanessaSessionButton } from '../features/testing/vanessaSessionControls';
+import { configuredDebugServerUrl, TEST_DEBUG_ADDRESS_REQUIRED } from '../features/debug/debugServerAddress';
+import { activeOnecDebugSession } from '../features/testing/debugTestRun';
 import { uniqueResultDirs, type DeclaredResultDir } from '../utils/allureResults';
 import { configurationScope } from '../shared/activeConfiguration';
 import { VRUNNER_FEATURES, isAtLeast } from '../shared/vrunnerVersion';
@@ -51,6 +59,18 @@ function stripBom(text: string): string {
 	return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
+/** Файл .feature активного редактора. */
+function activeFeaturePath(): string | undefined {
+	const file = vscode.window.activeTextEditor?.document.uri;
+	return file?.scheme === 'file' && file.fsPath.toLowerCase().endsWith('.feature') ? file.fsPath : undefined;
+}
+
+/** Ответ команды сеанса с разобранным итогом vanessa-runner в data. */
+function withSessionData(result: StructuredCommandResult): StructuredCommandResult {
+	const data = parseSessionOutput(`${result.stdout}\n${result.stderr}`);
+	return data ? { ...result, data } : result;
+}
+
 /**
  * Команды для тестирования
  *
@@ -64,6 +84,9 @@ export class TestCommands extends BaseCommand {
 	 */
 	constructor(private readonly context?: vscode.ExtensionContext) {
 		super();
+		if (context) {
+			vanessaSessionButton.watch(context, this.vrunner);
+		}
 	}
 
 	/**
@@ -133,7 +156,19 @@ export class TestCommands extends BaseCommand {
 			const junitRel = reportsXunit ? extractJUnitPathFromReportsXunit(reportsXunit) : undefined;
 			return junitRel ? { path: resolveConfigPath(junitRel, workspaceRoot), format: 'junit' } : undefined;
 		}
-		const vaSettingsRel = vanessaSettingsPathFromEnv(settings, schema);
+		return this.vanessaReportTargetOf(vanessaSettingsPathFromEnv(settings, schema), workspaceRoot);
+	}
+
+	/**
+	 * Отчёт, который Vanessa Automation пишет по файлу настроек.
+	 *
+	 * @param vaSettingsRel - Файл настроек, как он записан в профиле
+	 * @param workspaceRoot - Корень проекта
+	 */
+	private async vanessaReportTargetOf(
+		vaSettingsRel: string | undefined,
+		workspaceRoot: string
+	): Promise<RunReportTarget | undefined> {
 		if (!vaSettingsRel) {
 			return undefined;
 		}
@@ -453,6 +488,198 @@ export class TestCommands extends BaseCommand {
 			{ preface: await this.launchPreface(['vanessa']) }
 		);
 		return this.withRunReport(result, 'vanessa', startedAtMs, opts, reportTarget);
+	}
+
+	/**
+	 * Открывает сеанс Vanessa Automation с сервером MCP. Сценарии потом выполняются в
+	 * нём без запуска 1С.
+	 *
+	 * @param opts - Опции выполнения; при wait: true ответ приходит, когда Vanessa Automation ответила
+	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
+	 */
+	async startVanessaSession(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		try {
+			return await vanessaSessionButton.transition(this.vrunner, () => this.openVanessaManager(opts));
+		} catch (error) {
+			return this.sessionRefusal(opts, error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	/** Закрывает менеджер и клиент активного профиля. */
+	async closeVanessaSession(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		try {
+			return await vanessaSessionButton.transition(this.vrunner, async () => {
+				const manager = await findOpenVanessaManager(this.vrunner);
+				if (manager) {
+					await closeVanessaManager(manager);
+				}
+				return { success: true, exitCode: 0, stdout: '', stderr: '' };
+			});
+		} catch (error) {
+			return this.sessionRefusal(opts, error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	private async openVanessaManager(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const problem = await this.vanessaSessionProblem(workspaceRoot);
+		if (problem || !workspaceRoot) {
+			return this.sessionRefusal(opts, problem);
+		}
+		const debugSession = activeOnecDebugSession(workspaceRoot);
+		const debuggerUrl = opts?.testDebuggerUrl ?? (debugSession && configuredDebugServerUrl(debugSession.configuration));
+		if (debugSession && !debuggerUrl) {
+			return this.sessionRefusal(opts, TEST_DEBUG_ADDRESS_REQUIRED);
+		}
+		let launch;
+		try {
+			const { settings } = await this.readRunSettings(opts);
+			const outDir = resolveConfigPath(this.vrunner.getOutPath(), workspaceRoot);
+			const env = this.vrunner.launchEnv();
+			const identity = vanessaProfileIdentity(this.vrunner, env, opts);
+			launch = await prepareVanessaSession(
+				settings, env, workspaceRoot, outDir, debuggerUrl, identity
+			);
+		} catch (error) {
+			return this.sessionRefusal(opts, error instanceof Error ? error.message : String(error));
+		}
+		const commandName = getVanessaSessionStartCommandName();
+		const { debuggerUrl: writtenUrl, ...sessionLaunch } = launch;
+		const result = await this.runIntent(
+			{ kind: 'test.vanessaSessionStart', ...sessionLaunch },
+			{ ...opts, wait: true }, commandName.title, undefined, commandName.id
+		);
+		if (!result?.success) {
+			return this.sessionRefusal(opts, result?.stderr || result?.stdout || 'Не удалось открыть сеанс VA.');
+		}
+		const endpoint = /Сеанс Vanessa Automation (?:уже )?запущен:\s*(https?:\/\/\S+)/i.exec(result.stdout)?.[1];
+		try {
+			if (!endpoint || !sessionLaunch.vanessaSettings) {
+				throw new Error('Не удалось определить адрес или настройки сеанса VA.');
+			}
+			const live = await readManagerSettings(endpoint);
+			const source = live.launch_file?.path;
+			if (!live.ok || !source || path.relative(sessionLaunch.vanessaSettings, source) !== '') {
+				throw new Error('На порту VA открыт менеджер с другими настройками. Закройте его или выберите другой порт в профиле ИБ.');
+			}
+			if (debuggerUrl && !openSessionDebuggerUrl(live, debuggerUrl, [source])) {
+				throw new Error('Менеджер VA открыт с другим адресом отладки. Закройте его и повторите Debug Test.');
+			}
+		} catch (error) {
+			return this.sessionRefusal(opts, error instanceof Error ? error.message : String(error));
+		}
+		return { ...result, data: { endpoint, debuggerUrl: writtenUrl } };
+	}
+
+	/**
+	 * Выполняет файл .feature или один его сценарий в открытом сеансе Vanessa Automation.
+	 *
+	 * Без featurePath берётся файл активного редактора. Ответ дополняется итогом
+	 * vanessa-runner и сводкой отчёта, который сеанс пишет по своим настройкам.
+	 *
+	 * @param opts - Опции выполнения: featurePath, scenario; при wait: true синхронный режим
+	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
+	 */
+	async runVanessaSession(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const problem = await this.vanessaSessionProblem(workspaceRoot);
+		if (problem || !workspaceRoot) {
+			return this.sessionRefusal(opts, problem);
+		}
+		const featurePath = opts?.featurePath?.trim() || activeFeaturePath();
+		if (!featurePath) {
+			return this.sessionRefusal(opts, opts?.wait === true ? 'Передайте featurePath: файл .feature.' : 'Откройте файл .feature.');
+		}
+		const scenario = opts?.scenario?.trim() || undefined;
+		const { settings } = await this.readRunSettings(opts);
+		const reportTarget = await this.vanessaReportTargetOf(sessionReportSettings(settings), workspaceRoot);
+		await this.ensureReportDir('vanessa', reportTarget);
+		const startedAtMs = Date.now();
+		const start = await this.startVanessaSession({ ...opts, wait: true });
+		const data = start?.data as { endpoint?: string } | undefined;
+		if (!start?.success || !data?.endpoint) {
+			return this.sessionRefusal(opts, start?.stderr || 'Сеанс VA недоступен.');
+		}
+		let result: StructuredCommandResult;
+		try {
+			const runId = await startVanessaRun(data.endpoint, path.resolve(workspaceRoot, featurePath), scenario);
+			if (!opts?.wait) {
+				const accepted = { runId, isRunning: true };
+				return { success: true, exitCode: 0, stdout: JSON.stringify(accepted), stderr: '', data: accepted };
+			}
+			result = await waitForSessionRun(runId, async () => {
+				const status = await this.vanessaSessionStatus({ ...opts, runId });
+				if (!status) {
+					throw new Error(`Нет ответа о прогоне VA ${runId}.`);
+				}
+				return { ...status, cancelled: false };
+			});
+		} catch (error) {
+			return this.sessionRefusal(opts, error instanceof Error ? error.message : String(error));
+		}
+		const stats = reportTarget ? await readRunSummary(reportTarget.path, startedAtMs, reportTarget.format) : undefined;
+		return {
+			...withSessionData(result),
+			...(stats ? { stdout: [result.stdout, formatRunSummary(stats)].filter(Boolean).join(NL), tests: stats } : {}),
+		};
+	}
+
+	/**
+	 * Состояние открытого сеанса Vanessa Automation и результаты последнего прогона.
+	 *
+	 * @param opts - Опции выполнения: runId; при wait: true синхронный режим
+	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
+	 */
+	async vanessaSessionStatus(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		const problem = await this.vanessaSessionProblem(this.vrunner.getWorkspaceRoot());
+		if (problem) {
+			return this.sessionRefusal(opts, problem);
+		}
+		const runId = opts?.runId?.trim() || undefined;
+		const commandName = getVanessaSessionStatusCommandName();
+		const result = await this.runIntent(
+			{ kind: 'test.vanessaSessionStatus', ...(runId ? { runId } : {}) },
+			opts, commandName.title, undefined, commandName.id
+		);
+		return result === undefined ? undefined : withSessionData(result);
+	}
+
+	/**
+	 * Останавливает выполнение сценариев в открытом сеансе Vanessa Automation.
+	 *
+	 * @param opts - Опции выполнения; при wait: true синхронный режим
+	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
+	 */
+	async stopVanessaSession(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		const problem = await this.vanessaSessionProblem(this.vrunner.getWorkspaceRoot());
+		if (problem) {
+			return this.sessionRefusal(opts, problem);
+		}
+		const commandName = getVanessaSessionStopCommandName();
+		return this.runIntent(
+			{ kind: 'test.vanessaSessionStop' },
+			opts, commandName.title, undefined, commandName.id
+		);
+	}
+
+	/** Почему сеанс Vanessa Automation недоступен; undefined, если доступен. */
+	private async vanessaSessionProblem(workspaceRoot: string | undefined): Promise<string | undefined> {
+		if (!workspaceRoot) {
+			return 'Откройте рабочую область с проектом 1С';
+		}
+		const version = await this.vrunner.getVRunnerVersion();
+		if (version === undefined || !isAtLeast(version, VRUNNER_FEATURES.vanessaSession)) {
+			return 'Открытый сеанс Vanessa Automation есть в vanessa-runner 3.1.';
+		}
+		return undefined;
+	}
+
+	/** Отказ команды сеанса: агенту ошибкой в ответе, человеку сообщением. */
+	private sessionRefusal(opts: CommandExecutionOptions | undefined, message = 'Откройте рабочую область с проектом 1С'): StructuredCommandResult | void {
+		if (opts?.wait === true) {
+			return this.executionError(message);
+		}
+		void vscode.window.showErrorMessage(message);
 	}
 
 	/**

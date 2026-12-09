@@ -12,6 +12,7 @@ import type { JUnitCase } from '../parsers/junitParser';
 import { resolveConfigPath, yaxunitSectionFromEnv, type ReportTarget, type YaxunitProfileSection } from '../projectTestConfig';
 import { projectConfiguration } from '../../../shared/projectConfiguration';
 import type { YaxunitFilter } from '../../../shared/vrunnerCli';
+import { withDebuggerArguments } from '../debugLaunchArguments';
 
 const NO_REPORT_HINT =
 	'Для YAxUnit в информационной базе должны быть загружены: расширение-движок YAXUNIT ' +
@@ -127,7 +128,12 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 		const modules = [...new Set(units.map((unit) => extractModuleName(unit.fileUri.fsPath)))];
 		const extensions = await this.extensionNames(units);
 		const connectionArgs = await this.vrunner.getIbConnectionParam();
-		return this.plan({ extensions, modules }, reportDir, connectionArgs);
+		return this.plan(
+			{ extensions, modules },
+			reportDir,
+			connectionArgs,
+			units.find((unit) => unit.debuggerUrl)?.debuggerUrl
+		);
 	}
 
 	public async buildRunPlan(unit: RunUnit, reportDir: string): Promise<AdapterRunPlan> {
@@ -139,7 +145,7 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 				? { extensions, tests: unit.caseNames.map((name) => `${moduleName}.${name}`) }
 				: { extensions, modules: [moduleName] };
 		// --settings активного профиля подставляет planIntent централизованно.
-		return this.plan(filter, reportDir);
+		return this.plan(filter, reportDir, undefined, unit.debuggerUrl);
 	}
 
 	/**
@@ -153,9 +159,15 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 	 * @param filter - Отбор тестов прогона
 	 * @param reportDir - Каталог отчёта прогона
 	 * @param common - Сквозные опции команды
+	 * @param debuggerUrl - Адрес сервера отладки, если прогон идёт из отладки панели
 	 * @returns План прогона
 	 */
-	private async plan(filter: YaxunitFilter, reportDir: string, common?: string[]): Promise<AdapterRunPlan> {
+	private async plan(
+		filter: YaxunitFilter,
+		reportDir: string,
+		common?: string[],
+		debuggerUrl?: string
+	): Promise<AdapterRunPlan> {
 		const workspaceRoot = this.vrunner.getWorkspaceRoot();
 		const { settings, schema } = await this.vrunner.readActiveSettings();
 		const profile = yaxunitSectionFromEnv(settings, schema);
@@ -163,7 +175,9 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 		const runOptions = {
 			ordinaryApp: profile.ordinaryApp,
 			exitCodePath: profile.exitCodePath,
-			additional: profile.additional,
+			additional: debuggerUrl
+				? withDebuggerArguments(profile.additional ?? this.vrunner.readActiveProfileSettingSync('additional'), debuggerUrl)
+				: profile.additional,
 			noWait: profile.noWait,
 		};
 

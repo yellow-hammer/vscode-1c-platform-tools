@@ -100,6 +100,7 @@ description: "Операции с платформой 1С в этом прое�
 | Собрать тестовые расширения | `1c-platform-tools.test.compileExtensions` | `test_compileExts` |
 | Разобрать тестовые расширения | `1c-platform-tools.test.decompileExtensions` | `test_decompileExts` |
 | Добавить YAxUnit | `1c-platform-tools.test.addYaxunit` | `test_addYaxunit` |
+| Добавить MCP Vanessa Automation | `1c-platform-tools.test.addVanessaMcp` | `test_addVanessaMcp` |
 
 ## Внешние обработки и отчёты
 
@@ -181,12 +182,18 @@ description: "Операции с платформой 1С в этом прое�
 | Показать результаты замера | `1c-platform-tools.debug.measure.showResults` | `debug_measure_showResults` |
 | Показать значение переменной | `1c-platform-tools.debug.showVariableInWindow` | `debug_showVariableInWindow` |
 
+Точки останова, шаги и переменные дают инструменты сервера DebugMCP, порядок вызовов в навыке 1c-platform-tools-debug.
+
 ## Тестирование
 
 | Задача | Command ID | MCP |
 |---|---|---|
 | xUnit | `1c-platform-tools.test.xunit` | `test_xunit` |
 | Vanessa | `1c-platform-tools.test.vanessa` | `test_vanessa` |
+| Открыть сеанс Vanessa Automation | `1c-platform-tools.test.vanessaSessionStart` | `test_vanessaSessionStart` |
+| Выполнить фичу или сценарий в сеансе | `1c-platform-tools.test.vanessaSessionRun` | `test_vanessaSessionRun` |
+| Состояние сеанса Vanessa Automation | `1c-platform-tools.test.vanessaSessionStatus` | `test_vanessaSessionStatus` |
+| Остановить сценарии сеанса | `1c-platform-tools.test.vanessaSessionStop` | `test_vanessaSessionStop` |
 | YAxUnit | `1c-platform-tools.test.yaxunit` | `test_yaxunit` |
 | OneScript тесты | `1c-platform-tools.test.onescript` | `test_onescript` |
 | Мутационное тестирование | `1c-platform-tools.test.mutatos` | `test_mutatos` |
@@ -278,5 +285,7 @@ Java для 1cedtcli: путь к java.exe в настройке 1c-platform-too
 ## Дополнительные навыки
 
 Навык 1c-platform-tools отвечает за пакетные операции: загрузка и выгрузка, сборка EPF/ERF, запуск. Свойства объектов пишет панель свойств расширения, XML метаданных руками не правь. Для остальных операций с XML, формами и ролями ставится [cc-1c-skills](https://github.com/Nikolay-Shirokov/cc-1c-skills): слэш-команды вроде `/epf-build` и `/cf-edit`. Команды расширения запускают операции, cc-1c-skills правит исходники.
+
+Диагностики, ссылки, иерархию вызовов и справку по типам и глобальному контексту платформы дают инструменты MCP-сервера bsl-language-server. Если их нет в наборе, попроси пользователя выполнить `1c-platform-tools.mcp.configureBslLanguageServer` (панель «1С: Служебные файлы», группа «Навыки и AI»): через канал агента команда не вызывается.
 
 Опубликованную команду выполняй сам. Не пиши, что из чата вызвать нельзя, и не отсылай к Ctrl+Shift+P. Палитру или панель «1С: Инструменты» называй только если в твоём наборе нет выполнения команд. `1cv8` и bat-файлы вручную не запускай: подключение задано в проекте.
