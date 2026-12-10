@@ -1,8 +1,6 @@
 const vscodeApi = acquireVsCodeApi();
 const areas = sheetState.areas;
 const rowCount = sheetState.rowCount;
-// Лист строится заново после правки ячейки и при возврате на вкладку: прокрутка,
-// поиск и область переживают перестроение через состояние webview
 const saved = vscodeApi.getState() || {};
 
 function remember(patch) {
@@ -68,7 +66,7 @@ function search(next, scroll = true) {
 		return;
 	}
 	if (!next) {
-		hits = [...document.querySelectorAll('tbody td')].filter((cell) => cell.textContent.toLowerCase().includes(query));
+		hits = [...document.querySelectorAll('tbody td')].filter((cell) => (cell.dataset.fullText ?? cell.textContent).toLowerCase().includes(query));
 		hit = 0;
 	} else if (hits.length) {
 		hit = (hit + 1) % hits.length;
@@ -90,82 +88,216 @@ input.addEventListener('keydown', (event) => {
 	}
 });
 
+const scroller = document.querySelector('.scroll');
 const saveError = document.querySelector('[role="alert"]');
+let stale = false;
+
+function cellAt(row, column) {
+	return scroller.querySelector('td[data-src-row="' + row + '"][data-src-col="' + column + '"]');
+}
+
+function rememberEdits() {
+	const edits = [...scroller.querySelectorAll('.cell-edit')].map((editor) => {
+		const cell = editor.parentElement;
+		return {
+			row: Number(cell.dataset.srcRow),
+			column: Number(cell.dataset.srcCol),
+			original: cell.dataset.text,
+			parameter: cell.dataset.parameter === '1',
+			text: editor.value,
+		};
+	});
+	remember({ edits, version: sheetState.version });
+}
+
+function reloadIfIdle() {
+	if (stale && !scroller.querySelector('.cell-edit')) {
+		scroller.inert = true;
+		vscodeApi.postMessage({ type: 'reload' });
+	}
+}
+
+function clearError(editor) {
+	delete editor.dataset.error;
+	editor.removeAttribute('aria-invalid');
+	saveError.textContent = scroller.querySelector('.cell-edit[data-error]')?.dataset.error || '';
+}
+
+function showOverflow(cell) {
+	delete cell.dataset.fullText;
+	if (!cell.hasAttribute('data-block') || !cell.textContent) {
+		return;
+	}
+	const context = document.createElement('canvas').getContext('2d');
+	const style = getComputedStyle(cell);
+	context.font = style.font;
+	const width = Math.max(0, cell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+	if (cell.textContent.split('\n').some((line) => context.measureText(line).width > width)) {
+		cell.dataset.fullText = cell.textContent;
+		cell.textContent = '#'.repeat(Math.floor(width / context.measureText('#').width));
+	}
+}
+
+for (const cell of scroller.querySelectorAll('[data-block]')) {
+	showOverflow(cell);
+}
+
+function finish(cell, text) {
+	cell.dataset.text = text;
+	cell.textContent = cell.dataset.parameter && text ? '<' + text + '>' : text;
+	showOverflow(cell);
+	rememberEdits();
+	if (input.value) {
+		search(false, false);
+	}
+	reloadIfIdle();
+}
+
 window.addEventListener('message', ({ data }) => {
-	if (data.type === 'saveFailed') {
-		const editor = document.querySelector('.cell-edit');
-		if (editor) {
-			editor.readOnly = false;
-			saveError.textContent = data.error;
-			editor.focus();
-		}
+	if (data.type === 'externalChange') {
+		stale = true;
+		reloadIfIdle();
+		return;
+	}
+	const cell = cellAt(data.row, data.column);
+	const editor = cell?.querySelector('.cell-edit');
+	if (!editor) {
+		return;
+	}
+	if (data.type === 'cellSaved') {
+		sheetState.version = data.version;
+		finish(cell, editor.value);
+	} else if (data.type === 'saveFailed') {
+		editor.readOnly = false;
+		editor.dataset.error = data.error;
+		editor.setAttribute('aria-invalid', 'true');
+		saveError.textContent = data.error;
 	}
 });
 
 function openEditor(cell, draft) {
 	const parameter = cell.dataset.parameter === '1';
-	const original = cell.dataset.text || '';
-	const editor = document.createElement(parameter ? 'input' : 'textarea');
+	const original = cell.dataset.text;
+	const multiline = !parameter || /[\r\n]/.test(original);
+	const editor = document.createElement(multiline ? 'textarea' : 'input');
 	editor.className = 'cell-edit';
 	editor.setAttribute('aria-label', parameter ? 'Имя параметра' : 'Текст ячейки');
+	editor.setAttribute('aria-describedby', 'save-error');
+	if (multiline) {
+		editor.rows = 1;
+		editor.wrap = cell.style.whiteSpace === 'pre-wrap' ? 'soft' : 'off';
+	}
 	editor.value = draft ?? original;
 	cell.textContent = '';
 	cell.append(editor);
-	editor.focus({ preventScroll: true });
-	editor.select();
+	if (draft === undefined) {
+		editor.focus({ preventScroll: true });
+		editor.select();
+	}
 	const row = Number(cell.dataset.srcRow);
 	const column = Number(cell.dataset.srcCol);
-	const rememberEdit = () => {
-		remember({ edit: { row, column, original, text: editor.value, version: sheetState.version } });
-	};
-	editor.addEventListener('input', rememberEdit);
-	const cancel = () => {
-		editor.readOnly = true;
-		saveError.textContent = '';
-		remember({ edit: null });
-		cell.textContent = parameter && original ? '<' + original + '>' : original;
-	};
+	editor.addEventListener('input', () => {
+		if (editor.dataset.error) {
+			clearError(editor);
+		}
+		rememberEdits();
+	});
 	const commit = () => {
 		if (editor.readOnly) {
 			return;
 		}
+		editor.readOnly = true;
+		clearError(editor);
 		const text = editor.value;
 		if (text === original.replace(/\r\n?/g, '\n')) {
-			cancel();
+			finish(cell, original);
 			return;
 		}
-		editor.readOnly = true;
-		saveError.textContent = '';
-		rememberEdit();
+		rememberEdits();
 		vscodeApi.postMessage({ type: 'setText', row, column, text, parameter });
 	};
 	editor.addEventListener('keydown', (keyEvent) => {
 		if (keyEvent.isComposing || editor.readOnly) {
 			return;
 		}
-		if (keyEvent.key === 'Enter' && (!keyEvent.shiftKey || parameter)) {
+		if (keyEvent.key === 'Enter' && (!keyEvent.shiftKey || !multiline)) {
 			keyEvent.preventDefault();
 			commit();
 		}
 		if (keyEvent.key === 'Escape') {
 			keyEvent.preventDefault();
-			cancel();
+			editor.readOnly = true;
+			clearError(editor);
+			finish(cell, original);
 		}
 	});
 	editor.addEventListener('blur', () => {
-		if (!saveError.textContent) {
+		if (!editor.dataset.error) {
 			commit();
 		}
 	});
 }
 
-const scroller = document.querySelector('.scroll');
+let current = scroller.querySelector('td[data-col]');
+if (current) {
+	current.tabIndex = 0;
+}
+
+function selectCell(cell, notify = true) {
+	if (current) {
+		current.classList.remove('selected');
+		current.tabIndex = -1;
+	}
+	current = cell;
+	cell.tabIndex = 0;
+	cell.classList.add('selected');
+	const row = Number(cell.parentElement.dataset.row);
+	const column = Number(cell.dataset.col);
+	if (notify) {
+		remember({ row, column });
+		vscodeApi.postMessage({ type: 'select', row, column });
+	}
+}
+
+scroller.addEventListener('click', (event) => {
+	const cell = event.target.closest('td[data-col]');
+	if (cell && !cell.querySelector('.cell-edit')) {
+		selectCell(cell);
+		cell.focus({ preventScroll: true });
+	}
+});
 scroller.addEventListener('dblclick', (event) => {
 	const cell = event.target.closest('td[data-edit]');
-	if (cell && !document.querySelector('.cell-edit')) {
+	if (cell && !cell.querySelector('.cell-edit')) {
 		openEditor(cell);
 	}
 });
+scroller.addEventListener('keydown', (event) => {
+	if (event.target !== current) {
+		return;
+	}
+	if (event.key === 'Enter' && current.dataset.edit) {
+		event.preventDefault();
+		openEditor(current);
+		return;
+	}
+	let row = Number(current.parentElement.dataset.row);
+	let column = Number(current.dataset.col);
+	switch (event.key) {
+		case 'ArrowRight': column += current.colSpan; break;
+		case 'ArrowLeft': column--; break;
+		case 'ArrowDown': row += current.rowSpan; break;
+		case 'ArrowUp': row--; break;
+		default: return;
+	}
+	const next = visibleCell(row, column);
+	if (next) {
+		event.preventDefault();
+		selectCell(next);
+		next.focus();
+	}
+});
+
 let scrollPending = false;
 scroller.addEventListener('scroll', () => {
 	if (scrollPending) {
@@ -178,6 +310,31 @@ scroller.addEventListener('scroll', () => {
 	});
 });
 
+function visibleCell(row, column) {
+	const line = scroller.querySelector('tr[data-row="' + row + '"]');
+	if (!line || column < 0) {
+		return;
+	}
+	const direct = line.querySelector('td[data-col="' + column + '"]');
+	if (direct) {
+		return direct;
+	}
+	// При движении вверх и влево можно попасть внутрь объединения.
+	for (const cell of line.parentElement.querySelectorAll('td[colspan]')) {
+		const firstRow = Number(cell.parentElement.dataset.row);
+		const firstColumn = Number(cell.dataset.col);
+		if (firstRow <= row && row < firstRow + cell.rowSpan && firstColumn <= column && column < firstColumn + cell.colSpan) {
+			return cell;
+		}
+	}
+}
+
+if (saved.row !== undefined) {
+	const cell = visibleCell(saved.row, saved.column);
+	if (cell) {
+		selectCell(cell, false);
+	}
+}
 const savedChip = saved.area === undefined ? null : document.querySelector('[data-area="' + saved.area + '"]');
 if (savedChip) {
 	showArea(savedChip, false);
@@ -189,12 +346,12 @@ if (saved.query) {
 scroller.scrollTop = saved.top || 0;
 scroller.scrollLeft = saved.left || 0;
 
-if (saved.edit) {
-	const { row, column, original, text } = saved.edit;
-	const cell = scroller.querySelector('td[data-src-row="' + row + '"][data-src-col="' + column + '"]');
-	if (cell && saved.edit.version === sheetState.version && cell.dataset.text === original && original !== text) {
-		openEditor(cell, text);
-	} else {
-		remember({ edit: null });
+if (saved.version === sheetState.version && saved.edits) {
+	for (const { row, column, original, text, parameter } of saved.edits) {
+		const cell = cellAt(row, column);
+		if (cell && cell.dataset.text === original && original !== text && parameter === (cell.dataset.parameter === '1')) {
+			openEditor(cell, text);
+		}
 	}
+	scroller.querySelector('.cell-edit')?.focus({ preventScroll: true });
 }

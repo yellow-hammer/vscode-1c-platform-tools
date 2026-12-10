@@ -6,13 +6,14 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { cellEdit, cellProperties } from '../../features/spreadsheet/spreadsheetCellProperties';
 import { renderSpreadsheetHtml, spreadsheetWebviewDir, type SpreadsheetDto } from '../../features/spreadsheet/spreadsheetHtml';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 const webviewDir = spreadsheetWebviewDir(path.resolve(fixturePath(), '../../..'));
-const { sheet, version } = JSON.parse(
+const { sheet, version, readonlyReason } = JSON.parse(
 	fs.readFileSync(fixturePath('spreadsheet', 'invoice.json'), 'utf8')
-) as { sheet: SpreadsheetDto; version: string };
+) as { sheet: SpreadsheetDto; version: string; readonlyReason: string };
 
 describe('табличный документ', () => {
 	const html = renderSpreadsheetHtml(sheet, 'Накладная', 'nonce', webviewDir, version);
@@ -30,6 +31,57 @@ describe('табличный документ', () => {
 		assert.doesNotMatch(html, /<h1>/);
 		assert.equal(html.split('<thead>').length - 1, 1);
 		assert.match(html, /nonce-nonce/);
+	});
+
+	test('палитра показывает шрифт, размещение параметра и только линии ячеек', () => {
+		const state = cellProperties(sheet, { row: 8, column: 5 });
+		const rows = new Map(state.groups.flatMap((group) => group.rows).map((row) => [row.key, row]));
+		assert.equal(state.title, 'Ячейка R9C6');
+		assert.equal(rows.get('text')?.value, 'ОрганизацияПредставление');
+		assert.equal(rows.get('bold')?.value, 'true');
+		assert.equal(rows.get('sizePt')?.value, '9.8');
+		assert.equal(rows.get('placement')?.value, 'wrap');
+		assert.deepEqual(rows.get('leftBorder')?.options?.map((line) => line.value), ['-1', '0', '1', '2']);
+	});
+
+	test('палитра пишет имя и изменённые свойства за один вызов, сохраняя расшифровку', () => {
+		const address = { row: 16, column: 2 };
+		const state = cellProperties(sheet, address);
+		const detail = state.groups.flatMap((group) => group.rows).find((item) => item.key === 'detail');
+		assert.equal(detail?.value, 'Номенклатура');
+		assert.ok(detail.readonly);
+		const edit = cellEdit(sheet, address, { text: 'Товар', sizePt: '10,5', italic: 'true', leftBorder: '0' });
+		assert.deepEqual(edit, {
+			...address, text: 'Товар', parameter: true, format: { sizePt: 10.5, italic: true, leftBorder: 0 },
+		});
+	});
+
+	test('оформление пустой ячейки не добавляет в неё текст', () => {
+		const address = { row: 22, column: 4 };
+		const edit = cellEdit(sheet, address, { bold: 'true' });
+		assert.deepEqual(edit, { ...address, format: { bold: true } });
+		assert.throws(() => cellEdit(sheet, address, { sizePt: '-1' }), /размер шрифта/);
+	});
+
+	test('на поддержке показывает причину запрета и оставляет лист только для просмотра', () => {
+		const locked = renderSpreadsheetHtml(sheet, 'Накладная', 'nonce', webviewDir, version, readonlyReason);
+		assert.match(locked, /<strong>Объект на поддержке поставщика/);
+		assert.match(locked, /class="warning-next">Включите возможность изменения/);
+		assert.match(locked, />Организация:<\/td>/);
+		assert.match(locked, /data-area="/);
+		assert.doesNotMatch(locked, /<td [^>]*data-edit=/);
+	});
+
+	test('общая рамка задаёт все четыре стороны, включая линию с индексом ноль', () => {
+		const borders = JSON.parse(fs.readFileSync(fixturePath('spreadsheet', 'border.json'), 'utf8')) as SpreadsheetDto;
+		const page = renderSpreadsheetHtml(borders, 'Ответы', 'nonce', webviewDir, version);
+		for (const [name, width] of [['ИмяРаздела', 2], ['ФормулировкаВопроса', 1]]) {
+			const cell = page.match(new RegExp('<td [^>]*data-text="' + name + '"'))?.[0];
+			assert.ok(cell);
+			for (const side of ['left', 'top', 'right', 'bottom']) {
+				assert.ok(cell.includes('border-' + side + ':' + width + 'px solid'));
+			}
+		}
 	});
 
 	test('позволяет повторно заполнить очищенную ячейку', () => {

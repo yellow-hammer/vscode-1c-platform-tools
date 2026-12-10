@@ -3,6 +3,18 @@ body { display: flex; flex-direction: column; color: var(--vscode-foreground); f
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #454545)); }
 .toolbar input { margin-left: auto; width: 180px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 4px; padding: 3px 8px; font: inherit; }
 .toolbar input:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.warnings {
+	margin: 8px 12px;
+	padding: 10px 12px;
+	border-left: 3px solid var(--vscode-editorWarning-foreground);
+	background: color-mix(in srgb, var(--vscode-editorWarning-foreground) 12%, transparent);
+	border-radius: 4px;
+	color: var(--vscode-descriptionForeground);
+}
+.warnings strong { font-weight: 600; }
+.warning-next { display: block; margin-top: 4px; }
+.warnings:has(strong:empty), .warning-next:empty { display: none; }
+td[data-col] { white-space: pre; font-size: 8pt; vertical-align: bottom; }
 td[data-edit] { cursor: text; }
 td .cell-edit { display: block; width: 100%; box-sizing: border-box; font: inherit; color: inherit; background: #fff; border: 1px solid var(--vscode-focusBorder); padding: 0; }
 td textarea.cell-edit { field-sizing: content; min-height: 1lh; resize: vertical; }
@@ -31,7 +43,8 @@ td.param { color: #0b5f8a; }
 td.drawing { color: #888; font-style: italic; }
 tr.mark td.rn { box-shadow: inset 3px 0 0 #c47d00; }
 td.mark { background: #fff6d8; }
-td.hit { outline: 2px solid #d97706; outline-offset: -2px; }
+td.selected, td[data-col]:focus-visible { outline: 2px solid color-mix(in srgb, var(--vscode-focusBorder) 80%, #1a1a1a); outline-offset: -2px; }
+td.hit:not(.selected) { outline: 2px solid #d97706; outline-offset: -2px; }
 .empty { padding: 24px; color: var(--vscode-descriptionForeground); }
 .found { color: var(--vscode-descriptionForeground); font-size: 12px; }
 .toolbar [role="alert"] { color: var(--vscode-errorForeground); overflow-wrap: anywhere; }

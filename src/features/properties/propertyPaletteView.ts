@@ -106,6 +106,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	private readonly _onDidChangeVisibility = new vscode.EventEmitter<void>();
 	/** Фокус в этой панели. */
 	private _inputFocused = false;
+	private _hasDraft = false;
 	private _focusedSave: vscode.Disposable | undefined;
 
 	/** Панель открыта: пока она закрыта, источникам незачем читать свойства. */
@@ -120,6 +121,10 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	/** Кто сейчас показан: источник не должен перебивать чужое выделение без действия пользователя. */
 	get owner(): string | undefined {
 		return this._ownerId;
+	}
+
+	get hasDraft(): boolean {
+		return this._hasDraft;
 	}
 
 	focusProperty(ownerId: string, key: string): void {
@@ -144,12 +149,14 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		view.webview.html = await this.html();
 		view.webview.onDidReceiveMessage((message: unknown) => {
 			const msg = message as {
-				type?: string; edits?: PropertyEdits; key?: string; value?: string; action?: string; saveDocument?: boolean;
+				type?: string; edits?: PropertyEdits; key?: string; value?: string; action?: string; saveDocument?: boolean; dirty?: boolean;
 			} | null;
 			if (msg?.type === 'ready') {
 				this.push();
 			} else if (msg?.type === 'propertyFocused' && msg.key === this._focusKey) {
 				this._focusKey = undefined;
+			} else if (msg?.type === 'draftChanged') {
+				this._hasDraft = msg.dirty === true;
 			} else if (msg?.type === 'apply') {
 				void this.apply(msg.edits ?? {}, msg.saveDocument === true);
 			} else if (msg?.type === 'preview') {
@@ -166,6 +173,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		});
 		view.onDidDispose(() => {
 			this._view = undefined;
+			this._hasDraft = false;
 			this._focusedSave?.dispose();
 			this._focusedSave = undefined;
 			this.setInputFocused(false);
@@ -190,6 +198,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		onAction?: PropertyActionHandler
 	): void {
 		this._focusKey = undefined;
+		this._hasDraft = false;
 		this._ownerId = ownerId;
 		this._state = state;
 		this._onApply = onApply;
@@ -197,7 +206,18 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		this._onEditList = onEditList;
 		this._onAction = onAction;
 		this.push();
-		this.syncHeader();
+	}
+
+	/** Правка во вкладке не должна сбрасывать ввод в других полях палитры. */
+	updateText(ownerId: string, key: string, value: string): void {
+		if (this._ownerId !== ownerId || !this._state) {
+			return;
+		}
+		const groups = this._state.groups.map((group) => ({
+			...group, rows: group.rows.map((row) => row.key === key ? { ...row, value } : row),
+		}));
+		this._state = { ...this._state, groups };
+		void this._view?.webview.postMessage({ type: 'textChanged', key, value });
 	}
 
 	/** Убирает свойства, если панель показывает выделение этого источника. */
@@ -221,6 +241,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	/** Убирает свойства, чьи бы они ни были: так панель гаснет при смене проекта. */
 	reset(): void {
 		this._focusKey = undefined;
+		this._hasDraft = false;
 		this._ownerId = undefined;
 		this._state = undefined;
 		this._onApply = undefined;
@@ -228,7 +249,6 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		this._onEditList = undefined;
 		this._onAction = undefined;
 		this.push();
-		this.syncHeader();
 	}
 
 	/**
@@ -307,6 +327,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 			if (state) {
 				this._state = state;
 			}
+			this._hasDraft = false;
 			void this._view?.webview.postMessage({ type: 'applied', ok: true, state: this._state, savedDocument: saveDocument });
 			this.syncHeader();
 		} catch (e) {
@@ -334,6 +355,10 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 			focusKey: this._focusKey,
 			state: this._state,
 			editable: this._onApply !== undefined,
+		}).then((delivered) => {
+			if (delivered) {
+				this.syncHeader();
+			}
 		});
 	}
 

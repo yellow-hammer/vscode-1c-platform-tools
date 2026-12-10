@@ -549,6 +549,7 @@ export function registerMetadataFeature(
 		}
 		await openMetadataTemplate(context, {
 			objectXml: objectFile,
+			propertyPalette: propertyPaletteProvider,
 			name: templateName,
 			title,
 			cwd,

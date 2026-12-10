@@ -190,7 +190,7 @@
           "id": "1c-platform-tools-properties",
           "title": "1С: Свойства",
           "icon": "resources/activitybar-properties.svg",
-          "when": "1c-platform-tools.is1CProject == true || activeCustomEditorId == '1c-platform-tools.formEditor'"
+          "when": "1c-platform-tools.is1CProject == true || activeCustomEditorId == '1c-platform-tools.formEditor' || activeCustomEditorId == '1c-platform-tools.spreadsheet'"
         }
       ],
       "panel": [
@@ -326,7 +326,7 @@
           "name": "Палитра",
           "type": "webview",
           "icon": "resources/activitybar-properties.svg",
-          "when": "1c-platform-tools.is1CProject == true || activeCustomEditorId == '1c-platform-tools.formEditor'"
+          "when": "1c-platform-tools.is1CProject == true || activeCustomEditorId == '1c-platform-tools.formEditor' || activeCustomEditorId == '1c-platform-tools.spreadsheet'"
         }
       ],
       "1c-platform-tools-todo": [

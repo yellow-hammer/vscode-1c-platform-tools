@@ -407,7 +407,7 @@
 			const field = element('input');
 			field.type = 'text';
 			field.value = draftValue(row);
-			field.addEventListener('change', () => edit(row, line, field.value));
+			field.addEventListener('input', () => edit(row, line, field.value));
 			return field;
 		}
 
@@ -456,7 +456,12 @@
 			return line;
 		}
 
+		let dirty = false;
 		function syncSaveBar() {
+			if (dirty !== (draft.size > 0)) {
+				dirty = draft.size > 0;
+				vscode.postMessage({ type: 'draftChanged', dirty });
+			}
 			saveBar.classList.toggle('is-shown', editable);
 			saveBtn.disabled = draft.size === 0;
 			if (draft.size > 0) {
@@ -547,6 +552,15 @@
 					vscode.postMessage({ type: 'propertyFocused', key: message.focusKey });
 				}
 				saveStatus.textContent = '';
+			} else if (message.type === 'textChanged') {
+				const row = current?.groups.flatMap((group) => group.rows).find((item) => item.key === message.key);
+				if (!row) { return; }
+				const field = list.querySelector('[data-property-key="' + CSS.escape(row.key) + '"] :is(input, textarea)');
+				if (field && !draft.has(row.key) && field.value === row.value) {
+					field.value = message.value;
+				}
+				row.value = message.value;
+				initialValues.set(row.key, row.value);
 			} else if (message.type === 'listEdited') {
 				const row = current?.groups.flatMap((group) => group.rows).find((item) => item.key === message.key);
 				if (!row || (row.kind !== 'list' && !row.editorLabel) || row.readonly) { return; }

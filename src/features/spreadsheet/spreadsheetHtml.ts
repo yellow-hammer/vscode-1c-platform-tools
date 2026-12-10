@@ -25,12 +25,15 @@ interface SpreadsheetRow {
 	index?: number;
 	formatIndex?: number;
 	columnsId?: string;
-	/** Индекс строки в файле, если показ развернул диапазон indexTo. */
-	sourceIndex?: number;
 	cells?: SpreadsheetCell[];
 }
 
-interface SpreadsheetCell {
+export interface SpreadsheetCell {
+	formatEditable?: boolean;
+	font?: number;
+	hAlign?: string;
+	vAlign?: string;
+	placement?: string;
 	column?: number;
 	text?: string;
 	formatIndex?: number;
@@ -46,19 +49,18 @@ interface SpreadsheetColumnSet {
 }
 
 interface SpreadsheetFormat {
-	font?: number;
+	/** Рамка всех сторон, у которых нет своей рамки. */
+	border?: number;
 	leftBorder?: number;
 	topBorder?: number;
 	rightBorder?: number;
 	bottomBorder?: number;
 	height?: number;
 	width?: number;
-	hAlign?: string;
-	vAlign?: string;
-	wrap?: boolean;
 }
 
 interface SpreadsheetFont {
+	editable?: boolean;
 	face?: string;
 	sizePt?: number;
 	bold?: boolean;
@@ -68,6 +70,7 @@ interface SpreadsheetFont {
 }
 
 interface SpreadsheetLine {
+	drawing?: boolean;
 	style?: string;
 	width?: number;
 }
@@ -117,7 +120,7 @@ function heightPx(units: number | undefined): number | undefined {
 	return Math.max(4, Math.round((units * 96) / 288));
 }
 
-function formatAt(sheet: SpreadsheetDto, index: number | undefined): SpreadsheetFormat | undefined {
+export function formatAt(sheet: SpreadsheetDto, index: number | undefined): SpreadsheetFormat | undefined {
 	if (index === undefined || index <= 0) {
 		return undefined;
 	}
@@ -129,15 +132,12 @@ interface LineEdge {
 	width: number;
 }
 
-function cellCss(sheet: SpreadsheetDto, format: SpreadsheetFormat | undefined): string {
-	if (!format) {
-		return '';
-	}
-	const font = format.font !== undefined ? sheet.fonts?.[format.font] : undefined;
+function cellCss(sheet: SpreadsheetDto, cell: SpreadsheetCell | undefined): string {
+	const font = cell?.font !== undefined ? sheet.fonts?.[cell.font] : undefined;
 	const parts: string[] = [];
-	if (font) {
+	if (font && font.editable !== false) {
 		const face = (font.face ?? '').replace(/[^\p{L}\p{N} \-]/gu, '') || 'Arial';
-		const size = font.sizePt && font.sizePt > 0 ? font.sizePt : 10;
+		const size = font.sizePt && font.sizePt > 0 ? font.sizePt : 8;
 		parts.push(`font-family:${face},Arial,sans-serif;font-size:${size}pt;`);
 		if (font.bold) {
 			parts.push('font-weight:700;');
@@ -150,14 +150,16 @@ function cellCss(sheet: SpreadsheetDto, format: SpreadsheetFormat | undefined): 
 			parts.push(`text-decoration:${decoration.join(' ')};`);
 		}
 	}
-	if (format.hAlign) {
-		parts.push(`text-align:${format.hAlign};`);
+	if (cell?.hAlign && cell.hAlign !== 'auto') {
+		parts.push(`text-align:${cell.hAlign};`);
 	}
-	if (format.vAlign) {
-		parts.push(`vertical-align:${format.vAlign === 'center' ? 'middle' : format.vAlign};`);
+	if (cell?.vAlign) {
+		parts.push(`vertical-align:${cell.vAlign === 'center' ? 'middle' : cell.vAlign};`);
 	}
-	if (format.wrap) {
-		parts.push('white-space:pre-wrap;');
+	if (cell?.placement === 'wrap') {
+		parts.push('white-space:pre-wrap;overflow-wrap:anywhere;');
+	} else if (cell?.placement === 'cut' || cell?.placement === 'block') {
+		parts.push('white-space:pre;overflow:hidden;');
 	}
 	return parts.join('');
 }
@@ -170,7 +172,7 @@ function lineEdge(sheet: SpreadsheetDto, index: number | undefined): LineEdge | 
 	if (!line?.style || line.style === 'none') {
 		return undefined;
 	}
-	return { style: line.style, width: line.width && line.width > 0 ? line.width : 1 };
+	return { style: line.style.endsWith('Dashed') ? 'dashed' : line.style, width: line.width && line.width > 0 ? line.width : 1 };
 }
 
 function formatEdge(sheet: SpreadsheetDto, format: SpreadsheetFormat | undefined, side: 'left' | 'top' | 'right' | 'bottom'): LineEdge | undefined {
@@ -178,7 +180,7 @@ function formatEdge(sheet: SpreadsheetDto, format: SpreadsheetFormat | undefined
 		return undefined;
 	}
 	const index = side === 'left' ? format.leftBorder : side === 'top' ? format.topBorder : side === 'right' ? format.rightBorder : format.bottomBorder;
-	return lineEdge(sheet, index);
+	return lineEdge(sheet, index ?? format.border);
 }
 
 function stronger(current: LineEdge | undefined, next: LineEdge | undefined): LineEdge | undefined {
@@ -239,7 +241,7 @@ function sectionsOf(rows: Map<number, SpreadsheetRow>, rowCount: number): Sectio
 	return sections;
 }
 
-function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number, SpreadsheetRow>): string {
+function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number, SpreadsheetRow>, readonly: boolean): string {
 	const set = sheet.columnSets?.find((item) => item.id === section.columnsId) ?? sheet.columnSets?.[0];
 	const formats = new Map<string, number>();
 	let columns = set?.size ?? 0;
@@ -335,15 +337,15 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 			const raw = cell?.text ?? '';
 			const shown = cell?.parameter && raw.length > 0 ? `<${raw}>` : raw.length > 0 ? raw : (drawing ?? '');
 			const spanSize = span ?? { rowSpan: 1, colSpan: 1 };
-			const css = `${cellCss(sheet, formatAt(sheet, cell?.formatIndex))}${spanBorders(sheet, formats, index, column, spanSize.rowSpan, spanSize.colSpan)}`;
+			const css = `${cellCss(sheet, cell)}${spanBorders(sheet, formats, index, column, spanSize.rowSpan, spanSize.colSpan)}`;
 			const title = cell?.detail ? ` title="${escapeHtml(cell.detail)}"` : '';
 			const spanAttr = span ? ` rowspan="${span.rowSpan}" colspan="${span.colSpan}"` : '';
-			const srcRow = row?.sourceIndex ?? index;
 			const mark = cell?.parameter ? ' class="param"' : !raw && drawing ? ' class="drawing"' : '';
-			const editAttr = cell?.editable
-				? ` data-edit="1" data-src-row="${srcRow}" data-src-col="${column}" data-text="${escapeHtml(raw)}"${cell.parameter ? ' data-parameter="1"' : ''}`
+			const block = cell?.placement === 'block' ? ' data-block' : '';
+			const editAttr = !readonly && cell?.editable
+				? ` data-edit="1" data-src-row="${index}" data-src-col="${column}" data-text="${escapeHtml(raw)}"${cell.parameter ? ' data-parameter="1"' : ''}`
 				: '';
-			tds.push(`<td data-col="${column}" style="${css}"${spanAttr}${title}${mark}${editAttr}>${escapeHtml(shown)}</td>`);
+			tds.push(`<td data-col="${column}" style="${css}"${spanAttr}${title}${mark}${block}${editAttr}>${escapeHtml(shown)}</td>`);
 		}
 		body.push(`<tr data-row="${index}"${height ? ` style="height:${height}px"` : ''}>${tds.join('')}</tr>`);
 	}
@@ -368,7 +370,9 @@ export function spreadsheetWebviewDir(extensionPath: string): string {
 }
 
 /** HTML вкладки просмотра. */
-export function renderSpreadsheetHtml(sheet: SpreadsheetDto, title: string, nonce: string, webviewDir: string, version: string): string {
+export function renderSpreadsheetHtml(
+	sheet: SpreadsheetDto, title: string, nonce: string, webviewDir: string, version: string, readonlyReason = ''
+): string {
 	const declared = sheet.rowCount ?? 0;
 	const last = (sheet.rows ?? []).reduce((max, row) => Math.max(max, (row.index ?? 0) + 1), 0);
 	const rowCount = Math.min(Math.max(declared, last), MAX_ROWS);
@@ -401,10 +405,13 @@ export function renderSpreadsheetHtml(sheet: SpreadsheetDto, title: string, nonc
 	const topAreas = areas
 		.map((area, index) => ((area.kind ?? 'rows') === 'columns' ? chip(area, index) : ''))
 		.join('');
-	const tables = rowCount > 0 ? sectionsOf(rows, rowCount).map((section) => renderSection(sheet, section, rows)).join('') : '';
+	const tables = rowCount > 0 ? sectionsOf(rows, rowCount).map((section) => renderSection(sheet, section, rows, Boolean(readonlyReason))).join('') : '';
 	const note = truncated ? `<div class="note">Показаны первые ${rowCount} строк</div>` : '';
 	const sheetHtml = tables ? `${note}<div class="paper">${tables}</div>` : '<div class="empty">В документе нет строк</div>';
+	const split = readonlyReason.indexOf('. ');
 	const slots: Record<string, string> = {
+		READONLY_LEAD: escapeHtml(split > 0 ? readonlyReason.slice(0, split + 1) : readonlyReason),
+		READONLY_NEXT: escapeHtml(split > 0 ? readonlyReason.slice(split + 2) : ''),
 		TITLE: escapeHtml(title),
 		NONCE: nonce,
 		CSS: webviewFile(webviewDir, 'spreadsheet.css'),
@@ -415,8 +422,21 @@ export function renderSpreadsheetHtml(sheet: SpreadsheetDto, title: string, nonc
 		SHEET: sheetHtml,
 	};
 	return webviewFile(webviewDir, 'spreadsheet.html').replace(
-		/\{\{(TITLE|NONCE|CSS|JS|STATE_JSON|SIDE_AREAS|TOP_AREAS|SHEET)\}\}/g,
+		/\{\{(TITLE|NONCE|CSS|JS|STATE_JSON|SIDE_AREAS|TOP_AREAS|SHEET|READONLY_LEAD|READONLY_NEXT)\}\}/g,
 		(_match, key: string) => slots[key] ?? ''
+	);
+}
+
+/**
+ * @param title - Заголовок вкладки
+ * @param message - Ошибка чтения листа
+ * @param webviewDir - Каталог ресурсов вкладки
+ * @returns Страница с сообщением об ошибке
+ */
+export function renderSpreadsheetMessageHtml(title: string, message: string, webviewDir: string): string {
+	return webviewFile(webviewDir, 'spreadsheet-error.html').replace(
+		/\{\{(TITLE|MESSAGE)\}\}/g,
+		(_match, key: string) => escapeHtml(key === 'TITLE' ? title : message)
 	);
 }
 
