@@ -1,0 +1,73 @@
+{
+	"rowCount": 1,
+	"rows": [
+		{
+			"index": 0,
+			"sourceIndex": 0,
+			"formatIndex": 0,
+			"cells": [
+				{
+					"column": 0,
+					"text": "Рамка border",
+					"formatIndex": 1,
+					"parameter": false
+				},
+				{
+					"column": 1,
+					"text": "Рамка слева и снизу",
+					"formatIndex": 2,
+					"parameter": false
+				}
+			]
+		}
+	],
+	"columnSets": [
+		{
+			"size": 2,
+			"columns": []
+		}
+	],
+	"formats": [
+		{
+			"font": 0,
+			"border": 1,
+			"wrap": false,
+			"parameterFill": false
+		},
+		{
+			"font": 0,
+			"leftBorder": 0,
+			"bottomBorder": 1,
+			"wrap": false,
+			"parameterFill": false
+		},
+		{
+			"width": 72,
+			"wrap": false,
+			"parameterFill": false
+		}
+	],
+	"fonts": [
+		{
+			"face": "Arial",
+			"sizePt": 10,
+			"bold": false,
+			"italic": false,
+			"underline": false,
+			"strikeout": false
+		}
+	],
+	"lines": [
+		{
+			"style": "solid",
+			"width": 1
+		},
+		{
+			"style": "solid",
+			"width": 2
+		}
+	],
+	"merges": [],
+	"areas": [],
+	"drawings": []
+}

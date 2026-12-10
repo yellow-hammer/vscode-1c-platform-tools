@@ -1,7 +1,7 @@
 /**
  * Показ табличного документа, который прочитала md-sparrow (`cf-spreadsheet-get`).
  *
- * Страница вкладки — `resources/webview/spreadsheet.*`. Здесь только сетка листа.
+ * Страница вкладки — `resources/webview/spreadsheet.*`. Здесь сетка листа и страница с текстом ошибки, когда лист не прочитан.
  */
 
 import * as fs from 'node:fs';
@@ -47,6 +47,8 @@ interface SpreadsheetColumnSet {
 
 interface SpreadsheetFormat {
 	font?: number;
+	/** Рамка всех сторон, у которых нет своей рамки. */
+	border?: number;
 	leftBorder?: number;
 	topBorder?: number;
 	rightBorder?: number;
@@ -177,7 +179,7 @@ function formatEdge(sheet: SpreadsheetDto, format: SpreadsheetFormat | undefined
 		return undefined;
 	}
 	const index = side === 'left' ? format.leftBorder : side === 'top' ? format.topBorder : side === 'right' ? format.rightBorder : format.bottomBorder;
-	return lineEdge(sheet, index);
+	return lineEdge(sheet, index ?? format.border);
 }
 
 function stronger(current: LineEdge | undefined, next: LineEdge | undefined): LineEdge | undefined {
@@ -512,6 +514,14 @@ export function renderSpreadsheetHtml(sheet: SpreadsheetDto, title: string, nonc
 		/\{\{(TITLE|NONCE|CSS|JS|STATE_JSON|SIDE_AREAS|TOP_AREAS|SHEET)\}\}/g,
 		(_match, key: string) => slots[key] ?? ''
 	);
+}
+
+/** HTML вкладки, когда лист не прочитан. */
+export function renderSpreadsheetMessageHtml(title: string, message: string, nonce: string): string {
+	return `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>${escapeHtml(title)}</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<style>body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);padding:24px;}</style>
+</head><body><p>${escapeHtml(message)}</p></body></html>`;
 }
 
 function webviewFile(dir: string, name: string): string {
