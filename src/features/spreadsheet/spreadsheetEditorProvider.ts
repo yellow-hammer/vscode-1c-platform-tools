@@ -7,10 +7,12 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { fileExists } from '../metadata/dcsTargets';
 import { ensureMdSparrowRuntime } from '../metadata/mdSparrowBootstrap';
-import { runMdSparrowParamsRead } from '../metadata/mdSparrowParams';
+import { runMdSparrowMutation } from '../metadata/mdSparrowMutationQueue';
 import { mdSparrowSchemaFlagFromConfigurationXml } from '../metadata/mdSparrowSchemaVersion';
-import { renderSpreadsheetHtml, spreadsheetWebviewDir, type SpreadsheetDto } from './spreadsheetHtml';
+import { readSpreadsheet } from './readSpreadsheet';
+import { renderSpreadsheetHtml, renderSpreadsheetMessageHtml, spreadsheetWebviewDir } from './spreadsheetHtml';
 import { saveSpreadsheetCell } from './saveSpreadsheetCell';
 
 export const SPREADSHEET_VIEW_TYPE = '1c-platform-tools.spreadsheet';
@@ -38,52 +40,52 @@ export class SpreadsheetEditorProvider implements vscode.CustomReadonlyEditorPro
 		webview.options = { enableScripts: true };
 		const title = path.basename(document.uri.fsPath);
 		const filePath = document.uri.fsPath;
+		let open = true;
+		webviewPanel.onDidDispose(() => {
+			open = false;
+		});
 		const show = async (): Promise<void> => {
+			if (!open) {
+				return;
+			}
 			const nonce = Math.random().toString(36).slice(2);
 			try {
-				const sheet = await readSpreadsheet(this.context, filePath);
-				webview.html = renderSpreadsheetHtml(sheet, title, nonce, spreadsheetWebviewDir(this.context.extensionUri.fsPath));
+				const runtime = await ensureMdSparrowRuntime(this.context);
+				const sheet = await readSpreadsheet(runtime, filePath, await schemaNear(filePath), path.dirname(filePath));
+				if (open) {
+					webview.html = renderSpreadsheetHtml(sheet, title, nonce, spreadsheetWebviewDir(this.context.extensionUri.fsPath));
+				}
 			} catch (error) {
-				const message = error instanceof Error ? error.message : 'Табличный документ не прочитан.';
-				webview.html = messageHtml(title, message, nonce);
+				if (open) {
+					const message = error instanceof Error ? error.message : 'Табличный документ не прочитан.';
+					webview.html = renderSpreadsheetMessageHtml(title, message, nonce);
+				}
 			}
 		};
 		webview.onDidReceiveMessage(async (message: { type?: string; row?: number; column?: number; text?: string; parameter?: boolean }) => {
-			if (message.type !== 'setText' || message.row === undefined || message.column === undefined) {
+			const { row, column } = message;
+			if (message.type !== 'setText' || row === undefined || column === undefined) {
 				return;
 			}
-			const error = await saveSpreadsheetCell(
-				this.context,
-				filePath,
-				{
-					row: message.row,
-					column: message.column,
-					text: message.text ?? '',
-					parameter: message.parameter === true,
-				},
-				await schemaNear(filePath)
-			);
-			if (error) {
-				void vscode.window.showErrorMessage(error);
-				return;
-			}
-			await show();
+			await runMdSparrowMutation(async () => {
+				if (!open && !(await fileExists(filePath))) {
+					void vscode.window.showErrorMessage('Текст ячейки не записан: файл удалён или перемещён.');
+					return;
+				}
+				const error = await saveSpreadsheetCell(
+					this.context,
+					filePath,
+					{ row, column, text: message.text ?? '', parameter: message.parameter === true },
+					await schemaNear(filePath)
+				);
+				if (error) {
+					void vscode.window.showErrorMessage(error);
+				}
+				await show();
+			});
 		});
-		await show();
+		await runMdSparrowMutation(show);
 	}
-}
-
-async function readSpreadsheet(context: vscode.ExtensionContext, filePath: string): Promise<SpreadsheetDto> {
-	const runtime = await ensureMdSparrowRuntime(context);
-	const result = await runMdSparrowParamsRead(
-		runtime,
-		{ op: 'cf-spreadsheet-get', objectXml: filePath, schemaVersion: await schemaNear(filePath) },
-		{ cwd: path.dirname(filePath) }
-	);
-	if (result.exitCode !== 0) {
-		throw new Error((result.stderr.trim() || result.stdout.trim() || 'Табличный документ не прочитан.').slice(0, 400));
-	}
-	return JSON.parse(result.stdout.trim()) as SpreadsheetDto;
 }
 
 async function schemaNear(filePath: string): Promise<string> {
@@ -108,13 +110,4 @@ async function schemaNear(filePath: string): Promise<string> {
 		dir = parent;
 	}
 	return FALLBACK_SCHEMA;
-}
-
-function messageHtml(title: string, message: string, nonce: string): string {
-	const text = message.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-	const heading = title.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-	return `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>${heading}</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
-<style>body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);padding:24px;}</style>
-</head><body><p>${text}</p></body></html>`;
 }
