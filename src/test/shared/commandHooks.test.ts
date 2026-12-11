@@ -2,9 +2,10 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { runHookPhaseDry } from '../../shared/commandHooks';
+import { runHookPhaseDry, runWithHooks } from '../../shared/commandHooks';
+import { buildProcessCommand } from '../../utils/commandUtils';
 
-suite('хуки команд: кэш файла', () => {
+suite('хуки команд', () => {
 	let root: string;
 
 	setup(() => {
@@ -13,6 +14,24 @@ suite('хуки команд: кэш файла', () => {
 
 	teardown(() => {
 		fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+	});
+
+	test('отказ pre возвращает ошибку вызывающему и запускает onError один раз', async () => {
+		const commandId = '1c-platform-tools.cfe.compile';
+		const pre = buildProcessCommand('node', ['-e', "console.error('check failed'); process.exitCode = 7"]);
+		const onError = buildProcessCommand('node', ['-e', "require('fs').appendFileSync('errors', process.env.VRUNNER_EXIT_CODE)"]);
+		fs.mkdirSync(path.join(root, '.1cpt'));
+		fs.writeFileSync(path.join(root, '.1cpt', 'hooks.json'), JSON.stringify({ hooks: { [commandId]: { pre, onError } } }));
+
+		const result = await runWithHooks({
+			commandId, cwd: root, workspaceRoot: root, args: [],
+			run: async () => assert.fail('после отказа pre команда запустилась'),
+		});
+
+		assert.strictEqual(result.success, false);
+		assert.strictEqual(result.exitCode, 7);
+		assert.match(result.stderr, /check failed/);
+		assert.strictEqual(fs.readFileSync(path.join(root, 'errors'), 'utf8'), '7');
 	});
 
 	test('правка hooks.json мимо редактора хуков действует со следующего вызова', async () => {

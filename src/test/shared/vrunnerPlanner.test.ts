@@ -17,6 +17,17 @@ function planOne(context: Parameters<typeof planIntents>[1]): { args: string[]; 
 }
 
 suite('vrunnerPlanner', () => {
+	test('границы сохраняют зависимые шаги разбора одного файла .cfe', () => {
+		const intents = ['Первое', 'Второе'].map((name) => ({
+			kind: 'cfe.decompileCfeFile' as const,
+			file: `build/out/cfe/${name}.cfe`,
+			extensionName: name,
+			out: `src/cfe/${name}`,
+		}));
+		assert.deepStrictEqual(planIntents(intents, { version: V2, overrideArgs: [] }).intentEnds, [2, 4]);
+		assert.deepStrictEqual(planIntents(intents, { version: V3, overrideArgs: [] }).intentEnds, [1, 2]);
+	});
+
 	test('инкремент без обновления БД на 2.x снимается с замечанием', () => {
 		const intent = { kind: 'cf.loadFromSrc' as const, src: 'src/cf', increment: true, updateDb: false };
 

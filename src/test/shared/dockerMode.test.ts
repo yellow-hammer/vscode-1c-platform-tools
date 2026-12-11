@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import type { CommandRun } from '../../shared/cancellableProcess';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { runWithProject } from '../../shared/workspaceProjects';
 import { writeLocalRunner } from '../fixtures/helpers/vrunnerStub';
@@ -65,6 +66,48 @@ suite('Docker: режим проекта', () => {
 			assert.strictEqual(await vrunner.runnerPath(report), '/workspace/build/test-reports/xunit.xml');
 			assert.strictEqual(await vrunner.runnerPath(outside), outside);
 		});
+	});
+});
+
+suite('Docker: пакет расширений с ожиданием результата', () => {
+	test('связанные шаги идут в одном контейнере, отказ подготовки пропускает только одно расширение', async function () {
+		this.timeout(15_000);
+		const vrunner = VRunnerManager.getInstance();
+		type Build = { run: () => CommandRun } | { error: string };
+		const internals = vrunner as unknown as {
+			dockerSequenceRun(argsArray: readonly string[][]): Build;
+			buildExecRun(args: string[], useDocker: boolean): Build;
+		};
+		const { dockerSequenceRun, buildExecRun } = internals;
+		const { shouldUseDocker } = vrunner;
+		const containers: string[][][] = [];
+		const succeeded: number[] = [];
+		vrunner.shouldUseDocker = async () => true;
+		const container = (args: string[][], output: string): Build => ({ run: () => {
+			containers.push(args);
+			return { command: { file: process.execPath, args: ['-e', 'process.stdout.write(process.argv[1])', output] } };
+		} });
+		internals.dockerSequenceRun = (args) => container([...args], 'два шага');
+		internals.buildExecRun = (args) => args[0] === 'outside'
+			? { error: 'Файл лежит вне проекта' }
+			: container([args], 'ещё один шаг');
+		try {
+			const result = await vrunner.executeVRunnerBatch([['load'], ['decompile'], ['outside'], ['unload']], {
+				cwd: os.tmpdir(),
+				groups: [{ end: 2 }, { end: 3 }, { end: 4 }],
+				onGroupSuccess: (index) => succeeded.push(index),
+			});
+			assert.strictEqual(result.exitCode, 1);
+			assert.strictEqual(result.success, false);
+			assert.deepStrictEqual(containers, [[['load'], ['decompile']], [['unload']]]);
+			assert.deepStrictEqual(succeeded, [0, 2]);
+			assert.strictEqual(result.stdout, 'два шагаещё один шаг');
+			assert.strictEqual(result.stderr, 'Файл лежит вне проекта\n');
+		} finally {
+			vrunner.shouldUseDocker = shouldUseDocker;
+			internals.dockerSequenceRun = dockerSequenceRun;
+			internals.buildExecRun = buildExecRun;
+		}
 	});
 });
 
