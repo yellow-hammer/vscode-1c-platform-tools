@@ -393,6 +393,13 @@ suite('команда EDT, которую ждёт вызывающий', () => 
 			const result = await runEdtCommand(request(new TaskOutputChain(true)));
 
 			assert.deepStrictEqual(result, { exitCode: 13, error: 'Проекта проект нет в рабочей области 1С:EDT.' });
+			const messages = { stdout: '', stderr: '' };
+			const batch = await runEdtCommand(request(new TaskOutputChain(true, {
+				onOutput: (chunk, stream) => { messages[stream] += chunk; },
+			})));
+			assert.deepStrictEqual(batch, { exitCode: 13 });
+			assert.strictEqual(messages.stdout, '');
+			assert.strictEqual(messages.stderr, 'edtsh: Не найдено проекта с именем проект в рабочей области\n');
 			assert.deepStrictEqual(opened, []);
 		} finally {
 			listener.dispose();

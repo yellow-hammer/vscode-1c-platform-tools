@@ -6,6 +6,7 @@ import type { VRunnerIntent } from '../shared/vrunnerCli';
 import { enclosingEdtProject, resolveProjectLayout, rootOfDirectory, type SourceFormat } from '../shared/projectLayout';
 import { showWorkspaceRequired } from '../shared/configurationWriteTarget';
 import { logger } from '../shared/logger';
+import type { CommandGroup, CommandGroupIO } from '../shared/commandGroups';
 import { runWithHooks, runHooksAroundTerminalTask } from '../shared/commandHooks';
 import {
 	anyNeedsExclusiveInfobase,
@@ -69,7 +70,7 @@ export const INFOBASE_BUSY = 'Информационная база занята
 export type FinishStep = (succeeded: boolean) => Promise<{ artifacts?: string[]; error?: string }>;
 
 /** Что добавить к запуску раннера. */
-export interface RunExtras {
+interface RunExtras {
 	/** Файлы результата для ответа вызывающему. */
 	artifacts?: string[];
 	finish?: FinishStep;
@@ -667,7 +668,8 @@ export abstract class BaseCommand {
 	 */
 	protected async openInfobaseWindow(
 		intents: readonly VRunnerIntent[],
-		opts: CommandExecutionOptions | undefined
+		opts: CommandExecutionOptions | undefined,
+		trackCompletion = false
 	): Promise<{ restore?: () => Promise<void> } | 'blocked'> {
 		const configured =
 			opts?.ibConnection?.trim() || (await this.vrunner.getConfiguredIbConnection(opts?.settingsFile));
@@ -710,7 +712,7 @@ export abstract class BaseCommand {
 		}
 
 		const tracked =
-			opts?.wait === true ||
+			trackCompletion || opts?.wait === true ||
 			vscode.workspace.getConfiguration('1c-platform-tools').get<boolean>('execution.useTasks', true) !== false;
 		if (!tracked) {
 			notifyQuiet(`${holder.label}: остановлен, команда выполняется в терминале`);
@@ -745,17 +747,21 @@ export abstract class BaseCommand {
 	 */
 	private async bridgeEdt(
 		intents: readonly VRunnerIntent[],
-		opts?: CommandExecutionOptions
+		opts?: CommandExecutionOptions,
+		grouped = false
 	): Promise<
-		| { intents: VRunnerIntent[]; after?: () => Promise<void>; output?: TaskOutputChain }
+		| {
+			intents: VRunnerIntent[];
+			after?: () => Promise<void>;
+			output?: TaskOutputChain;
+			stages?: readonly Pick<CommandGroup, 'prepare' | 'finish'>[];
+		}
 		| StructuredCommandResult
 		| 'blocked'
 	> {
 		const workspaceRoot = this.vrunner.getWorkspaceRoot();
 		const buildDir = workspaceRoot ? edtStagingRoot(workspaceRoot, this.vrunner.getOutPath()) : this.vrunner.getOutPath();
-		const rewritten: VRunnerIntent[] = [];
-		const exports: EdtExportStep[] = [];
-		const imports: EdtImportStep[] = [];
+		const plans: { intent: VRunnerIntent; exports: EdtExportStep[]; imports: EdtImportStep[] }[] = [];
 		for (const intent of intents) {
 			const source = await this.activeSource(intent);
 			const plan =
@@ -768,31 +774,43 @@ export abstract class BaseCommand {
 									? edtExternalProjectsOf(workspaceRoot, intent.externalObject ? intent.src : source.dir)
 									: undefined,
 						});
-			if (!plan) {
-				rewritten.push(intent);
-				continue;
-			}
-			rewritten.push(plan.intent);
-			exports.push(...plan.exports);
-			imports.push(...plan.imports);
+			plans.push(plan ?? { intent, exports: [], imports: [] });
 		}
-		if (workspaceRoot === undefined || (exports.length === 0 && imports.length === 0)) {
+		const rewritten = plans.map(({ intent }) => intent);
+		if (workspaceRoot === undefined || !plans.some(({ exports, imports }) => exports.length > 0 || imports.length > 0)) {
 			return { intents: rewritten };
 		}
-		// Мосту нужна EDT: без неё пишущая команда отработала бы впустую, результат не попал бы в проект
-		if (!resolveEdt(readEdtSettings(workspaceRoot))) {
+		const installed = resolveEdt(readEdtSettings(workspaceRoot)) !== undefined;
+		if (!installed && !grouped) {
 			return (await this.reportUnavailable(EDT_NOT_FOUND_MESSAGE, opts)) ?? 'blocked';
 		}
-		// Базовый проект у каждого шага свой: расширение чужой конфигурации к активной не относится
 		const baseOf = await this.edtBaseProjectResolver(workspaceRoot);
-		// Шаги моста и команда раннера пишут в один терминал подряд, не стирая друг друга;
-		// команду, которую ждёт вызывающий, мост, как и раннер, выполняет в фоне
+		const exportWithBase = (step: EdtExportStep): EdtExportStep =>
+			'projectDir' in step ? { ...step, baseProjectDir: baseOf(step.projectDir) } : step;
+		const importWithBase = (step: EdtImportStep): EdtImportStep => ({ ...step, baseProjectDir: baseOf(step.projectDir) });
+
+		if (grouped) {
+			// Подготовка и импорт входят в шаги одного расширения, чтобы их ошибка не прерывала обработку остальных.
+			const context = (io: CommandGroupIO): EdtBridgeContext =>
+				({ workspaceRoot, buildDir, output: new TaskOutputChain(true, io) });
+			const stages = plans.map(({ exports, imports }): Pick<CommandGroup, 'prepare' | 'finish'> => {
+				if (!installed && (exports.length > 0 || imports.length > 0)) {
+					return { prepare: async () => ({ exitCode: 1, error: EDT_NOT_FOUND_MESSAGE }) };
+				}
+				return {
+					prepare: exports.length === 0 ? undefined :
+						(io) => runWithProject(workspaceRoot, () => runEdtExports(exports.map(exportWithBase), context(io))),
+					finish: imports.length === 0 ? undefined :
+						(io) => runWithProject(workspaceRoot, () => runEdtImports(imports.map(importWithBase), context(io))),
+				};
+			});
+			return { intents: rewritten, stages };
+		}
+
+		// Шаги одиночной команды дописывают вывод в общий терминал задач.
 		const output = new TaskOutputChain(opts?.wait === true);
 		const context: EdtBridgeContext = { workspaceRoot, buildDir, output };
-		const withBase = exports.map((step) =>
-			'projectDir' in step ? { ...step, baseProjectDir: baseOf(step.projectDir) } : step
-		);
-		const exported = await runEdtExports(withBase, context);
+		const exported = await runEdtExports(plans.flatMap(({ exports }) => exports.map(exportWithBase)), context);
 		if (exported.exitCode !== 0) {
 			const reported = await this.reportUnavailable(
 				edtFailureMessage('Выгрузка проекта 1С:EDT не удалась, команда не запущена.', exported),
@@ -800,10 +818,10 @@ export abstract class BaseCommand {
 			);
 			return reported ?? 'blocked';
 		}
-		const owned = imports.map((step) => ({ ...step, baseProjectDir: baseOf(step.projectDir) }));
+		const owned = plans.flatMap(({ imports }) => imports.map(importWithBase));
 		return {
 			intents: rewritten,
-			after: owned.length > 0 ? () => runEdtImports(owned, context) : undefined,
+			after: owned.length > 0 ? async () => { await runEdtImports(owned, context); } : undefined,
 			output,
 		};
 	}
@@ -1054,32 +1072,35 @@ export abstract class BaseCommand {
 			settingsFile?: string;
 			ibConnection?: string;
 			waitForCompletion?: boolean;
+			batch?: readonly CommandGroup[];
 		}
 	): Promise<boolean | undefined> {
 		const bridged = await this.bridgeEdt(intents);
 		if (bridged === 'blocked' || !('intents' in bridged)) {
 			return;
 		}
-		const { ibConnection, settingsFile, waitForCompletion, ...execution } = options;
+		const { ibConnection, settingsFile, waitForCompletion, batch, ...execution } = options;
 		if (!(await this.vrunner.ensureProfileSettingsFile(true, settingsFile))) {
 			return;
 		}
-		const argsList = await this.vrunner.planIntents(bridged.intents, settingsFile, ibConnection);
+		const { steps: argsList, intentEnds } = await this.vrunner.planIntentSteps(bridged.intents, settingsFile, ibConnection);
 		if (argsList.length === 0) {
 			return;
 		}
 		const window = await this.openInfobaseWindow(
 			bridged.intents,
-			ibConnection || settingsFile || waitForCompletion ? { ibConnection, settingsFile, wait: waitForCompletion } : undefined
+			ibConnection || settingsFile || waitForCompletion ? { ibConnection, settingsFile, wait: waitForCompletion } : undefined,
+			batch !== undefined
 		);
 		if (window === 'blocked') {
 			return;
 		}
-		const runOptions = { ...execution, output: bridged.output };
+		const groups = batch?.map((group) => ({ ...group, end: intentEnds[group.end - 1] }));
+		const runOptions = { ...execution, output: bridged.output, groups };
 		if (waitForCompletion) {
 			let exitCode: number;
 			try {
-				exitCode = await this.vrunner.executeVRunnerTaskSequenceAndWait(argsList, runOptions);
+				exitCode = await this.vrunner.executeVRunnerCommandsInSequenceAndWait(argsList, runOptions);
 			} finally {
 				await window.restore?.();
 			}
@@ -1093,7 +1114,7 @@ export abstract class BaseCommand {
 			await this.vrunner.executeVRunnerCommandsInSequence(argsList, runOptions);
 			return;
 		}
-		void this.vrunner.executeVRunnerTaskSequenceAndWait(argsList, runOptions)
+		void this.vrunner.executeVRunnerCommandsInSequenceAndWait(argsList, runOptions)
 			.catch((error) => log.error(`Ошибка запуска команды: ${(error as Error).message}`))
 			.finally(() => void onComplete());
 	}
@@ -1101,35 +1122,49 @@ export abstract class BaseCommand {
 	/**
 	 * Последовательный запуск нескольких намерений vrunner одной цепочкой.
 	 */
-	protected async runIntentsSequential(
+	protected async runExtensionBatch(
 		intents: VRunnerIntent[],
 		opts: CommandExecutionOptions | undefined,
 		terminalName: string,
 		commandId?: string,
-		extras?: RunExtras
+		extras?: RunExtras & { prepare?: (index: number) => Promise<void> }
 	): Promise<StructuredCommandResult | void> {
 		const gate = await this.settingsGate(opts);
 		if (gate) {
 			return gate === 'blocked' ? undefined : gate;
 		}
-		const bridged = await this.bridgeEdt(intents, opts);
+		const succeeded = new Set<number>();
+		const bridged = await this.bridgeEdt(intents, opts, true);
 		if (bridged === 'blocked') {
 			return undefined;
 		}
 		if (!('intents' in bridged)) {
 			return bridged;
 		}
-		const window = await this.openInfobaseWindow(bridged.intents, opts);
+		const { steps, intentEnds, notices } = await this.vrunner.planIntentSteps(bridged.intents, opts?.settingsFile, opts?.ibConnection);
+		const window = await this.openInfobaseWindow(bridged.intents, opts, true);
 		if (window === 'blocked') {
 			return opts?.wait === true ? this.executionError(INFOBASE_BUSY) : undefined;
 		}
 		const onComplete = composeCompletion(window.restore, bridged.after);
-		const steps = await this.vrunner.planIntents(bridged.intents, opts?.settingsFile, opts?.ibConnection);
-		const notices = this.vrunner.consumePlanNotices();
+		const prepare = extras?.prepare;
+		const groups = intentEnds.map((end, index): CommandGroup => {
+			const edt = bridged.stages?.[index];
+			return {
+				end,
+				...edt,
+				prepare: prepare === undefined ? edt?.prepare : async (io) => {
+					await prepare(index);
+					return await edt?.prepare?.(io) ?? { exitCode: 0 };
+				},
+			};
+		});
+		const onGroupSuccess = opts?.wait === true ? (index: number) => { succeeded.add(index); } : undefined;
 		const result = await this.runVRunnerSequential(
-			steps, opts, terminalName, commandId, true, onComplete, bridged.output, extras?.finish
+			steps, opts, terminalName, commandId, true, onComplete, bridged.output, extras?.finish, extras?.preface, groups, onGroupSuccess
 		);
-		return this.appendNotices(withArtifacts(result, extras?.artifacts), notices);
+		const artifacts = extras?.artifacts?.filter((_, index) => succeeded.has(index));
+		return this.appendNotices(withArtifacts(result, artifacts), notices);
 	}
 
 	/**
@@ -1235,7 +1270,7 @@ export abstract class BaseCommand {
 
 	/**
 	 * Несколько вызовов vrunner подряд (например по одному на каждое расширение).
-	 * При wait: true останавливается на первой неуспешной команде.
+	 * При пакетной обработке после ошибки переходит к следующему расширению.
 	 */
 	protected async runVRunnerSequential(
 		argsList: string[][],
@@ -1246,7 +1281,9 @@ export abstract class BaseCommand {
 		onComplete?: () => Promise<void>,
 		output?: TaskOutputChain,
 		finish?: FinishStep,
-		preface?: string
+		preface?: string,
+		groups?: readonly CommandGroup[],
+		onGroupSuccess?: (index: number) => void
 	): Promise<StructuredCommandResult | void> {
 		const cwd = this.getExecutionCwd(opts);
 		if (!cwd) {
@@ -1273,24 +1310,29 @@ export abstract class BaseCommand {
 
 		if (opts?.wait === true) {
 			const execute = (): Promise<StructuredCommandResult> => inRoot(async () => {
+				if (groups !== undefined) {
+					const result = await this.vrunner.executeVRunnerBatch(argsList, { cwd, groups, onGroupSuccess });
+					if (preface) {
+						result.stdout = [preface, result.stdout].filter(Boolean).join('\n');
+					}
+					return applyFinish(result, finish);
+				}
 				let stdout = '';
 				let stderr = '';
 				let exitCode = 0;
-				let success = true;
 				for (const args of argsList) {
 					const result = await this.vrunner.executeVRunner(args, { cwd });
 					stdout += result.stdout;
 					stderr += result.stderr;
-					exitCode = result.exitCode;
 					if (!result.success) {
-						success = false;
+						exitCode = result.exitCode || 1;
 						break;
 					}
 				}
 				if (preface) {
 					stdout = [preface, stdout].filter(Boolean).join('\n');
 				}
-				return applyFinish({ success, exitCode, stdout, stderr }, finish);
+				return applyFinish({ success: exitCode === 0, exitCode, stdout, stderr }, finish);
 			});
 			try {
 				if (!commandId) {
@@ -1302,12 +1344,9 @@ export abstract class BaseCommand {
 			}
 		}
 
-		// Объединяем в одну цепочку (&& / ; — в зависимости от оболочки),
-		// чтобы каждая следующая команда стартовала после реального завершения
-		// предыдущей, а не по факту попадания в input-буфер терминала.
-		const runOptions = { cwd, name: terminalName, appendOverrides, output, preface };
+		const runOptions = { cwd, name: terminalName, appendOverrides, output, preface, groups };
 		const runTracked = () => inRoot(async () =>
-			finishTracked(await this.vrunner.executeVRunnerTaskSequenceAndWait(argsList, runOptions), finish)
+			finishTracked(await this.vrunner.executeVRunnerCommandsInSequenceAndWait(argsList, runOptions), finish)
 		);
 		if (commandId) {
 			void runHooksAroundTerminalTask({

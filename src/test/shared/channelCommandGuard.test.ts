@@ -2,6 +2,8 @@ import * as assert from 'node:assert';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { handleExecuteCommand } from '../../shared/channelServer';
+import type { StructuredCommandResult } from '../../shared/commandExecutionTypes';
+import { detectedProjects, PROJECT } from '../projects/workspaceProjectsFixture';
 
 /** Ответ канала с отказом. */
 function errorOf(response: { error?: { code?: string } }): string | undefined {
@@ -41,6 +43,26 @@ suite('канал исполняет только опубликованные �
 });
 
 suite('канал: проект вызова', () => {
+	test('при частичной ошибке канал передаёт список собранных расширений', async () => {
+		const fixture = await detectedProjects([PROJECT]);
+		const artifacts = ['build/out/cfe/One.cfe', 'build/out/cfe/Three.cfe'];
+		try {
+			const response = await handleExecuteCommand(
+				{ id: '6', method: 'executeCommand' },
+				{ commandId: '1c-platform-tools.cfe.compile', projectPath: PROJECT, args: [{ wait: true }] },
+				{
+					projects: fixture.source,
+					executeCommand: async () => ({ success: false, exitCode: 7, stdout: '', stderr: 'Two', artifacts }),
+				}
+			);
+			const { commandResult } = response.result as { commandResult: StructuredCommandResult };
+			assert.strictEqual(commandResult.success, false);
+			assert.deepStrictEqual(commandResult.artifacts, artifacts);
+		} finally {
+			fixture.instance.dispose();
+		}
+	});
+
 	test('путь вне папок рабочей области отклоняется до выполнения', async function () {
 		this.timeout(60_000);
 		const response = await handleExecuteCommand(

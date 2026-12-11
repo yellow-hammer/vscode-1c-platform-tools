@@ -28,6 +28,8 @@ export interface PlanContext {
 export interface PlanResult {
 	/** Команды vrunner (каждая — массив аргументов). */
 	steps: string[][];
+	/** Граница шагов после каждого намерения. */
+	intentEnds: number[];
 	/** Замечания о применённых и отброшенных параметрах. */
 	notices: string[];
 }
@@ -227,6 +229,7 @@ export function planIntents(intents: VRunnerIntent[], context: PlanContext): Pla
 	const settingsParam = settingsFileToUse ? ['--settings', settingsFileToUse] : [];
 
 	const steps: string[][] = [];
+	const intentEnds: number[] = [];
 	for (const raw of intents) {
 		const intent = withoutIncrementOnCli2(raw, cli3, notices);
 		const base = intent.common ?? [];
@@ -242,11 +245,12 @@ export function planIntents(intents: VRunnerIntent[], context: PlanContext): Pla
 		for (const step of adapter.plan(merged)) {
 			steps.push(step);
 		}
+		intentEnds.push(steps.length);
 	}
 
 	if (context.explicitIbConnection && stepsUseIbConnection(steps, context.explicitIbConnection)) {
 		notices.push(`Подключение из вызова: ${quoteFileIbConnection(context.explicitIbConnection)}.`);
 	}
 
-	return { steps, notices };
+	return { steps, intentEnds, notices };
 }

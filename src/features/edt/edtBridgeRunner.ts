@@ -69,6 +69,9 @@ export async function runEdtExports(steps: readonly EdtExportStep[], context: Ed
 	}
 	const workspaceDir = edtWorkspaceDir(context.workspaceRoot, context.buildDir);
 	for (const step of steps) {
+		if (context.output?.io?.token?.isCancellationRequested) {
+			return { exitCode: 1 };
+		}
 		if ('clear' in step) {
 			await fs.rm(path.resolve(context.workspaceRoot, step.clear), { recursive: true, force: true });
 			continue;
@@ -98,12 +101,16 @@ export async function runEdtExports(steps: readonly EdtExportStep[], context: Ed
  * @param steps - Что импортировать
  * @param context - Рабочая область и каталог сборки
  */
-export async function runEdtImports(steps: readonly EdtImportStep[], context: EdtBridgeContext): Promise<void> {
+export async function runEdtImports(steps: readonly EdtImportStep[], context: EdtBridgeContext): Promise<EdtRunResult> {
 	if (steps.length === 0) {
-		return;
+		return { exitCode: 0 };
 	}
 	const workspaceDir = edtWorkspaceDir(context.workspaceRoot, context.buildDir);
+	let firstFailure: EdtRunResult | undefined;
 	for (const step of steps) {
+		if (context.output?.io?.token?.isCancellationRequested) {
+			return firstFailure ?? { exitCode: 1 };
+		}
 		const source = path.resolve(context.workspaceRoot, step.source);
 		const projectDir = path.resolve(context.workspaceRoot, step.projectDir);
 		const base = step.baseProjectDir === undefined ? undefined : path.resolve(context.workspaceRoot, step.baseProjectDir);
@@ -112,6 +119,7 @@ export async function runEdtImports(steps: readonly EdtImportStep[], context: Ed
 			if (step.external) {
 				throw new Error(edtFailureMessage(`Не удалось подключить базовый проект для ${step.projectDir}.`, registered));
 			}
+			firstFailure ??= registered;
 			continue;
 		}
 		if (step.external) {
@@ -119,12 +127,20 @@ export async function runEdtImports(steps: readonly EdtImportStep[], context: Ed
 			continue;
 		}
 		if (!(await exists(path.join(source, 'Configuration.xml')))) {
-			notifyQuietFailure(`Проект ${step.projectDir} не изменён: выгрузки в ${step.source} нет`);
+			const error = `Проект ${step.projectDir} не изменён: выгрузки в ${step.source} нет`;
+			if (!context.output?.io) {
+				notifyQuietFailure(error);
+			}
+			firstFailure ??= { exitCode: 1, error };
 			continue;
 		}
 		const baseArgs = step.needsBase && base !== undefined ? ['--base-project-name', edtProjectName(base)] : [];
-		await importProject(source, projectDir, baseArgs, workspaceDir, context);
+		const imported = await importProject(source, projectDir, baseArgs, workspaceDir, context);
+		if (imported.exitCode !== 0) {
+			firstFailure ??= imported;
+		}
 	}
+	return firstFailure ?? { exitCode: 0 };
 }
 
 /** Выбирает проекты по имени и виду объекта из XML выгрузки. */
