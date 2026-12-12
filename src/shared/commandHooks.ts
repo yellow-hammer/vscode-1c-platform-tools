@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
+import type { StructuredCommandResult } from './commandExecutionTypes';
 import { logger } from './logger';
 import { projectRootKey } from './workspaceProjects';
 import { untrustedWorkspaceBlocks, WORKSPACE_TRUST_REQUIRED } from './workspaceTrust';
@@ -91,11 +92,16 @@ function normalizeSteps(step: HookStep | HookStep[] | undefined): HookAction[] {
 	);
 }
 
+interface HookStepResult {
+	exitCode: number;
+	output: string;
+}
+
 async function runStep(
 	step: HookAction,
 	env: NodeJS.ProcessEnv,
 	cwd: string
-): Promise<{ exitCode: number; output: string }> {
+): Promise<HookStepResult> {
 	// Шаги приходят из .1cpt/hooks.json проекта: это команды оболочки из открытой папки
 	if (untrustedWorkspaceBlocks(`хук: ${step.command}`)) {
 		return { exitCode: 1, output: WORKSPACE_TRUST_REQUIRED };
@@ -112,23 +118,23 @@ async function runStep(
 		const output = [stdout, stderr].filter(Boolean).join('\n');
 		return { exitCode: 0, output };
 	} catch (err: unknown) {
-		const e = err as { code?: number; stdout?: string; stderr?: string; message?: string };
+		const e = err as { code?: number | string; stdout?: string; stderr?: string };
 		const output = [e.stdout, e.stderr].filter(Boolean).join('\n');
-		return { exitCode: e.code ?? 1, output };
+		return { exitCode: typeof e.code === 'number' ? e.code : 1, output };
 	}
-}
-
-interface HookPhaseResult {
-	/** false означает, что команду нужно прервать (ненулевой pre без continueOnError) */
-	shouldContinue: boolean;
 }
 
 async function runPhase(
 	steps: HookAction[],
-	env: NodeJS.ProcessEnv,
-	cwd: string,
-	phaseName: string
-): Promise<HookPhaseResult> {
+	opts: HookContext,
+	phaseName: keyof HookEntry,
+	commandExitCode?: number
+): Promise<HookStepResult | undefined> {
+	if (steps.length === 0) {
+		return;
+	}
+	const { commandId, cwd, args } = opts;
+	const env = buildEnv(commandId, cwd, args, phaseName, commandExitCode);
 	for (const step of steps) {
 		// Шаг могли добавить в редакторе и не заполнить: выполнять нечего
 		if (step.command.trim() === '') {
@@ -146,11 +152,10 @@ async function runPhase(
 		if (exitCode !== 0) {
 			log.warn(`[${phaseName}] завершился с кодом ${exitCode}`);
 			if (!step.continueOnError) {
-				return { shouldContinue: false };
+				return { exitCode, output };
 			}
 		}
 	}
-	return { shouldContinue: true };
 }
 
 function buildEnv(
@@ -170,11 +175,19 @@ function buildEnv(
 	};
 }
 
-export interface TerminalHookOptions {
+interface HookContext {
 	commandId: string;
 	cwd: string;
 	args: string[];
 	workspaceRoot: string;
+}
+
+async function runPreHook(entry: HookEntry, opts: HookContext): Promise<HookStepResult | undefined> {
+	const failure = await runPhase(normalizeSteps(entry.pre), opts, 'pre');
+	if (failure) {
+		await runPhase(normalizeSteps(entry.onError), opts, 'onError', failure.exitCode);
+	}
+	return failure;
 }
 
 /**
@@ -192,36 +205,25 @@ export interface TerminalHookOptions {
  * pre с ненулевым кодом (без continueOnError) блокирует запуск и запускает onError.
  */
 export async function runHooksAroundTerminalTask(
-	opts: TerminalHookOptions & {
+	opts: HookContext & {
 		runTracked: () => Promise<number>;
 		runUntracked: () => void | Promise<void>;
 		trackCompletion?: boolean;
 	}
 ): Promise<void> {
-	const { commandId, cwd, args, workspaceRoot } = opts;
-	const config = await loadConfig(workspaceRoot);
-	const entry = config ? resolveEntry(config, commandId) : undefined;
+	const config = await loadConfig(opts.workspaceRoot);
+	const entry = config ? resolveEntry(config, opts.commandId) : undefined;
 
 	if (!entry) {
 		await runBody(opts);
 		return;
 	}
-
-	const preSteps = normalizeSteps(entry.pre);
-	const postSteps = normalizeSteps(entry.post);
-	const onErrorSteps = normalizeSteps(entry.onError);
-
-	if (preSteps.length > 0) {
-		const preResult = await runPhase(preSteps, buildEnv(commandId, cwd, args, 'pre'), cwd, 'pre');
-		if (!preResult.shouldContinue) {
-			if (onErrorSteps.length > 0) {
-				await runPhase(onErrorSteps, buildEnv(commandId, cwd, args, 'onError', 1), cwd, 'onError');
-			}
-			return;
-		}
+	if (await runPreHook(entry, opts)) {
+		return;
 	}
 
-	// Без post/onError отслеживать завершение незачем — обычный запуск.
+	const postSteps = normalizeSteps(entry.post);
+	const onErrorSteps = normalizeSteps(entry.onError);
 	if (postSteps.length === 0 && onErrorSteps.length === 0) {
 		await runBody(opts);
 		return;
@@ -229,11 +231,9 @@ export async function runHooksAroundTerminalTask(
 
 	const exitCode = await opts.runTracked();
 	if (exitCode === 0) {
-		if (postSteps.length > 0) {
-			await runPhase(postSteps, buildEnv(commandId, cwd, args, 'post', exitCode), cwd, 'post');
-		}
-	} else if (onErrorSteps.length > 0) {
-		await runPhase(onErrorSteps, buildEnv(commandId, cwd, args, 'onError', exitCode), cwd, 'onError');
+		await runPhase(postSteps, opts, 'post', exitCode);
+	} else {
+		await runPhase(onErrorSteps, opts, 'onError', exitCode);
 	}
 }
 
@@ -252,106 +252,43 @@ async function runBody(opts: {
 	await opts.runUntracked();
 }
 
-
-type CommandResult = { success: boolean; exitCode: number } | void;
-
-export interface RunWithHooksOptions<T extends CommandResult> {
-	commandId: string;
-	cwd: string;
-	args: string[];
-	workspaceRoot: string;
-	run: () => Promise<T>;
+interface RunWithHooksOptions extends HookContext {
+	run: () => Promise<StructuredCommandResult>;
 }
 
 /**
- * Выполняет pre-хук, затем команду, затем post/onError-хук.
+ * Выполняет хуки и команду, результат которой ждёт вызывающий.
  *
- * Возвращает результат команды или undefined если команда отменена pre-хуком.
+ * @param opts - Команда и контекст запуска
+ * @returns Промис, который разрешается результатом команды или ошибкой хука pre
  */
-export async function runWithHooks<T extends CommandResult>(
-	opts: RunWithHooksOptions<T>
-): Promise<T | undefined> {
-	const { commandId, cwd, args, workspaceRoot } = opts;
-	const config = await loadConfig(workspaceRoot);
-	if (!config) {
-		return opts.run();
-	}
-
-	const entry = resolveEntry(config, commandId);
+export async function runWithHooks(opts: RunWithHooksOptions): Promise<StructuredCommandResult> {
+	const config = await loadConfig(opts.workspaceRoot);
+	const entry = config ? resolveEntry(config, opts.commandId) : undefined;
 	if (!entry) {
 		return opts.run();
 	}
 
-	const preSteps = normalizeSteps(entry.pre);
-	if (preSteps.length > 0) {
-		const preResult = await runPhase(
-			preSteps,
-			buildEnv(commandId, cwd, args, 'pre'),
-			cwd,
-			'pre'
-		);
-		if (!preResult.shouldContinue) {
-			const onErrorSteps = normalizeSteps(entry.onError);
-			if (onErrorSteps.length > 0) {
-				await runPhase(
-					onErrorSteps,
-					buildEnv(commandId, cwd, args, 'onError', 1),
-					cwd,
-					'onError'
-				);
-			}
-			return undefined;
-		}
+	const failure = await runPreHook(entry, opts);
+	if (failure) {
+		return {
+			success: false,
+			exitCode: failure.exitCode,
+			stdout: '',
+			stderr: ['Команда не запущена из-за ошибки хука pre.', failure.output].filter(Boolean).join('\n'),
+		};
 	}
 
-	let result: T;
-	let commandExitCode = 0;
-	let commandFailed = false;
+	let result: StructuredCommandResult;
 	try {
 		result = await opts.run();
-		const r = result as { success?: boolean; exitCode?: number } | undefined;
-		if (r && r.success === false) {
-			commandFailed = true;
-			commandExitCode = r.exitCode ?? 1;
-		}
-	} catch (err) {
-		// commandFailed не присваиваем: ниже throw, до проверки post/onError управление не дойдёт.
-		commandExitCode = 1;
-		const onErrorSteps = normalizeSteps(entry.onError);
-		if (onErrorSteps.length > 0) {
-			await runPhase(
-				onErrorSteps,
-				buildEnv(commandId, cwd, args, 'onError', commandExitCode),
-				cwd,
-				'onError'
-			);
-		}
-		throw err;
+	} catch (error) {
+		await runPhase(normalizeSteps(entry.onError), opts, 'onError', 1);
+		throw error;
 	}
-
-	if (commandFailed) {
-		const onErrorSteps = normalizeSteps(entry.onError);
-		if (onErrorSteps.length > 0) {
-			await runPhase(
-				onErrorSteps,
-				buildEnv(commandId, cwd, args, 'onError', commandExitCode),
-				cwd,
-				'onError'
-			);
-		}
-	} else {
-		const postSteps = normalizeSteps(entry.post);
-		if (postSteps.length > 0) {
-			await runPhase(
-				postSteps,
-				buildEnv(commandId, cwd, args, 'post', commandExitCode),
-				cwd,
-				'post'
-			);
-		}
-	}
-
-	return result!;
+	const phase = result.success ? 'post' : 'onError';
+	await runPhase(normalizeSteps(entry[phase]), opts, phase, result.exitCode);
+	return result;
 }
 
 /**

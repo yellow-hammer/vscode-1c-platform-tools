@@ -1,6 +1,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { runCancellableCommand, type CommandRun, type ProcessCommand } from '../../shared/cancellableProcess';
+import { runCommandGroups, type CommandGroup, type CommandGroupIO } from '../../shared/commandGroups';
 import { logger } from '../../shared/logger';
 import { currentRoot, deepestProject, projectOf, workspaceFolderOf } from '../../shared/workspaceProjects';
 import { signalTaskFinished } from './taskFinishSignal';
@@ -13,6 +14,9 @@ export const VRUNNER_TASK_TYPE = '1c-vrunner';
 
 /** Источник задач, отображаемый в списке Tasks: Run Task. */
 export const VRUNNER_TASK_SOURCE = '1C: Platform Tools';
+
+/** Ошибка подготовки одного запуска обрабатывается как ошибка его расширения. */
+export type TaskCommandRun = CommandRun | { error: string };
 
 /** Строка «Выполнение задачи». VS Code свою не показывает, если первый вывод с кодом цвета. */
 function executingTaskLine(name: string): string {
@@ -71,10 +75,12 @@ export interface VRunnerTaskParams {
 	name: string;
 	/**
 	 * Строка команды для системной оболочки либо программа с аргументами. Функция
-	 * вызывается на каждый запуск задачи, включая повтор, и отдаёт команду с
-	 * уборкой при остановке.
+	 * вызывается на каждый запуск задачи, включая повтор, и отдаёт один или
+	 * несколько последовательных запусков с уборкой при остановке.
 	 */
-	command: ProcessCommand | (() => CommandRun);
+	command: ProcessCommand | (() => TaskCommandRun | TaskCommandRun[]);
+	/** Группы независимых шагов пакетной задачи. */
+	groups?: readonly CommandGroup[];
 	/** Рабочая директория выполнения. */
 	cwd: string;
 	/** Дополнительные переменные окружения (поверх process.env). */
@@ -88,7 +94,7 @@ export interface VRunnerTaskParams {
 	/** Дописать вывод к прошлой задаче в терминале, а не очистить его: шаги одной команды читаются подряд. */
 	appendOutput?: boolean;
 	/** Получает вывод процесса по мере появления. */
-	onOutput?: (chunk: string) => void;
+	onOutput?: CommandGroupIO['onOutput'];
 	/** Корень проекта: папка рабочей области задачи, её определение и ссылки в выводе; по умолчанию текущий проект. */
 	root?: string;
 	/** Текст перед эхом команды: профиль, окружение и незаданные настройки. */
@@ -105,8 +111,12 @@ export interface VRunnerTaskParams {
 export class TaskOutputChain {
 	private tasks = 0;
 
-	/** @param background - Шаги идут в фоне, без терминала */
-	constructor(public readonly background = false) {}
+	constructor(
+		/** Шаги идут без отдельной задачи VS Code. */
+		public readonly background = false,
+		/** Вывод и отмена фонового шага в терминале пакетной команды. */
+		public readonly io?: CommandGroupIO
+	) {}
 
 	/** Дописывать ли вывод очередной задачи; звать при её создании. */
 	public append(): boolean {
@@ -146,65 +156,89 @@ class VRunnerPseudoterminal implements vscode.Pseudoterminal {
 	public readonly onDidWrite = this.writeEmitter.event;
 
 	private readonly closeEmitter = new vscode.EventEmitter<number>();
-	public readonly onDidClose = this.closeEmitter.event;
+	public readonly onDidClose?: vscode.Event<number>;
 
 	private readonly cts = new vscode.CancellationTokenSource();
 
-	private startedAt = 0;
-
 	constructor(
-		private readonly name: string,
-		private readonly run: CommandRun,
-		private readonly cwd: string,
-		private readonly env?: NodeJS.ProcessEnv,
-		private readonly exitCallback?: (exitCode: number) => void,
-		private readonly onOutput?: (chunk: string) => void,
-		private readonly root?: string,
-		private readonly preface?: string
-	) {}
+		private readonly params: VRunnerTaskParams,
+		private readonly runs: readonly TaskCommandRun[],
+		keepOpen: boolean
+	) {
+		this.onDidClose = keepOpen ? undefined : this.closeEmitter.event;
+	}
 
 	public open(): void {
-		log.debug(`запуск задачи: ${commandEcho(this.run.command)}`);
-		this.startedAt = Date.now();
-		if (this.root !== undefined) {
-			rememberTaskProject({ name: this.name, source: VRUNNER_TASK_SOURCE }, this.root);
+		const startedAt = Date.now();
+		if (this.onDidClose !== undefined && this.params.root !== undefined) {
+			rememberTaskProject({ name: this.params.name, source: VRUNNER_TASK_SOURCE }, this.params.root);
 		}
-		this.writeEmitter.fire(executingTaskLine(this.name));
-		if (this.preface) {
-			this.writeEmitter.fire(`${this.preface.replace(/\r?\n/g, '\r\n')}\r\n\r\n`);
+		this.writeEmitter.fire(executingTaskLine(this.params.name));
+		if (this.params.preface) {
+			this.writeEmitter.fire(`${this.params.preface.replace(/\r?\n/g, '\r\n')}\r\n\r\n`);
 		}
-		// Эхо команды: видно, что именно запущено. Служебный префикс кодировки спрятан.
-		const displayCommand = commandEcho(this.run.command);
-		this.writeEmitter.fire(`[90m> ${displayCommand}[0m\r\n\r\n`);
-		runCancellableCommand(this.run.command, {
-			cwd: this.cwd,
-			env: this.run.env === undefined ? this.env : { ...this.env, ...this.run.env },
-			token: this.cts.token,
-			onCancel: this.run.onCancel,
-			onCancelled: this.run.onCancelled,
-			onExit: this.run.onExit,
-			// Псевдотерминалу нужны переводы строки в формате \r\n.
-			onOutput: (chunk) => {
-				this.onOutput?.(chunk);
-				this.writeEmitter.fire(chunk.replace(/\r?\n/g, '\r\n'));
+		void this.runCommands(startedAt);
+	}
+
+	private async runCommands(startedAt: number): Promise<void> {
+		const exitCode = await runCommandGroups(
+			this.params.groups ?? [{ end: this.runs.length }],
+			async (index) => {
+				if (index > 0) {
+					this.writeEmitter.fire('\r\n');
+				}
+				const run = this.runs[index];
+				if ('error' in run) {
+					this.writeOutput(`${run.error}\n`, 'stderr');
+					return 1;
+				}
+				const result = await this.runCommand(run);
+				return result.success ? 0 : Math.max(1, result.exitCode);
 			},
-		}).then((result) => {
-			if (result.cancelled) {
-				this.writeEmitter.fire('\r\n[33mЗадача остановлена[0m\r\n');
+			{
+				token: this.cts.token,
+				onOutput: (chunk, stream) => this.writeOutput(chunk, stream),
 			}
-			// Код < 0 (ошибка запуска или отмена) приводим к 1, чтобы VS Code пометил задачу неуспешной.
-			const exitCode = result.exitCode >= 0 ? result.exitCode : 1;
-			if (!result.cancelled) {
-				// Остановленная задача о себе не сообщает: пользователь остановил её сам.
-				signalTaskFinished({ name: this.name, exitCode, durationMs: Date.now() - this.startedAt });
-			}
-			this.exitCallback?.(exitCode);
-			this.closeEmitter.fire(exitCode);
+		);
+
+		if (this.cts.token.isCancellationRequested) {
+			this.writeEmitter.fire('\r\n\u001b[33mЗадача остановлена\u001b[0m\r\n');
+		} else {
+			signalTaskFinished({ name: this.params.name, exitCode, durationMs: Date.now() - startedAt });
+		}
+		this.params.exitCallback?.(exitCode);
+		this.closeEmitter.fire(exitCode);
+	}
+
+	private runCommand(run: CommandRun): ReturnType<typeof runCancellableCommand> {
+		// Эхо команды: видно, что именно запущено. Служебный префикс кодировки спрятан.
+		const displayCommand = commandEcho(run.command);
+		log.debug(`запуск задачи: ${displayCommand}`);
+		this.writeEmitter.fire(`[90m> ${displayCommand}[0m\r\n\r\n`);
+		return runCancellableCommand(run.command, {
+			cwd: this.params.cwd,
+			env: run.env === undefined ? this.params.env : { ...this.params.env, ...run.env },
+			token: this.cts.token,
+			onCancel: run.onCancel,
+			onCancelled: run.onCancelled,
+			onExit: run.onExit,
+			onOutput: (chunk, stream) => this.writeOutput(chunk, stream),
 		});
+	}
+
+	private writeOutput(chunk: string, stream: 'stdout' | 'stderr'): void {
+		this.params.onOutput?.(chunk, stream);
+		this.writeEmitter.fire(chunk.replace(/\r?\n/g, '\r\n'));
 	}
 
 	public close(): void {
 		this.cts.cancel();
+	}
+
+	public handleInput(data: string): void {
+		if (data === '\x03') {
+			this.close();
+		}
 	}
 }
 
@@ -212,18 +246,15 @@ class VRunnerPseudoterminal implements vscode.Pseudoterminal {
  * Строит псевдотерминал задачи: он исполняет команду и сообщает о её завершении.
  *
  * @param params - Параметры задачи (имя, команда, cwd, окружение)
+ * @param keepOpen - Сохранить терминал с выводом после выполнения в режиме без задач
  * @returns Псевдотерминал для {@link vscode.CustomExecution}
  */
-export function createVRunnerTaskTerminal(params: VRunnerTaskParams): vscode.Pseudoterminal {
+export function createVRunnerTaskTerminal(params: VRunnerTaskParams, keepOpen = false): vscode.Pseudoterminal {
+	const run = typeof params.command === 'function' ? params.command() : { command: params.command };
 	return new VRunnerPseudoterminal(
-		params.name,
-		typeof params.command === 'function' ? params.command() : { command: params.command },
-		params.cwd,
-		params.env,
-		params.exitCallback,
-		params.onOutput,
-		params.root ?? currentRoot(),
-		params.preface
+		{ ...params, root: params.root ?? currentRoot() },
+		Array.isArray(run) ? run : [run],
+		keepOpen
 	);
 }
 

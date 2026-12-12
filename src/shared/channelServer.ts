@@ -220,6 +220,7 @@ async function handleExecuteCommandSync(
 			stdout: r.stdout ?? '',
 			stderr: r.stderr ?? '',
 			artifact: r.artifact,
+			artifacts: r.artifacts,
 			tests: r.tests,
 			errors: r.errors,
 			data: r.data,

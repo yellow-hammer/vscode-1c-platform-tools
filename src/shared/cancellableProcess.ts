@@ -64,7 +64,7 @@ export interface CancellableProcessOptions {
 	/** Токен отмены: при срабатывании дерево процессов завершается принудительно */
 	token?: vscode.CancellationToken;
 	/** Колбэк живого вывода: вызывается на каждый чанк stdout и stderr */
-	onOutput?: (chunk: string) => void;
+	onOutput?: (chunk: string, stream: 'stdout' | 'stderr') => void;
 	/** Уборка при отмене: дерево процессов завершается после неё, если процесс ещё не вышел сам */
 	onCancel?: () => void | Promise<void>;
 	/** Уборка после выхода отменённого процесса: то, что он успел запустить снаружи, ещё живо */
@@ -141,7 +141,7 @@ export function runCancellableCommand(
 		// Единственная точка запуска дочерних процессов расширения: терминал задачи,
 		// панель тестирования и синхронные команды приходят сюда
 		if (untrustedWorkspaceBlocks(typeof command === 'string' ? command : command.file)) {
-			options?.onOutput?.(`${WORKSPACE_TRUST_REQUIRED}\n`);
+			options?.onOutput?.(`${WORKSPACE_TRUST_REQUIRED}\n`, 'stderr');
 			resolve({ success: false, stdout, stderr: WORKSPACE_TRUST_REQUIRED, exitCode: -1, cancelled: false });
 			return;
 		}
@@ -161,7 +161,7 @@ export function runCancellableCommand(
 		} catch (error) {
 			// Отказ запуска без оболочки (например, EINVAL у пакетного файла) приходит исключением
 			const message = (error as Error).message;
-			options?.onOutput?.(message);
+			options?.onOutput?.(message, 'stderr');
 			resolve({ success: false, stdout, stderr: message, exitCode: -1, cancelled: false });
 			return;
 		}
@@ -205,20 +205,20 @@ export function runCancellableCommand(
 			const text = stdoutDecoder.push(chunk);
 			if (text !== '') {
 				stdout += text;
-				options?.onOutput?.(text);
+				options?.onOutput?.(text, 'stdout');
 			}
 		});
 		child.stderr?.on('data', (chunk: Buffer) => {
 			const text = stderrDecoder.push(chunk);
 			if (text !== '') {
 				stderr += text;
-				options?.onOutput?.(text);
+				options?.onOutput?.(text, 'stderr');
 			}
 		});
 
 		child.on('error', (error) => {
 			stderr += error.message;
-			options?.onOutput?.(error.message);
+			options?.onOutput?.(error.message, 'stderr');
 			finish(-1);
 		});
 
@@ -233,7 +233,7 @@ export function runCancellableCommand(
 				} else {
 					stderr += rest;
 				}
-				options?.onOutput?.(rest);
+				options?.onOutput?.(rest, isStdout ? 'stdout' : 'stderr');
 			}
 			finish(code ?? -1);
 		});

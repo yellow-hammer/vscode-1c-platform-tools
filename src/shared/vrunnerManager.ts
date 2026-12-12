@@ -36,6 +36,7 @@ import { isEdtProject } from './projectLayout';
 import { logger } from './logger';
 import { setTerminalOscriptBinDir } from './terminalEnv';
 import { dockerCommandRun, dockerContainerName } from './dockerRun';
+import { runCommandGroups, type CommandGroup } from './commandGroups';
 import { runCancellableCommand, CancellableProcessResult, type CommandRun } from './cancellableProcess';
 import { BUILD_SUBDIRS, DEFAULT_PATHS, DEFAULT_VRUNNER, DEFAULT_ENV } from './pathDefaults';
 import {
@@ -93,21 +94,31 @@ import {
 	withAssumedV3,
 } from './vrunnerVersion';
 import { VRunnerIntent } from './vrunnerCli';
-import { planIntents } from './vrunnerCli/planner';
+import { planIntents, type PlanResult } from './vrunnerCli/planner';
 import { isJsonObject, overlaySettings, parseSettingsJson, readSettingsJson, readSettingsJsonSync } from './settingsJson';
 import { applyLinkedCommands, readVrunnerLink } from '../features/serviceFiles/vrunnerLink';
 import { serviceFileLabel } from '../features/serviceFiles/registry';
 import { translateArgsToV3 } from './vrunnerCommandMap';
-import { createVRunnerTask, type TaskOutputChain } from '../features/tasks/vrunnerTask';
+import { createVRunnerTask, createVRunnerTaskTerminal, type TaskCommandRun, type TaskOutputChain, type VRunnerTaskParams } from '../features/tasks/vrunnerTask';
 import { decodeProcessOutput } from './processOutput';
 import { runOneScriptTool } from './oneScriptProcess';
 import { ACTIVE_ENV_OVERRIDES_STATE, ACTIVE_ENV_PROFILE_STATE, ACTIVE_ENVIRONMENT_STATE, projectMemento } from './projectState';
 import { currentRoot, outsideProject, projectByRoot, projectRootKey, runWithProject, sameProjectRoot } from './workspaceProjects';
 import { projectConfiguration } from './projectConfiguration';
-import { projectTerminal } from '../features/tasks/terminalProjects';
+import { projectTerminal, rememberTerminalProject } from '../features/tasks/terminalProjects';
 import { untrustedWorkspaceBlocks, WORKSPACE_TRUST_REQUIRED } from './workspaceTrust';
 
 const log = logger.scope('vrunner');
+
+interface VRunnerTaskSequenceOptions {
+	cwd?: string;
+	env?: NodeJS.ProcessEnv;
+	name?: string;
+	appendOverrides?: boolean;
+	output?: TaskOutputChain;
+	preface?: string;
+	groups?: readonly CommandGroup[];
+}
 
 /** Запуск на этой машине в обход Docker: см. VRunnerManager.runOnThisMachine. */
 const onThisMachine = new AsyncLocalStorage<boolean>();
@@ -1316,8 +1327,19 @@ export class VRunnerManager {
 		settingsFile?: string,
 		explicitIbConnection?: string
 	): Promise<string[][]> {
+		const { steps, notices } = await this.planIntentSteps(intents, settingsFile, explicitIbConnection);
+		this.planNotices = notices;
+		return steps;
+	}
+
+	/** Планирует шаги с границами намерений для независимой обработки расширений. */
+	public async planIntentSteps(
+		intents: VRunnerIntent[],
+		settingsFile?: string,
+		explicitIbConnection?: string
+	): Promise<PlanResult> {
 		const version = await this.getVRunnerVersion();
-		const { steps, notices } = planIntents(intents, {
+		const plan = planIntents(intents, {
 			version,
 			overrideArgs: this.getActiveEnvOverrideArgs(),
 			activeSettingsFile: this.getActiveSettingsParamIfExists()[1],
@@ -1325,11 +1347,10 @@ export class VRunnerManager {
 			explicitIbConnection: explicitIbConnection ?? this.linkedInfobaseConnection(),
 		});
 
-		this.planNotices = notices;
-		for (const notice of notices) {
+		for (const notice of plan.notices) {
 			log.info(`план: ${notice}`);
 		}
-		return steps;
+		return plan;
 	}
 
 	/**
@@ -2140,57 +2161,123 @@ export class VRunnerManager {
 		return exitPromise;
 	}
 
-	/**
-	 * Выполняет несколько команд vrunner последовательно как одну задачу VS Code.
-	 *
-	 * Команды объединяются в одну строку (через `&&`, в Docker — через
-	 * buildDockerCommandSequence), что гарантирует запуск следующей только после
-	 * фактического завершения предыдущей.
-	 *
-	 * @param argsArray - Массив наборов аргументов (каждый — одна команда vrunner)
-	 * @param options - Опции выполнения (cwd, env, name)
-	 */
-	public async executeVRunnerTaskSequence(
+	private async createVRunnerTaskSequence(
 		argsArray: string[][],
-		options?: { cwd?: string; env?: NodeJS.ProcessEnv; name?: string; appendOverrides?: boolean; output?: TaskOutputChain; preface?: string }
-	): Promise<void> {
+		options?: VRunnerTaskSequenceOptions & { exitCallback?: (exitCode: number) => void }
+	): Promise<vscode.Task | undefined> {
 		if (argsArray.length === 0) {
-			return;
+			return undefined;
 		}
-		if (argsArray.length === 1) {
-			await this.executeVRunnerTask(argsArray[0], options);
-			return;
+		if (argsArray.length === 1 && options?.groups === undefined) {
+			return this.createVRunnerTaskFromArgs(argsArray[0], options);
 		}
+		const params = await this.sequenceTaskParams(argsArray, options);
+		return params === undefined ? undefined : createVRunnerTask(params);
+	}
 
+	private async sequenceTaskParams(
+		argsArray: string[][],
+		options?: VRunnerTaskSequenceOptions & { exitCallback?: (exitCode: number) => void }
+	): Promise<VRunnerTaskParams | undefined> {
 		const finalArgsArray = options?.appendOverrides === false
 			? argsArray
 			: argsArray.map((args) => this.appendActiveOverrides(args));
-		const cwd = options?.cwd || this.getEffectiveRoot() || os.homedir();
-		const useDocker = await this.shouldUseDocker();
-		let command: string | (() => CommandRun);
-
-		if (useDocker) {
-			const docker = this.dockerSequenceRun(finalArgsArray);
-			if ('error' in docker) {
-				log.error(`Ошибка при подготовке команды Docker: ${docker.error}`);
-				vscode.window.showErrorMessage(docker.error);
-				return;
-			}
-			command = docker.run;
-		} else {
-			// && одинаково работает в cmd и sh (оболочки spawn для задач)
-			command = finalArgsArray.map((args) => buildProcessCommand(this.getVRunnerPath(), args)).join(' && ');
+		const prepared = await this.prepareSequence(finalArgsArray, options?.groups);
+		if ('error' in prepared) {
+			log.error(`Ошибка при подготовке команды Docker: ${prepared.error}`);
+			void vscode.window.showErrorMessage(prepared.error);
+			return undefined;
 		}
-
-		const task = createVRunnerTask({
+		return {
 			name: options?.name || '1C: Platform Tools',
-			command,
-			cwd,
+			command: prepared.runs,
+			cwd: options?.cwd || this.getEffectiveRoot() || os.homedir(),
 			env: this.childEnv(options?.env),
+			exitCallback: options?.exitCallback,
 			appendOutput: options?.output?.append(),
 			preface: options?.preface,
-		});
-		await vscode.tasks.executeTask(task);
+			groups: prepared.groups,
+		};
+	}
+
+	private async prepareSequence(
+		argsArray: string[][],
+		groups: readonly CommandGroup[] | undefined
+	): Promise<{ runs: () => TaskCommandRun[]; groups?: readonly CommandGroup[] } | { error: string }> {
+		if (!(await this.shouldUseDocker())) {
+			const file = this.getVRunnerPath();
+			return {
+				runs: () => argsArray.map((args) => ({
+					// Оболочка нужна только Windows для запуска vrunner.bat.
+					command: process.platform === 'win32' ? buildProcessCommand(file, args) : { file, args },
+				})),
+				groups,
+			};
+		}
+
+		// Зависимые шаги одного расширения остаются в одном контейнере.
+		const builders: (() => TaskCommandRun)[] = [];
+		let start = 0;
+		for (const group of groups ?? [{ end: argsArray.length }]) {
+			const args = argsArray.slice(start, group.end);
+			start = group.end;
+			const docker = args.length === 1 ? this.buildExecRun(args[0], true) : this.dockerSequenceRun(args);
+			if ('error' in docker) {
+				if (groups === undefined) {
+					return docker;
+				}
+				builders.push(() => docker);
+			} else {
+				builders.push(docker.run);
+			}
+		}
+		return {
+			runs: () => builders.map((build) => build()),
+			groups: groups?.map((group, index) => ({ ...group, end: index + 1 })),
+		};
+	}
+
+	/** Выполняет независимые группы в фоне и возвращает их общий результат вызывающему. */
+	public async executeVRunnerBatch(
+		argsArray: string[][],
+		options: { cwd: string; groups: readonly CommandGroup[]; onGroupSuccess?: (index: number) => void }
+	): Promise<VRunnerExecutionResult> {
+		const prepared = await this.prepareSequence(argsArray, options.groups);
+		if ('error' in prepared) {
+			return { success: false, exitCode: 1, stdout: '', stderr: prepared.error };
+		}
+		const runs = prepared.runs();
+		const cwd = options.cwd;
+		const env = this.childEnv();
+		let stdout = '';
+		let stderr = '';
+		const exitCode = await runCommandGroups(
+			prepared.groups ?? options.groups,
+			async (index) => {
+				const run = runs[index];
+				if ('error' in run) {
+					stderr += run.error + '\n';
+					return 1;
+				}
+				const result = await runCancellableCommand(run.command, {
+					cwd, env: { ...env, ...run.env }, onExit: run.onExit,
+				});
+				stdout += result.stdout;
+				stderr += result.stderr;
+				return result.success ? 0 : Math.max(1, result.exitCode);
+			},
+			{
+				onOutput: (chunk, stream) => {
+					if (stream === 'stderr') {
+						stderr += chunk;
+					} else {
+						stdout += chunk;
+					}
+				},
+				onSuccess: options.onGroupSuccess,
+			}
+		);
+		return { success: exitCode === 0, exitCode, stdout, stderr };
 	}
 
 	/**
@@ -2212,55 +2299,31 @@ export class VRunnerManager {
 	}
 
 	/**
-	 * Запускает последовательность команд vrunner как одну задачу VS Code и ожидает завершения.
+	 * Ждёт итоговый код в задаче VS Code или в терминале пакетной команды.
 	 *
-	 * @returns Промис с exit code задачи (0 — успех).
+	 * @param argsArray - Аргументы команд в порядке выполнения
+	 * @param options - Проект, параметры запуска и группы шагов
+	 * @returns Промис, который разрешается кодом завершения
 	 */
-	public async executeVRunnerTaskSequenceAndWait(
+	public async executeVRunnerCommandsInSequenceAndWait(
 		argsArray: string[][],
-		options?: { cwd?: string; env?: NodeJS.ProcessEnv; name?: string; appendOverrides?: boolean; output?: TaskOutputChain; preface?: string }
+		options?: VRunnerTaskSequenceOptions
 	): Promise<number> {
 		if (argsArray.length === 0) {
 			return 0;
 		}
-		if (argsArray.length === 1) {
-			return this.executeVRunnerTaskAndWait(argsArray[0], options);
-		}
-
-		const finalArgsArray = options?.appendOverrides === false
-			? argsArray
-			: argsArray.map((args) => this.appendActiveOverrides(args));
-		const cwd = options?.cwd || this.getEffectiveRoot() || os.homedir();
-		const useDocker = await this.shouldUseDocker();
-		let command: string | (() => CommandRun);
-
-		if (useDocker) {
-			const docker = this.dockerSequenceRun(finalArgsArray);
-			if ('error' in docker) {
-				log.error(`Ошибка при подготовке команды Docker: ${docker.error}`);
-				vscode.window.showErrorMessage(docker.error);
-				return 1;
-			}
-			command = docker.run;
-		} else {
-			command = finalArgsArray.map((args) => buildProcessCommand(this.getVRunnerPath(), args)).join(' && ');
-		}
-
 		let resolveExit!: (exitCode: number) => void;
-		const exitPromise = new Promise<number>((resolve) => {
-			resolveExit = resolve;
-		});
-		const task = createVRunnerTask({
-			name: options?.name || '1C: Platform Tools',
-			command,
-			cwd,
-			env: this.childEnv(options?.env),
-			exitCallback: resolveExit,
-			appendOutput: options?.output?.append(),
-			preface: options?.preface,
-		});
+		const exit = new Promise<number>((resolve) => { resolveExit = resolve; });
+		const runOptions = { ...options, exitCallback: resolveExit };
+		if (options?.groups !== undefined && !this.shouldUseTasks()) {
+			return await this.openSequenceTerminal(argsArray, runOptions) ? exit : 1;
+		}
+		const task = await this.createVRunnerTaskSequence(argsArray, runOptions);
+		if (!task) {
+			return 1;
+		}
 		await vscode.tasks.executeTask(task);
-		return exitPromise;
+		return exit;
 	}
 
 	/**
@@ -2328,16 +2391,15 @@ export class VRunnerManager {
 	}
 
 	/**
-	 * Выполняет несколько команд vrunner последовательно в одном терминале (без Docker)
-	 * или в отдельных терминалах (при использовании Docker).
-	 * Используется, когда после основной операции нужно выполнить updatedb и т.п.
+	 * Выполняет команды vrunner последовательно в одном терминале.
+	 * В пакетной операции Docker создаёт контейнер на группу шагов.
 	 *
 	 * @param argsArray - Массив наборов аргументов (каждый набор — одна команда vrunner)
 	 * @param options - Опции выполнения (cwd, name, shellType)
 	 */
 	public async executeVRunnerCommandsInSequence(
 		argsArray: string[][],
-		options?: { cwd?: string; env?: NodeJS.ProcessEnv; name?: string; shellType?: ShellType; appendOverrides?: boolean; output?: TaskOutputChain; preface?: string }
+		options?: VRunnerTaskSequenceOptions & { shellType?: ShellType }
 	): Promise<void> {
 		if (argsArray.length === 0) {
 			return;
@@ -2345,7 +2407,14 @@ export class VRunnerManager {
 		await this.getVRunnerVersion();
 		// По умолчанию — как задача VS Code; сырой терминал остаётся опцией.
 		if (this.shouldUseTasks()) {
-			await this.executeVRunnerTaskSequence(argsArray, options);
+			const task = await this.createVRunnerTaskSequence(argsArray, options);
+			if (task) {
+				await vscode.tasks.executeTask(task);
+			}
+			return;
+		}
+		if (options?.groups !== undefined) {
+			await this.openSequenceTerminal(argsArray, options);
 			return;
 		}
 		if (argsArray.length === 1) {
@@ -2395,6 +2464,27 @@ export class VRunnerManager {
 		// eslint-disable-next-line no-restricted-syntax -- execution.useTasks === false: терминал выбран пользователем
 		seqTerminal.sendText(fullCommand);
 		seqTerminal.show();
+	}
+
+	private async openSequenceTerminal(
+		argsArray: string[][],
+		options: VRunnerTaskSequenceOptions & { exitCallback?: (exitCode: number) => void }
+	): Promise<boolean> {
+		const params = await this.sequenceTaskParams(argsArray, options);
+		if (params === undefined) {
+			return false;
+		}
+		const root = this.getEffectiveRoot();
+		// eslint-disable-next-line no-restricted-syntax -- пользователь выбрал execution.useTasks === false
+		const terminal = vscode.window.createTerminal({
+			name: params.name,
+			pty: createVRunnerTaskTerminal({ ...params, root }, true),
+		});
+		if (root !== undefined) {
+			rememberTerminalProject(terminal, root);
+		}
+		terminal.show();
+		return true;
 	}
 
 	/**

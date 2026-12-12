@@ -562,6 +562,10 @@ export async function ensureProjectRegistered(
  */
 export async function runEdtCommand(request: EdtCommand): Promise<EdtRunResult> {
 	const background = request.output?.background === true;
+	const io = request.output?.io;
+	if (io?.token?.isCancellationRequested) {
+		return { exitCode: 1 };
+	}
 	// 1cedtcli работает над исходным кодом проекта, а путь к нему задают настройки edt.*
 	if (!ensureWorkspaceTrusted(`EDT ${request.command}`)) {
 		return { exitCode: 1, error: WORKSPACE_TRUST_REQUIRED };
@@ -587,6 +591,9 @@ export async function runEdtCommand(request: EdtCommand): Promise<EdtRunResult> 
 	while (running) {
 		await running.catch(() => undefined);
 	}
+	if (io?.token?.isCancellationRequested) {
+		return { exitCode: 1 };
+	}
 
 	if (editorHoldsWorkspace(request.workspaceDir)) {
 		return notStarted(EDT_WORKSPACE_BUSY_MESSAGE, background);
@@ -603,12 +610,14 @@ export async function runEdtCommand(request: EdtCommand): Promise<EdtRunResult> 
 
 	let output = '';
 	let cancelled = false;
-	const onOutput = (chunk: string): void => {
-		output = outputTail(output + chunk);
-	};
+	const onOutput = io?.onOutput ?? ((chunk: string) => { output = outputTail(output + chunk); });
 	const env = vrunner.launchEnv();
 	if (background) {
-		running = runInBackground(command, request.cwd, env, onOutput);
+		running = runCancellableCommand(command, { cwd: request.cwd, env, token: io?.token, onOutput })
+			.then((result) => {
+				cancelled = result.cancelled;
+				return result.exitCode >= 0 ? result.exitCode : 1;
+			});
 	} else {
 		running = new Promise<number>((resolve) => {
 			const task = createVRunnerTask({
@@ -632,6 +641,9 @@ export async function runEdtCommand(request: EdtCommand): Promise<EdtRunResult> 
 
 	try {
 		const exitCode = await running;
+		if (io) {
+			return { exitCode };
+		}
 		// Терминала у фоновой команды нет: вывод остаётся только в журнале
 		if (background && output.trim() !== '') {
 			log.info(`Вывод «${request.title}»:\n${output.trim()}`);
@@ -644,15 +656,6 @@ export async function runEdtCommand(request: EdtCommand): Promise<EdtRunResult> 
 	} finally {
 		running = undefined;
 	}
-}
-
-/**
- * Запускает 1cedtcli процессом без терминала. Процесс, который не запустился,
- * получает код 1, как у задачи.
- */
-async function runInBackground(command: string, cwd: string, env: NodeJS.ProcessEnv, onOutput: (chunk: string) => void): Promise<number> {
-	const { exitCode } = await runCancellableCommand(command, { cwd, env, onOutput });
-	return exitCode >= 0 ? exitCode : 1;
 }
 
 /**

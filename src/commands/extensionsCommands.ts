@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { BaseCommand, INFOBASE_BUSY, type OutputTarget } from './baseCommand';
@@ -21,6 +22,7 @@ import {
 } from '../features/tools/commandNames';
 import { vanessaRunnerEpf, EPF_NAMES, EPF_COMMANDS } from '../shared/constants';
 import { logger } from '../shared/logger';
+import type { CommandGroup } from '../shared/commandGroups';
 import {
 	cfeStem,
 	emptySelectionSource,
@@ -152,7 +154,7 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 		// Через общий путь, а не своим планированием: он же освобождает базу
 		// на время команд конфигуратора и возвращает её после
-		return this.runIntentsSequential(selected.map(buildIntent), opts, commandName, commandId);
+		return this.runExtensionBatch(selected.map(buildIntent), opts, commandName, commandId);
 	}
 
 	/**
@@ -366,12 +368,11 @@ export class ExtensionsCommands extends BaseCommand {
 	): Promise<{ names: string[] } | { error: string; level: 'info' | 'error' }> {
 		const version = await this.vrunner.getVRunnerVersion();
 		const viaDesigner = version === undefined || !isAtLeast(version, VRUNNER_FEATURES.cli3);
-		const listRel = this.pathForCmd(path.join(this.vrunner.getOutPath(), 'cfe-ib-list'));
+		const listRel = this.pathForCmd(path.join(this.vrunner.getOutPath(), `cfe-ib-list-${randomUUID()}`));
 		const listAbs = path.join(workspaceRoot, listRel);
 
 		if (viaDesigner) {
 			try {
-				await fs.rm(listAbs, { recursive: true, force: true });
 				await fs.mkdir(listAbs, { recursive: true });
 			} catch (error) {
 				log.error(`Каталог списка расширений: ${(error as Error).message}`);
@@ -506,12 +507,11 @@ export class ExtensionsCommands extends BaseCommand {
 	}
 
 	/**
-	 * Даёт новым расширениям каталог и создаёт его. Существующие не трогает.
+	 * Подбирает каталоги для выгрузки. Создание идёт в шаге соответствующего расширения.
 	 *
 	 * @returns Цели с каталогами, результат ошибки для агента или undefined после сообщения в UI
 	 */
 	private async placeDumpTargets(
-		workspaceRoot: string,
 		targets: readonly ExtensionDumpTarget[],
 		opts: CommandExecutionOptions | undefined
 	): Promise<PlacedDumpTarget[] | StructuredCommandResult | undefined> {
@@ -521,10 +521,6 @@ export class ExtensionsCommands extends BaseCommand {
 			const dir = target.dir ?? newExtensionDir(paths, target.folder, 'solution');
 			if (dir === undefined) {
 				return this.reportExportPrepareFailure(NO_PLACE_FOR_EDT_EXTENSION, opts, 'error');
-			}
-			if (!(await this.ensureDirectoryForExecution(path.join(workspaceRoot, dir), opts, `Ошибка при создании папки ${dir}`))) {
-				// В UI-режиме сообщение уже показал ensureDirectoryForExecution
-				return opts?.wait === true ? this.executionError(`Не удалось создать каталог ${dir}`) : undefined;
 			}
 			placed.push({ ...target, dir });
 		}
@@ -608,23 +604,8 @@ export class ExtensionsCommands extends BaseCommand {
 		return byExtension;
 	}
 
-	/** Удаляет в build временные списки extension-partial-load-*.txt от предыдущего запуска. */
-	private async cleanupExtensionPartialLoadLists(buildDir: string): Promise<void> {
-		try {
-			const entries = await fs.readdir(buildDir, { withFileTypes: true });
-			for (const entry of entries) {
-				if (entry.isFile() && entry.name.startsWith('extension-partial-load-') && entry.name.endsWith('.txt')) {
-					await fs.unlink(path.join(buildDir, entry.name));
-					log.debug(`Удалён временный список: ${entry.name}`);
-				}
-			}
-		} catch {
-			// каталог может отсутствовать
-		}
-	}
-
 	/**
-	 * Частичная загрузка расширений из objlist.txt: только пути из каталогов расширений. Списки в build, удаляются при следующем запуске.
+	 * Частичная загрузка расширений из objlist.txt. Временный список удаляется по завершении обработки расширения.
 	 */
 	async loadFromFilesByList(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
 		const reject = this.rejectIfWait(
@@ -645,7 +626,6 @@ export class ExtensionsCommands extends BaseCommand {
 
 		const buildPath = this.vrunner.getOutPath();
 		const buildFullPath = path.join(workspaceRoot, buildPath);
-		await this.cleanupExtensionPartialLoadLists(buildFullPath);
 
 		const lines = await this.readObjlist(workspaceRoot);
 		if (!lines) {
@@ -690,35 +670,40 @@ export class ExtensionsCommands extends BaseCommand {
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
 		const commandName = getLoadExtensionFromFilesByListCommandName();
 		const listFilePrefix = this.pathForCmd(buildPath) + '/';
+		const runId = randomUUID();
 
 		const intents: VRunnerIntent[] = [];
-		const loadedExtensionNames: string[] = [];
+		const batch: CommandGroup[] = [];
 		for (const extension of selected) {
 			const relativePaths = pathsByExtension.get(extension.dir);
 			if (relativePaths === undefined) {
 				continue;
 			}
-			const listFileName = `extension-partial-load-${extension.folder}.txt`;
+			const listFileName = `extension-partial-load-${runId}-${batch.length}.txt`;
 			const listFilePath = path.join(buildFullPath, listFileName);
-			if (!(await this.writeListFile(listFilePath, relativePaths, `Список расширения ${extension.folder}`))) {
-				continue;
-			}
 			// Конфигуратору и обновлению БД нужно имя расширения из метаданных,
 			// а не имя каталога исходников
 			const additionalParam = `/LoadConfigFromFiles ${this.pathForCmd(extension.dir)} -Extension ${extension.name} -listFile ${listFilePrefix}${listFileName} -partial`;
-			intents.push({ kind: 'run.designer', additional: additionalParam, common: ibConnectionParam });
-			loadedExtensionNames.push(extension.name);
+			// updatedb обновляет только основную конфигурацию, поэтому для расширения нужен updateext.
+			intents.push(
+				{ kind: 'run.designer', additional: additionalParam, common: ibConnectionParam },
+				{ kind: 'infobase.updateExtension', extensionName: extension.name, common: ibConnectionParam }
+			);
+			batch.push({
+				end: intents.length,
+				prepare: async () => {
+					await fs.writeFile(listFilePath, relativePaths.join('\n'), 'utf8');
+					return { exitCode: 0 };
+				},
+				cleanup: async () => {
+					await fs.rm(listFilePath, { force: true });
+					return { exitCode: 0 };
+				},
+			});
 		}
 
 		if (intents.length === 0) {
 			return;
-		}
-
-		// После загрузки файлов расширения необходимо отдельной командой обновить
-		// БД для каждого расширения — vrunner updatedb обновляет только основную
-		// конфигурацию, для расширений предназначена команда updateext <имя>.
-		for (const extensionName of loadedExtensionNames) {
-			intents.push({ kind: 'infobase.updateExtension', extensionName, common: ibConnectionParam });
 		}
 
 		await this.runPlanned(intents, {
@@ -727,6 +712,7 @@ export class ExtensionsCommands extends BaseCommand {
 			appendOverrides: false,
 			settingsFile: opts?.settingsFile,
 			ibConnection: opts?.ibConnection,
+			batch,
 		});
 	}
 
@@ -955,7 +941,7 @@ export class ExtensionsCommands extends BaseCommand {
 			return { kind: 'run.enterprise' as const, command: commandParam, execute: epfPath, common: ibConnectionParam };
 		});
 
-		return this.runIntentsSequential(intents, opts, commandName.title, commandName.id);
+		return this.runExtensionBatch(intents, opts, commandName.title, commandName.id);
 	}
 
 	/**
@@ -1134,14 +1120,14 @@ export class ExtensionsCommands extends BaseCommand {
 		if (prepared === undefined || !Array.isArray(prepared)) {
 			return prepared;
 		}
-		const placed = await this.placeDumpTargets(started, prepared, opts);
+		const placed = await this.placeDumpTargets(prepared, opts);
 		if (placed === undefined || !Array.isArray(placed)) {
 			return placed;
 		}
 
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
 		const commandName = getDumpExtensionToSrcCommandName();
-		return this.runIntentsSequential(
+		return this.runExtensionBatch(
 			placed.map((target) => ({
 				kind: 'cfe.dumpIbToSrc' as const,
 				extensionName: target.extensionName,
@@ -1150,7 +1136,10 @@ export class ExtensionsCommands extends BaseCommand {
 			})),
 			opts,
 			commandName.title,
-			commandName.id
+			commandName.id,
+			{ prepare: async (index) => {
+				await fs.mkdir(path.join(started, placed[index].dir), { recursive: true });
+			} }
 		);
 	}
 
@@ -1194,7 +1183,7 @@ export class ExtensionsCommands extends BaseCommand {
 
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
 		const commandName = getDumpExtensionToCfeCommandName();
-		return this.runIntentsSequential(
+		return this.runExtensionBatch(
 			prepared.map((target, index) => ({
 				kind: 'cfe.unloadIbToCfe' as const,
 				extensionName: target.extensionName,
@@ -1246,7 +1235,7 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const commandName = getBuildExtensionCommandName();
-		return this.runIntentsSequential(
+		return this.runExtensionBatch(
 			selected.map((extension, index) => ({
 				kind: 'cfe.buildCfe' as const,
 				src: extension.dir,
@@ -1435,7 +1424,7 @@ export class ExtensionsCommands extends BaseCommand {
 			});
 		}
 
-		return this.runIntentsSequential(intents, opts, commandName.title, commandName.id);
+		return this.runExtensionBatch(intents, opts, commandName.title, commandName.id);
 	}
 
 	/**
@@ -1519,7 +1508,7 @@ export class ExtensionsCommands extends BaseCommand {
 			out: this.pathForCmd(target.out),
 			common: await this.vrunner.getIbConnectionParam(),
 		};
-		return this.runIntentsSequential([intent], opts, commandName.title, commandName.id);
+		return this.runExtensionBatch([intent], opts, commandName.title, commandName.id);
 	}
 
 	/**
@@ -1611,6 +1600,6 @@ export class ExtensionsCommands extends BaseCommand {
 			});
 		}
 
-		return this.runIntentsSequential(intents, opts, commandName.title, commandName.id);
+		return this.runExtensionBatch(intents, opts, commandName.title, commandName.id);
 	}
 }
