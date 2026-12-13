@@ -201,7 +201,7 @@ export class ArtifactCommands extends BaseCommand {
 		const stem = cfeStem(cfeName);
 		const root =
 			findExtension(extensionEntries(paths, scope), stem) ?? findExtension(extensionEntries(paths, 'all'), stem);
-		const defaultDir = root?.dir ?? newExtensionDir(paths, stem, scope);
+		const defaultDir = root?.dir ?? await newExtensionDir(workspaceRoot, paths, stem, scope);
 		if (defaultDir === undefined) {
 			void vscode.window.showErrorMessage(NO_PLACE_FOR_EDT_EXTENSION);
 			return;

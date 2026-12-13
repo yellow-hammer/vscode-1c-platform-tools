@@ -3,6 +3,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { invalidateProjectLayout, resolveProjectLayout } from '../../shared/projectLayout';
+import { runEdtImports } from '../../features/edt/edtBridgeRunner';
 import {
 	buildEdtArgs,
 	describeEdtFailure,
@@ -20,6 +22,7 @@ import {
 } from '../../features/edt/edtRunner';
 import { TaskOutputChain } from '../../features/tasks/vrunnerTask';
 import { decodeProcessOutput } from '../../shared/processOutput';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 type GetConfiguration = typeof vscode.workspace.getConfiguration;
 type ShowErrorMessage = typeof vscode.window.showErrorMessage;
@@ -366,6 +369,32 @@ suite('команда EDT, которую ждёт вызывающий', () => 
 			output,
 		};
 	}
+
+	test('первый импорт расширения обновляет раскладку без событий файловой системы', async function () {
+		if (process.platform === 'win32') {
+			this.skip();
+		}
+		const cli = path.join(installDir, '1cedtcli');
+		fs.copyFileSync(fixturePath('edt', 'import', '1cedtcli'), cli);
+		fs.chmodSync(cli, 0o755);
+		const extension = fixturePath('projectLayout', 'edt-workspace', 'учёт.РасширениеУчёта');
+		fs.cpSync(extension, path.join(installDir, 'extension'), { recursive: true });
+		const workspaceRoot = path.join(installDir, 'project');
+		const projectDir = 'cfe/УчётДемо.РасширениеУчёта';
+		fs.mkdirSync(path.join(workspaceRoot, projectDir), { recursive: true });
+		const source = fixturePath('projectLayout', 'designer', 'src', 'cfe', 'МоёРасширение');
+		try {
+			assert.strictEqual((await resolveProjectLayout(workspaceRoot)).extensions.length, 0);
+			const result = await runEdtImports([{ source, projectDir, needsBase: true, external: false }], {
+				workspaceRoot, buildDir: 'build', output: new TaskOutputChain(true),
+			});
+			assert.strictEqual(result.exitCode, 0);
+			const extensions = (await resolveProjectLayout(workspaceRoot)).extensions;
+			assert.deepStrictEqual(extensions.map((item) => item.dir), [path.join(workspaceRoot, projectDir)]);
+		} finally {
+			invalidateProjectLayout(workspaceRoot);
+		}
+	});
 
 	test('отказ запуска уходит вызывающему без окна, при ручном запуске показывается окном', async () => {
 		const notFound = { exitCode: 1, error: EDT_NOT_FOUND_MESSAGE };

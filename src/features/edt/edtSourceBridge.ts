@@ -163,8 +163,11 @@ export function edtBaseProjectOf(projectDir: string, lookup: EdtBaseLookup): str
 	if (byManifest !== undefined) {
 		return byManifest;
 	}
-	const byName = lookup.configurations.find((dir) => path.basename(projectDir).startsWith(`${path.basename(dir)}.`));
-	return byName ?? lookup.active;
+	const project = lookup.projectName(projectDir);
+	const matches = lookup.configurations.filter((dir) =>
+		project.startsWith(`${lookup.projectName(dir)}.`) || path.basename(projectDir).startsWith(`${path.basename(dir)}.`)
+	);
+	return matches.length > 1 ? undefined : matches[0] ?? lookup.active;
 }
 
 function readText(file: string): string {

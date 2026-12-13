@@ -329,7 +329,7 @@ export class ExtensionsCommands extends BaseCommand {
 		if (root) {
 			return { extensionName: root.name, out: root.dir };
 		}
-		const out = newExtensionDir(await this.paths(), stem, scope);
+		const out = await newExtensionDir(workspaceRoot, await this.paths(), stem, scope);
 		if (out === undefined) {
 			return undefined;
 		}
@@ -512,13 +512,14 @@ export class ExtensionsCommands extends BaseCommand {
 	 * @returns Цели с каталогами, результат ошибки для агента или undefined после сообщения в UI
 	 */
 	private async placeDumpTargets(
+		workspaceRoot: string,
 		targets: readonly ExtensionDumpTarget[],
 		opts: CommandExecutionOptions | undefined
 	): Promise<PlacedDumpTarget[] | StructuredCommandResult | undefined> {
 		const paths = await this.paths();
 		const placed: PlacedDumpTarget[] = [];
 		for (const target of targets) {
-			const dir = target.dir ?? newExtensionDir(paths, target.folder, 'solution');
+			const dir = target.dir ?? await newExtensionDir(workspaceRoot, paths, target.folder, 'solution');
 			if (dir === undefined) {
 				return this.reportExportPrepareFailure(NO_PLACE_FOR_EDT_EXTENSION, opts, 'error');
 			}
@@ -1120,7 +1121,7 @@ export class ExtensionsCommands extends BaseCommand {
 		if (prepared === undefined || !Array.isArray(prepared)) {
 			return prepared;
 		}
-		const placed = await this.placeDumpTargets(prepared, opts);
+		const placed = await this.placeDumpTargets(started, prepared, opts);
 		if (placed === undefined || !Array.isArray(placed)) {
 			return placed;
 		}
