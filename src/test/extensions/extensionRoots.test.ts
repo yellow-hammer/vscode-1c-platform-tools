@@ -7,6 +7,7 @@ import {
 	extensionContaining,
 	extensionEntries,
 	designerTestCatalogNames,
+	newEdtExtensionDir,
 	newExtensionDir,
 	vacantExtensionEntries,
 } from '../../features/extensions/extensionRoots';
@@ -95,27 +96,79 @@ suite('расширения раскладки', () => {
 
 	test('новое расширение: проект EDT рядом с конфигурацией, выгрузка в общий каталог, тестовое под tests', async () => {
 		const edt = await projectPaths(EDT_WORKSPACE);
-		assert.strictEqual(newExtensionDir(edt, 'Новое', 'solution'), 'ssl31.Новое');
-		assert.strictEqual(newExtensionDir(edt, 'Новое', 'tests'), 'tests/cfe/Новое');
+		assert.strictEqual(await newExtensionDir(EDT_WORKSPACE, edt, 'Новое', 'solution'), 'ssl31.Новое');
+		assert.strictEqual(await newExtensionDir(EDT_WORKSPACE, edt, 'Новое', 'tests'), 'tests/cfe/Новое');
 
 		const designer = await projectPaths(DESIGNER_WORKSPACE);
-		assert.strictEqual(newExtensionDir(designer, 'Новое', 'solution'), 'src/cfe/Новое');
-		assert.strictEqual(newExtensionDir(designer, 'Новое', 'tests'), 'tests/cfe/Новое');
+		assert.strictEqual(await newExtensionDir(DESIGNER_WORKSPACE, designer, 'Новое', 'solution'), 'src/cfe/Новое');
+		assert.strictEqual(await newExtensionDir(DESIGNER_WORKSPACE, designer, 'Новое', 'tests'), 'tests/cfe/Новое');
 
 		// Без раскладки привычные места
-		assert.strictEqual(newExtensionDir(undefined, 'Новое', 'solution'), 'src/cfe/Новое');
+		assert.strictEqual(await newExtensionDir(DESIGNER_WORKSPACE, undefined, 'Новое', 'solution'), 'src/cfe/Новое');
 
 		// Проект конфигурации EDT открыт как рабочая область: рядом с ним места нет
-		const rootProject: ProjectPaths = {
-			configuration: { name: 'Конфигурация', dir: '.', format: 'edt' },
-			extensions: [],
-			testExtensions: [],
-			processors: [],
-			reports: [],
-			testProcessors: [],
-		};
-		assert.strictEqual(newExtensionDir(rootProject, 'Новое', 'solution'), undefined);
-		assert.strictEqual(newExtensionDir(rootProject, 'Новое', 'tests'), 'tests/cfe/Новое');
+		const projectDir = path.join(EDT_WORKSPACE, 'ssl31');
+		const rootProject = await projectPaths(projectDir);
+		assert.strictEqual(await newExtensionDir(projectDir, rootProject, 'Новое', 'solution'), undefined);
+		assert.strictEqual(await newExtensionDir(projectDir, rootProject, 'Новое', 'tests'), 'tests/cfe/Новое');
+	});
+
+	suite('каталог расширения 1C:EDT', () => {
+		let temp: string;
+		let root: string;
+
+		async function copyProject(project: string, dir: string): Promise<void> {
+			await fs.cp(path.join(EDT_WORKSPACE, project), path.join(root, dir), { recursive: true });
+		}
+
+		setup(async () => {
+			temp = await fs.mkdtemp(path.join(os.tmpdir(), 'edt-cfe-'));
+			root = path.join(temp, 'project');
+			await copyProject('учёт', 'cfg/Base');
+		});
+
+		teardown(async () => {
+			await fs.rm(temp, { recursive: true, force: true });
+		});
+
+		test('у каждой базы своё имя из .project и свой каталог расширений', async () => {
+			await copyProject('учёт.РасширениеУчёта', 'cfe/Legacy');
+			await copyProject('ssl31', 'cfg/Second');
+			await copyProject('ssl31._ДемоРасширение', 'other/ssl31._ДемоРасширение');
+
+			const paths = await projectPaths(root);
+			assert.strictEqual(await newExtensionDir(root, paths, 'Новое', 'solution'), 'cfe/УчётДемо.Новое');
+			assert.strictEqual(await newExtensionDir(root, paths, 'РасширениеУчёта', 'solution'), 'cfe/Legacy');
+			const second = path.join(root, 'cfg', 'Second');
+			assert.strictEqual(await newEdtExtensionDir(root, second, 'Новое'), 'other/ssl31.Новое');
+
+			await copyProject('tests/cfe/yaxunit-test', 'another/Тесты');
+			invalidateProjectLayout(root);
+			assert.strictEqual(await newEdtExtensionDir(root, second, 'Новое'), 'cfg/ssl31.Новое');
+		});
+
+		test('из пустых cfe и src/cfe подходит только однозначный каталог вне проектов', async () => {
+			const paths = await projectPaths(root);
+			const target = () => newExtensionDir(root, paths, 'Новое', 'solution');
+			assert.strictEqual(await target(), 'cfg/УчётДемо.Новое');
+			await fs.mkdir(path.join(root, 'cfe'));
+			assert.strictEqual(await target(), 'cfe/УчётДемо.Новое');
+			await fs.mkdir(path.join(root, 'src', 'cfe'), { recursive: true });
+			assert.strictEqual(await target(), 'cfg/УчётДемо.Новое');
+			await fs.rmdir(path.join(root, 'cfe'));
+			assert.strictEqual(await target(), 'src/cfe/УчётДемо.Новое');
+			await copyProject('ssl31', 'src');
+			assert.strictEqual(await target(), 'cfg/УчётДемо.Новое');
+		});
+
+		test('имя и ссылка не выводят проект расширения за границы рабочей области', async () => {
+			const paths = await projectPaths(root);
+			assert.strictEqual(await newExtensionDir(root, paths, '../../Выход', 'solution'), undefined);
+			const outside = path.join(temp, 'outside');
+			await fs.mkdir(outside);
+			await fs.symlink(outside, path.join(root, 'cfe'), 'junction');
+			assert.strictEqual(await newExtensionDir(root, paths, 'Новое', 'solution'), 'cfg/УчётДемо.Новое');
+		});
 	});
 
 	test('в фикстурах нет пустых каталогов расширений', async () => {

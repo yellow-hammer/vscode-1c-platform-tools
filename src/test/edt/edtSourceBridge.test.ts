@@ -191,6 +191,7 @@ suite('мост между проектом EDT и раннером', () => {
 		assert.strictEqual(edtBaseProjectOf(at('tests', 'cfe', 'yaxunit-test'), { ...lookup, active: at('учёт') }), at('ssl31'));
 		// Без манифеста расширение выдаёт себя именем каталога <конфигурация>.<расширение>
 		assert.strictEqual(edtBaseProjectOf(at('ssl31._ДемоРасширение'), { ...lookup, active: at('учёт') }), at('ssl31'));
+		assert.strictEqual(edtBaseProjectOf(at('УчётДемо.Новое'), lookup), at('учёт'));
 		// Проект внешних объектов ни на кого не ссылается: базовым служит активная конфигурация
 		assert.strictEqual(edtBaseProjectOf(at('dp'), { ...lookup, active: at('учёт') }), at('учёт'));
 		assert.strictEqual(edtBaseProjectOf(at('dp'), { ...lookup, active: undefined }), undefined);

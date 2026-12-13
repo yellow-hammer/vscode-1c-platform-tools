@@ -12,7 +12,8 @@ import type { Dirent } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { notifyQuietFailure } from '../../shared/notify';
-import { resolveProjectLayout, type ProjectLayout } from '../../shared/projectLayout';
+import { invalidateProjectLayoutsContaining, resolveProjectLayout, type ProjectLayout } from '../../shared/projectLayout';
+import { notifyProjectLayoutChanged } from '../../shared/projectLayoutWatch';
 import { copyExternalDump, readExternalDump, readExternalDumps, type ExternalDump } from '../artifacts/externalDump';
 import { objectDirectoryOf } from '../../shared/objectPaths';
 import type { TaskOutputChain } from '../tasks/vrunnerTask';
@@ -138,6 +139,9 @@ export async function runEdtImports(steps: readonly EdtImportStep[], context: Ed
 		const imported = await importProject(source, projectDir, baseArgs, workspaceDir, context);
 		if (imported.exitCode !== 0) {
 			firstFailure ??= imported;
+		} else if (step.needsBase && invalidateProjectLayoutsContaining(projectDir)) {
+			// При первом импорте расширения наблюдатель может пропустить появление Configuration.mdo.
+			notifyProjectLayoutChanged({ projects: false });
 		}
 	}
 	return firstFailure ?? { exitCode: 0 };

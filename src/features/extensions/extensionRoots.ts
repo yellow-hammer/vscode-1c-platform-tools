@@ -2,23 +2,31 @@
  * Расширения раскладки, как их называют команды.
  *
  * У выгрузки конфигуратора каталог расширения лежит в общем каталоге расширений,
- * у проекта EDT это сам проект рядом с проектом конфигурации. Команда получает
+ * у проекта EDT это каталог самого проекта расширения. Команда получает
  * каталог относительно рабочей области, имя каталога и имя из метаданных.
  * Собранный `*.cfe` зовётся по имени каталога, поэтому по нему же файл
  * приводится обратно к расширению.
  * @module extensionRoots
  */
 
+import { lstatSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { sameOrUnder, type SourceFormat } from '../../shared/projectLayout';
-import { CONVENTIONAL_PATHS, type ProjectPaths, type RelativeRoot } from '../../shared/projectPaths';
+import {
+	enclosingEdtProject,
+	isExcludedFromLayout,
+	resolveProjectLayout,
+	sameOrUnder,
+	type SourceFormat,
+} from '../../shared/projectLayout';
+import { CONVENTIONAL_PATHS, runnerPath, type ProjectPaths, type RelativeRoot } from '../../shared/projectPaths';
+import { edtProjectName } from '../edt/edtRunner';
+import { edtBaseProjectOf } from '../edt/edtSourceBridge';
 import { isUsableExtensionFolderName } from './extensionDumpTargets';
 import { cfeStem, findExtension, type ExtensionNames, type ExtensionScope } from './extensionSelection';
 
-/** Проект EDT конфигурации открыт как рабочая область: класть проект расширения рядом некуда. */
 export const NO_PLACE_FOR_EDT_EXTENSION =
-	'Проект расширения кладётся рядом с проектом конфигурации: откройте каталог с проектами 1С:EDT.';
+	'Нет подходящего каталога для расширения. Откройте папку с проектами 1C:EDT.';
 
 /** Расширение из раскладки. */
 export interface ExtensionEntry extends ExtensionNames {
@@ -78,29 +86,90 @@ export function extensionContaining(
 	return found;
 }
 
+/** Как и обход раскладки, не переходим по ссылкам и не заходим в другие проекты. */
+function canPlaceEdtProject(workspaceRoot: string, target: string): boolean {
+	if (isExcludedFromLayout(workspaceRoot, target)) {
+		return false;
+	}
+	let dir = workspaceRoot;
+	for (const part of path.relative(workspaceRoot, target).split(path.sep)) {
+		dir = path.join(dir, part);
+		const entry = lstatSync(dir, { throwIfNoEntry: false });
+		if (entry && !entry.isDirectory()) {
+			return false;
+		}
+	}
+	return !enclosingEdtProject(workspaceRoot, target);
+}
+
+/**
+ * Каталог расширения 1C:EDT для выбранной конфигурации.
+ *
+ * @param workspaceRoot - Корень рабочей области
+ * @param projectDir - Абсолютный каталог базового проекта
+ * @param name - Имя расширения
+ * @returns Промис, который разрешается относительным путём или undefined, если проекту нет места
+ */
+export async function newEdtExtensionDir(workspaceRoot: string, projectDir: string, name: string): Promise<string | undefined> {
+	const siblingDir = path.dirname(projectDir);
+	if (!sameOrUnder(siblingDir, workspaceRoot) || !isUsableExtensionFolderName(name)) {
+		return undefined;
+	}
+	const base = edtProjectName(projectDir);
+	if (!isUsableExtensionFolderName(base)) {
+		return undefined;
+	}
+	const folder = `${base}.${name}`;
+	const layout = await resolveProjectLayout(workspaceRoot);
+	// Без подстановки активной базы: проект без известной связи не определяет каталог.
+	const lookup = {
+		configurations: [layout.configuration, ...layout.others].flatMap((root) => root?.format === 'edt' ? [root.dir] : []),
+		projectName: edtProjectName,
+	};
+	const parents = new Set<string>();
+	for (const extension of layout.extensions) {
+		if (extension.format !== 'edt' || edtBaseProjectOf(extension.dir, lookup) !== projectDir) {
+			continue;
+		}
+		if (extension.name.toLowerCase() === name.toLowerCase()) {
+			return runnerPath(workspaceRoot, extension.dir);
+		}
+		parents.add(path.dirname(extension.dir));
+	}
+	if (parents.size === 0) {
+		for (const relative of ['cfe', CONVENTIONAL_PATHS.cfe]) {
+			const dir = path.join(workspaceRoot, relative);
+			if (canPlaceEdtProject(workspaceRoot, path.join(dir, folder)) && (await isEmptyDirectory(dir))) {
+				parents.add(dir);
+			}
+		}
+	}
+	const parent = parents.size === 1 ? [...parents][0] : siblingDir;
+	const target = path.join(parent, folder);
+	return canPlaceEdtProject(workspaceRoot, target) ? runnerPath(workspaceRoot, target) : undefined;
+}
+
 /**
  * Куда положить расширение, которого в исходниках ещё нет.
  *
- * У выгрузки конфигуратора это общий каталог расширений; проект EDT кладётся
- * рядом с проектом конфигурации под именем `<конфигурация>.<расширение>`.
- * Тестовые в обоих форматах идут в каталог тестовых расширений.
- *
+ * @param workspaceRoot - Корень рабочей области
  * @param paths - Пути раскладки
  * @param name - Имя расширения
  * @param scope - Область
- * @returns Каталог относительно рабочей области; undefined, когда проект
- *          конфигурации EDT сам является рабочей областью и класть проект некуда
+ * @returns Промис, который разрешается относительным путём или undefined, если проекту нет места
  */
-export function newExtensionDir(paths: ProjectPaths | undefined, name: string, scope: ExtensionScope): string | undefined {
+export async function newExtensionDir(
+	workspaceRoot: string,
+	paths: ProjectPaths | undefined,
+	name: string,
+	scope: ExtensionScope
+): Promise<string | undefined> {
 	if (scope === 'tests') {
 		return path.posix.join(paths?.testExtensionsContainer ?? CONVENTIONAL_PATHS.testsCfe, name);
 	}
 	const configuration = paths?.configuration;
 	if (configuration?.format === 'edt') {
-		if (configuration.dir === '.') {
-			return undefined;
-		}
-		return path.posix.join(path.posix.dirname(configuration.dir), `${path.posix.basename(configuration.dir)}.${name}`);
+		return newEdtExtensionDir(workspaceRoot, path.resolve(workspaceRoot, configuration.dir), name);
 	}
 	return path.posix.join(paths?.extensionsContainer ?? CONVENTIONAL_PATHS.cfe, name);
 }

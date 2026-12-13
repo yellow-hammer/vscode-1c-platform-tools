@@ -17,7 +17,7 @@ import { createOneScriptTask } from '../../commands/oscriptTasksCommands';
 import { OneScriptGroupTreeItem, OneScriptMemberTreeItem, OneScriptTaskTreeItem, OneScriptTasksGroupTreeItem } from './oneScriptPackageTree';
 import { removePackageMember } from '../../shared/packagedef';
 import { createOneScriptPackageMember } from './oneScriptPackageCreate';
-import { edtProjectName } from '../edt/edtRunner';
+import { newEdtExtensionDir, NO_PLACE_FOR_EDT_EXTENSION } from '../extensions/extensionRoots';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { addBspRegistration } from './bspRegistration';
@@ -164,18 +164,6 @@ async function askSupportRule(
 		return undefined;
 	}
 	return { mode: picked.mode, label: picked.label, children: scope.children };
-}
-
-/**
- * Каталог нового проекта расширения: рядом с проектом конфигурации, под именем
- * «<Базовый проект>.<Расширение>», как называет расширения сама 1С:EDT.
- *
- * @param configurationMdo - Описание расширяемой конфигурации
- * @param name - Имя расширения
- */
-export function extensionProjectDir(configurationMdo: string, name: string): string {
-	const projectDir = path.dirname(path.dirname(path.dirname(configurationMdo)));
-	return path.join(path.dirname(projectDir), `${edtProjectName(projectDir)}.${name}`);
 }
 
 const METADATA_TREE_VIEW_ID = '1c-platform-tools-metadata-tree';
@@ -2779,17 +2767,15 @@ export function registerMetadataFeature(
 					return;
 				}
 
-				// Расширение проекта EDT живёт соседним проектом, названным по базовому
 				const edt = formatOfFile(configurationXml) === 'edt';
-				const cfeRoot = edt
-					? extensionProjectDir(configurationXml, name.trim())
-					: path.join(root, (await projectPaths(root)).extensionsContainer ?? CONVENTIONAL_PATHS.cfe, name.trim());
-				if (edt && !sameOrUnder(cfeRoot, root)) {
-					void vscode.window.showErrorMessage(
-						'Проект расширения создаётся рядом с проектом конфигурации, а открыта папка самого проекта. Откройте рабочую область 1С:EDT с проектами.'
-					);
+				const dir = edt
+					? await newEdtExtensionDir(root, edtProjectDirOf(configurationXml), name.trim())
+					: path.join((await projectPaths(root)).extensionsContainer ?? CONVENTIONAL_PATHS.cfe, name.trim());
+				if (dir === undefined) {
+					void vscode.window.showErrorMessage(NO_PLACE_FOR_EDT_EXTENSION);
 					return;
 				}
+				const cfeRoot = path.join(root, dir);
 				if (fs.existsSync(cfeRoot)) {
 					void vscode.window.showErrorMessage(`Каталог расширения уже есть: ${cfeRoot}`);
 					return;

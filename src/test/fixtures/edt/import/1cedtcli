@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+while [ "$1" != "--project" ]; do shift; done
+cp -R "$(dirname "$0")/extension/." "$2"
