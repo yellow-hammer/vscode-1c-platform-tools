@@ -12,7 +12,7 @@ import {
 import { onDidChangeProjectLayout } from '../../shared/projectLayoutWatch';
 import { logger } from '../../shared/logger';
 import * as fs from 'node:fs';
-import { createEdtProject, validateEdtProject } from '../edt/edtCommands';
+import { connectEdtExtension, createEdtProject, unregisterEdtExtension, validateEdtProject } from '../edt/edtCommands';
 import { createOneScriptTask } from '../../commands/oscriptTasksCommands';
 import { OneScriptGroupTreeItem, OneScriptMemberTreeItem, OneScriptTaskTreeItem, OneScriptTasksGroupTreeItem } from './oneScriptPackageTree';
 import { removePackageMember } from '../../shared/packagedef';
@@ -56,6 +56,7 @@ import { childNodeDtoList } from '../properties/childNodePropertiesSpec';
 import { openFormViewer, openObjectFormViewer, registerFormEditor } from './formViewerPanel';
 import {
 	configurationModuleFile,
+	edtProjectDirOf,
 	formContentFileOf,
 	formDescriptorFileOf,
 	formModuleFileOf,
@@ -113,7 +114,7 @@ import { showComponentError } from '../../shared/githubToken';
 import { uiOnlyHandler } from '../../shared/agentGate';
 import { describeComponentState, readComponentStates } from '../../shared/componentsRegistry';
 import { CfDumpFinding, DumpValidationDiagnostics } from './dumpValidationDiagnostics';
-import { edtProjectDirOf, metadataCompileTarget, metadataVersionTarget, sourceDirectoryOf, type MetadataCompileKind } from './metadataCompileTarget';
+import { metadataCompileTarget, metadataVersionTarget, sourceDirectoryOf, type MetadataCompileKind } from './metadataCompileTarget';
 import { setSourceVersions } from './sourceVersions';
 import { ArtifactCommands } from '../../commands/artifactCommands';
 import { pickProjectDirectory } from '../../commands/baseCommand';
@@ -2671,6 +2672,13 @@ export function registerMetadataFeature(
 				});
 			}
 		),
+		registerMetadataCommand('1c-platform-tools.metadata.connectEdtExtension', async (item?: vscode.TreeItem) => {
+			const root = currentRoot();
+			if (root && item instanceof MetadataSourceTreeItem && item.edtExtensionDir) {
+				await connectEdtExtension(root, item.edtExtensionDir);
+				metadataTreeProvider.syncEdtProjects();
+			}
+		}),
 		registerMetadataCommand('1c-platform-tools.metadata.deleteExtension', async (item?: vscode.TreeItem) => {
 			const selected = item instanceof MetadataSourceTreeItem ? item : metadataTreeView.selection[0];
 			const source = selected instanceof MetadataSourceTreeItem ? selected : undefined;
@@ -2707,6 +2715,15 @@ export function registerMetadataFeature(
 				return;
 			}
 			try {
+				if (source.edtExtensionDir) {
+					const result = await unregisterEdtExtension(root, dir);
+					if (result.exitCode !== 0) {
+						void vscode.window.showErrorMessage(
+							`Расширение «${name}» не удалено. ${result.error ?? 'Не удалось отключить проект от 1С:EDT.'}`
+						);
+						return;
+					}
+				}
 				await fs.promises.rm(dir, { recursive: true });
 			} catch (e) {
 				const msg = e instanceof Error ? e.message : String(e);
@@ -2724,7 +2741,7 @@ export function registerMetadataFeature(
 			void runMdSparrowMutation(() => addExternalArtifact('externalEpf'));
 		}),
 		registerMetadataCommand('1c-platform-tools.metadata.initEmptyCfe', async () => {
-			await runMdSparrowMutation(async () => {
+			const project = await runMdSparrowMutation(async () => {
 				const root = currentRoot();
 				if (!root) {
 					void vscode.window.showInformationMessage('Нет открытой папки проекта.');
@@ -2807,12 +2824,19 @@ export function registerMetadataFeature(
 					// Иначе дерево читает прежнюю раскладку без нового каталога и кэш отвечает старым составом
 					invalidateProjectLayout(root);
 					await metadataTreeProvider.refresh();
+					if (edt) {
+						return { root, cfeRoot };
+					}
 					notifyQuiet(`Расширение ${name.trim()} создано`);
 				} catch (e) {
 					const msg = e instanceof Error ? e.message : String(e);
 					void vscode.window.showErrorMessage(msg.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
 				}
 			});
+			if (project) {
+				await connectEdtExtension(project.root, project.cfeRoot, true);
+				metadataTreeProvider.syncEdtProjects();
+			}
 		}),
 		registerMetadataCommand('1c-platform-tools.metadata.createInfobase', async (item?: vscode.TreeItem) => {
 			if (!(item instanceof MetadataSourceTreeItem) || item.sourceKind !== 'main') {
@@ -2889,6 +2913,7 @@ export function registerMetadataFeature(
 				if (descriptor && formatOfFile(descriptor) === 'edt') {
 					// Проверяется выбранный проект: у расширения он свой
 					await validateEdtProject(edtProjectDirOf(descriptor));
+					metadataTreeProvider.syncEdtProjects();
 					return;
 				}
 				const roots: string[] = [];
@@ -3095,6 +3120,8 @@ export function registerMetadataFeature(
 			const componentsChanged = components.some((section) => e.affectsConfiguration(section));
 			if (!componentsChanged && ![
 				'1c-platform-tools.metadata',
+				'1c-platform-tools.edt.workspace',
+				'1c-platform-tools.path.out',
 				'1c-platform-tools.path.onescriptTasks',
 				'1c-platform-tools.test.path.onescriptTests',
 			].some((section) => e.affectsConfiguration(section))) {

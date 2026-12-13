@@ -16,6 +16,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as vscode from 'vscode';
 import { buildProcessCommand } from '../../utils/commandUtils';
 import { createVRunnerTask, type TaskOutputChain } from '../tasks/vrunnerTask';
@@ -23,7 +24,7 @@ import { runCancellableCommand } from '../../shared/cancellableProcess';
 import { logger } from '../../shared/logger';
 import { edtStartDataDirectory, findEdtInstallations, pickEdtInstallation, type EdtInstallation } from '../../shared/edtLocator';
 import { iniSetVm, javaExecutable, launcherJava, recordedJavaFeatures, requiredJavaFeature, vmFromIni } from '../ibases/edtStart';
-import { isEdtProject } from '../../shared/projectLayout';
+import { directoryKey, isEdtProject } from '../../shared/projectLayout';
 import { edtTemporaryDir } from '../../shared/edtStaging';
 import { projectConfiguration } from '../../shared/projectConfiguration';
 import { currentRoot } from '../../shared/workspaceProjects';
@@ -43,11 +44,10 @@ let running: Promise<number> | undefined;
 
 /** Ответ, когда 1С:EDT на машине не найдена. */
 export const EDT_NOT_FOUND_MESSAGE =
-	'1С:EDT не найдена. Установите её через 1cedtstart или укажите каталог в настройке «Каталог установки 1С:EDT».';
+	'1С:EDT не найдена. Укажите каталог установки в настройках.';
 
-/** Ответ, когда графическая EDT держит рабочую область команды. */
 const EDT_WORKSPACE_BUSY_MESSAGE =
-	'1С:EDT открыта на рабочей области проекта, а 1cedtcli с занятой рабочей областью не работает. Закройте EDT и повторите команду.';
+	'Рабочая область 1С:EDT занята. Закройте EDT.';
 
 /** Сколько последнего вывода команды хранится для объяснения ошибки. */
 const OUTPUT_TAIL_LIMIT = 64_000;
@@ -78,8 +78,7 @@ const JAVA_STACK_LINE = /^(?:at \S|\.\.\. \d+ more|Caused by: |Suppressed: )/;
 const EDT_FAILURES: { pattern: RegExp; explain: (match: RegExpMatchArray) => string }[] = [
 	{
 		pattern: /рабочая область '[^']*' уже используется другим приложением|workspace .* is currently in use by another application/i,
-		explain: () =>
-			'Рабочая область 1С:EDT занята: её держит открытая EDT или другой процесс 1cedtcli. Закройте EDT на этой рабочей области и повторите команду.',
+		explain: () => EDT_WORKSPACE_BUSY_MESSAGE,
 	},
 	{
 		pattern: /Проект с именем (.+?) уже существует в рабочей области|project (?:with name )?'?(.+?)'? already exists in the workspace|Workspace project with name (.+?) already exist/i,
@@ -287,7 +286,7 @@ export function edtStagingRoot(workspaceRoot: string, buildPath: string): string
  */
 export function edtWorkspaceDir(
 	workspaceRoot: string,
-	buildPath: string,
+	buildPath = VRunnerManager.getInstance().getOutPath(),
 	settings: EdtSettings = readEdtSettings(workspaceRoot)
 ): string {
 	const configured = settings.workspace.trim();
@@ -457,31 +456,69 @@ export function buildEdtArgs(request: EdtCommand, settings: EdtSettings, iniFile
  * @param projectDir - Каталог проекта
  */
 export function edtProjectName(projectDir: string): string {
+	return declaredProjectName(projectDir) ?? path.basename(projectDir);
+}
+
+function declaredProjectName(projectDir: string): string | undefined {
 	try {
 		const description = fs.readFileSync(path.join(projectDir, '.project'), 'utf-8');
-		const name = description.match(/<name>([^<]+)<\/name>/)?.[1]?.trim();
-		if (name) {
-			return name;
-		}
+		return description.match(/<name>([^<]+)<\/name>/)?.[1]?.trim() || undefined;
 	} catch {
-		// Файла нет или он нечитаем: имя каталога - разумное приближение
+		return undefined;
 	}
-	return path.basename(projectDir);
 }
 
 /**
- * Подключён ли проект к рабочей области EDT.
- *
- * Рабочая область помнит подключённые проекты в служебном каталоге: имя
- * проекта там совпадает с именем каталога проекта.
- *
- * @param workspaceDir - Каталог рабочей области EDT
- * @param projectName - Имя проекта
+ * Eclipse хранит внешний каталог в .location как URI с длиной в байтах (DataOutput.writeUTF).
+ * Без .location проект находится в самой рабочей области под своим именем.
  */
-export function isProjectRegistered(workspaceDir: string, projectName: string): boolean {
-	return fs.existsSync(
-		path.join(workspaceDir, '.metadata', '.plugins', 'org.eclipse.core.resources', '.projects', projectName)
-	);
+function registeredDirectory(record: string, local: string): string | undefined {
+	const file = path.join(record, '.location');
+	if (!fs.existsSync(file)) {
+		return local;
+	}
+	try {
+		const data = fs.readFileSync(file);
+		const prefix = 'URI//';
+		const start = data.indexOf(prefix);
+		const lengthBytes = 2;
+		if (start < lengthBytes) {
+			return undefined;
+		}
+		const end = start + data.readUInt16BE(start - lengthBytes);
+		if (end > data.length) {
+			return undefined;
+		}
+		return fileURLToPath(data.toString('utf8', start + prefix.length, end));
+	} catch {
+		return undefined;
+	}
+}
+
+/** Каталог регистраций проектов Eclipse, включая проекты вне рабочей области. */
+export function edtProjectsDir(workspaceDir: string): string {
+	return path.join(workspaceDir, '.metadata', '.plugins', 'org.eclipse.core.resources', '.projects');
+}
+
+/** В разных каталогах могут лежать одноимённые проекты. */
+function projectRegistration(projectDir: string, workspaceDir: string, name: string): EdtRunResult | undefined {
+	const record = path.join(edtProjectsDir(workspaceDir), name);
+	if (!fs.existsSync(record)) {
+		return undefined;
+	}
+	const directory = registeredDirectory(record, path.join(workspaceDir, name));
+	if (!directory || directoryKey(directory) !== directoryKey(projectDir)) {
+		const error = directory
+			? `Проект «${name}» подключён к 1С:EDT из другого каталога.`
+			: `Не удалось определить каталог проекта «${name}» в 1С:EDT.`;
+		return { exitCode: 1, error };
+	}
+	return { exitCode: 0 };
+}
+
+/** Проверка для меню не запускает EDT и не показывает ошибок регистрации. */
+export function isEdtProjectRegistered(projectDir: string, workspaceDir: string): boolean {
+	return projectRegistration(projectDir, workspaceDir, edtProjectName(projectDir))?.exitCode === 0;
 }
 
 /**
@@ -500,12 +537,20 @@ export async function detachProject(
 	cwd: string,
 	output?: TaskOutputChain
 ): Promise<EdtRunResult> {
-	if (!fs.existsSync(path.join(projectDir, '.project'))) {
+	const projectName = declaredProjectName(projectDir);
+	if (!projectName) {
+		// При первом импорте в пустой каталог отключать ещё нечего.
+		if (!isEdtProject(projectDir) && !fs.existsSync(path.join(projectDir, '.project'))) {
+			return { exitCode: 0 };
+		}
+		return notStarted('Не удалось определить имя проекта 1С:EDT.', output?.background === true);
+	}
+	const registration = projectRegistration(projectDir, workspaceDir, projectName);
+	if (!registration) {
 		return { exitCode: 0 };
 	}
-	const projectName = edtProjectName(projectDir);
-	if (!isProjectRegistered(workspaceDir, projectName)) {
-		return { exitCode: 0 };
+	if (registration.error) {
+		return notStarted(registration.error, output?.background === true);
 	}
 	return runEdtCommand({
 		command: 'delete',
@@ -536,8 +581,9 @@ export async function ensureProjectRegistered(
 	output?: TaskOutputChain
 ): Promise<EdtRunResult> {
 	const projectName = edtProjectName(projectDir);
-	if (isProjectRegistered(workspaceDir, projectName)) {
-		return { exitCode: 0 };
+	const registration = projectRegistration(projectDir, workspaceDir, projectName);
+	if (registration) {
+		return registration.error ? notStarted(registration.error, output?.background === true) : registration;
 	}
 
 	return runEdtCommand({

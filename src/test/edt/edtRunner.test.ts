@@ -8,18 +8,21 @@ import { runEdtImports } from '../../features/edt/edtBridgeRunner';
 import {
 	buildEdtArgs,
 	describeEdtFailure,
+	detachProject,
 	EDT_NOT_FOUND_MESSAGE,
 	edtErrorLine,
 	edtFailureMessage,
 	edtRunResult,
 	edtStagingRoot,
 	edtWorkspaceDir,
+	ensureProjectRegistered,
 	explainEdtFailure,
 	outputTail,
 	runEdtCommand,
 	type EdtCommand,
 	type EdtSettings,
 } from '../../features/edt/edtRunner';
+import { registerEdtExtension, unregisterEdtExtension } from '../../features/edt/edtCommands';
 import { TaskOutputChain } from '../../features/tasks/vrunnerTask';
 import { decodeProcessOutput } from '../../shared/processOutput';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
@@ -329,9 +332,11 @@ suite('команда EDT, которую ждёт вызывающий', () => 
 	const originalConfiguration = workspace.getConfiguration;
 	const originalShowError = window.showErrorMessage;
 	let installDir: string;
+	let configuredWorkspace: string;
 	let errors: string[];
 
 	setup(() => {
+		configuredWorkspace = '';
 		installDir = fs.mkdtempSync(path.join(os.tmpdir(), 'edt-установка-'));
 		errors = [];
 		// Настроенный каталог установки единственный: EDT этой машины тест не найдёт
@@ -341,7 +346,12 @@ suite('команда EDT, которую ждёт вызывающий', () => 
 				return config;
 			}
 			return {
-				get: (key: string, defaultValue?: unknown) => (key === 'edt.path' ? installDir : config.get(key, defaultValue)),
+				get: (key: string, defaultValue?: unknown) => {
+					if (key === 'edt.workspace') {
+						return configuredWorkspace;
+					}
+					return key === 'edt.path' ? installDir : config.get(key, defaultValue);
+				},
 				has: (key: string) => config.has(key),
 				inspect: (key: string) => config.inspect(key),
 				update: config.update.bind(config),
@@ -357,6 +367,82 @@ suite('команда EDT, которую ждёт вызывающий', () => 
 		workspace.getConfiguration = originalConfiguration;
 		window.showErrorMessage = originalShowError;
 		fs.rmSync(installDir, { recursive: true, force: true });
+	});
+
+	const base = fixturePath('projectLayout', 'edt-workspace', 'учёт');
+	const extensionFixture = fixturePath('projectLayout', 'edt-workspace', 'учёт.РасширениеУчёта');
+
+	function registration(workspaceDir: string, name: string): string {
+		const dir = path.join(workspaceDir, '.metadata', '.plugins', 'org.eclipse.core.resources', '.projects', name);
+		fs.mkdirSync(dir, { recursive: true });
+		return dir;
+	}
+
+	test('утрата .project не разрешает удаление подключённого расширения', async () => {
+		configuredWorkspace = installDir;
+		const name = 'УчётДемо.РасширениеУчёта';
+		const extension = path.join(installDir, name);
+		fs.cpSync(extensionFixture, extension, { recursive: true });
+		registration(installDir, name);
+		fs.unlinkSync(path.join(extension, '.project'));
+		assert.match((await unregisterEdtExtension(installDir, extension)).error ?? '', /имя проекта/);
+	});
+
+	test('одноимённый проект из другого каталога нельзя принять за свой или отключить', async () => {
+		const project = path.join(installDir, 'УчётДемо');
+		fs.cpSync(base, project, { recursive: true });
+		const dir = registration(installDir, 'УчётДемо');
+		const output = new TaskOutputChain(true);
+		const connect = () => ensureProjectRegistered(project, installDir, installDir, output);
+		const disconnect = () => detachProject(project, installDir, installDir, output);
+		assert.strictEqual((await connect()).exitCode, 0);
+
+		fs.copyFileSync(fixturePath('edt', 'registration', 'project.location'), path.join(dir, '.location'));
+		for (const result of [await connect(), await disconnect()]) {
+			assert.notStrictEqual(result.exitCode, 0);
+			assert.match(result.error ?? '', /УчётДемо.+из другого каталога/);
+		}
+	});
+
+	test('импорт базы и расширения, повтор и отключение в выбранной рабочей области', async function () {
+		if (process.platform === 'win32') {
+			this.skip();
+		}
+		const cli = path.join(installDir, '1cedtcli');
+		fs.copyFileSync(fixturePath('edt', 'registration', '1cedtcli'), cli);
+		fs.chmodSync(cli, 0o755);
+		const log = path.join(installDir, 'calls');
+		const calls = () => fs.readFileSync(log, 'utf8').trim().split('\n');
+		const project = path.join(installDir, 'УчётДемо');
+		const extension = path.join(installDir, 'УчётДемо.РасширениеУчёта');
+		fs.cpSync(base, project, { recursive: true });
+		fs.cpSync(extensionFixture, extension, { recursive: true });
+
+		const busy = path.join(installDir, 'busy');
+		fs.writeFileSync(busy, '');
+		const failure = await registerEdtExtension(installDir, extension);
+		assert.strictEqual(failure.exitCode, 13);
+		assert.match(failure.error ?? '', /занята/);
+		assert.deepStrictEqual(calls(), [
+			'-data', path.join(installDir, 'build', 'out', 'edt-workspace'),
+			'-timeout', '3600', '-command', 'import', '--project', project,
+		]);
+		fs.unlinkSync(busy);
+		fs.unlinkSync(log);
+
+		configuredWorkspace = installDir;
+		const args = ['-data', installDir, '-timeout', '3600', '-command'];
+		assert.strictEqual((await registerEdtExtension(installDir, extension)).exitCode, 0);
+		registration(installDir, path.basename(project));
+		registration(installDir, path.basename(extension));
+		assert.strictEqual((await registerEdtExtension(installDir, extension)).exitCode, 0);
+		fs.writeFileSync(busy, '');
+		assert.strictEqual((await unregisterEdtExtension(installDir, extension)).exitCode, 13);
+		assert.deepStrictEqual(calls(), [
+			...args, 'import', '--project', project,
+			...args, 'import', '--project', extension,
+			...args, 'delete', '-y', 'true', path.basename(extension),
+		]);
 	});
 
 	function request(output: TaskOutputChain): EdtCommand {

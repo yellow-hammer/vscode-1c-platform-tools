@@ -1,0 +1,3 @@
+Для обновления `project.location` скопируйте `projectLayout/edt-workspace/учёт` в каталог `Пример EDT/УчётДемо`, выполните `1cedtcli -data <workspace> -command import --project "<путь>/Пример EDT/УчётДемо"` и возьмите `<workspace>/.metadata/.plugins/org.eclipse.core.resources/.projects/УчётДемо/.location`. Путь в URI приведён к `file:/C:/Пример%20EDT/УчётДемо` с пересчётом длины в байтах, чтобы запись читалась и на Windows, и на Linux.
+
+`.project` в `projectLayout/edt-workspace/учёт.РасширениеУчёта` получен через `md-sparrow apply-mutation` с операцией `init-empty-cfe` для базы `учёт` и имени `РасширениеУчёта`.

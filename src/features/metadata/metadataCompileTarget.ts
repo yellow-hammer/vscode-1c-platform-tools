@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { formatOfFile, moduleFileOf } from '../../shared/objectPaths';
+import { edtProjectDirOf, formatOfFile, moduleFileOf } from '../../shared/objectPaths';
 import { MetadataLeafTreeItem, MetadataSourceTreeItem } from './metadataTreeView';
 import type { SourceVersionTarget } from './sourceVersions';
 
@@ -57,9 +57,4 @@ export function sourceDirectoryOf(item: MetadataSourceTreeItem): string | undefi
 		return edtProjectDirOf(descriptor);
 	}
 	return item.metadataRootAbs;
-}
-
-/** Каталог проекта EDT по описанию его конфигурации `src/Configuration/Configuration.mdo`. */
-export function edtProjectDirOf(configurationMdo: string): string {
-	return path.dirname(path.dirname(path.dirname(configurationMdo)));
 }

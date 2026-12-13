@@ -314,7 +314,7 @@ async function writeBaseProject(projectDir: string, baseProject: string): Promis
  * @param dirs - Каталоги проектов относительно рабочей области либо абсолютные
  * @returns Итог первого неудавшегося подключения либо успех
  */
-async function registerProjects(
+export async function registerProjects(
 	dirs: readonly (string | undefined)[],
 	workspaceDir: string,
 	context: EdtBridgeContext

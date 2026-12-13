@@ -1104,6 +1104,11 @@
         "category": "1С: Метаданные"
       },
       {
+        "command": "1c-platform-tools.metadata.connectEdtExtension",
+        "title": "Подключить к рабочей области",
+        "category": "1С: Метаданные"
+      },
+      {
         "command": "1c-platform-tools.metadata.deleteExtension",
         "title": "Удалить",
         "icon": "$(trash)",
@@ -3046,6 +3051,10 @@
           "when": "false"
         },
         {
+          "command": "1c-platform-tools.metadata.connectEdtExtension",
+          "when": "false"
+        },
+        {
           "command": "1c-platform-tools.metadata.deleteExtension",
           "when": "false"
         },
@@ -4456,6 +4465,11 @@
           "command": "1c-platform-tools.metadata.deleteOneScriptMember",
           "when": "view == 1c-platform-tools-metadata-tree && (viewItem == oneScriptPackageMemberDeletable || viewItem == oneScriptTask)",
           "group": "7_delete@1"
+        },
+        {
+          "command": "1c-platform-tools.metadata.connectEdtExtension",
+          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )mdEdtConnect( |$)/",
+          "group": "5_edit@3"
         },
         {
           "command": "1c-platform-tools.metadata.deleteExtension",
