@@ -1,7 +1,11 @@
 import * as assert from 'node:assert';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
-import { childNodeContextValue } from '../../features/metadata/metadataTreeView';
+import { edtProjectsDir } from '../../features/edt/edtRunner';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
+import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
+import { childNodeContextValue, MetadataSourceTreeItem, MetadataTreeDataProvider } from '../../features/metadata/metadataTreeView';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
 const VIEW = '1c-platform-tools-metadata-tree';
@@ -243,6 +247,48 @@ suite('контекстное меню дерева метаданных', () =>
 			assert.deepStrictEqual(selected(menuFor(node)), menu, node);
 			assert.deepStrictEqual(selected(menuFor(node, true)), inline, node);
 		}
+	});
+
+	test('команда подключения скрывается после импорта и возвращается при отключении в EDT', async () => {
+		const title = 'Подключить к рабочей области';
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edt-menu-'));
+		const context = createMockExtensionContext(root);
+		try {
+			const workspace = path.join(root, 'build', 'out', 'edt-workspace');
+			const name = 'УчётДемо.РасширениеУчёта';
+			const dir = path.join(workspace, name);
+			fs.cpSync(fixturePath('projectLayout', 'edt-workspace', 'учёт.РасширениеУчёта'), dir, { recursive: true });
+			const item = new MetadataSourceTreeItem(name, 'РасширениеУчёта', 'extension',
+				path.join(dir, 'src/Configuration/Configuration.mdo'), dir);
+			const tree = new MetadataTreeDataProvider(context);
+			const state = tree as unknown as { _workspaceRoot: string; _sourceItems: MetadataSourceTreeItem[] };
+			state._workspaceRoot = root;
+			state._sourceItems = [item];
+			const visible = () => menuFor(item.contextValue ?? '').includes(title);
+			tree.syncEdtProjects();
+			assert.ok(visible());
+
+			const record = path.join(edtProjectsDir(workspace), name);
+			fs.mkdirSync(record, { recursive: true });
+			tree.syncEdtProjects();
+			assert.ok(!visible());
+
+			const changed = new Promise<void>((resolve) => {
+				context.subscriptions.push(tree.onDidChangeTreeData((node) => {
+					if (node === item) {
+						resolve();
+					}
+				}));
+			});
+			fs.rmdirSync(record);
+			await changed;
+			assert.ok(visible());
+		} finally {
+			context.subscriptions.forEach((d) => d.dispose());
+			fs.rmSync(root, { recursive: true, force: true });
+		}
+		assert.ok(!menuFor(NODES.edtSource).includes(title));
+		assert.ok(!menuFor('metadataSourceConfigLike metadataExtensionRoot mdDesigner').includes(title));
 	});
 
 	test('«Удалить» у корня расширения и не у основной конфигурации', () => {

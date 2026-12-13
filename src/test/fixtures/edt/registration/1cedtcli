@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+printf '%s\n' "$@" >> calls
+if [ -e busy ]; then
+    echo "Workspace '$2' is currently in use by another application" >&2
+    exit 13
+fi

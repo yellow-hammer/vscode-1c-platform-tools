@@ -70,7 +70,7 @@ export async function planEdtExternalBuild(
 }
 
 /** Каталог базового проекта относительно рабочей области по каталогу проекта. */
-async function baseProjectResolver(workspaceRoot: string): Promise<(projectDir: string) => string | undefined> {
+export async function baseProjectResolver(workspaceRoot: string): Promise<(projectDir: string) => string | undefined> {
 	const layout = await resolveProjectLayout(workspaceRoot);
 	const scope = await configurationScope(workspaceRoot);
 	const lookup: EdtBaseLookup = {

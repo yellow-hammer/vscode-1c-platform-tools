@@ -20,15 +20,20 @@ import { edtVersionPickRows, findEdtInstallations, type EdtInstallation } from '
 import { configurationWriteTarget, showWorkspaceRequired } from '../../shared/configurationWriteTarget';
 import { projectConfiguration } from '../../shared/projectConfiguration';
 import {
+	detachProject,
 	EDT_NOT_FOUND_MESSAGE,
 	edtEditorTaskDefinition,
+	edtFailureMessage,
 	edtProjectName,
 	edtWorkspaceDir,
 	ensureProjectRegistered,
 	readEdtSettings,
 	resolveEdt,
 	runEdtCommand,
+	type EdtRunResult,
 } from './edtRunner';
+import { registerProjects } from './edtBridgeRunner';
+import { baseProjectResolver } from './edtBridgeService';
 import { showValidationFindings } from './edtDiagnostics';
 import { buildProcessCommand } from '../../utils/commandUtils';
 import { createVRunnerTask, TaskOutputChain } from '../tasks/vrunnerTask';
@@ -320,6 +325,41 @@ export async function exportFromEdt(): Promise<void> {
 		cwd: target.workspaceRoot,
 		output,
 	});
+}
+
+export async function registerEdtExtension(workspaceRoot: string, projectDir: string): Promise<EdtRunResult> {
+	const baseOf = await baseProjectResolver(workspaceRoot);
+	const base = baseOf(projectDir);
+	if (!base) {
+		return { exitCode: 1, error: 'Не найден базовый проект 1С:EDT.' };
+	}
+	const buildDir = VRunnerManager.getInstance().getOutPath();
+	return registerProjects([base, projectDir], edtWorkspaceDir(workspaceRoot, buildDir), {
+		workspaceRoot, buildDir, output: new TaskOutputChain(true),
+	});
+}
+
+export async function connectEdtExtension(root: string, dir: string, created = false): Promise<void> {
+	const name = edtProjectName(dir);
+	const message = created ? 'Расширение создано, но не подключено.' : `Не удалось подключить «${name}».`;
+	while (true) {
+		const result = await vscode.window.withProgress(
+			{ location: vscode.ProgressLocation.Window, title: `Подключение «${name}» к 1С:EDT` },
+			() => registerEdtExtension(root, dir)
+		);
+		if (result.exitCode === 0) {
+			notifyQuiet(`Расширение «${name}» подключено к 1С:EDT`);
+			return;
+		}
+		if (await vscode.window.showWarningMessage(edtFailureMessage(message, result), 'Повторить') !== 'Повторить') {
+			return;
+		}
+	}
+}
+
+export function unregisterEdtExtension(workspaceRoot: string, projectDir: string): Promise<EdtRunResult> {
+	const workspace = edtWorkspaceDir(workspaceRoot);
+	return detachProject(projectDir, workspace, workspaceRoot, new TaskOutputChain(true));
 }
 
 /**

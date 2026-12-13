@@ -146,10 +146,8 @@ export interface EdtBaseLookup {
 /**
  * Базовый проект расширения или проекта внешних объектов EDT.
  *
- * Имя базового проекта лежит в манифесте проекта; без манифеста расширение
- * выдаёт себя именем проекта `<конфигурация>.<расширение>`. Когда не нашлось ни
- * того, ни другого, базовым служит проект активной конфигурации. У самой
- * конфигурации базового проекта нет.
+ * Указанную в манифесте базу нельзя подменять активной конфигурацией.
+ * Без Base-Project ищем по имени проекта, затем берём активную конфигурацию.
  *
  * @param projectDir - Абсолютный каталог проекта
  * @returns Абсолютный каталог базового проекта либо undefined
@@ -159,9 +157,9 @@ export function edtBaseProjectOf(projectDir: string, lookup: EdtBaseLookup): str
 		return undefined;
 	}
 	const named = baseProjectOfManifest(readText(path.join(projectDir, PROJECT_MANIFEST)));
-	const byManifest = named === undefined ? undefined : lookup.configurations.find((dir) => lookup.projectName(dir) === named);
-	if (byManifest !== undefined) {
-		return byManifest;
+	if (named !== undefined) {
+		const bases = lookup.configurations.filter((dir) => lookup.projectName(dir) === named);
+		return bases.length === 1 ? bases[0] : undefined;
 	}
 	const project = lookup.projectName(projectDir);
 	const matches = lookup.configurations.filter((dir) =>

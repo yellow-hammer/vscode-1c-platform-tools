@@ -203,6 +203,11 @@ export function sourcePath(root: SourceRoot, relative: string): string {
 	return path.join(sourceDirectory(root), ...relative.split('/'));
 }
 
+/** Каталог проекта EDT по описанию его конфигурации `src/Configuration/Configuration.mdo`. */
+export function edtProjectDirOf(configurationMdo: string): string {
+	return path.dirname(path.dirname(path.dirname(configurationMdo)));
+}
+
 /** Формат исходников по файлу: описание объекта EDT лежит в `.mdo`, содержимое формы в `.form`. */
 export function formatOfFile(file: string): SourceFormat {
 	const extension = path.extname(file).toLowerCase();

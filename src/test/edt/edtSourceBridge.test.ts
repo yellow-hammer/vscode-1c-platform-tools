@@ -189,6 +189,7 @@ suite('мост между проектом EDT и раннером', () => {
 		// Манифест называет проект его именем в EDT, а не каталогом
 		assert.strictEqual(edtBaseProjectOf(at('учёт.РасширениеУчёта'), lookup), at('учёт'));
 		assert.strictEqual(edtBaseProjectOf(at('tests', 'cfe', 'yaxunit-test'), { ...lookup, active: at('учёт') }), at('ssl31'));
+		assert.strictEqual(edtBaseProjectOf(at('учёт.РасширениеУчёта'), { ...lookup, configurations: [at('ssl31')] }), undefined);
 		// Без манифеста расширение выдаёт себя именем каталога <конфигурация>.<расширение>
 		assert.strictEqual(edtBaseProjectOf(at('ssl31._ДемоРасширение'), { ...lookup, active: at('учёт') }), at('ssl31'));
 		assert.strictEqual(edtBaseProjectOf(at('УчётДемо.Новое'), lookup), at('учёт'));

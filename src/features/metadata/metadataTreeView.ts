@@ -8,6 +8,7 @@ import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
+import { edtProjectsDir, edtWorkspaceDir, isEdtProjectRegistered } from '../edt/edtRunner';
 import {
 	loadProjectMetadataTree,
 	resolveMetadataOpen,
@@ -51,6 +52,7 @@ import {
 	type MetadataObjectSectionSource,
 } from './metadataObjectSectionProfiles';
 import {
+	edtProjectDirOf,
 	formatOfFile,
 	formModuleFileOf,
 	moduleFileOf,
@@ -248,6 +250,8 @@ export function objectModuleFilePath(objectXmlFsPath: string, kind: ObjectModule
 
 /** Корень дерева: основная конфигурация, расширение или блок внешних отчётов/обработок. */
 export class MetadataSourceTreeItem extends vscode.TreeItem {
+	readonly edtExtensionDir?: string;
+
 	constructor(
 		public readonly sourceId: string,
 		label: string,
@@ -288,6 +292,9 @@ export class MetadataSourceTreeItem extends vscode.TreeItem {
 			this.contextValue = `${this.contextValue} metadataMainRoot`;
 		} else if (sourceKind === 'extension') {
 			this.contextValue = `${this.contextValue} metadataExtensionRoot`;
+			if (configurationXmlAbs && formatOfFile(configurationXmlAbs) === 'edt') {
+				this.edtExtensionDir = edtProjectDirOf(configurationXmlAbs);
+			}
 		}
 		const onSupport = support === 'locked' || support === 'editable' || supportEditingEnabled === true;
 		if (onSupport) {
@@ -307,6 +314,18 @@ export class MetadataSourceTreeItem extends vscode.TreeItem {
 				: 'Конфигурация поставщика: возможность изменения включают в конфигураторе.'
 					+ ' Из дерева метаданных доступно только снятие с поддержки';
 		}
+	}
+
+	/** Изменился ли набор команд расширения после подключения или отключения в EDT. */
+	syncEdtRegistration(workspaceDir: string): boolean {
+		if (!this.edtExtensionDir) {
+			return false;
+		}
+		const token = ' mdEdtConnect';
+		const context = this.contextValue ?? '';
+		const connected = isEdtProjectRegistered(this.edtExtensionDir, workspaceDir);
+		this.contextValue = context.replace(token, '') + (connected ? '' : token);
+		return this.contextValue !== context;
 	}
 }
 
@@ -1598,6 +1617,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	/** Почему дерева нет, когда это не ошибка: например, проект OneScript. */
 	private _notice: string | undefined;
 	private _workspaceRoot: string | undefined;
+	private edtWatcher?: fs.FSWatcher;
 	/** `packagedef` проекта OneScript и пути, от которых зависит состав его библиотеки. */
 	private oneScriptWatcher: vscode.Disposable | undefined;
 	private oneScriptWatchRoot: string | undefined;
@@ -1645,6 +1665,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		private readonly readLibrary = loadOneScriptLibrary
 	) {
 		initAdoptedIcons(path.join(_context.globalStorageUri.fsPath, 'metadata-tree-icons'));
+		_context.subscriptions.push({ dispose: () => this.edtWatcher?.close() });
 	}
 
 	/**
@@ -1881,7 +1902,36 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		);
 	}
 
+	/** В EDT проект можно отключить, не меняя ни одного файла в исходниках. */
+	syncEdtProjects(notify = true): void {
+		const root = this._workspaceRoot;
+		if (!root || !this._sourceItems.some((item) => item.edtExtensionDir)) {
+			return;
+		}
+		const workspace = edtWorkspaceDir(root);
+		const projects = edtProjectsDir(workspace);
+		// При первом подключении каталог появляется только после запуска EDT.
+		if (!this.edtWatcher && fs.existsSync(projects)) {
+			try {
+				this.edtWatcher = fs.watch(projects, { persistent: false }, () => this.syncEdtProjects());
+				this.edtWatcher.on('error', (e) => {
+					this.edtWatcher = undefined;
+					log.warn(e.message);
+				});
+			} catch (e) {
+				log.warn(String(e));
+			}
+		}
+		for (const item of this._sourceItems) {
+			if (item.syncEdtRegistration(workspace) && notify) {
+				this._onDidChange.fire(item);
+			}
+		}
+	}
+
 	async refresh(): Promise<void> {
+		this.edtWatcher?.close();
+		this.edtWatcher = undefined;
 		const generation = ++this._refreshGeneration;
 		this._lastError = undefined;
 		this._notice = undefined;
@@ -1944,6 +1994,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			this._contentExternalKey = externalSignature(await resolveProjectLayout(root));
 			this._dto = dto;
 			this.rebuildItemCache(root, dto);
+			this.syncEdtProjects(false);
 			if (this._sourceItems.length === 0) {
 				this._notice = 'Исходный код не найден';
 			}
