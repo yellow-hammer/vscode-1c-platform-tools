@@ -10,6 +10,14 @@
 
 Для работы с формами, ролями и метаданными добавьте **навыки разработки 1С**. Для OneScript, Vanessa Automation, YAxUnit и xUnit есть отдельные наборы навыков.
 
+| Набор | Для чего нужен |
+| --- | --- |
+| 1C Platform Tools | Сборка, запуск и отладка, работа с информационными базами |
+| [Навыки разработчика 1С](https://github.com/Nikolay-Shirokov/cc-1c-skills) | Работа с метаданными, формами, ролями, обработками и отчётами |
+| [OneScript](https://github.com/yellow-hammer/skills-onescript) | Разработка пакетов и тесты OneUnit |
+| [Vanessa Automation](https://github.com/yellow-hammer/skills-vanessa-automation), [YAxUnit](https://github.com/yellow-hammer/skills-yaxunit), [xUnit](https://github.com/yellow-hammer/skills-xunit) | Подготовка и запуск тестов. Движки тестирования в наборы не входят |
+| [Конвертация данных 1С](https://github.com/yellow-hammer/skills-data-conversion) | Правила обмена КД2, обмен через EnterpriseData в КД3 и регистрация изменений |
+
 ## MCP-серверы
 
 Расширения для работы с MCP входят в [1C: Platform Extension Pack](getting-started.md#установка).

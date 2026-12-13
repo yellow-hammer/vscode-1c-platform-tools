@@ -5,6 +5,7 @@
  * и к командам, зарегистрированным без строки в package.json.
  * Запуск: npm run test:node
  */
+import { readCatalog } from '../../features/skills/catalog';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -329,14 +330,8 @@ describe('навыки и имена MCP', () => {
 		assert.deepStrictEqual(bare, []);
 	});
 
-	test('каталоги навыков совпадают со списком установки', () => {
-		const source = fs.readFileSync(path.join(ROOT, 'src', 'commands', 'skillsCommands.ts'), 'utf8');
-		const block = /const ONE_CPT_SKILL_IDS = \[([\s\S]*?)\] as const/.exec(source);
-		assert.ok(block);
-		const listed = [...block[1].matchAll(/'([^']+)'/g)].map((match) => match[1]).sort();
-		const onDisk = fs.readdirSync(path.join(ROOT, 'resources', 'skills'))
-			.filter((name) => fs.existsSync(path.join(ROOT, 'resources', 'skills', name, 'SKILL.md')))
-			.sort();
-		assert.deepStrictEqual(listed, onDisk);
+	test('каталог установки включает все навыки поставки', async () => {
+		const catalog = await readCatalog(ROOT, '1cpt');
+		assert.deepEqual([...catalog.skills.keys()].sort(), skillFiles().map(file => path.basename(path.dirname(file))).sort());
 	});
 });
