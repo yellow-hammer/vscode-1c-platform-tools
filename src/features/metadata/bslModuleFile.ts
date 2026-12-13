@@ -29,20 +29,33 @@ export type ModuleFileState =
  * @param modulePath Полный путь к `.bsl`.
  */
 export async function ensureBslModuleFile(modulePath: string): Promise<ModuleFileState> {
-	try {
-		await fs.access(modulePath);
+	if (await exists(modulePath)) {
 		return 'exists';
-	} catch {
-		/* файла нет — решаем ниже */
 	}
 	const binary = path.join(path.dirname(modulePath), `${path.basename(modulePath, '.bsl')}.bin`);
-	try {
-		await fs.access(binary);
+	if (await exists(binary)) {
 		return 'binary';
-	} catch {
-		/* двоичного нет — создаём текстовый */
 	}
 	await fs.mkdir(path.dirname(modulePath), { recursive: true });
-	await fs.writeFile(modulePath, UTF8_BOM);
-	return 'created';
+	try {
+		await fs.writeFile(modulePath, UTF8_BOM, { flag: 'wx' });
+		return 'created';
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+			return 'exists';
+		}
+		throw error;
+	}
+}
+
+async function exists(file: string): Promise<boolean> {
+	try {
+		await fs.access(file);
+		return true;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+			return false;
+		}
+		throw error;
+	}
 }

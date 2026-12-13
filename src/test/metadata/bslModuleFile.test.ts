@@ -2,6 +2,7 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { ensureBslModuleFile } from '../../features/metadata/bslModuleFile';
 
 suite('файл модуля рядом с объектом', () => {
@@ -25,10 +26,19 @@ suite('файл модуля рядом с объектом', () => {
 
 	test('существующий модуль не трогается', async () => {
 		const modulePath = path.join(dir, 'Module.bsl');
-		fs.writeFileSync(modulePath, 'Процедура Тест()', 'utf8');
+		const original = fs.readFileSync(fixturePath('projectLayout', 'designer', 'src', 'cf', 'CommonModules', 'ОбщийТест', 'Ext', 'Module.bsl'));
+		fs.writeFileSync(modulePath, original);
 
 		assert.strictEqual(await ensureBslModuleFile(modulePath), 'exists');
-		assert.strictEqual(fs.readFileSync(modulePath, 'utf8'), 'Процедура Тест()');
+		assert.deepStrictEqual(fs.readFileSync(modulePath), original);
+	});
+
+	test('при одновременном открытии только один вызов создаёт модуль', async () => {
+		const file = path.join(dir, 'Ext', 'Module.bsl');
+
+		const states = await Promise.all([ensureBslModuleFile(file), ensureBslModuleFile(file)]);
+
+		assert.deepStrictEqual(states.sort(), ['created', 'exists']);
 	});
 
 	test('поверх двоичного модуля пустой не создаётся', async () => {
