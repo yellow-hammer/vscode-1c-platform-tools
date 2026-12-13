@@ -1,9 +1,3 @@
----
-description: Стиль навыков (SKILL.md) по образцу cc-1c-skills и для MCP/команд расширения
-globs: resources/skills/**/SKILL.md
-alwaysApply: false
----
-
 # Стиль навыков (skills)
 
 Ориентир по структуре и формулировкам — [cc-1c-skills](https://github.com/Nikolay-Shirokov/cc-1c-skills): навыки с чётким описанием, триггерами и примерами.
@@ -20,7 +14,7 @@ alwaysApply: false
 3. **Таблицы «Задача → Command ID / MCP tool»** — без изменений; одна секция для MCP, при необходимости вторая для Execute Command.
 4. **Параметр projectPath** (для MCP) — отдельная подсекция:
    - обязательность;
-   - откуда брать: если пользователь указал путь — использовать; иначе корень workspace (каталог с packagedef).
+   - откуда брать: если команда принимает путь, используй указанный пользователем проект. Для обычных команд без явного пути используется текущий проект окна.
 5. **Важно**: ограничения вызова (например `cf_loadByList` при `wait: true` отказывает и ничего не загружает). Обратные кавычки только у существующих command id и имён MCP-инструментов. Каталог и обычное слово в кавычки не брать.
 6. **Примеры** — 2–4 коротких примера вызова (MCP с projectPath, команда). Без лишнего кода, достаточно формулировки «вызови X с projectPath = …».
 
@@ -28,10 +22,8 @@ alwaysApply: false
 
 - У них: слэш-команды (/db-run), PowerShell-скрипты, `.v8-project.json`. У нас: команды расширения и MCP (Execute Command / инструменты mcp-1c-platform-tools).
 - **allowed-tools** и **argument-hint** в frontmatter у них для Claude Code; в Cursor можно не указывать.
-- Алгоритм «откуда брать параметры» у нас проще: projectPath = корень проекта 1С (workspace или указанный пользователем).
+- При инициализации проекта `projectPath` обязателен. Команды `project_list` и `project_select` его не принимают. Сверяй схемы с `src/toolParams.ts` в mcp-1c-platform-tools.
 
 ## Ссылка на cc-1c-skills
 
 В основном навыке 1c-platform-tools упоминается cc-1c-skills как дополнение для редактирования XML и объектов метаданных (epf-build, cf-edit и др.). Навыки расширения отвечают за «что запустить» (load/dump/run); cc-1c-skills — за «как править и генерировать».
-
-**Эволюция:** `.cursor/rules/evolution-no-legacy.mdc` — не плодить legacy без явного запроса.

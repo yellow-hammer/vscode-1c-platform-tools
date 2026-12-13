@@ -22,65 +22,50 @@
 
 ## Архитектура проекта
 
-Ключевые точки входа:
+### Где искать реализацию
 
-```txt
-src/
-├── extension.ts                 # re-export точки входа
-├── app/
-│   ├── activate.ts              # активация расширения
-│   ├── bootstrapApp.ts          # сборка приложения
-│   ├── register*Flow.ts         # подключение крупных фич
-│   └── projectLifecycle.ts      # контекст проекта 1С
-├── commands/
-│   ├── baseCommand.ts           # базовый класс команд
-│   ├── commandRegistry.ts       # регистрация core-команд
-│   └── *Commands.ts             # доменные команды vrunner и сервиса
-├── features/
-│   ├── tools/                   # дерево «1С: Инструменты», избранное, помощь
-│   ├── projects/                # панель «1С: Проекты»
-│   ├── artifacts/               # панель «1С: Артефакты»
-│   ├── metadata/                # дерево метаданных, свойства объектов, ER
-│   ├── todo/                    # TODO-панель и сканер
-│   └── debug/                   # DAP-интеграция
-├── shared/                      # инфраструктура, vrunner, канал окна, логирование
-├── utils/                       # общие утилиты
-├── webviews/                    # webview-код
-└── test/                        # тесты
-```
+Пути в таблице указаны от `src/`. Расширение активируется в том числе при наличии `packagedef` в корне или подпапке. `app/bootstrapApp.ts` подключает функции через `app/register*Flow.ts`. Настройки, представления, walkthrough и команды объявлены в `package.json`.
 
-Полезные файлы:
+| Задача | Точки входа |
+| --- | --- |
+| Команды `1c-platform-tools.{domain}.{action}` | `app/registerCoreCommands.ts`, `commands/commandRegistry.ts`, `commands/baseCommand.ts`, `VRunnerManager` в `shared/vrunnerManager.ts` |
+| Дерево инструментов | `features/tools/`. См. `PlatformTreeDataProvider` в `treeViewProvider.ts`, `registerMainTreeView.ts`, `registerMainTreeCommands.ts`, `commandNames.ts` и группы избранного в `treeStructure.ts` |
+| Проекты | `app/registerProjectsFlow.ts`, `features/projects/registerProjectsBootstrap.ts` и `registerProjectsRuntime.ts`. В `shared/projectStructure.ts` находится `PROJECT_STRUCTURE` на основе vanessa-bootstrap |
+| Создание и открытие проекта | `registerProjectCreatedHandler` и `runPostOpenProjectWorkflow` в `app/projectLifecycle.ts`, контекст `is1CProject`, события `shared/workspaceProjects.ts` |
+| Метаданные, артефакты, список дел | `app/registerMetadataFlow.ts`, `app/registerArtifactsFlow.ts`, `app/registerTodoFlow.ts` и каталоги `features/metadata`, `features/artifacts`, `features/todo` |
+| Администрирование | Контейнер `1c-platform-tools-admin` всегда виден. `bootstrapApp` подключает `registerIbasesFeature` и `registerClustersFeature`. Для запуска баз из `ibases.v8i` используется `1cestart`. См. `features/ibases` и `features/clusters` |
+| Отладка | `features/debug/registerDebugFeature.ts` подключает адаптер |
+| «1С: Служебные файлы» → «Навыки и AI» | `features/serviceFiles/serviceFilesTree.ts` формирует группу команд. За установку пользовательских навыков и правил отвечает `commands/skillsCommands.ts` |
+| MCP и команды из файла | `app/registerInfrastructure.ts`, `app/extensionApi.ts` и файлы `shared/channelServer.ts`, `shared/windowChannel.ts`, `shared/windowRegistration.ts`, `shared/windowRegistry.ts`, `shared/runCommandFromFileWatcher.ts` |
 
-- `src/features/tools/treeStructure.ts` — единый источник групп дерева **1С: Инструменты** и команд избранного.
-- `src/features/tools/commandNames.ts` — пользовательские названия команд.
-- `src/shared/vrunnerManager.ts` — запуск vanessa-runner.
-- `src/shared/projectStructure.ts` — структура проекта для команды инициализации.
-- `src/shared/logger.ts` — логирование в Output.
-- `package.json` — contribution points VS Code: команды, панели, настройки, walkthrough.
-- `resources/skills/` — навыки для AI-агентов.
-- `walkthrough/` — страницы onboarding в VS Code.
+События расширения видны в Output → «1C: Platform Tools». В `src/shared/logger.ts` используется `LogOutputChannel`. Модуль добавляет свой префикс, например `[dap]`. Время, уровень и фильтрацию задаёт VS Code. Для трассировки адаптера выберите Debug в канале или через Developer: Set Log Level.
+
+### Панели
+
+- Для новой панели объявите контейнер и представление в `package.json`, зарегистрируйте их в `src/features/` и подключите через `src/app/`.
+- В списке выбора проекта сначала покажите проекты окна в группе «Рабочая область» и исключите их из «Избранного» и «Всех проектов». Если проектов в окне нет, начните с «Избранного». Оба случая проверяет [тест списка проектов](src/test/projects/projectsStatusBarList.test.ts). Значение `1c-platform-tools.projects.maxDepthRecursion` задаёт глубину поиска, ноль снимает ограничение.
+- Для кнопки настроек вызывайте `openExtensionSettings()` из `src/features/tools/settingsSections.ts`. Общий фильтр `@ext:yellow-hammer.1c-platform-tools` оставляет выбор раздела пользователю. Примеры команд `openSettings` есть в `src/features/tools/registerHelpAndSettingsCommands.ts`.
+- Для «Помощи и поддержки» используйте группу `helpAndSupport` из `TREE_GROUPS` в `src/features/tools/treeStructure.ts` и `HelpAndSupportProvider` из `src/features/projects/helpAndSupportProvider.ts`. Для нового контейнера добавьте представление `{containerId}-help`. Провайдер подключайте при регистрации функции через `bootstrapApp`. Состав пунктов должен совпадать с деревом инструментов.
+
+### Метаданные
+
+md-sparrow обрабатывает XML через CLI. Из TypeScript вызывайте CLI, минуя ручной разбор и правку XML. [Описание cf-md-object](https://github.com/yellow-hammer/md-sparrow/blob/main/docs/cf-md-object.md) задаёт DTO и матрицу типов.
+
+Для пустой базы `init-empty-cf` строит конфигурацию из `cf-bare-objects`. Сверяйте результат со снимками `snapshots/<формат>/cf-empty-infobase/Configuration.xml` в [samples-1c-platform](https://github.com/yellow-hammer/samples-1c-platform). В XSD атрибут `Configuration/@formatVersion` обязателен, но платформа может выгрузить версию только в `MetaDataObject/@version`. Подробнее см. [эталоны](https://github.com/yellow-hammer/md-sparrow/blob/main/docs/scaffold-golden.md) и [структуру выгрузки](https://github.com/yellow-hammer/md-sparrow/blob/main/docs/cf-layout.md).
+
+### Справочные материалы
+
+- Сверяйте API с [примерами расширений](https://github.com/microsoft/vscode-extension-samples), [исходниками VS Code](https://github.com/microsoft/vscode) и [типами TypeScript](https://github.com/microsoft/TypeScript).
+- [Руководство пользователя](docs/README.md) включает [администрирование](docs/admin.md), [отладку](docs/debug.md) и [метаданные](docs/metadata.md). Установка зависимостей описана в [навыке 1CPT](resources/skills/1c-platform-tools/SKILL.md).
 
 ## Стандарты кода
 
-- Пишите на TypeScript и избегайте `any`.
-- Используйте типы из `@types/vscode`.
-- Импорты держите в начале файла.
-- Для VS Code API и команд vrunner ориентируйтесь на существующие паттерны в коде: `BaseCommand`, `VRunnerManager`.
-- Не используйте `console.log`/`console.error` в production-коде; используйте `logger` (скоуп на модуль: `logger.scope('компонент')`).
-- Свой канал Output заводите только под живой поток чужого долгоживущего процесса, который читают как консоль (так сделано у автономного сервера с выводом `ibsrv`). Всё, что пишет сам код расширения, идёт в общий журнал `1C: Platform Tools` со скоупом модуля: один канал с уровнями и фильтром удобнее набора мелких, а событие не дублируется в двух местах.
-- Комментарии в коде и сообщения пользователю пишите на русском.
-- UI-тексты должны быть короткими и полезными: без внутренних терминов, планов реализации и длинных пояснений.
-- Рутинное подтверждение («дерево обновлено», «файл создан», «свойства сохранены») показывайте через `notifyQuiet` из `shared/notify`: строка состояния и запись в журнал. Всплывающее окно оставляйте для ошибок, предупреждений, сообщений с кнопками и подсказок, что делать дальше.
-- Не добавляйте legacy/fallback-совместимость без явной необходимости.
-- XML метаданных не правьте вручную из TypeScript; операции с метаданными должны идти через md-sparrow.
+Общие требования и правила для разных файлов перечислены в [AGENTS.md](AGENTS.md). Для основных задач используйте следующие разделы.
 
-## Команды и настройки
-
-- Новые команды добавляйте в `package.json`, `src/features/tools/commandNames.ts` и нужный доменный модуль.
-- Если команда должна быть в дереве **1С: Инструменты**, добавьте её в `TREE_GROUPS`.
-- Для новых панелей добавляйте view/container в `package.json`, runtime-регистрацию в соответствующей feature-папке и flow в `src/app`.
-- Кнопка **Настройки** в панели должна открывать релевантный раздел настроек.
-- Все настройки расширения должны открываться с фильтром `@ext:yellow-hammer.1c-platform-tools`.
+- [Стиль TypeScript и логирование](.agents/rules/code-style.md)
+- [Команды, vrunner и навыки](.agents/rules/commands-and-vrunner.md)
+- [Сообщения и уведомления](AGENTS.md#тексты-и-интерфейс)
+- [Панели и настройки](#панели)
 
 ## Внешние компоненты
 
@@ -135,3 +120,11 @@ docs(readme): обновили описание панелей
 ## Лицензия
 
 Внося вклад в проект, вы соглашаетесь с тем, что ваш вклад распространяется по [MIT License](LICENSE).
+
+## Инструкции для Codex
+
+Общие требования и маски файлов храните в [AGENTS.md](AGENTS.md). У каждого правила один Markdown-файл в [.agents/rules](.agents/rules/). Чтобы добавить правило, укажите ссылку на него и маски в [списке правил](AGENTS.md#правила-по-маскам). Codex сопоставляет пути с масками по этой инструкции. Сам каталог правил автоматически не подключается.
+
+Навыки разработки находятся в [.agents/skills](.agents/skills/). Для нового навыка создайте `.agents/skills/<имя>/SKILL.md` с полями `name` и `description`. В описании укажите задачи, для которых его следует выбрать. Если навык обязателен на определённом этапе работы, укажите этот этап в `AGENTS.md`. Пользовательские навыки расширения находятся отдельно в `resources/skills/`.
+
+Для проверки откройте чистую сессию Codex и опишите задачу обычными словами, без названий навыков. Например, попросите проверить, удобно ли редактировать профиль запуска в узком окне. Сверьте прочитанные файлы в журнале с задачей и масками в `AGENTS.md`. Присутствие имени в списке навыков ещё не подтверждает чтение полного текста.
