@@ -90,6 +90,77 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		return fs.readFileSync(path.join(webviewRoot, name), 'utf8');
 	}
 
+	test('перенос из дерева и превью учитывает расположение колонок и запрещает перенос в потомка', () => {
+		class Element extends EventTarget {
+			className = '';
+			classList = { contains: (name: string) => this.className.split(' ').includes(name), add() {}, remove() {}, toggle() {} };
+			style = {};
+			dataset: Record<string, string> = {};
+			draggable = false;
+			children: Element[] = [];
+			parentElement?: Element;
+			closest(): Element { return this.dataset.dropItem ? this : this.parentElement!.closest(); }
+			getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 20 }; }
+			append(...nodes: Element[]) {
+				for (const node of nodes) {
+					node.parentElement = this;
+					this.children.push(node);
+				}
+			}
+			querySelectorAll() { return []; }
+			querySelector() { return new Element(); }
+			scrollIntoView() {}
+			setAttribute() {}
+			removeAttribute() {}
+			find(item: FormItemDto): Element | undefined {
+				return this.dataset.dropItem === item.id ? this : this.children.map(child => child.find(item)).find(Boolean);
+			}
+		}
+
+		const content = currencyListForm();
+		const [attached, , table] = content.items;
+		const [first, second] = table.items!.filter(canChangeStructure);
+		const hosts = Object.fromEntries([...read('form-viewer.html').matchAll(/id="(\w+)"/g)].map(([, id]) => [id, new Element()]));
+		const document = Object.assign(new Element(), {
+			createElement: () => new Element(),
+			getElementById: (id: string) => hosts[id],
+		});
+		const messages: unknown[] = [];
+		const window = Object.assign(new EventTarget(), { __FORM_DATA__: { content, version: 1 } });
+		const script = new Function('window', 'document', 'acquireVsCodeApi', 'getComputedStyle', read('form-viewer.js'));
+		script(window, document, () => ({ postMessage: (message: unknown) => messages.push(message) }),
+			(node: Element) => ({ display: node.classList.contains('pv-table-head') ? 'flex' : 'block', flexDirection: 'row' }));
+
+		const { preview, formElementItems } = hosts;
+		function move(source: Element | undefined, to: FormItemDto, clientX: number, clientY: number) {
+			assert.ok(source?.draggable);
+			const start = Object.assign(new Event('dragstart'), { dataTransfer: { setData() {} } });
+			source.dispatchEvent(start);
+			assert.ok(start.cancelBubble, 'событие не должно начинать перенос родителя');
+			const fire = (type: string) => {
+				const event = Object.assign(new Event(type, { cancelable: true }), { clientX, clientY, dataTransfer: {} });
+				Object.defineProperty(event, 'target', { value: preview.find(to) });
+				preview.dispatchEvent(event);
+				return event.defaultPrevented;
+			};
+			const accepted = fire('dragover');
+			assert.strictEqual(fire('drop'), accepted);
+			window.dispatchEvent(Object.assign(new Event('message'), { data: { type: 'operationDone' } }));
+		}
+
+		assert.strictEqual(preview.find(attached)?.draggable, false);
+		move(preview.find(table), second, 90, 1);
+		move(preview.find(first), second, 90, 1);
+		move(formElementItems.find(second), first, 10, 19);
+		move(preview.find(first), table, 90, 10);
+		assert.deepStrictEqual(messages, [
+			{ type: 'ready' },
+			{ type: 'moveItem', id: first.id, target: second.id, position: 'after', version: 1 },
+			{ type: 'moveItem', id: second.id, target: first.id, position: 'before', version: 1 },
+			{ type: 'moveItem', id: first.id, target: table.id, position: 'inside', version: 1 },
+		]);
+	});
+
 	test('скрипт обращается только к элементам, которые есть в разметке', () => {
 		const html = read('form-viewer.html');
 		const script = read('form-viewer.js');

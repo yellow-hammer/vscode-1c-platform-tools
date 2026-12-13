@@ -501,10 +501,7 @@
 			row.append(nameLabel, kindLabel);
 			if (node.item.id !== undefined) {
 				treeTarget(row, { kind: 'item', id: node.item.id });
-				row.dataset.dropItem = node.item.id;
-				if (structural(node.item)) {
-					makeDraggable(row, { kind: 'item', id: node.item.id });
-				}
+				itemDragTarget(row, node.item);
 			}
 			box.append(row);
 			if (children.length > 0) {
@@ -970,9 +967,7 @@
 		if (item.visible === false) {
 			box.classList.add('pv-hidden');
 		}
-		if (node.item.id !== undefined) {
-			box.dataset.dropItem = node.item.id;
-		}
+		itemDragTarget(box, item);
 		box.addEventListener('click', (event) => selectPreviewItem(event, node));
 		return box;
 	}
@@ -1401,6 +1396,7 @@
 		const strip = element('div', 'pv-tabs');
 		for (const page of pages) {
 			const tab = element('button', 'pv-tab' + (page.key === active ? ' is-active' : ''), fieldLabel(page.item));
+			itemDragTarget(tab, page.item);
 			applyPreviewAppearance(tab, page.item, 'Title');
 			tab.type = 'button';
 			if (page.item.visible === false) {
@@ -1791,12 +1787,14 @@
 		if (columns.length === 0) {
 			const cell = columnWidth(node.item, element('div', 'pv-table-cell', ' '));
 			applyPreviewAppearance(cell, node.item);
+			itemDragTarget(cell, node.item);
 			cell.addEventListener('click', (event) => selectPreviewItem(event, node));
 			return cell;
 		}
 		// «В ячейке» шапка занимает одну ячейку, поэтому и строка под ней должна быть одной ячейкой.
 		if (columnGrouping(node.item) === 'InCell') {
 			const cell = element('div', 'pv-table-cell', ' ');
+			itemDragTarget(cell, node.item);
 			cell.addEventListener('click', (event) => selectPreviewItem(event, node));
 			return cell;
 		}
@@ -1848,7 +1846,9 @@
 	}
 
 	function columnGroupBox(item) {
-		return element('div', 'pv-table-colgroup' + (columnGrouping(item) === 'InCell' ? ' is-incell' : ''));
+		const box = element('div', 'pv-table-colgroup' + (columnGrouping(item) === 'InCell' ? ' is-incell' : ''));
+		itemDragTarget(box, item);
+		return box;
 	}
 
 	function columnGrouping(item) {
@@ -1874,6 +1874,7 @@
 
 	function tableHeadCell(node, text, extra) {
 		const cell = columnWidth(node.item, element('div', 'pv-table-cell' + (extra ? ' ' + extra : ''), text));
+		itemDragTarget(cell, node.item);
 		applyPreviewAppearance(cell, node.item, 'Title');
 		cell.addEventListener('click', (event) => selectPreviewItem(event, node));
 		if (state.selected === node.key) {
@@ -2213,9 +2214,21 @@
 		}
 	});
 
+	function itemDragTarget(row, item) {
+		if (item.id === undefined) {
+			return;
+		}
+		row.dataset.dropItem = item.id;
+		if (structural(item)) {
+			makeDraggable(row, { kind: 'item', id: item.id });
+		}
+	}
+
 	function makeDraggable(row, value) {
 		row.draggable = !data.readonlyReason;
 		row.addEventListener('dragstart', (event) => {
+			// На превью родительская группа тоже перетаскивается.
+			event.stopPropagation();
 			if (!editable()) {
 				event.preventDefault();
 				return;
@@ -2231,36 +2244,60 @@
 	}
 
 	function clearDrop() {
-		dropMarker?.classList.remove('form-drop-before', 'form-drop-inside');
+		dropMarker?.classList.remove('form-drop-before', 'form-drop-after', 'form-drop-inside', 'form-drop-horizontal');
 		dropMarker = undefined;
 	}
 
-	function dropLocation(event, preview) {
-		let row = event.target.closest('[data-drop-item]');
-		const id = row?.dataset.dropItem;
-		const item = id && findNode(tree, 'id:' + id)?.item;
-		if (item && !structural(item) && !container(item)) {
-			row = null;
+	function dropLocation(event) {
+		if (!editable() || !dragged) {
+			return;
 		}
-		const inside = !row || container(item) && (preview || event.clientY > row.getBoundingClientRect().top + 5);
-		return { row, target: row ? id : undefined, inside };
+		const row = event.target.closest('[data-drop-item]');
+		if (!row) {
+			return { position: 'inside' };
+		}
+		const target = row.dataset.dropItem;
+		const chain = nodeChain('id:' + target);
+		const item = chain.at(-1)?.item;
+		if (!item || dragged.kind === 'item' && chain.some((node) => node.item.id === dragged.id)) {
+			return;
+		}
+		if (!structural(item)) {
+			return container(item) ? { row, target, position: 'inside' } : undefined;
+		}
+
+		// «Горизонтальная, если возможно» в узком окне уже могла сложиться в столбец.
+		const layout = getComputedStyle(row.parentElement);
+		const horizontal = layout.display === 'flex' && layout.flexDirection === 'row';
+		const rect = row.getBoundingClientRect();
+		const offset = horizontal ? event.clientX - rect.left : event.clientY - rect.top;
+		const size = horizontal ? rect.width : rect.height;
+		const edge = container(item) ? Math.min(5, size / 4) : size / 2;
+		const position = offset < edge ? 'before' : offset >= size - edge ? 'after' : 'inside';
+		return { row, target, position, horizontal };
 	}
 
-	function setUpDrop(host, preview) {
-		host.addEventListener('dragover', (event) => {
-			if (!editable() || !dragged || (preview && dragged.kind === 'item')) {
-				return;
+	function setUpDrop(host) {
+		// Иначе браузер начнёт тянуть таблицу за её служебную панель.
+		host.addEventListener('mousedown', (event) => {
+			const row = event.target.closest('[data-drop-item]');
+			if (row && !row.draggable && row.closest('[draggable="true"]')) {
+				event.preventDefault();
 			}
-			const location = dropLocation(event, preview);
-			if (dragged.kind === 'item' && nodeChain('id:' + location.target).some((node) => node.item.id === dragged.id)) {
-				clearDrop();
+		});
+		host.addEventListener('dragover', (event) => {
+			const location = dropLocation(event);
+			clearDrop();
+			if (!location) {
 				return;
 			}
 			event.preventDefault();
 			event.dataTransfer.dropEffect = dragged.kind === 'item' ? 'move' : 'copy';
-			clearDrop();
 			dropMarker = location.row || host;
-			dropMarker.classList.add(location.inside ? 'form-drop-inside' : 'form-drop-before');
+			dropMarker.classList.add('form-drop-' + location.position);
+			if (location.horizontal) {
+				dropMarker.classList.add('form-drop-horizontal');
+			}
 		});
 		host.addEventListener('dragleave', (event) => {
 			if (!host.contains(event.relatedTarget)) {
@@ -2268,15 +2305,15 @@
 			}
 		});
 		host.addEventListener('drop', (event) => {
-			if (!editable() || !dragged || (preview && dragged.kind === 'item')) {
+			const location = dropLocation(event);
+			clearDrop();
+			if (!location) {
 				return;
 			}
 			event.preventDefault();
-			const { target, inside } = dropLocation(event, preview);
-			const position = inside ? 'inside' : 'before';
+			const { target, position } = location;
 			const value = dragged;
 			dragged = undefined;
-			clearDrop();
 			if (value.kind === 'item') {
 				run({ type: 'moveItem', id: value.id, target, position });
 			} else if (value.kind === 'command') {
@@ -2543,8 +2580,8 @@
 			showProperties(formTarget);
 		}
 	});
-	setUpDrop(document.getElementById('elementsTree'), false);
-	setUpDrop(document.getElementById('preview'), true);
+	setUpDrop(document.getElementById('elementsTree'));
+	setUpDrop(document.getElementById('preview'));
 	updateActions();
 	vscode.postMessage({ type: 'ready' });
 

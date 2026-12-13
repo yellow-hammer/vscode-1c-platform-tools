@@ -1085,14 +1085,38 @@ button.attribute-toggle:focus-visible { outline: 1px solid var(--vscode-focusBor
 	background: var(--vscode-list-activeSelectionBackground);
 }
 
-.form-drop-before {
-	box-shadow: inset 0 2px var(--vscode-focusBorder);
+/* У пустой группы без заголовка нет высоты для сброса. */
+.pv-group[draggable="true"]:empty {
+	min-width: 18px;
+	min-height: 18px;
+	border: 1px dashed var(--vscode-panel-border);
 }
 
+.form-drop-before,
+.form-drop-after,
 .form-drop-inside {
-	outline: 1px solid var(--vscode-focusBorder);
-	outline-offset: -1px;
+	position: relative;
 }
+
+.form-drop-before::after,
+.form-drop-after::after,
+.form-drop-inside::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	border: 2px solid var(--vscode-focusBorder);
+}
+
+.tree-row.is-selected::after {
+	inset: 1px;
+	border-color: currentColor;
+}
+
+.form-drop-before::after { border-width: 2px 0 0; }
+.form-drop-after::after { border-width: 0 0 2px; }
+.form-drop-horizontal.form-drop-before::after { border-width: 0 0 0 2px; }
+.form-drop-horizontal.form-drop-after::after { border-width: 0 2px 0 0; }
 
 .form-menu {
 	position: fixed;
