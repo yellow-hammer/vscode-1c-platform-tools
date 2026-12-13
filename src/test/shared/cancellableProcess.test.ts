@@ -3,6 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { runCancellableCommand } from '../../shared/cancellableProcess';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 /** Команда, которая живёт дольше теста: её завершает только отмена. */
 const SLEEP = 'node -e "setTimeout(() => {}, 20000)"';
@@ -68,9 +69,15 @@ suite('отменяемый процесс', () => {
 	test('процесс, вышедший сам во время уборки, сохраняет свой код', async function () {
 		this.timeout(15000);
 		const cts = new vscode.CancellationTokenSource();
+		const calls: string[] = [];
 		const running = runCancellableCommand('node -e "setTimeout(() => process.exit(5), 700)"', {
 			token: cts.token,
-			onCancel: () => new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+			onCancel: async () => {
+				await new Promise((resolve) => setTimeout(resolve, 3000));
+				calls.push('cancel');
+			},
+			onCancelled: () => calls.push('cancelled'),
+			onExit: () => calls.push('exit'),
 		});
 		setTimeout(() => cts.cancel(), 200);
 
@@ -78,7 +85,36 @@ suite('отменяемый процесс', () => {
 
 		assert.strictEqual(result.cancelled, true);
 		assert.strictEqual(result.exitCode, 5);
+		assert.deepStrictEqual(calls, ['cancel', 'cancelled', 'exit']);
 	});
+
+	for (const [name, command] of [
+		['сам процесс', { file: 'node', args: ['ignoreSigterm.cjs'] }],
+		['потомок, переживший оболочку', 'node ignoreSigterm.cjs & wait'],
+	] as const) {
+		test(`отмена при игнорировании SIGTERM: ${name}`, async function () {
+			if (process.platform === 'win32') {
+				this.skip();
+			}
+			this.timeout(15000);
+			const cts = new vscode.CancellationTokenSource();
+			const result = await runCancellableCommand(command, {
+				cwd: fixturePath('cancellableProcess'),
+				token: cts.token,
+				onOutput: (chunk) => {
+					if (chunk.includes('ready')) {
+						cts.cancel();
+					}
+				},
+			});
+
+			assert.strictEqual(result.cancelled, true);
+			assert.strictEqual(result.success, false);
+			assert.strictEqual(result.stderr.trim(), 'term');
+			assert.strictEqual(result.stdout.trim(), 'ready');
+			assert.strictEqual(result.exitCode, -1);
+		});
+	}
 
 	test('без отмены уборка не вызывается', async function () {
 		this.timeout(15000);
