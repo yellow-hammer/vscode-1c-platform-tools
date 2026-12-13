@@ -1,122 +1,83 @@
 import * as assert from 'node:assert';
-import {
-	computeSubsystemFilter,
-	findSubsystemByName,
-	parseContentRefsToObjectKeys,
-	parseContentRefsToObjectNames,
-	type SubsystemNode,
-} from '../../features/metadata/metadataSubsystemFilter';
-
-/** Дерево как его отдаёт md-sparrow: Продажи → Заказы, плюс отдельные Закупки. */
-function roots(): SubsystemNode[] {
-	return [
-		{
-			name: 'Продажи',
-			xmlPath: 'C:/ws/src/cf/Subsystems/Продажи.xml',
-			contentRefs: ['Catalog.Партнеры'],
-			children: [
-				{
-					name: 'Заказы',
-					xmlPath: 'C:/ws/src/cf/Subsystems/Продажи/Subsystems/Заказы.xml',
-					contentRefs: ['Document.ЗаказПокупателя'],
-					children: [
-						{
-							name: 'Согласование',
-							xmlPath: 'C:/ws/src/cf/Subsystems/Продажи/Subsystems/Заказы/Subsystems/Согласование.xml',
-							contentRefs: ['Catalog.Согласования'],
-							children: [],
-						},
-					],
-				},
-			],
-		},
-		{
-			name: 'Закупки',
-			xmlPath: 'C:/ws/src/cf/Subsystems/Закупки.xml',
-			contentRefs: ['Document.ЗаказПоставщику'],
-			children: [],
-		},
-	];
-}
-
-const ORDERS = 'C:/ws/src/cf/Subsystems/Продажи/Subsystems/Заказы.xml';
+import { computeSubsystemFilter } from '../../features/metadata/metadataSubsystemFilter';
+import { MetadataFilterViewProvider, type FilterSelection } from '../../features/metadata/metadataFilterView';
+import { directoryKey } from '../../shared/projectLayout';
+import { subsystems } from '../fixtures/helpers/subsystems';
+import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 
 suite('metadataSubsystemFilter: состав отбора', () => {
-	test('пустой набор ничего не разрешает', () => {
-		const result = computeSubsystemFilter(roots(), new Set(), { includeNested: true, includeParents: false });
-		assert.strictEqual(result.names.size, 0);
-		assert.strictEqual(result.keys.size, 0);
+	const [root] = subsystems.edt;
+	const [child, sibling] = root.children;
+	const options = { includeNested: true, includeParents: false };
+
+	test('вложенные подсистемы включаются по переключателю', () => {
+		const paths = new Set([root.xmlPath]);
+		const all = computeSubsystemFilter(subsystems.edt, paths, options);
+		const parent = computeSubsystemFilter(subsystems.edt, paths, { ...options, includeNested: false });
+		assert.ok(all?.members.get(root.sourceId)?.has('Report.АнализОпроса'));
+		assert.deepStrictEqual(parent?.members.get(root.sourceId), new Set(root.contentRefs));
 	});
 
-	test('подчинённые включаются по переключателю', () => {
-		const withNested = computeSubsystemFilter(roots(), new Set([ORDERS]), {
-			includeNested: true,
-			includeParents: false,
-		});
-		assert.deepStrictEqual(
-			[...withNested.keys].sort(),
-			['Catalog.Согласования', 'Document.ЗаказПокупателя', 'Subsystem.Заказы', 'Subsystem.Согласование'],
-			'объекты вложенной подсистемы попадают в отбор'
-		);
+	test('путь к отмеченной подсистеме виден даже без включения объектов родителя', () => {
+		const paths = new Set([child.xmlPath]);
+		const single = computeSubsystemFilter(subsystems.edt, paths, options);
+		assert.deepStrictEqual(single?.subsystemPaths, new Set([directoryKey(root.xmlPath), directoryKey(child.xmlPath)]));
+		assert.deepStrictEqual(single?.members.get(root.sourceId), new Set(child.contentRefs));
 
-		const withoutNested = computeSubsystemFilter(roots(), new Set([ORDERS]), {
-			includeNested: false,
-			includeParents: false,
-		});
-		assert.deepStrictEqual(
-			[...withoutNested.keys].sort(),
-			['Document.ЗаказПокупателя', 'Subsystem.Заказы'],
-			'без переключателя берём только саму подсистему'
-		);
+		const both = computeSubsystemFilter(subsystems.edt, paths, { ...options, includeParents: true });
+		assert.deepStrictEqual(both?.members.get(root.sourceId), new Set([...root.contentRefs, ...child.contentRefs]));
+		assert.ok(!both?.subsystemPaths.has(directoryKey(sibling.xmlPath)));
+
+		const children = computeSubsystemFilter(subsystems.edt, new Set([child.xmlPath, sibling.xmlPath]), options);
+		assert.deepStrictEqual(children?.members.get(root.sourceId), new Set([...child.contentRefs, ...sibling.contentRefs]));
 	});
 
-	test('родительские включаются по переключателю', () => {
-		const withParents = computeSubsystemFilter(roots(), new Set([ORDERS]), {
-			includeNested: false,
-			includeParents: true,
-		});
-		assert.ok(withParents.keys.has('Catalog.Партнеры'), 'объекты родителя попадают в отбор');
-		assert.ok(withParents.subsystemNames.has('Продажи'));
-		assert.ok(!withParents.keys.has('Document.ЗаказПоставщику'), 'соседняя ветка не попадает');
-	});
-
-	test('несколько отмеченных подсистем объединяются', () => {
-		const result = computeSubsystemFilter(roots(), new Set([ORDERS, 'C:/ws/src/cf/Subsystems/Закупки.xml']), {
-			includeNested: false,
-			includeParents: false,
-		});
-		assert.ok(result.keys.has('Document.ЗаказПокупателя'));
-		assert.ok(result.keys.has('Document.ЗаказПоставщику'));
-	});
-
-	test('подсистема ищется по имени на любом уровне', () => {
-		assert.strictEqual(findSubsystemByName(roots(), 'Согласование')?.name, 'Согласование');
-		assert.strictEqual(findSubsystemByName(roots(), 'Нет'), undefined);
+	test('отмеченные подсистемы объединяются в пределах каждого источника', () => {
+		const [main, extension] = subsystems.designer;
+		const paths = new Set([main.xmlPath, extension.xmlPath]);
+		const filter = computeSubsystemFilter(subsystems.designer, paths, options);
+		assert.strictEqual(filter?.members.size, 2);
+		assert.deepStrictEqual(filter?.members.get(main.sourceId), new Set(main.contentRefs));
+		assert.deepStrictEqual(filter?.members.get(extension.sourceId), new Set(extension.contentRefs));
 	});
 });
 
-suite('metadataSubsystemFilter: разбор состава подсистемы', () => {
-	test('имена объектов вытаскиваются из ссылок и из путей', () => {
-		const names = parseContentRefsToObjectNames([
-			'Catalog.Номенклатура',
-			'Document.ЗаказПокупателя',
-			'Catalogs/Партнеры.xml',
-			'  ',
-		]);
-		assert.deepStrictEqual([...names].sort(), ['ЗаказПокупателя', 'Номенклатура', 'Партнеры']);
+suite('metadataSubsystemFilter: выбор в дереве и на панели', () => {
+	test('контекстное меню выбирает путь одноимённой подсистемы расширения, сброс снимает флажок сразу', async () => {
+		const selections: FilterSelection[] = [];
+		const panel = new MetadataFilterViewProvider(
+			createMockExtensionContext(),
+			async () => subsystems.designer,
+			(selection) => selections.push(selection)
+		);
+		const extension = subsystems.designer[1];
+		assert.ok(await panel.select(extension.xmlPath));
+		assert.deepStrictEqual(selections[0].checkedPaths, new Set([extension.xmlPath]));
+		panel.clear();
+		assert.strictEqual(selections[1].checkedPaths.size, 0);
 	});
 
-	test('ключи объектов собираются из вида и имени', () => {
-		const keys = parseContentRefsToObjectKeys([
-			'Catalog.Номенклатура',
-			'AccumulationRegister.Остатки',
-			'НеИзвестныйВид.Объект',
-			'БезТочки',
-		]);
-		assert.deepStrictEqual(
-			[...keys].sort(),
-			['AccumulationRegister.Остатки', 'Catalog.Номенклатура'],
-			'неизвестные виды и ссылки без вида отбрасываются'
+	test('обновление пересчитывает активный отбор и снимает его при удалении подсистемы', async () => {
+		let roots = subsystems.edt;
+		const selections: FilterSelection[] = [];
+		const panel = new MetadataFilterViewProvider(
+			createMockExtensionContext(),
+			async () => roots,
+			(selection) => selections.push(selection)
 		);
+		const [root] = roots;
+		const [child] = root.children;
+		assert.ok(await panel.select(child.xmlPath));
+		roots = [{ ...root, children: [{ ...child, contentRefs: [] }] }];
+		await panel.refresh();
+		const updated = selections[1];
+		const filter = computeSubsystemFilter(updated.roots, updated.checkedPaths, updated);
+		assert.strictEqual(filter?.members.get(root.sourceId)?.size, 0);
+
+		roots = [];
+		await panel.refresh();
+		const removed = selections[2];
+		assert.strictEqual(removed.checkedPaths.size, 0);
+		assert.strictEqual(computeSubsystemFilter(removed.roots, removed.checkedPaths, removed), undefined);
 	});
 });

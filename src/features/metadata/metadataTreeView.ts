@@ -25,6 +25,7 @@ import { offerGithubTokenOnRateLimit } from '../../shared/githubToken';
 import { configurationScope, type ConfigurationScope } from '../../shared/activeConfiguration';
 import { detectProjectKind } from '../../shared/projectKind';
 import { directoryKey, externalEntry, PROJECT_FILE, resolveProjectLayout, type ExternalRoot, type ProjectLayout } from '../../shared/projectLayout';
+import type { SubsystemFilterResult } from './metadataSubsystemFilter';
 import { readExternalVersions } from './sourceVersions';
 import { affectsLibrary, loadOneScriptLibrary, type OneScriptLibrary } from './oneScriptLibrary';
 import {
@@ -1622,15 +1623,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	private oneScriptWatcher: vscode.Disposable | undefined;
 	private oneScriptWatchRoot: string | undefined;
 	private oneScriptTimer: ReturnType<typeof setTimeout> | undefined;
-	private _subsystemFilter:
-		| {
-				readonly subsystemName: string;
-				readonly allowedObjectNames: ReadonlySet<string>;
-				readonly allowedObjectKeys?: ReadonlySet<string>;
-				readonly allowedSubsystemNames?: ReadonlySet<string>;
-				readonly caption?: string;
-		  }
-		| undefined;
+	private _subsystemFilter: SubsystemFilterResult | undefined;
 	/** Поиск по дереву: исходный запрос и его слова в нижнем регистре. */
 	private _textFilter: { readonly query: string; readonly terms: readonly string[] } | undefined;
 
@@ -2029,14 +2022,8 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		this._onDidChange.fire(undefined);
 	}
 
-	setSubsystemFilter(
-		subsystemName: string,
-		allowedObjectNames: ReadonlySet<string>,
-		allowedObjectKeys?: ReadonlySet<string>,
-		allowedSubsystemNames?: ReadonlySet<string>,
-		caption?: string
-	): void {
-		this._subsystemFilter = { subsystemName, allowedObjectNames, allowedObjectKeys, allowedSubsystemNames, caption };
+	setSubsystemFilter(filter: SubsystemFilterResult): void {
+		this._subsystemFilter = filter;
 		this._onDidChange.fire(undefined);
 	}
 
@@ -2079,14 +2066,9 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		this._onDidChange.fire(undefined);
 	}
 
-	getSubsystemFilterName(): string | undefined {
-		return this._subsystemFilter?.subsystemName;
-	}
-
 	/** Подпись действующего отбора по подсистемам для строки над деревом. */
 	getSubsystemFilterCaption(): string | undefined {
-		const filter = this._subsystemFilter;
-		return filter ? filter.caption ?? `подсистема «${filter.subsystemName}»` : undefined;
+		return this._subsystemFilter?.caption;
 	}
 
 	private rebuildItemCache(workspaceRoot: string, dto: ProjectMetadataTreeDto): void {
@@ -2495,7 +2477,8 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		}
 		if (element instanceof MetadataLeafTreeItem) {
 			if (normalizeMetadataObjectType(element.objectType) === 'Subsystem') {
-				return this.loadNestedSubsystemChildren(element);
+				const children = await this.loadNestedSubsystemChildren(element);
+				return children.filter((item) => this.isLeafAllowedBySubsystemFilter(item));
 			}
 			return this.loadObjectStructureSections(element);
 		}
@@ -2614,21 +2597,16 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (!this._subsystemFilter) {
 			return true;
 		}
-		const subsystemNames = this._subsystemFilter.allowedSubsystemNames;
-		if (normalizeMetadataObjectType(leaf.objectType) === 'Subsystem') {
-			if (leaf.name === this._subsystemFilter.subsystemName) {
-				return true;
-			}
-			if (subsystemNames && subsystemNames.has(leaf.name)) {
-				return true;
-			}
+		const refs = this._subsystemFilter.members.get(leaf.sourceId);
+		if (!refs) {
+			return false;
 		}
-		const objectKey = `${normalizeMetadataObjectType(leaf.objectType)}.${leaf.name}`;
-		const objectKeys = this._subsystemFilter.allowedObjectKeys;
-		if (objectKeys && objectKeys.has(objectKey)) {
-			return true;
+		const type = normalizeMetadataObjectType(leaf.objectType);
+		if (type === 'Subsystem') {
+			return !!leaf.resourceUri && this._subsystemFilter.subsystemPaths.has(directoryKey(leaf.resourceUri.fsPath));
 		}
-		return this._subsystemFilter.allowedObjectNames.has(leaf.name);
+		const directory = METADATA_OBJECT_XML_SUBDIR_BY_TYPE[type];
+		return refs.has(`${type}.${leaf.name}`) || refs.has(leaf.name) || (!!directory && refs.has(`${directory}/${leaf.name}.xml`));
 	}
 
 	/**
@@ -2971,7 +2949,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		return JSON.parse(res.stdout.trim()) as MdObjectStructureDto;
 	}
 
-	private async loadNestedSubsystemChildren(leaf: MetadataLeafTreeItem): Promise<vscode.TreeItem[]> {
+	private async loadNestedSubsystemChildren(leaf: MetadataLeafTreeItem): Promise<MetadataSubsystemChildTreeItem[]> {
 		if (!leaf.resourceUri || !leaf.configurationXmlAbs || !leaf.metadataRootAbs) {
 			return [];
 		}

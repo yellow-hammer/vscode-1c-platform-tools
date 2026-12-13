@@ -8,6 +8,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
+import { directoryKey } from '../../shared/projectLayout';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import { runMdSparrowParamsRead } from './mdSparrowParams';
 import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
@@ -23,6 +24,12 @@ export interface SubsystemNode {
 	readonly children: readonly SubsystemNode[];
 }
 
+/** У разных конфигураций могут совпадать и имена подсистем, и ссылки состава. */
+export interface SubsystemRoot extends SubsystemNode {
+	readonly sourceId: string;
+	readonly sourceLabel: string;
+}
+
 export interface SubsystemFilterOptions {
 	/** Включать объекты из подчинённых подсистем. */
 	readonly includeNested: boolean;
@@ -30,11 +37,10 @@ export interface SubsystemFilterOptions {
 	readonly includeParents: boolean;
 }
 
-/** Состав отбора: имена и ключи разрешённых объектов. */
 export interface SubsystemFilterResult {
-	readonly names: Set<string>;
-	readonly keys: Set<string>;
-	readonly subsystemNames: Set<string>;
+	readonly caption: string;
+	readonly members: ReadonlyMap<string, ReadonlySet<string>>;
+	readonly subsystemPaths: ReadonlySet<string>;
 }
 
 const CLI_ERR_PREVIEW = 500;
@@ -45,14 +51,14 @@ const CLI_ERR_PREVIEW = 500;
 export async function loadSubsystemTrees(
 	context: vscode.ExtensionContext,
 	treeProvider: MetadataTreeDataProvider
-): Promise<SubsystemNode[]> {
+): Promise<SubsystemRoot[]> {
 	const cached = treeProvider.getCachedTree();
 	const workspaceRoot = treeProvider.projectRoot;
 	if (!cached || !workspaceRoot) {
 		return [];
 	}
 	const runtime = await ensureMdSparrowRuntime(context);
-	const out: SubsystemNode[] = [];
+	const out: SubsystemRoot[] = [];
 	for (const source of cached.sources) {
 		if (!source.configurationXmlRelativePath || source.schemaSupported === false) {
 			continue;
@@ -74,7 +80,7 @@ export async function loadSubsystemTrees(
 			}
 			const nodes = JSON.parse(res.stdout.trim()) as SubsystemNode[];
 			if (Array.isArray(nodes)) {
-				out.push(...nodes);
+				out.push(...nodes.map((node) => ({ ...node, sourceId: source.id, sourceLabel: source.label })));
 			}
 		} catch (e) {
 			log.error(`подсистемы: ${e instanceof Error ? e.message : String(e)}`);
@@ -83,148 +89,63 @@ export async function loadSubsystemTrees(
 	return out;
 }
 
-/**
- * Считает состав отбора по отмеченным подсистемам.
- *
- * @param checkedPaths пути к XML отмеченных подсистем
- */
+/** Узлы индексируются по пути описания, включая всю ветку вложенных подсистем. */
+export function subsystemPaths(roots: readonly SubsystemNode[]): Map<string, string> {
+	const paths = new Map<string, string>();
+	const visit = (node: SubsystemNode) => {
+		paths.set(directoryKey(node.xmlPath), node.xmlPath);
+		node.children.forEach(visit);
+	};
+	roots.forEach(visit);
+	return paths;
+}
+
+/** Включаем в дерево путь к выбранному узлу, даже если состав родителей не нужен. */
 export function computeSubsystemFilter(
-	roots: readonly SubsystemNode[],
+	roots: readonly SubsystemRoot[],
 	checkedPaths: ReadonlySet<string>,
 	options: SubsystemFilterOptions
-): SubsystemFilterResult {
-	const result: SubsystemFilterResult = { names: new Set(), keys: new Set(), subsystemNames: new Set() };
-	if (checkedPaths.size === 0) {
-		return result;
+): SubsystemFilterResult | undefined {
+	if (!checkedPaths.size) {
+		return undefined;
 	}
-	const walk = (node: SubsystemNode, ancestors: SubsystemNode[]): void => {
-		if (checkedPaths.has(node.xmlPath)) {
-			include(node, result);
-			if (options.includeNested) {
-				for (const child of node.children) {
-					includeSubtree(child, result);
+	const members = new Map<string, Set<string>>();
+	const paths = new Set<string>();
+	const selected: string[] = [];
+	for (const root of roots) {
+		const refs = members.get(root.sourceId) ?? new Set<string>();
+		const visit = (node: SubsystemNode, inherited: boolean): boolean => {
+			const checked = checkedPaths.has(node.xmlPath);
+			if (checked) {
+				selected.push(node.name);
+			}
+			const include = checked || inherited;
+			let childSelected = false;
+			for (const child of node.children) {
+				if (visit(child, include && options.includeNested)) {
+					childSelected = true;
 				}
 			}
-			if (options.includeParents) {
-				for (const ancestor of ancestors) {
-					include(ancestor, result);
+			if (include || childSelected) {
+				paths.add(directoryKey(node.xmlPath));
+			}
+			if (include || (childSelected && options.includeParents)) {
+				for (const ref of node.contentRefs) {
+					refs.add(ref.trim().replaceAll('\\', '/'));
 				}
 			}
+			return include || childSelected;
+		};
+		if (visit(root, false)) {
+			members.set(root.sourceId, refs);
 		}
-		for (const child of node.children) {
-			walk(child, [...ancestors, node]);
-		}
+	}
+	if (!selected.length) {
+		return undefined;
+	}
+	return {
+		caption: selected.length === 1 ? `подсистема «${selected[0]}»` : `подсистемы (${selected.length})`,
+		members,
+		subsystemPaths: paths,
 	};
-	for (const root of roots) {
-		walk(root, []);
-	}
-	return result;
-}
-
-function includeSubtree(node: SubsystemNode, result: SubsystemFilterResult): void {
-	include(node, result);
-	for (const child of node.children) {
-		includeSubtree(child, result);
-	}
-}
-
-function include(node: SubsystemNode, result: SubsystemFilterResult): void {
-	result.subsystemNames.add(node.name);
-	result.names.add(node.name);
-	result.keys.add(`Subsystem.${node.name}`);
-	for (const name of parseContentRefsToObjectNames([...node.contentRefs])) {
-		result.names.add(name);
-	}
-	for (const key of parseContentRefsToObjectKeys([...node.contentRefs])) {
-		result.keys.add(key);
-	}
-}
-
-/** Находит подсистему по имени: контекстное меню дерева отдаёт только имя узла. */
-export function findSubsystemByName(roots: readonly SubsystemNode[], name: string): SubsystemNode | undefined {
-	for (const root of roots) {
-		if (root.name === name) {
-			return root;
-		}
-		const found = findSubsystemByName(root.children, name);
-		if (found) {
-			return found;
-		}
-	}
-	return undefined;
-}
-
-/**
- * Имена объектов из ссылок состава: {@code Catalog.Номенклатура} и {@code Catalogs/Номенклатура.xml}
- * дают {@code Номенклатура}.
- */
-export function parseContentRefsToObjectNames(contentRefs: string[]): Set<string> {
-	const out = new Set<string>();
-	for (const raw of contentRefs) {
-		const trimmed = raw.trim();
-		if (!trimmed) {
-			continue;
-		}
-		const pathParts = trimmed.split(/[\\/]/g).filter((x) => x.length > 0);
-		const lastSegment = (pathParts[pathParts.length - 1] ?? '').replace(/\.xml$/i, '');
-		const dotParts = lastSegment.split('.').filter((x) => x.length > 0);
-		const candidate = dotParts[dotParts.length - 1] ?? '';
-		if (candidate) {
-			out.add(candidate);
-		}
-	}
-	return out;
-}
-
-export function parseContentRefsToObjectKeys(contentRefs: string[]): Set<string> {
-	const out = new Set<string>();
-	for (const raw of contentRefs) {
-		const trimmed = raw.trim();
-		if (!trimmed) {
-			continue;
-		}
-		const parts = trimmed.split('.');
-		if (parts.length >= 2) {
-			const objectType = normalizeMdObjectTypeFromRefPrefix(parts[0] ?? '');
-			const objectName = parts.slice(1).join('.').trim();
-			if (objectType && objectName) {
-				out.add(`${objectType}.${objectName}`);
-			}
-		}
-	}
-	return out;
-}
-
-function normalizeMdObjectTypeFromRefPrefix(prefix: string): string {
-	const p = prefix.trim();
-	switch (p) {
-		case 'Catalog':
-		case 'Constant':
-		case 'Enum':
-		case 'Document':
-		case 'DocumentJournal':
-		case 'Report':
-		case 'DataProcessor':
-		case 'ChartOfCharacteristicTypes':
-		case 'ChartOfAccounts':
-		case 'ChartOfCalculationTypes':
-		case 'InformationRegister':
-		case 'AccumulationRegister':
-		case 'AccountingRegister':
-		case 'CalculationRegister':
-		case 'BusinessProcess':
-		case 'Task':
-		case 'ExchangePlan':
-		case 'CommonModule':
-		case 'CommonPicture':
-		case 'CommonAttribute':
-		case 'Subsystem':
-		case 'Role':
-		case 'SessionParameter':
-		case 'ExternalDataSource':
-		case 'DocumentNumerator':
-			return p;
-		default:
-			return '';
-	}
 }
