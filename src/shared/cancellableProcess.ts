@@ -1,7 +1,9 @@
 import * as vscode from 'vscode';
 import { spawn, exec, type ChildProcess } from 'node:child_process';
+import { processAlive } from './cacheDir';
 import { logger } from './logger';
 import { ProcessOutputDecoder } from './processOutput';
+import { pidSignalSender, signalUntilExit, waitProcessGone } from './processTermination';
 import { untrustedWorkspaceBlocks, WORKSPACE_TRUST_REQUIRED } from './workspaceTrust';
 
 const log = logger.scope('process');
@@ -16,7 +18,7 @@ export interface CancellableProcessResult {
 	stdout: string;
 	/** Накопленный поток ошибок */
 	stderr: string;
-	/** Код возврата процесса (при отмене или ошибке запуска — -1) */
+	/** Код возврата процесса (при завершении сигналом или ошибке запуска — -1) */
 	exitCode: number;
 	/** Признак, что выполнение было прервано по CancellationToken */
 	cancelled: boolean;
@@ -78,12 +80,24 @@ export interface CancellableProcessOptions {
  *
  * На Windows обязателен taskkill /t: команды вроде vrunner.bat порождают
  * дерево процессов (cmd → oscript → 1cv8), и child.kill() убил бы только cmd.
- * На POSIX процесс запускается в собственной группе (detached), поэтому
- * сигнал отправляется всей группе через отрицательный pid.
+ * На POSIX потомки могут пережить оболочку, поэтому и сигнал, и проверка
+ * выхода адресованы всей группе через отрицательный pid.
  *
- * @param pid - Идентификатор корневого процесса
+ * @param child - Корневой процесс
  */
-function killProcessTree(pid: number): void {
+async function killProcessTree(child: ChildProcess): Promise<void> {
+	const { pid } = child;
+	if (pid === undefined) {
+		return;
+	}
+	// Во время уборки команда могла завершиться сама.
+	const running = process.platform === 'win32'
+		? child.exitCode === null && child.signalCode === null
+		: processAlive(-pid);
+	if (!running) {
+		return;
+	}
+	log.info(`Отмена: завершаю дерево процессов pid ${pid}`);
 	if (process.platform === 'win32') {
 		exec(`taskkill /pid ${pid} /t /f`, (error) => {
 			if (error) {
@@ -92,7 +106,11 @@ function killProcessTree(pid: number): void {
 		});
 	} else {
 		try {
-			process.kill(-pid, 'SIGTERM');
+			await signalUntilExit(
+				pidSignalSender(-pid),
+				[{ signal: 'SIGTERM', waitMs: 2000 }, { signal: 'SIGKILL', waitMs: 1000 }],
+				(timeoutMs) => waitProcessGone(-pid, timeoutMs)
+			);
 		} catch (error) {
 			log.warn(`Не удалось завершить группу процессов ${pid}: ${(error as Error).message}`);
 		}
@@ -120,7 +138,7 @@ export function runCancellableCommand(
 	return new Promise((settle) => {
 		let stdout = '';
 		let stderr = '';
-		let cancelled = false;
+		let cancellation: Promise<void> | undefined;
 		let settled = false;
 
 		const resolve = (result: CancellableProcessResult) => {
@@ -166,13 +184,15 @@ export function runCancellableCommand(
 			return;
 		}
 
-		const finish = (exitCode: number) => {
+		const finish = async (exitCode: number) => {
 			if (settled) {
 				return;
 			}
 			settled = true;
 			cancellationSubscription?.dispose();
+			const cancelled = cancellation !== undefined;
 			if (cancelled) {
+				await cancellation;
 				options?.onCancelled?.();
 			}
 			resolve({
@@ -185,17 +205,10 @@ export function runCancellableCommand(
 		};
 
 		const cancellationSubscription = options?.token?.onCancellationRequested(() => {
-			cancelled = true;
-			void Promise.resolve()
+			cancellation = Promise.resolve()
 				.then(() => options?.onCancel?.())
 				.catch((error: unknown) => log.warn(`Уборка при отмене не удалась: ${(error as Error).message}`))
-				.then(() => {
-					// Процесс мог выйти сам, пока шла уборка
-					if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
-						log.info(`Отмена: завершаю дерево процессов pid ${child.pid}`);
-						killProcessTree(child.pid);
-					}
-				});
+				.then(() => killProcessTree(child));
 		});
 
 		// Кодировку выбирает декодер: на Windows консольные программы пишут не в UTF-8
@@ -219,7 +232,7 @@ export function runCancellableCommand(
 		child.on('error', (error) => {
 			stderr += error.message;
 			options?.onOutput?.(error.message, 'stderr');
-			finish(-1);
+			void finish(-1);
 		});
 
 		child.on('close', (code) => {
@@ -235,7 +248,7 @@ export function runCancellableCommand(
 				}
 				options?.onOutput?.(rest, isStdout ? 'stdout' : 'stderr');
 			}
-			finish(code ?? -1);
+			void finish(code ?? -1);
 		});
 	});
 }
