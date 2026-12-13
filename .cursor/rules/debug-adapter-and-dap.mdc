@@ -1,38 +1,7 @@
 ---
-description: Правила для работы с DAP и onec-debug-adapter
-globs: src/features/debug/**/*.ts,package.json
+description: "Правила для работы с DAP и onec-debug-adapter"
+globs: "src/features/debug/**/*.ts,package.json"
 alwaysApply: false
 ---
 
-# DAP и onec-debug-adapter
-
-## Общие принципы
-
-- Адаптер отладки (`onec-debug-adapter`) — **внешний бинарь**, не часть исходников расширения и **не бандлится в VSIX**.
-- Исходный код адаптера живёт в отдельном репозитории `yellow-hammer/onec-debug-adapter` и собирается/публикуется GitHub Actions там.
-
-## Поставка адаптера
-
-- Адаптер скачивается **в рантайме** с GitHub Releases в globalStorage (`src/features/debug/onecDebugAdapterBootstrap.ts`, общий загрузчик `src/shared/githubReleaseLoader.ts` — тот же механизм, что у md-sparrow); фоновая проверка обновлений — при регистрации debug feature.
-- `DebugAdapterDescriptorFactory` запускает `dotnet <путь к OnecDebugAdapter.dll>`; статический `program` в `package.json` не используется.
-- Локальная сборка для разработки: настройки `1c-platform-tools.components.adapterFile` (путь к DLL) и `1c-platform-tools.components.adapterAutoload` (выключить автозагрузку); раздел настроек «Внешние компоненты».
-
-## Использование DAP в расширении
-
-- Тип дебаггера в `package.json` — `1c-platform-tools`.
-- В debug feature (`src/features/debug/*`):
-  - `platformPath`, если он не задан в `launch.json`, берётся из каталогов установки платформы проекта: настройка `1c-platform-tools.platform.path` или каталоги, найденные расширением (`resolveDebugPlatform`); жёсткого пути по умолчанию нет;
-  - `rootProject` при создании конфигурации строится из настройки `1c-platform-tools.paths.cf` (`paths.cf` → `${workspaceFolder}/<cfPath>`);
-  - `extensions` при создании конфигурации строится из подкаталогов настройки `1c-platform-tools.paths.cfe` (`paths.cfe` → `${workspaceFolder}/<cfePath>/<ИмяКаталога>` для каждого каталога);
-  - внешние обработки/отчёты — общие списки `externalFilesSrc` (исходники, из `paths.epf`/`paths.erf`) и `externalFilesBuilds` (собранные `.epf`/`.erf`, из `paths.out`); пользовательская документация — `docs/debug.md`.
-
-## Связь с env.json и VRunner
-
-- Для отладки DAP использует строку подключения к ИБ из `env.json`:
-  - в `default["--ibconnection"]` должна быть строка `/F...` или `/S...`;
-  - в `resolveDebugConfiguration` строка валидируется, и для `/F` путь нормализуется относительно `workspaceFolder`.
-- Настройка `1c-platform-tools.path.out` и пути выгрузки в профиле должны быть согласованы:
-  - VRunner (`VRunnerManager`) использует их для сборки и выгрузки конфигурации/расширений;
-  - DAP ожидает, что `rootProject` и `extensions` указывают на те же выгрузки, которые использует VRunner.
-
-**Эволюция:** `.cursor/rules/evolution-no-legacy.mdc` — не плодить legacy без явного запроса.
+Прочитай файл .claude/rules/1cpt/debug-adapter-and-dap.md от корня проекта и примени правило.

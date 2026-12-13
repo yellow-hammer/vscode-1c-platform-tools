@@ -1,0 +1,17 @@
+{
+  "name": "1cpt-webview",
+  "commands": {
+    "1c-webview-form-design": {
+      "description": "Проектирование удобных форм, настроек, диалогов, таблиц, контролов и сохранения в VS Code WebView расширения 1C Platform Tools. Используй для новых форм и улучшения существующих, включая редакторы профилей, пайплайнов, хуков и подключений.",
+      "content": "---\nname: 1c-webview-form-design\n---\n\n@\"${CLAUDE_PLUGIN_ROOT}/../../../.agents/skills/1c-webview-form-design/SKILL.md\""
+    },
+    "1c-webview-ui-design": {
+      "description": "Проектирование стиля VS Code WebView, CSS, дизайн-системы, панелей и визуальной иерархии расширения 1C Platform Tools. Используй при создании, редизайне или стилизации интерфейса, а не для обычных задач 1С.",
+      "content": "---\nname: 1c-webview-ui-design\n---\n\n@\"${CLAUDE_PLUGIN_ROOT}/../../../.agents/skills/1c-webview-ui-design/SKILL.md\""
+    },
+    "1c-webview-visual-review": {
+      "description": "Визуальный аудит, полировка и проверка CSS, форм и WebView в расширении 1C Platform Tools. Используй после UI-изменений, при запросах на улучшение стиля, поиск визуальных дефектов, проверку тем, адаптивности и доступности.",
+      "content": "---\nname: 1c-webview-visual-review\n---\n\n@\"${CLAUDE_PLUGIN_ROOT}/../../../.agents/skills/1c-webview-visual-review/SKILL.md\""
+    }
+  }
+}

@@ -13,74 +13,63 @@
 
 ## Окружение разработки
 
-- Node.js `20.x` или новее, VS Code `1.125.0` или новее, Git.
+- Node.js 20 или новее для тестов и 22 или новее для упаковки VSIX, VS Code `1.125.0` или новее, Git.
 - Для ручной проверки команд 1С: платформа 1С:Предприятие, OneScript, OPM и vanessa-runner.
 - Для отладки 1С: ничего ставить не нужно, расширение скачивает адаптер с рантаймом внутри; на Linux рантайму нужен системный пакет `libicu`.
 - Для дерева метаданных: JDK/JRE версии из md-sparrow; при настройках по умолчанию расширение скачивает portable JRE само.
 
 Рабочий цикл: `npm ci` → `F5` (Extension Development Host) → в новом окне открыть проект 1С с `packagedef`. Скрипты сборки и тестов — в `package.json` и задачах VS Code.
 
+### Совместимость зависимостей
+
+При изменении API или зависимостей проверьте минимум из `engines.vscode`, даже если он не менялся. После `npm ci` сверьте `npm ls @types/vscode` с заявленным минимумом. Если установлены более новые типы, повторите `npm run typecheck` в отдельной копии с точной минимальной версией типов.
+
+Различайте требования к Node.js для сборки и для Extension Host. Если изменение затрагивает работу расширения, установите VSIX в минимальную и текущую стабильную версии редактора. Проверьте затронутую функцию на соответствующей ОС. Перед повышением минимума укажите, какая функция этого требует, с какой версии она доступна, какие редакторы потеряют поддержку и можно ли сохранить функцию на прежнем API.
+
 ## Архитектура проекта
 
-Ключевые точки входа:
+### Где искать реализацию
 
-```txt
-src/
-├── extension.ts                 # re-export точки входа
-├── app/
-│   ├── activate.ts              # активация расширения
-│   ├── bootstrapApp.ts          # сборка приложения
-│   ├── register*Flow.ts         # подключение крупных фич
-│   └── projectLifecycle.ts      # контекст проекта 1С
-├── commands/
-│   ├── baseCommand.ts           # базовый класс команд
-│   ├── commandRegistry.ts       # регистрация core-команд
-│   └── *Commands.ts             # доменные команды vrunner и сервиса
-├── features/
-│   ├── tools/                   # дерево «1С: Инструменты», избранное, помощь
-│   ├── projects/                # панель «1С: Проекты»
-│   ├── artifacts/               # панель «1С: Артефакты»
-│   ├── metadata/                # дерево метаданных, свойства объектов, ER
-│   ├── todo/                    # TODO-панель и сканер
-│   └── debug/                   # DAP-интеграция
-├── shared/                      # инфраструктура, vrunner, канал окна, логирование
-├── utils/                       # общие утилиты
-├── webviews/                    # webview-код
-└── test/                        # тесты
-```
+Пути в таблице указаны от `src/`. Расширение активируется в том числе при наличии `packagedef` в корне или подпапке. `app/bootstrapApp.ts` подключает функции через `app/register*Flow.ts`. Настройки, представления, walkthrough и команды объявлены в `package.json`.
 
-Полезные файлы:
+| Задача | Точки входа |
+| --- | --- |
+| Команды `1c-platform-tools.{domain}.{action}` | `app/registerCoreCommands.ts`, `commands/commandRegistry.ts`, `commands/baseCommand.ts`, `VRunnerManager` в `shared/vrunnerManager.ts` |
+| Дерево инструментов | `features/tools/`. См. `PlatformTreeDataProvider` в `treeViewProvider.ts`, `registerMainTreeView.ts`, `registerMainTreeCommands.ts`, `commandNames.ts` и группы избранного в `treeStructure.ts` |
+| Проекты | `app/registerProjectsFlow.ts`, `features/projects/registerProjectsBootstrap.ts` и `registerProjectsRuntime.ts`. В `shared/projectStructure.ts` находится `PROJECT_STRUCTURE` на основе vanessa-bootstrap |
+| Создание и открытие проекта | `registerProjectCreatedHandler` и `runPostOpenProjectWorkflow` в `app/projectLifecycle.ts`, контекст `is1CProject`, события `shared/workspaceProjects.ts` |
+| Метаданные, артефакты, список дел | `app/registerMetadataFlow.ts`, `app/registerArtifactsFlow.ts`, `app/registerTodoFlow.ts` и каталоги `features/metadata`, `features/artifacts`, `features/todo` |
+| Администрирование | Контейнер `1c-platform-tools-admin` всегда виден. `bootstrapApp` подключает `registerIbasesFeature` и `registerClustersFeature`. Для запуска баз из `ibases.v8i` используется `1cestart`. См. `features/ibases` и `features/clusters` |
+| Отладка и навыки | `features/debug/registerDebugFeature.ts` подключает адаптер, `commands/skillsCommands.ts` отвечает за установку навыков |
+| MCP и команды из файла | `app/registerInfrastructure.ts`, `app/extensionApi.ts` и файлы `shared/channelServer.ts`, `shared/windowChannel.ts`, `shared/windowRegistration.ts`, `shared/windowRegistry.ts`, `shared/runCommandFromFileWatcher.ts` |
 
-- `src/features/tools/treeStructure.ts` — единый источник групп дерева **1С: Инструменты** и команд избранного.
-- `src/features/tools/commandNames.ts` — пользовательские названия команд.
-- `src/shared/vrunnerManager.ts` — запуск vanessa-runner.
-- `src/shared/projectStructure.ts` — структура проекта для команды инициализации.
-- `src/shared/logger.ts` — логирование в Output.
-- `package.json` — contribution points VS Code: команды, панели, настройки, walkthrough.
-- `resources/skills/` — навыки для AI-агентов.
-- `walkthrough/` — страницы onboarding в VS Code.
+События расширения видны в Output → «1C: Platform Tools». В `src/shared/logger.ts` используется `LogOutputChannel`. Модуль добавляет свой префикс, например `[dap]`. Время, уровень и фильтрацию задаёт VS Code. Для трассировки адаптера выберите Debug в канале или через Developer: Set Log Level.
+
+### Панели
+
+- Для новой панели объявите контейнер и представление в `package.json`, зарегистрируйте их в `src/features/` и подключите через `src/app/`. У проектов в QuickPick сначала идёт «Избранное», затем разделитель и «Все проекты». Значение `1c-platform-tools.projects.maxDepthRecursion` задаёт глубину поиска, ноль снимает ограничение.
+- Для кнопки настроек вызывайте `openExtensionSettings()` из `src/features/tools/settingsSections.ts`. Общий фильтр `@ext:yellow-hammer.1c-platform-tools` оставляет выбор раздела пользователю. Примеры команд `openSettings` есть в `src/features/tools/registerHelpAndSettingsCommands.ts`.
+- Для «Помощи и поддержки» используйте группу `helpAndSupport` из `TREE_GROUPS` в `src/features/tools/treeStructure.ts` и `HelpAndSupportProvider` из `src/features/projects/helpAndSupportProvider.ts`. Для нового контейнера добавьте представление `{containerId}-help`. Провайдер подключайте при регистрации функции через `bootstrapApp`. Состав пунктов должен совпадать с деревом инструментов.
+
+### Метаданные
+
+md-sparrow обрабатывает XML через CLI. Из TypeScript вызывайте CLI, минуя ручной разбор и правку XML. [Описание cf-md-object](https://github.com/yellow-hammer/md-sparrow/blob/main/docs/cf-md-object.md) задаёт DTO и матрицу типов.
+
+Для пустой базы `init-empty-cf` строит конфигурацию из `cf-bare-objects`. Сверяйте результат со снимками `snapshots/<формат>/cf-empty-infobase/Configuration.xml` в [samples-1c-platform](https://github.com/yellow-hammer/samples-1c-platform). В XSD атрибут `Configuration/@formatVersion` обязателен, но платформа может выгрузить версию только в `MetaDataObject/@version`. Подробнее см. [эталоны](https://github.com/yellow-hammer/md-sparrow/blob/main/docs/scaffold-golden.md) и [структуру выгрузки](https://github.com/yellow-hammer/md-sparrow/blob/main/docs/cf-layout.md).
+
+### Справочные материалы
+
+- Сверяйте API с [примерами расширений](https://github.com/microsoft/vscode-extension-samples), [исходниками VS Code](https://github.com/microsoft/vscode) и [типами TypeScript](https://github.com/microsoft/TypeScript).
+- [Руководство пользователя](docs/README.md) включает [администрирование](docs/admin.md), [отладку](docs/debug.md) и [метаданные](docs/metadata.md). Установка зависимостей описана в [навыке 1CPT](resources/skills/1c-platform-tools/SKILL.md).
 
 ## Стандарты кода
 
-- Пишите на TypeScript и избегайте `any`.
-- Используйте типы из `@types/vscode`.
-- Импорты держите в начале файла.
-- Для VS Code API и команд vrunner ориентируйтесь на существующие паттерны в коде: `BaseCommand`, `VRunnerManager`.
-- Не используйте `console.log`/`console.error` в production-коде; используйте `logger` (скоуп на модуль: `logger.scope('компонент')`).
-- Свой канал Output заводите только под живой поток чужого долгоживущего процесса, который читают как консоль (так сделано у автономного сервера с выводом `ibsrv`). Всё, что пишет сам код расширения, идёт в общий журнал `1C: Platform Tools` со скоупом модуля: один канал с уровнями и фильтром удобнее набора мелких, а событие не дублируется в двух местах.
-- Комментарии в коде и сообщения пользователю пишите на русском.
-- UI-тексты должны быть короткими и полезными: без внутренних терминов, планов реализации и длинных пояснений.
-- Рутинное подтверждение («дерево обновлено», «файл создан», «свойства сохранены») показывайте через `notifyQuiet` из `shared/notify`: строка состояния и запись в журнал. Всплывающее окно оставляйте для ошибок, предупреждений, сообщений с кнопками и подсказок, что делать дальше.
-- Не добавляйте legacy/fallback-совместимость без явной необходимости.
-- XML метаданных не правьте вручную из TypeScript; операции с метаданными должны идти через md-sparrow.
+Общие требования и правила для разных файлов перечислены в [AGENTS.md](AGENTS.md). Для основных задач используйте следующие разделы.
 
-## Команды и настройки
-
-- Новые команды добавляйте в `package.json`, `src/features/tools/commandNames.ts` и нужный доменный модуль.
-- Если команда должна быть в дереве **1С: Инструменты**, добавьте её в `TREE_GROUPS`.
-- Для новых панелей добавляйте view/container в `package.json`, runtime-регистрацию в соответствующей feature-папке и flow в `src/app`.
-- Кнопка **Настройки** в панели должна открывать релевантный раздел настроек.
-- Все настройки расширения должны открываться с фильтром `@ext:yellow-hammer.1c-platform-tools`.
+- [Стиль TypeScript и логирование](.claude/rules/1cpt/code-style.md)
+- [Команды, vrunner и навыки](.claude/rules/1cpt/commands-and-vrunner.md)
+- [Сообщения и уведомления](AGENTS.md#тексты-и-интерфейс)
+- [Панели и настройки](#панели)
 
 ## Внешние компоненты
 
@@ -102,14 +91,12 @@ docs(readme): обновили описание панелей
 
 Связь с issue — в описании PR (`Закрывает #…`), не через `Fixes #` / `Closes #` в тексте коммита, если об этом отдельно не просили.
 
-Перед PR:
+### Перед публикацией
 
-1. Проверьте, что изменения сфокусированы на одной задаче.
-2. Запустите `npm run lint`, `npm run compile` и `npm test`; для изменённых фич добавьте или обновите тесты в `src/test/`.
-3. Обновите документацию (`README.md`, `docs/`, walkthrough, навыки), если менялось пользовательское поведение. `CHANGELOG.md` формируется релизным процессом — вручную его менять не нужно.
-4. Заполните шаблон PR: что изменилось, как проверено, какие issues связаны.
-
-Мейнтейнеры могут попросить доработки или дополнительные проверки.
+1. Дорабатывайте существующий PR в его ветке. Проверьте весь diff относительно актуальной базы. Уберите мёртвый код, повторы, рассуждения в комментариях и посторонние изменения.
+2. Обновите тесты затронутого сценария и выполните [проверки проекта](AGENTS.md#проверка). Для спорного исправления попросите независимого ревьюера проверить, достижим ли исходный сбой и нужна ли правка. Расхождения разрешите повторным запуском на тех же данных.
+3. Если изменились шаги, ограничения или последствия для файлов, дополните инструкцию в месте выбора действия и проверьте её на чистом проекте. Если исправление вернуло описанное поведение, текст оставьте прежним. В инструкции укажите обязательный минимум версий. Проверенные сборки и логи оставьте в отчёте. `CHANGELOG.md` формируется при релизе.
+4. До коммита проверьте `git var GIT_AUTHOR_IDENT` и `git var GIT_COMMITTER_IDENT`. Сохраните чужое авторство и согласованное число коммитов. После публикации сверьте в GitHub автора, коммитера и состав PR. В описании свяжите изменение с задачей и укажите, как его проверили.
 
 ## Релизы
 
@@ -135,3 +122,28 @@ docs(readme): обновили описание панелей
 ## Лицензия
 
 Внося вклад в проект, вы соглашаетесь с тем, что ваш вклад распространяется по [MIT License](LICENSE).
+
+## Правила проекта
+
+Общие требования храните в [AGENTS.md](AGENTS.md). Текст правила для отдельных файлов храните в `.claude/rules/1cpt/`. При изменении текста достаточно исправить этот файл.
+
+При изменении набора правил или масок обновите [список в AGENTS.md](AGENTS.md#правила-по-маскам) и указатели в `.cursor/rules/`. Сверьте маски `paths` у правила и `globs` у указателя. В теле `.mdc` оставьте только путь к правилу и просьбу его прочитать.
+
+Навыки разработки храните в `.agents/skills/<имя>/SKILL.md`. Для Claude Code укажите имя, описание и импорт исходного файла в [манифесте WebView](.claude/skills/1cpt-webview/.claude-plugin/plugin.json). Откройте доверенный корень репозитория в Claude Code для [автоматической загрузки плагина](https://code.claude.com/docs/en/plugins/loading#plugins-shared-through-a-repository). При запуске из подпапки клиент не ищет плагины в родительских папках.
+
+Второй `SKILL.md` в `.claude/skills/` перекроет оригинал в Cursor. В `resources/skills/` находятся только пользовательские навыки.
+
+### Как проверить загрузку
+
+В отдельной сессии для каждого файла попросите агента прочитать файл, перечислить уже подключённые инструкции с путями и ничего не менять. Сравните показания самого клиента с таблицей. Ответ модели без списка источников или журнала чтения не подтверждает автоматическую загрузку.
+
+| Файл | Что должно применяться помимо общих правил |
+| --- | --- |
+| `src/commands/skillsCommands.ts` | `code-style`, `commands-and-vrunner` |
+| `src/test/features/cestart.test.ts` | `code-style`, `test-fixtures-from-real-data` |
+| `src/features/metadata/metadataObjectPropertiesPanel.ts` | `code-style`, `view-containers-design`, `webview-resources` |
+| `README.md` | Ни одно из указанных адресных правил |
+
+В Claude Code проверьте `AGENTS.md` через `/memory`, в Copilot CLI проверьте источники через `copilot instruction list`. В Cursor проверьте список правил при добавлении файла в контекст. В Codex сверьте журнал чтения с масками в `AGENTS.md`.
+
+Вызовите `1c-webview-visual-review` для ревью панели без правок. Проверьте, что клиент получил полный текст навыка один раз. В PR укажите версии клиентов и непроверенные сценарии.

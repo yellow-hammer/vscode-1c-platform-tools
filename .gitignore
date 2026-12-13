@@ -31,7 +31,9 @@ Thumbs.db
 # IDE
 .idea/
 .cursor/plans/
-.claude/
+.claude/*
+!.claude/rules/
+!.claude/skills/
 .vscode/settings.json
 *.code-workspace
 
