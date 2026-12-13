@@ -15,6 +15,7 @@ import { HooksCommands } from './hooksCommands';
 import { SetVersionCommands } from './setVersionCommands';
 import { WorkspaceTasksCommands } from './workspaceTasksCommands';
 import { ArtifactCommands } from './artifactCommands';
+import type { Source } from '../features/skills/catalog';
 import { SkillsCommands } from './skillsCommands';
 import { ServiceFilesCommands } from './serviceFilesCommands';
 import { ODataCommands } from './odataCommands';
@@ -165,44 +166,22 @@ export function registerCommands(
 	const disposables: vscode.Disposable[] = [];
 
 	// Команды навыков для AI
+	const installSkills = (source: Source) => (destination?: unknown) => {
+		if (isAgentOptions(destination)) {
+			return agentInteractiveError('Укажите agents, claude, cursor, copilot или путь к папке строкой.');
+		}
+		return commands.skills.manage(context, source, typeof destination === 'string' ? destination : undefined);
+	};
 	const skillsCommands = [
+		registerProjectCommand('1c-platform-tools.skills.manage', uiOnlyHandler('Откройте менеджер навыков в дереве инструментов.', () => commands.skills.manage(context))),
 		registerMcpConfigCommand('1c-platform-tools.mcp.configureCursor', 'mcp-1c-platform-tools.configureCursor'),
-		registerProjectCommand('1c-platform-tools.skills.addDevSkills', (destination?: unknown) => {
-			if (isAgentOptions(destination)) {
-				return agentInteractiveError('Передайте назначение строкой: claude, cursor, copilot или путь к папке.');
-			}
-			void commands.skills.addDevSkills(context, typeof destination === 'string' ? destination : undefined);
-		}),
-		registerProjectCommand('1c-platform-tools.skills.add1cpt', (destination?: unknown) => {
-			if (isAgentOptions(destination)) {
-				return agentInteractiveError('Передайте назначение строкой: claude, cursor, copilot или путь к папке.');
-			}
-			void commands.skills.add1cptSkills(context, typeof destination === 'string' ? destination : undefined);
-		}),
-		registerProjectCommand('1c-platform-tools.skills.addOnescript', (destination?: unknown) => {
-			if (isAgentOptions(destination)) {
-				return agentInteractiveError('Передайте назначение строкой: claude, cursor, copilot или путь к папке.');
-			}
-			void commands.skills.addOnescriptSkills(context, typeof destination === 'string' ? destination : undefined);
-		}),
-		registerProjectCommand('1c-platform-tools.skills.addVanessaAutomation', (destination?: unknown) => {
-			if (isAgentOptions(destination)) {
-				return agentInteractiveError('Передайте назначение строкой: claude, cursor, copilot или путь к папке.');
-			}
-			void commands.skills.addVanessaAutomationSkills(context, typeof destination === 'string' ? destination : undefined);
-		}),
-		registerProjectCommand('1c-platform-tools.skills.addYaxunit', (destination?: unknown) => {
-			if (isAgentOptions(destination)) {
-				return agentInteractiveError('Передайте назначение строкой: claude, cursor, copilot или путь к папке.');
-			}
-			void commands.skills.addYaxunitSkills(context, typeof destination === 'string' ? destination : undefined);
-		}),
-		registerProjectCommand('1c-platform-tools.skills.addXunit', (destination?: unknown) => {
-			if (isAgentOptions(destination)) {
-				return agentInteractiveError('Передайте назначение строкой: claude, cursor, copilot или путь к папке.');
-			}
-			void commands.skills.addXunitSkills(context, typeof destination === 'string' ? destination : undefined);
-		}),
+		registerProjectCommand('1c-platform-tools.skills.addDevSkills', installSkills('cc')),
+		registerProjectCommand('1c-platform-tools.skills.addDataConversion', installSkills('conversion')),
+		registerProjectCommand('1c-platform-tools.skills.add1cpt', installSkills('1cpt')),
+		registerProjectCommand('1c-platform-tools.skills.addOnescript', installSkills('onescript')),
+		registerProjectCommand('1c-platform-tools.skills.addVanessaAutomation', installSkills('vanessa')),
+		registerProjectCommand('1c-platform-tools.skills.addYaxunit', installSkills('yaxunit')),
+		registerProjectCommand('1c-platform-tools.skills.addXunit', installSkills('xunit')),
 	];
 	disposables.push(...skillsCommands);
 

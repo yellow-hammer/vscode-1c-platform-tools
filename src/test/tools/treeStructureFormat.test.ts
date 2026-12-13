@@ -135,8 +135,7 @@ suite('дерево команд под вид проекта', () => {
 		assert.ok(!commands('dependency').includes('1c-platform-tools.dependencies.selectOscript'));
 		assert.deepStrictEqual(commands('skills').sort(), [
 			'1c-platform-tools.mcp.configureCursor',
-			'1c-platform-tools.skills.add1cpt',
-			'1c-platform-tools.skills.addOnescript',
+			'1c-platform-tools.skills.manage',
 		]);
 	});
 
