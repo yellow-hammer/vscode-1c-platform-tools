@@ -1,0 +1,9 @@
+{
+	"id": "main",
+	"kind": "main",
+	"label": "Конфигурация",
+	"configurationXmlRelativePath": "src/Configuration/Configuration.mdo",
+	"metadataRootRelativePath": "src",
+	"support": "editable",
+	"supportEditingEnabled": true
+}

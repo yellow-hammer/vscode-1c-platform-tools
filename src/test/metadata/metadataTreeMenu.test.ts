@@ -5,6 +5,7 @@ import * as fs from 'node:fs';
 import { edtProjectsDir } from '../../features/edt/edtRunner';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
+import type { MetadataSourceDto } from '../../features/metadata/metadataTreeService';
 import { childNodeContextValue, MetadataSourceTreeItem, MetadataTreeDataProvider } from '../../features/metadata/metadataTreeView';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
@@ -363,6 +364,36 @@ suite('контекстное меню дерева метаданных', () =>
 			`в меню объекта на поддержке не хватает пунктов: ${supported.join(' → ')}`
 		);
 		assert.deepStrictEqual(positions, [...positions].sort((a, b) => a - b), supported.join(' → '));
+	});
+
+	test('доступные команды поддержки зависят от файлов поставки EDT', () => {
+		const project = fs.mkdtempSync(path.join(os.tmpdir(), 'edt-menu-'));
+		const file = fixturePath('metadata', 'edt-binary-support.json');
+		const source: Omit<MetadataSourceDto, 'groups'> = JSON.parse(fs.readFileSync(file, 'utf8'));
+		const config = path.join(project, source.configurationXmlRelativePath);
+		const dir = path.dirname(config);
+		const menu = () => {
+			const item = new MetadataSourceTreeItem(
+				source.id, source.label, source.kind, config, path.join(project, source.metadataRootRelativePath),
+				true, source.support, source.supportEditingEnabled
+			);
+			assert.strictEqual(item.support, 'editable');
+			const entries = menuFor(item.contextValue ?? '');
+			assert.strictEqual(item.supportEditingEnabled, entries.includes('Режим поддержки'));
+			return entries.filter((name) => name === 'Режим поддержки' || name === 'Снять с поддержки');
+		};
+		try {
+			fs.mkdirSync(dir, { recursive: true });
+			const binary = path.join(dir, 'ParentConfigurations.bin');
+			fs.copyFileSync(fixturePath('metadata', 'edt-support', 'ParentConfigurations.bin'), binary);
+			assert.deepStrictEqual(menu(), []);
+			fs.copyFileSync(fixturePath('metadata', 'edt-support', 'Configuration.distr'), path.join(dir, 'Configuration.distr'));
+			assert.deepStrictEqual(menu(), ['Режим поддержки']);
+			fs.unlinkSync(binary);
+			assert.deepStrictEqual(menu(), ['Режим поддержки', 'Снять с поддержки']);
+		} finally {
+			fs.rmSync(project, { recursive: true, force: true });
+		}
 	});
 
 	test('на полной поддержке правило менять нечем: только снятие', () => {

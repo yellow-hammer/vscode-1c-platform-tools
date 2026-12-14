@@ -299,17 +299,27 @@ export class MetadataSourceTreeItem extends vscode.TreeItem {
 			}
 		}
 		const onSupport = support === 'locked' || support === 'editable' || supportEditingEnabled === true;
-		if (onSupport) {
+		const edtDir = onSupport && configurationXmlAbs && formatOfFile(configurationXmlAbs) === 'edt'
+			? path.dirname(configurationXmlAbs) : undefined;
+		const readOnlyRules = edtDir && !fs.existsSync(path.join(edtDir, 'Configuration.distr'));
+		// Удаление файла поставки не снимает поддержку, если останутся двоичные правила.
+		const canRemove = onSupport && !readOnlyRules && !(edtDir && fs.existsSync(path.join(edtDir, 'ParentConfigurations.bin')));
+		if (readOnlyRules) {
+			this.supportEditingEnabled = false;
+		}
+		if (canRemove) {
 			this.contextValue = `${this.contextValue} mdSupportRules`;
 		}
 		// Правило корня ставится, пока конфигуратор включил возможность изменения
-		if (supportEditingEnabled === true) {
+		if (this.supportEditingEnabled === true) {
 			this.contextValue = `${this.contextValue} mdSupportRule`;
 		}
 		this.contextValue = withFormatToken(this.contextValue, configurationXmlAbs);
 		this.iconPath = new vscode.ThemeIcon('root-folder');
-		if (onSupport) {
-			this.tooltip = supportEditingEnabled === true
+		if (!canRemove && !this.supportEditingEnabled && (support === 'locked' || support === 'editable')) {
+			this.tooltip = SUPPORT_HINTS[support];
+		} else if (onSupport) {
+			this.tooltip = this.supportEditingEnabled === true
 				? `Конфигурация поставщика, возможность изменения включена. Правило корня: ${
 					support === 'editable' ? 'редактируется с сохранением поддержки' : 'не редактируется'
 				}`
@@ -2085,8 +2095,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 				unsupported ? (src.schemaVersion ?? '') : undefined,
 				src.version);
 			const sourceIcon = metadataSourceIcon(src.kind, this._context.extensionUri);
-			// Возможность изменения не включена: правки закрыты целиком, остаётся снятие с поддержки
-			const editingOff = (sItem.contextValue ?? '').includes('mdSupportRules') && src.supportEditingEnabled !== true;
+			const editingOff = src.support === 'locked' && src.supportEditingEnabled !== true;
 			sItem.iconPath =
 				sourceIcon instanceof vscode.ThemeIcon
 					? sourceIcon
@@ -2183,7 +2192,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 								this._context.extensionUri,
 								cfgAbs,
 								metaAbs,
-								src.supportEditingEnabled === true,
+								sItem.supportEditingEnabled === true,
 								src.supportGeneration
 							);
 							leaves.push(leaf);
@@ -2203,7 +2212,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 								this._context.extensionUri,
 								cfgAbs,
 								metaAbs,
-								src.supportEditingEnabled === true,
+								sItem.supportEditingEnabled === true,
 								src.supportGeneration
 							)
 						);
@@ -2222,7 +2231,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 								this._context.extensionUri,
 								cfgAbs,
 								metaAbs,
-								src.supportEditingEnabled === true,
+								sItem.supportEditingEnabled === true,
 								src.supportGeneration
 							)
 						);

@@ -93,3 +93,16 @@ cp <prometheus>/packagedef prometheus.packagedef
 в поле `formXml`. В дереве оставьте узлы с идентификаторами из среза, сохраняя
 их порядок, вложенность, привязки и признак `attached`. В `catalog` сохраните
 описания поля ввода, кнопки, таблицы и страницы вместе с допустимыми родителями.
+
+## edt-binary-support.json
+
+Поля корня из ответа md-sparrow для проекта EDT с `src/Configuration/ParentConfigurations.bin`
+без `Configuration.distr`. Для обновления выполните из корня расширения
+
+```bash
+java -jar "$MD_SPARROW_JAR" project-metadata-tree "$EDT_PROJECT" --pretty |
+  jq --tab '.sources[] | select(.kind == "main") | {id,kind,label,configurationXmlRelativePath,metadataRootRelativePath,support,supportEditingEnabled}' > src/test/fixtures/metadata/edt-binary-support.json
+```
+
+В `edt-support` лежат файл поставки проекта и `Ext/ParentConfigurations.bin`
+из его выгрузки через EDT. Тест меню проверяет каждый формат отдельно и оба вместе.

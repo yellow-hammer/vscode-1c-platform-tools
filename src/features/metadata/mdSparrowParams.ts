@@ -509,6 +509,7 @@ function dependenciesOf(params: MdSparrowParams): string[] {
 	for (let level = 0; level < SUPPORT_LEVELS; level += 1) {
 		files.push(path.join(directory, 'Ext', 'ParentConfigurations.bin'));
 		files.push(path.join(directory, 'Configuration', 'Configuration.distr'));
+		files.push(path.join(directory, 'Configuration', 'ParentConfigurations.bin'));
 		const parent = path.dirname(directory);
 		if (parent === directory) {
 			break;
