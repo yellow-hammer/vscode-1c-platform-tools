@@ -6,8 +6,10 @@ import {
 	flattenExternalExport,
 	planEdtExternalImports,
 	replaceExternalObject,
+	runEdtExports,
 	stageDesignerExternals,
 } from '../../features/edt/edtBridgeRunner';
+import { edtExternalProjectsOf, planEdtBridge } from '../../features/edt/edtSourceBridge';
 import { readExternalDump } from '../../features/artifacts/externalDump';
 import { invalidateProjectLayout, resolveProjectLayout, setLayoutExclusions } from '../../shared/projectLayout';
 
@@ -124,6 +126,47 @@ suite('шаги моста EDT над файлами выгрузок', () => {
 			{ name: 'Загрузка', kind: 'processor', descriptor: path.join(staging, 'Загрузка', 'Загрузка.xml') },
 		]);
 		assert.deepStrictEqual(orphans, []);
+	});
+
+	test('очистка по ссылке на исходники не удаляет проект EDT', async () => {
+		fs.cpSync(MIXED_WORKSPACE, staging, { recursive: true });
+		const build = path.join(staging, 'build');
+		fs.mkdirSync(build);
+		fs.symlinkSync(path.join(staging, 'src'), path.join(build, 'edt-export'), 'junction');
+		const file = path.join(staging, 'src', 'epf', 'Загрузка', '.project');
+		const before = fs.readFileSync(file);
+
+		const result = await runEdtExports([{ clear: 'build/edt-export/epf' }], { workspaceRoot: staging, buildDir: 'build' });
+
+		assert.notStrictEqual(result.exitCode, 0);
+		assert.deepStrictEqual(fs.readFileSync(file), before);
+	});
+
+	test('при повторной сборке удалённая обработка не попадает в выгрузку', async () => {
+		fs.cpSync(MIXED_WORKSPACE, staging, { recursive: true });
+		setLayoutExclusions(() => ['build']);
+		const target = 'build/edt-export/epf';
+		const context = { workspaceRoot: staging, buildDir: 'build' };
+		const src = 'src/epf';
+		const plan = planEdtBridge(
+			{ kind: 'epf.build', src, out: 'build/epf' },
+			{ format: 'edt', dir: src },
+			{ buildDir: 'build', externalProjects: edtExternalProjectsOf(staging, src) }
+		);
+		assert.ok(plan);
+		const steps = plan.exports.filter((step) => !('projectDir' in step));
+		const file = path.join(staging, target, 'Печать', 'Печать.xml');
+		const sibling = path.join(staging, 'build', 'edt-export', 'erf');
+		fs.mkdirSync(sibling, { recursive: true });
+
+		assert.strictEqual((await runEdtExports(steps, context)).exitCode, 0);
+		assert.ok(fs.existsSync(file));
+		fs.renameSync(path.join(staging, 'src', 'epf', 'Печать'), path.join(staging, 'Печать'));
+		invalidateProjectLayout();
+
+		assert.strictEqual((await runEdtExports(steps, context)).exitCode, 0);
+		assert.ok(!fs.existsSync(file));
+		assert.ok(fs.existsSync(sibling));
 	});
 
 	test('объекты выгрузки конфигуратора рядом с проектами EDT ложатся в промежуточный каталог как есть', async () => {

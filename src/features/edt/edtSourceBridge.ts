@@ -292,7 +292,7 @@ function runnerPath(...parts: string[]): string {
 export function edtStagingTarget(buildDir: string, sourceDir: string): string {
 	// Пути раннера приходят и с обратными слэшами, а на Linux это не разделитель
 	const name = path.posix.basename(sourceDir.replace(/\\/g, '/'));
-	return runnerPath(buildDir, EDT_STAGING_DIR, name && name !== '.' ? name : WORKSPACE_STAGING_NAME);
+	return runnerPath(buildDir, EDT_STAGING_DIR, name && name !== '.' && name !== '..' ? name : WORKSPACE_STAGING_NAME);
 }
 
 /**
@@ -443,7 +443,8 @@ export function planEdtBridge(
 		return {
 			intent: { ...intent, src: target },
 			exports: [
-				...(intent.externalObject ? [{ clear: target }] : [{ designerSource: runnerPath(sourceDir), target }]),
+				{ clear: target },
+				...(intent.externalObject ? [] : [{ designerSource: runnerPath(sourceDir), target }]),
 				...projects.map((project) => ({
 					projectDir: project.projectDir,
 					target: runnerPath(target, project.name),

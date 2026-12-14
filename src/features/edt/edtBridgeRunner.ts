@@ -74,7 +74,12 @@ export async function runEdtExports(steps: readonly EdtExportStep[], context: Ed
 			return { exitCode: 1 };
 		}
 		if ('clear' in step) {
-			await fs.rm(path.resolve(context.workspaceRoot, step.clear), { recursive: true, force: true });
+			const target = path.resolve(context.workspaceRoot, step.clear);
+			const parent = path.dirname(target);
+			if (await isSymbolicLink(parent)) {
+				return { exitCode: 1, error: `Каталог выгрузки «${parent}» является ссылкой.` };
+			}
+			await fs.rm(target, { recursive: true, force: true });
 			continue;
 		}
 		if ('designerSource' in step) {
@@ -94,6 +99,18 @@ export async function runEdtExports(steps: readonly EdtExportStep[], context: Ed
 		}
 	}
 	return { exitCode: 0 };
+}
+
+/** Ссылка на месте edt-export может направить очистку в каталог исходников. */
+async function isSymbolicLink(directory: string): Promise<boolean> {
+	try {
+		return (await fs.lstat(directory)).isSymbolicLink();
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+			return false;
+		}
+		throw error;
+	}
 }
 
 /**

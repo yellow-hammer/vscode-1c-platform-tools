@@ -121,6 +121,7 @@ suite('мост между проектом EDT и раннером', () => {
 		assert.deepStrictEqual(plan?.intent, { kind: 'epf.build', src: 'build/edt-export/epf', out: 'build/epf' });
 		// Объекты выгрузки конфигуратора из того же каталога идут в промежуточный каталог рядом с выгрузками проектов
 		assert.deepStrictEqual(plan?.exports, [
+			{ clear: 'build/edt-export/epf' },
 			{ designerSource: 'src/epf', target: 'build/edt-export/epf' },
 			{ projectDir: 'src/epf/Загрузка', target: 'build/edt-export/epf/Загрузка', externalName: 'Загрузка' },
 			{ projectDir: 'src/epf/Отчет', target: 'build/edt-export/epf/Отчет', externalName: 'Отчет' },
