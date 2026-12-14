@@ -27,6 +27,61 @@ describe('установка навыков', () => {
 		await fs.rm(root, { recursive: true, force: true });
 	});
 
+	test('стандарты требуют стабильный выпуск с архивом и SHA-256 без отката на main', async t => {
+		const release = JSON.parse(await fs.readFile(fixturePath('standards/release.json'), 'utf8'));
+		const asset = release.assets[0];
+		const responses = [
+			new Response('', { status: 404 }),
+			...[{ assets: [] }, { tag_name: '../main' }, { draft: true }, { prerelease: true },
+				{ assets: [{ ...asset, digest: null }] }, { assets: [{ ...asset, digest: 'sha256:abcd' }] },
+				{ assets: [{ ...asset, name: 'other.zip' }] }
+			].map(change => Response.json({ ...release, ...change }))
+		];
+		const fetch = t.mock.method(globalThis, 'fetch', async () => responses.shift());
+		const count = responses.length;
+		for (let i = 0; i < count; i++) {
+			await assert.rejects(loadSource('standards', extension, async () => assert.fail()), /Стандарты разработки 1С/);
+		}
+		assert.equal(fetch.mock.callCount(), count);
+	});
+
+	test('подмена архива стандартов обнаруживается до распаковки', async t => {
+		const release = JSON.parse(await fs.readFile(fixturePath('standards/release.json'), 'utf8'));
+		t.mock.method(globalThis, 'fetch', async (url: string) => url.endsWith('.zip') ? new Response('подменено') : Response.json(release));
+		await assert.rejects(loadSource('standards', extension, async () => assert.fail('Архив не проверен')), /целостность/);
+	});
+
+	test('без указателя, материалов или лицензии выпуск стандартов отклоняется', async () => {
+		const dir = fixtureFile('archive');
+		await fs.cp(fixturePath('standards'), dir, { recursive: true });
+		for (const name of ['skills/1c-standards/references/contents.md', 'skills/1c-standards/references/metadata/documents.md', 'LICENSE']) {
+			const file = path.join(dir, name);
+			const original = await fs.readFile(file);
+			await fs.writeFile(file, ' ');
+			await assert.rejects(readCatalog(dir, 'standards'), /стандартов/);
+			await fs.unlink(file);
+			await assert.rejects(readCatalog(dir, 'standards'));
+			await fs.writeFile(file, original);
+		}
+	});
+
+	test('сбой записи справки не оставляет галочку стандартов', async () => {
+		const target = loc();
+		const name = common + '/1c-standards/';
+		const page = fixtureFile(name + 'references/contents.md');
+		target.assertSaved = files => {
+			if (files.length === 1 && files[0] === page) {
+				throw new Error('Не удалось записать указатель');
+			}
+		};
+		const catalog = await readCatalog(fixturePath('standards'), 'standards');
+		await assert.rejects(installSkills(target, catalog), /указатель/);
+		await assert.rejects(read(name + 'SKILL.md'), { code: 'ENOENT' });
+		await installSkills(loc(), catalog);
+		await fs.access(fixtureFile(name + 'SKILL.md'));
+		await fs.access(page);
+	});
+
 	test('выбранный каталог получает навык со справкой, обновление сохраняет личные инструкции', async () => {
 		const catalog = await conversion();
 		for (const file of ['AGENTS.md', 'CLAUDE.md']) {

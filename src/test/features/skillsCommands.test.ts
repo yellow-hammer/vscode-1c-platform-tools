@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -26,7 +27,7 @@ suite('Выбор навыков и агентов', () => {
 	let root: string;
 	let details: string[];
 	let errors: string[];
-	const run = (source: '1cpt' | 'cc' | 'conversion' | 'onescript' = '1cpt') =>
+	const run = (source: '1cpt' | 'cc' | 'conversion' | 'onescript' | 'standards' = '1cpt') =>
 		runWithProject(root, () => new SkillsCommands().install(context, source));
 	setup(async () => {
 		root = await fs.mkdtemp(path.join(os.tmpdir(), '1cpt-choice-'));
@@ -71,19 +72,20 @@ suite('Выбор навыков и агентов', () => {
 		const project = { root, name: 'Проект', folder: root, subProject: false, kind: 'designer' as 'designer' | 'onescript' };
 		mock.method(WorkspaceProjects.prototype, 'projectByRoot', (dir: string) => sameProjectRoot(dir, root) ? project : undefined);
 		const rows = await panel();
-		const expected = ['add1cpt', 'addDevSkills', 'addOnescript', 'addVanessaAutomation', 'addYaxunit', 'addXunit', 'addDataConversion'];
+		const expected = ['add1cpt', 'addDevSkills', 'addDevRules', 'addOnescript', 'addVanessaAutomation', 'addYaxunit', 'addXunit', 'addDataConversion'];
 		const prefix = '1c-platform-tools.skills.';
 		assert.deepEqual(rows.map(row => row.command?.command), expected.map(name => prefix + name));
 		const manifest = JSON.parse(await fs.readFile(path.join(extensionPath, 'package.json'), 'utf8'));
 		const commands: { command: string; title: string }[] = manifest.contributes.commands;
 		assert.ok(!commands.some(command => command.command === prefix + 'manage'));
 		assert.deepEqual(rows.map(row => row.label), [
-			'Навыки 1Cpt', 'Навыки разработчика 1С', 'Навыки OneScript', 'Навыки Vanessa Automation',
+			'Навыки 1Cpt', 'Навыки разработчика 1С', 'Стандарты разработки 1С', 'Навыки OneScript', 'Навыки Vanessa Automation',
 			'Навыки YAxUnit', 'Навыки xUnit', 'Навыки конвертации данных 1С'
 		]);
 		for (const row of rows) {
 			const title = commands.find(command => command.command === row.command?.command)?.title;
-			assert.equal(title, 'Установить ' + String(row.label).replace(/^Навыки /, 'навыки '));
+			assert.equal(title, row.label === 'Стандарты разработки 1С'
+				? 'Установить навык «Стандарты разработки 1С»' : 'Установить ' + String(row.label).replace(/^Навыки /, 'навыки '));
 			assert.equal((row.iconPath as vscode.ThemeIcon).id, 'add');
 			assert.equal(recreateCommandOf(row), undefined);
 			assert.notEqual(row.contextValue, 'serviceFileRecreatable');
@@ -161,7 +163,7 @@ suite('Выбор навыков и агентов', () => {
 
 	test('установленные вручную наборы без сети получают галочку и «Пересоздать», клик по строке отключён', async () => {
 		const download = mock.method(globalThis, 'fetch', async () => assert.fail('загрузка при открытии панели'));
-		const names = [primary, 'cf-edit', 'onescript', 'vanessa-automation', 'yaxunit', 'xunit', '1c-kd2'];
+		const names = [primary, 'cf-edit', '1c-standards', 'onescript', 'vanessa-automation', 'yaxunit', 'xunit', '1c-kd2'];
 		const before = await panel();
 		for (const name of names) {
 			const folder = path.join(root, '.claude/skills', name);
@@ -178,6 +180,71 @@ suite('Выбор навыков и агентов', () => {
 		}
 		assert.equal(download.mock.callCount(), 0);
 		assert.deepEqual(await fs.readdir(root), ['.claude']);
+	});
+
+	test('стандарты запрашивают агента при каждой установке и восстанавливают документы из выпуска', async function () {
+		this.timeout(15000);
+		const fixture = fixturePath('standards');
+		const zip = new ZipFile();
+		const name = '1c-standards';
+		const reference = 'references/metadata/documents.md';
+		for (const file of ['LICENSE', 'skills/' + name + '/SKILL.md', 'skills/' + name + '/references/contents.md', 'skills/' + name + '/' + reference]) {
+			zip.addFile(path.join(fixture, file), file);
+		}
+		for (const extra of ['scripts/install.sh', 'references/extra.js', 'references/.secret.md', 'hooks/hooks.json']) {
+			zip.addFile(path.join(fixture, 'LICENSE'), 'skills/' + name + '/' + extra);
+		}
+		zip.addFile(path.join(fixture, 'LICENSE'), 'skills/other/SKILL.md');
+		zip.end();
+		const archive = await arrayBuffer(zip.outputStream);
+		const hash = createHash('sha256').update(Buffer.from(archive)).digest('hex');
+		const api = 'https://api.github.com/repos/yellow-hammer/dev-rules/releases/latest';
+		const base = 'https://github.com/yellow-hammer/dev-rules/releases/download/';
+		const calls: string[] = [];
+		const release = JSON.parse(await fs.readFile(path.join(fixture, 'release.json'), 'utf8'));
+		release.assets[0].digest = 'sha256:' + hash;
+		mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+			// При активации расширение может параллельно проверять версии других инструментов.
+			if (!url.includes('/yellow-hammer/dev-rules/')) {
+				return new Response('', { status: 404 });
+			}
+			calls.push(url);
+			assert.equal(new Headers(init?.headers).has('Authorization'), false);
+			return url === api ? Response.json(release) : new Response(archive);
+		});
+		const prompts = choose('codex', 'codex', '', 'cursor');
+		const checkStandards = async () => {
+			const row = (await panel()).find(node => skillCommand(node) === '1c-platform-tools.skills.addDevRules');
+			assert.ok(row);
+			assert.equal((row.iconPath as vscode.ThemeIcon).id, 'check');
+		};
+		await run('standards');
+		assert.equal(prompts.mock.callCount(), 1);
+		await checkStandards();
+		const dir = '.agents/skills/' + name + '/';
+		assert.deepEqual((await fs.readdir(path.join(root, dir))).sort(), ['LICENSE', 'SKILL.md', 'references']);
+		assert.deepEqual(await fs.readdir(path.join(root, '.agents/skills')), [name]);
+		await assert.rejects(fs.access(path.join(root, '.1cpt')), { code: 'ENOENT' });
+		const document = await fs.readFile(path.join(root, dir, reference));
+		assert.deepEqual(calls.splice(0), [api, base + release.tag_name + '/1c-standards.zip']);
+		release.tag_name = 'v1.2.4';
+		await fs.unlink(path.join(root, dir, reference));
+		await run('standards');
+		await checkStandards();
+		assert.deepEqual(await fs.readFile(path.join(root, dir, reference)), document);
+		assert.equal(prompts.mock.callCount(), 2);
+		assert.deepEqual(details, []);
+		assert.deepEqual(calls, [api, base + release.tag_name + '/1c-standards.zip']);
+		calls.length = 0;
+		await run('standards');
+		assert.deepEqual(calls, []);
+		await assert.rejects(fs.access(path.join(root, '.cursor')), { code: 'ENOENT' });
+		await run('standards');
+		assert.equal(prompts.mock.callCount(), 4);
+		await assert.rejects(fs.access(path.join(root, '.1cpt')), { code: 'ENOENT' });
+		await checkStandards();
+		assert.deepEqual(await fs.readFile(path.join(root, '.cursor/skills', name, reference)), document);
+		assert.deepEqual(await fs.readFile(path.join(root, dir, reference)), document);
 	});
 
 	test('отмена выбора агента оставляет проект без изменений', async () => {

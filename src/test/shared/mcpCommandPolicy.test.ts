@@ -7,6 +7,10 @@ import {
 } from '../../shared/mcpCommandPolicy';
 
 suite('mcpCommandPolicy: проекты окна', () => {
+	test('команда установки стандартов 1С недоступна через MCP', () => {
+		assert.strictEqual(isCommandExposedToMcp('1c-platform-tools.skills.addDevRules'), false);
+	});
+
 	test('установка навыков конвертации данных недоступна через MCP', () => {
 		assert.strictEqual(isCommandExposedToMcp('1c-platform-tools.skills.addDataConversion'), false);
 	});
