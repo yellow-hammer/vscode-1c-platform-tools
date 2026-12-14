@@ -2,8 +2,10 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import * as vscode from 'vscode';
 import {
 	metadataFileVersion,
+	templateWriteConflict,
 	notifyMetadataFileMoved,
 	notifyMetadataFilesChanged,
 	watchMetadataFile,
@@ -72,6 +74,29 @@ suite('изменения файлов описаний', () => {
 	teardown(() => {
 		for (const cleanup of cleanups.splice(0)) {
 			cleanup();
+		}
+	});
+
+	test('запись по координатам требует прежний макет на диске и чистый буфер', async () => {
+		const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'template-version-'));
+		cleanups.push(() => fs.rmSync(directory, { recursive: true, force: true }));
+		const file = path.join(directory, 'Template.xml');
+		const fixtures = path.resolve(__dirname, '../../../src/test/fixtures/dcs');
+		fs.copyFileSync(path.join(fixtures, 'Template.xml'), file);
+		const version = await metadataFileVersion(file);
+		fs.copyFileSync(path.join(fixtures, 'Template-variants.xml'), file);
+		assert.ok(await templateWriteConflict(file, version));
+		fs.copyFileSync(path.join(fixtures, 'Template.xml'), file);
+		assert.strictEqual(await templateWriteConflict(file, version), undefined);
+
+		const document = await vscode.workspace.openTextDocument(file);
+		const edit = new vscode.WorkspaceEdit();
+		edit.insert(document.uri, document.lineAt(document.lineCount - 1).range.end, '\n');
+		assert.ok(await vscode.workspace.applyEdit(edit));
+		try {
+			assert.ok(await templateWriteConflict(file, version));
+		} finally {
+			await document.save();
 		}
 	});
 

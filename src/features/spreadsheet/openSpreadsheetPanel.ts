@@ -4,11 +4,11 @@
 
 import * as vscode from 'vscode';
 import { beginOpenPanel, endOpenPanel, revealOpenPanel, renamedContentTitle, trackOpenContentPanel } from '../editors/openPanels';
+import { metadataFileVersion } from '../metadata/metadataFileChanges';
 import { ensureMdSparrowRuntime } from '../metadata/mdSparrowBootstrap';
-import { runMdSparrowMutation } from '../metadata/mdSparrowMutationQueue';
 import { runMdSparrowParamsRead } from '../metadata/mdSparrowParams';
 import { renderSpreadsheetHtml, spreadsheetWebviewDir, type SpreadsheetDto } from './spreadsheetHtml';
-import { saveSpreadsheetCell } from './saveSpreadsheetCell';
+import { registerSpreadsheetEdits, saveSpreadsheetCell } from './saveSpreadsheetCell';
 
 export interface SpreadsheetPanelInput {
 	templateXmlFsPath: string;
@@ -30,6 +30,7 @@ export async function openSpreadsheetPanel(
 	}
 	try {
 		const runtime = await ensureMdSparrowRuntime(context);
+		let version = await metadataFileVersion(input.templateXmlFsPath);
 		const result = await runMdSparrowParamsRead(
 			runtime,
 			{ op: 'cf-spreadsheet-get', objectXml: input.templateXmlFsPath, schemaVersion: input.schemaFlag || 'V2_21' },
@@ -60,37 +61,30 @@ export async function openSpreadsheetPanel(
 		});
 		const show = (next: SpreadsheetDto): void => {
 			const nonce = Math.random().toString(36).slice(2);
-			panel.webview.html = renderSpreadsheetHtml(next, input.title, nonce, spreadsheetWebviewDir(context.extensionUri.fsPath));
+			panel.webview.html = renderSpreadsheetHtml(next, input.title, nonce, spreadsheetWebviewDir(context.extensionUri.fsPath), version);
 		};
 		show(sheet);
-		panel.webview.onDidReceiveMessage(async (message: { type?: string; row?: number; column?: number; text?: string; parameter?: boolean }) => {
-			const { row, column } = message;
-			if (message.type !== 'setText' || row === undefined || column === undefined) {
-				return;
+		registerSpreadsheetEdits(panel, isOpen, async (edit) => {
+			const file = input.templateXmlFsPath;
+			const error = await saveSpreadsheetCell(context, file, edit, input.schemaFlag, version);
+			if (error || !isOpen()) {
+				return error;
 			}
-			await runMdSparrowMutation(async () => {
-				if (!isOpen()) {
-					return;
-				}
-				const error = await saveSpreadsheetCell(
-					context,
-					input.templateXmlFsPath,
-					{ row, column, text: message.text ?? '', parameter: message.parameter === true },
-					input.schemaFlag
-				);
-				if (error) {
-					void vscode.window.showErrorMessage(error);
-					return;
-				}
-				const refreshed = await runMdSparrowParamsRead(
-					runtime,
-					{ op: 'cf-spreadsheet-get', objectXml: input.templateXmlFsPath, schemaVersion: input.schemaFlag || 'V2_21' },
-					{ cwd: input.cwd }
-				);
-				if (refreshed.exitCode === 0 && isOpen()) {
-					show(JSON.parse(refreshed.stdout.trim()) as SpreadsheetDto);
-				}
-			});
+			const nextVersion = await metadataFileVersion(file);
+			const refreshed = await runMdSparrowParamsRead(
+				runtime,
+				{ op: 'cf-spreadsheet-get', objectXml: file, schemaVersion: input.schemaFlag || 'V2_21' },
+				{ cwd: input.cwd }
+			);
+			if (refreshed.exitCode !== 0) {
+				return 'Ячейка записана. Откройте макет заново.';
+			}
+			if (isOpen()) {
+				const next = JSON.parse(refreshed.stdout.trim()) as SpreadsheetDto;
+				version = nextVersion;
+				show(next);
+			}
+			return undefined;
 		});
 	} finally {
 		endOpenPanel('spreadsheet', input.templateXmlFsPath);

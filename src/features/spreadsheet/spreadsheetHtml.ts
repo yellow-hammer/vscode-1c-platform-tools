@@ -34,6 +34,7 @@ interface SpreadsheetCell {
 	text?: string;
 	formatIndex?: number;
 	parameter?: boolean;
+	editable?: boolean;
 	detail?: string;
 	/** Колонка в файле, если на листе она сдвинута в общую сетку. */
 	sourceColumn?: number;
@@ -344,7 +345,7 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 			const css = `${cellCss(sheet, formatAt(sheet, cell?.formatIndex))}${spanBorders(sheet, formats, index, column, spanSize.rowSpan, spanSize.colSpan)}`;
 			const title = cell?.detail ? ` title="${escapeHtml(cell.detail)}"` : '';
 			const spanAttr = span ? ` rowspan="${span.rowSpan}" colspan="${span.colSpan}"` : '';
-			const editable = raw.length > 0 || cell?.parameter === true;
+			const editable = cell?.editable ?? (raw.length > 0 || cell?.parameter === true);
 			const srcRow = row?.sourceIndex ?? index;
 			const srcCol = cell?.sourceColumn ?? column;
 			const mark = cell?.parameter ? ' class="param"' : !raw && drawing ? ' class="drawing"' : '';
@@ -462,7 +463,7 @@ export function spreadsheetWebviewDir(extensionPath: string): string {
 }
 
 /** HTML вкладки просмотра. */
-export function renderSpreadsheetHtml(sheet: SpreadsheetDto, title: string, nonce: string, webviewDir: string): string {
+export function renderSpreadsheetHtml(sheet: SpreadsheetDto, title: string, nonce: string, webviewDir: string, version?: string): string {
 	sheet = unifySheet(sheet);
 	const declared = sheet.rowCount ?? 0;
 	const last = (sheet.rows ?? []).reduce((max, row) => Math.max(max, (row.index ?? 0) + 1), 0);
@@ -476,6 +477,7 @@ export function renderSpreadsheetHtml(sheet: SpreadsheetDto, title: string, nonc
 	const areas = sectionAreas(sheet.areas ?? [], rowCount);
 	const columnCount = Math.max(...(sheet.columnSets ?? []).map((set) => set.size ?? 0), 0);
 	const stateJson = JSON.stringify({
+		version,
 		rowCount,
 		columnCount,
 		areas: areas.map((area) => ({

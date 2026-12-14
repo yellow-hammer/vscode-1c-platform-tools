@@ -40,6 +40,7 @@ import {
 	resolveDcsQueryTablesTarget,
 } from './dcsTargets';
 import { createDcsMetadataTreeCache } from './dcsMetadataTreeCache';
+import { metadataFileVersion, templateWriteConflict } from './metadataFileChanges';
 import { mdSparrowFileReader } from './mdSparrowFileInfo';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import {
@@ -503,6 +504,7 @@ export async function openDcsEditorPanel(
 		}
 	}
 
+	let version = await metadataFileVersion(input.templateXmlFsPath);
 	const info = await readInfo();
 	if (typeof info === 'string') {
 		void vscode.window.showErrorMessage(`Схема компоновки не прочитана. ${info}`);
@@ -777,7 +779,14 @@ export async function openDcsEditorPanel(
 			return;
 		}
 		try {
-			const res = await runMdSparrowParamsMutation(runtime, params, { cwd: input.cwd });
+			const error = await templateWriteConflict(input.templateXmlFsPath, version);
+			if (error) {
+				post({ type: 'saved', ok: false, error });
+				return;
+			}
+			const res = await runMdSparrowParamsMutation(runtime, {
+				...params, objectXml: input.templateXmlFsPath, expectedSha256: version,
+			}, { cwd: input.cwd });
 			if (res.exitCode !== 0) {
 				const error = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(0, 400);
 				log.error(`${params.op}: ${error}`);
@@ -786,8 +795,12 @@ export async function openDcsEditorPanel(
 			}
 			// Итог автозаполнения added/skipped; в пакете берётся из ответа своей операции
 			const autofill = dcsAutofillOfResult(params, res.stdout);
+			const nextVersion = await metadataFileVersion(input.templateXmlFsPath);
 			const next = await readInfo();
 			const model = typeof next === 'string' ? undefined : next;
+			if (model) {
+				version = nextVersion;
+			}
 			if (!settingsVariant) {
 				post({ type: 'saved', ok: true, model, autofill, ...extra });
 				return;
