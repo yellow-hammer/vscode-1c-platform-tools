@@ -74,6 +74,15 @@ cp <prometheus>/packagedef prometheus.packagedef
 путём к описанию в `objectXml` и `schemaVersion: "V2_22"`. Сохраните поля
 `kind`, `internalName`, `synonym`, `comment`, `languageCode`, `scalars` и `scalarMeta`.
 
+## git-changes.json
+
+Снимок `repository.state` из `vscode.git` при `git.untrackedChanges: separate`.
+В тестовом репозитории с копиями `workspace-templates/full-1c-project`
+и `projectLayout/edt-workspace/ssl31` переименуйте через `git mv` подсистему
+первого расширения, измените модуль формы списка «Валюты» и добавьте
+в каталог «Справочник1» новый модуль объекта без индексации. Сохраните
+пути из `uri`, `originalUri` и `renameUri` относительно корня репозитория.
+
 ## edt-file-child-structure.json
 
 Выгрузка `fixtures/ssl31-edt/ssl31/src` репозитория md-sparrow. Для регенерации

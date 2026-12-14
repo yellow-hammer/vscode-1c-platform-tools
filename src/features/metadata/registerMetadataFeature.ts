@@ -264,7 +264,7 @@ export function registerMetadataFeature(
 		if (metadataTreeProvider.isHiddenByFilter(leaf)) {
 			const reset = 'Сбросить отбор';
 			const answer = await vscode.window.showWarningMessage(
-				'Объект скрыт поиском или отбором по подсистемам, поэтому в дереве его не видно.',
+				'Объект скрыт поиском или отбором в дереве.',
 				reset
 			);
 			if (answer !== reset) {
@@ -272,6 +272,7 @@ export function registerMetadataFeature(
 			}
 			metadataSearchProvider.clear();
 			metadataFilterProvider.clear();
+			metadataFilterProvider.gitFilter.fire(false);
 		}
 		await vscode.commands.executeCommand('1c-platform-tools-metadata-tree.focus');
 		await metadataTreeView.reveal(leaf, { select: true, focus: true, expand: false });
@@ -1574,6 +1575,7 @@ export function registerMetadataFeature(
 		}),
 		registerMetadataCommand('1c-platform-tools.metadata.filters.reset', () => {
 			metadataFilterProvider.clear();
+			metadataFilterProvider.gitFilter.fire(false);
 		}),
 		registerMetadataCommand('1c-platform-tools.metadata.filters.collapseAll', () => {
 			metadataFilterProvider.collapseAll();

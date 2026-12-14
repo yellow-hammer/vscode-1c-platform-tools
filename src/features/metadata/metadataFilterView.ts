@@ -39,6 +39,8 @@ function toWebviewNodes(nodes: readonly SubsystemNode[]): SubsystemTreeNode[] {
 }
 
 export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
+	/** undefined запрашивает текущее состояние при открытии панели. */
+	readonly gitFilter = new vscode.EventEmitter<boolean | undefined>();
 	private _view: vscode.WebviewView | undefined;
 	private _roots: SubsystemRoot[] = [];
 	private _loading: Promise<void> | undefined;
@@ -124,6 +126,10 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 		}
 	}
 
+	showGitFilter(checked: boolean | undefined): void {
+		void this._view?.webview.postMessage({ type: 'git', checked });
+	}
+
 	collapseAll(): void {
 		void this._view?.webview.postMessage({ type: 'collapseAll' });
 	}
@@ -166,7 +172,12 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 			this.scheduleApply();
 			return;
 		}
+		if (message.type === 'git') {
+			this.gitFilter.fire(message.checked === true);
+			return;
+		}
 		if (message.type === 'ready') {
+			this.gitFilter.fire(undefined);
 			this.pushTree();
 		}
 	}

@@ -1618,6 +1618,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	private _lastError: string | undefined;
 	/** Почему дерева нет, когда это не ошибка: например, проект OneScript. */
 	private _notice: string | undefined;
+	private _gitPaths: ReadonlySet<string> | undefined;
 	private _workspaceRoot: string | undefined;
 	private edtWatcher?: fs.FSWatcher;
 	/** `packagedef` проекта OneScript и пути, от которых зависит состав его библиотеки. */
@@ -2349,9 +2350,34 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		return group.tasks.filter((task) => this.textMatches(String(task.label ?? '')));
 	}
 
+	get gitFilterActive(): boolean {
+		return this._gitPaths !== undefined;
+	}
+
+	setGitFilter(paths: ReadonlySet<string> | undefined): void {
+		const previous = this._gitPaths;
+		if (previous === paths
+			|| (previous && paths && previous.size === paths.size && [...paths].every((key) => previous.has(key)))) {
+			return;
+		}
+		this._gitPaths = paths;
+		this._onDidChange.fire(undefined);
+	}
+
+	private get hasFilter(): boolean {
+		return !!(this._textFilter || this._subsystemFilter || this._gitPaths);
+	}
+
 	private sourceShown(source: MetadataSourceTreeItem): boolean {
-		if (!this._textFilter && !this._subsystemFilter) {
+		if (!this.hasFilter) {
 			return true;
+		}
+		if (this._gitPaths && !this._textFilter && !this._subsystemFilter && source.configurationXmlAbs && source.metadataRootAbs) {
+			const file = source.configurationXmlAbs;
+			const modules = configurationModuleFile(source.metadataRootAbs, formatOfFile(file), '');
+			if (this._gitPaths.has(directoryKey(file)) || this._gitPaths.has(directoryKey(modules))) {
+				return true;
+			}
 		}
 		const flat = this._flatLeavesBySource.get(source.sourceId);
 		if (flat) {
@@ -2462,7 +2488,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (element instanceof MetadataLeafTreeItem) {
 			if (normalizeMetadataObjectType(element.objectType) === 'Subsystem') {
 				const children = await this.loadNestedSubsystemChildren(element);
-				return children.filter((item) => this.isLeafAllowedBySubsystemFilter(item));
+				return children.filter((item) => this.isLeafAllowedByObjectFilters(item));
 			}
 			return this.loadObjectStructureSections(element);
 		}
@@ -2476,7 +2502,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	}
 
 	private filterGroups(groups: MetadataMdGroupTreeItem[]): MetadataMdGroupTreeItem[] {
-		if (!this._subsystemFilter && !this._textFilter) {
+		if (!this.hasFilter) {
 			return groups;
 		}
 		const filtered: MetadataMdGroupTreeItem[] = [];
@@ -2493,7 +2519,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	}
 
 	private filterSubgroups(subgroups: MetadataMdSubgroupTreeItem[]): MetadataMdSubgroupTreeItem[] {
-		if (!this._subsystemFilter && !this._textFilter) {
+		if (!this.hasFilter) {
 			return subgroups;
 		}
 		const filtered: MetadataMdSubgroupTreeItem[] = [];
@@ -2522,14 +2548,17 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	}
 
 	/**
-	 * Узел скрыт активным поиском или отбором по подсистемам.
+	 * Узел скрыт активным поиском или отбором.
 	 *
 	 * Дерево такой узел не покажет, поэтому переход к нему молча ничего не сделает - о причине
 	 * нужно сказать вслух.
 	 */
 	isHiddenByFilter(item: vscode.TreeItem): boolean {
-		if (!this._subsystemFilter && !this._textFilter) {
+		if (!this.hasFilter) {
 			return false;
+		}
+		if (item instanceof MetadataSourceTreeItem) {
+			return !this.sourceShown(item);
 		}
 		if (item instanceof OneScriptMemberTreeItem) {
 			return !this.textMatches(`${item.label ?? ''} ${item.description ?? ''}`);
@@ -2538,7 +2567,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			return !this.textMatches(String(item.label ?? ''));
 		}
 		if (item instanceof MetadataSubsystemChildTreeItem) {
-			return this.isHiddenByFilter(item.parentLeaf) || !this.isLeafAllowedBySubsystemFilter(item);
+			return this.isHiddenByFilter(item.parentLeaf) || !this.isLeafAllowedByObjectFilters(item);
 		}
 		const leaf = item instanceof MetadataObjectNodeTreeItem || item instanceof MetadataObjectSectionTreeItem
 			? item.owner
@@ -2550,12 +2579,10 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	}
 
 	private filterLeaves(leaves: MetadataLeafTreeItem[]): MetadataLeafTreeItem[] {
-		if (!this._subsystemFilter && !this._textFilter) {
+		if (!this.hasFilter) {
 			return leaves;
 		}
-		return leaves.filter(
-			(leaf) => this.isLeafAllowedBySubsystemFilter(leaf) && this.isLeafAllowedByTextFilter(leaf)
-		);
+		return leaves.filter((leaf) => this.isLeafAllowedByObjectFilters(leaf) && this.isLeafAllowedByTextFilter(leaf));
 	}
 
 	private isLeafAllowedByTextFilter(leaf: MetadataLeafTreeItem): boolean {
@@ -2580,7 +2607,13 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		return false;
 	}
 
-	private isLeafAllowedBySubsystemFilter(leaf: MetadataLeafTreeItem): boolean {
+	private isLeafAllowedByObjectFilters(leaf: MetadataLeafTreeItem): boolean {
+		if (this._gitPaths) {
+			const file = leaf.resourceUri?.fsPath;
+			if (!file || !(this._gitPaths.has(directoryKey(file)) || this._gitPaths.has(directoryKey(objectDirectoryOf(file))))) {
+				return false;
+			}
+		}
 		if (!this._subsystemFilter) {
 			return true;
 		}
