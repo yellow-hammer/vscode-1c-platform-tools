@@ -48,6 +48,10 @@ function progress<T>(title: string, work: () => Promise<T>): Thenable<T> {
 	return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, work);
 }
 
+function displayVersion(version: string): string {
+	return version.includes('@') ? version.split('@')[0] : version.slice(0, 10);
+}
+
 async function chooseSource(loc: Location, bundled: string): Promise<Source | undefined> {
 	const state = await status(loc);
 	const options = await progress('Проверяем навыки', () => Promise.all(ids.map(async source => {
@@ -56,14 +60,14 @@ async function chooseSource(loc: Location, bundled: string): Promise<Source | un
 		if (state.pending?.source === source) {
 			description = 'Установка прервана';
 		} else if (existing) {
-			description = existing.version.slice(0, 10) + ' · ' + existing.names.length + ' шт.';
+			description = displayVersion(existing.version) + ' · ' + existing.names.length + ' шт.';
 			if ((await verify(loc, source)).length) {
 				description += ' · есть изменения';
 			}
 			try {
 				const next = await latest(source, bundled);
 				if (next !== existing.version) {
-					description += ' · доступно обновление ' + next.slice(0, 10);
+					description += ' · доступно обновление ' + displayVersion(next);
 				}
 			} catch {
 				description += ' · версия не проверена';
@@ -97,16 +101,18 @@ async function manageSet(context: vscode.ExtensionContext, loc: Location, source
 	const previous = state.sources[source];
 	const pending = state.pending?.source === source ? state.pending : undefined;
 	const title = sources[source].title;
-	const wholeSet = source === 'cc';
+	const wholeSet = source === 'cc' || source === 'standards';
+	const install = source === 'standards' ? 'Установить навык' : 'Установить весь набор';
+	const update = source === 'standards' ? 'Обновить навык' : 'Обновить весь набор';
 	const actions = pending ? ['Продолжить установку', 'Удалить управляемые файлы'] : [
-		...(previous ? [wholeSet ? 'Обновить весь набор' : 'Обновить установленные', 'Проверить файлы'] : ['Установить весь набор']),
+		...(previous ? [wholeSet ? update : 'Обновить установленные', 'Проверить файлы'] : [install]),
 		...(wholeSet ? [] : ['Выбрать навыки']),
 		...(loc.base === common && previous ? ['Выбрать агентов'] : []),
 		...(loc.base === common ? ['Перенести старые установки'] : []),
 		...(previous ? ['Удалить набор'] : [])
 	];
-	const action = direct ? 'Установить весь набор' : await vscode.window.showQuickPick(actions, {
-		title, ignoreFocusOut: true, placeHolder: sources[source].repo + (previous ? ' · ' + previous.version.slice(0, 10) : '')
+	const action = direct ? install : await vscode.window.showQuickPick(actions, {
+		title, ignoreFocusOut: true, placeHolder: sources[source].repo + (previous ? ' · ' + displayVersion(previous.version) : '')
 	});
 	if (!action) {
 		return;

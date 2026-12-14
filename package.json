@@ -1916,6 +1916,11 @@
         "category": "1С: Навыки для AI"
       },
       {
+        "command": "1c-platform-tools.skills.addDevRules",
+        "title": "Добавить навык «Стандарты разработки 1С»",
+        "category": "1С: Навыки для AI"
+      },
+      {
         "command": "1c-platform-tools.skills.add1cpt",
         "title": "Добавить навыки расширения (команды и MCP)",
         "category": "1С: Навыки для AI"
