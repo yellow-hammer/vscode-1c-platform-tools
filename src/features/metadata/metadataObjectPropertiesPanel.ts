@@ -299,7 +299,7 @@ interface MetadataPanelOriginModel {
 	readonlyReason?: string;
 }
 
-/** Права роли: кросс-таблица объектов и прав. Файл хранит только выданные права. */
+/** Права роли: кросс-таблица объектов и прав. */
 interface MetadataPanelRoleRightsModel {
 	setForNewObjects: boolean;
 	setForAttributesByDefault: boolean;
@@ -541,7 +541,7 @@ interface MetadataPanelViewModel {
 }
 
 /** Словари подписей для вкладок: своих копий панель не держит. */
-interface MetadataPanelLabels {
+interface MetadataPanelLabels extends Pick<EnumValueLabels, 'rightsByKind' | 'requiresByKind'> {
 	rights: Readonly<Record<string, string>>;
 	commandGroups: Readonly<Record<string, string>>;
 	objectStandardCommands: Readonly<Record<string, string>>;
@@ -2208,6 +2208,8 @@ function buildViewModel(
 		origin,
 		labels: {
 			rights: valueLabels.rights ?? {},
+			rightsByKind: roleRights ? valueLabels.rightsByKind : undefined,
+			requiresByKind: roleRights ? valueLabels.requiresByKind : undefined,
 			commandGroups: valueLabels.commandGroups ?? {},
 			objectStandardCommands: valueLabels.objectStandardCommands ?? {},
 			objectKinds: objectKindLabels,
@@ -2648,7 +2650,7 @@ async function loadOriginModel(
 	return { adopted, support, vendor, version, readonlyReason };
 }
 
-/** Права роли: файл хранит только выданные, пустой файл даёт вкладку с флагами. */
+/** Права роли: файл хранит отличия от умолчания, пустой файл даёт вкладку с флагами. */
 async function loadRoleRightsModel(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	params: OpenMetadataObjectPropertiesParams,
@@ -4706,6 +4708,7 @@ async function loadMetadataObjectHtml(
 	const bytes = await vscode.workspace.fs.readFile(templateUri);
 	const template = new TextDecoder('utf-8').decode(bytes);
 	const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.css'));
+	const rightsJsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object-rights.js'));
 	const dataJsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object-data.js'));
 	const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.js'));
 	const initialJson = JSON.stringify(viewModel).replaceAll('<', String.raw`\u003c`);
@@ -4713,6 +4716,7 @@ async function loadMetadataObjectHtml(
 		.replaceAll('{{CSP_SOURCE}}', () => webview.cspSource)
 		.replaceAll('{{CSS_URI}}', () => cssUri.toString())
 		.replaceAll('{{JS_URI}}', () => jsUri.toString())
+		.replaceAll('{{RIGHTS_JS_URI}}', () => rightsJsUri.toString())
 		.replaceAll('{{DATA_JS_URI}}', () => dataJsUri.toString())
 		.replaceAll('{{INITIAL_JSON}}', () => initialJson)
 		.replaceAll('{{KIND_LABEL}}', () => escapeHtml(viewModel.objectKindLabel))

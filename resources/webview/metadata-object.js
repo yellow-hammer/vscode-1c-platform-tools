@@ -495,69 +495,6 @@
 		}
 	}
 
-	/** Право тянет зависимые, как конфигуратор: изменение и удаление требуют чтения. */
-	function applyRightDependencies(objectName, rightName, value) {
-		const set = (name, v) => toggleRoleRight(objectName, name, v);
-		if (value) {
-			if (rightName === 'Update' || rightName === 'Delete') {
-				set('Read', true);
-			}
-			if (rightName === 'Posting' || rightName === 'UndoPosting') {
-				set('Update', true);
-				set('Read', true);
-			}
-			if (rightName === 'InteractiveInsert') {
-				set('Insert', true);
-			}
-			if (rightName === 'InteractiveDelete' || rightName === 'InteractiveDeleteMarked') {
-				set('Delete', true);
-				set('Read', true);
-			}
-		} else {
-			if (rightName === 'Read') {
-				for (const dependent of ['Update', 'Delete', 'Posting', 'UndoPosting', 'InteractiveDelete', 'InteractiveDeleteMarked']) {
-					set(dependent, false);
-				}
-			}
-			if (rightName === 'Update') {
-				set('Posting', false);
-				set('UndoPosting', false);
-			}
-			if (rightName === 'Insert') {
-				set('InteractiveInsert', false);
-			}
-			if (rightName === 'Delete') {
-				set('InteractiveDelete', false);
-				set('InteractiveDeleteMarked', false);
-			}
-		}
-	}
-
-	function roleRightKey(objectName, rightName) {
-		return objectName + ' ' + rightName;
-	}
-
-	function roleRightBaseline(objectName, rightName) {
-		const model_ = model.roleRights;
-		const object = model_ && model_.objects.find((item) => item.name === objectName);
-		const right = object && object.rights.find((item) => item.name === rightName);
-		return right ? right.value : false;
-	}
-
-	function roleRightChecked(objectName, rightName) {
-		const key = roleRightKey(objectName, rightName);
-		return editedRoleRights.has(key) ? editedRoleRights.get(key) : roleRightBaseline(objectName, rightName);
-	}
-
-	function toggleRoleRight(objectName, rightName, value) {
-		const key = roleRightKey(objectName, rightName);
-		if (value === roleRightBaseline(objectName, rightName)) {
-			editedRoleRights.delete(key);
-		} else {
-			editedRoleRights.set(key, value);
-		}
-	}
-
 	function contentEditKey(sectionKey, ref) {
 		return sectionKey + ' ' + ref;
 	}
@@ -1473,8 +1410,14 @@
 			contentRoot.innerHTML = '<div class="empty">Файл прав не прочитан.</div>';
 			return;
 		}
-		const readonly = !editable || editable.readonly === true;
+		const state = window.metadataObjectRights.role(
+			model_.objects, platformLabels(), editedRoleRights, () => roleFlagChecked('setForNewObjects')
+		);
+		const readonly = !editable || editable.readonly === true || !state.canEdit;
 		contentRoot.textContent = '';
+		if (!state.canEdit) {
+			contentRoot.appendChild(readonlyNotice('Не удалось прочитать зависимости прав.'));
+		}
 
 		const flags = document.createElement('div');
 		flags.className = 'struct-list';
@@ -1494,6 +1437,10 @@
 			box.disabled = readonly;
 			box.addEventListener('change', function () {
 				toggleRoleFlag(pair[0], box.checked);
+				if (pair[0] === 'setForNewObjects') {
+					state.refreshDependencies();
+					renderTable();
+				}
 				renderSaveBar();
 			});
 			label.appendChild(box);
@@ -1503,33 +1450,30 @@
 		}
 		contentRoot.appendChild(flags);
 
-		// Выданные права из файла: объект -> право -> значение
-		const grantedByObject = new Map();
-		for (const object of model_.objects || []) {
-			const rights = new Map();
-			for (const right of object.rights || []) {
-				rights.set(right.name, right.value);
+		const rows = [];
+		const known = new Set();
+		function addRow(name) {
+			const key = name.toLowerCase();
+			if (known.has(key)) {
+				return;
 			}
-			grantedByObject.set(object.name, rights);
+			known.add(key);
+			const row = state.row(name);
+			row.caption = roleObjectCaption(name);
+			rows.push(row);
 		}
 
-		// Строки: конфигурация, все объекты по видам, затем ссылки из файла вне списка
-		const rows = [];
-		rows.push({ name: 'Configuration', caption: 'Конфигурация', tag: 'Configuration' });
 		const allObjects = model_.allObjects || {};
 		const tags = Object.keys(allObjects).sort(function (a, b) {
 			return roleObjectCaption(a + '.x').localeCompare(roleObjectCaption(b + '.x'), 'ru');
 		});
 		for (const tag of tags) {
-			for (const name of allObjects[tag] || []) {
-				rows.push({ name: tag + '.' + name, caption: roleObjectCaption(tag + '.' + name), tag });
+			for (const name of allObjects[tag]) {
+				addRow(tag + '.' + name);
 			}
 		}
-		const known = new Set(rows.map(function (row) { return row.name; }));
-		for (const object of model_.objects || []) {
-			if (!known.has(object.name)) {
-				rows.push({ name: object.name, caption: roleObjectCaption(object.name), tag: object.name.split('.')[0] });
-			}
+		for (const object of model_.objects) {
+			addRow(object.name);
 		}
 
 		const controls = document.createElement('div');
@@ -1570,29 +1514,11 @@
 		note.className = 'empty';
 		contentRoot.appendChild(note);
 
-		function objectHasAnyRight(name) {
-			const granted = grantedByObject.get(name);
-			if (granted) {
-				for (const value of granted.values()) {
-					if (value) {
-						return true;
-					}
-				}
-			}
-			// Правка в панели тоже делает строку «с правами»
-			for (const key of editedRoleRights.keys()) {
-				if (key.startsWith(name + ' ') && editedRoleRights.get(key)) {
-					return true;
-				}
-			}
-			return false;
-		}
-
 		function renderTable() {
 			const needle = rightsFilter.query.trim().toLowerCase();
 			const visible = [];
 			for (const row of rows) {
-				if (!rightsFilter.showAll && !objectHasAnyRight(row.name)) {
+				if (!rightsFilter.showAll && !state.hasRights(row)) {
 					continue;
 				}
 				if (rightsFilter.tag && row.tag !== rightsFilter.tag) {
@@ -1641,22 +1567,23 @@
 				nameTd.title = row.name;
 				nameTd.textContent = row.caption;
 				tr.appendChild(nameTd);
-				for (const column of RIGHT_COLUMNS) {
+				for (const [right] of RIGHT_COLUMNS) {
 					const td = document.createElement('td');
-					const boxInput = document.createElement('input');
-					boxInput.type = 'checkbox';
-					boxInput.checked = roleRightChecked(row.name, column[0]);
-					boxInput.disabled = readonly;
-					boxInput.addEventListener('change', (function (objectName, rightName, input) {
-						return function () {
-							toggleRoleRight(objectName, rightName, input.checked);
-							applyRightDependencies(objectName, rightName, input.checked);
-							renderTable();
-							renderSaveBar();
-						};
-					})(row.name, column[0], boxInput));
-					td.appendChild(boxInput);
 					tr.appendChild(td);
+					if (!row.rights.includes(right)) {
+						continue;
+					}
+					const input = document.createElement('input');
+					input.type = 'checkbox';
+					input.checked = state.checked(row, right);
+					input.disabled = readonly;
+					input.setAttribute('aria-label', row.caption + ', ' + rightLabel(right));
+					input.addEventListener('change', function () {
+						state.toggle(row, right, input.checked);
+						renderTable();
+						renderSaveBar();
+					});
+					td.appendChild(input);
 				}
 				tbody.appendChild(tr);
 			}
@@ -1664,10 +1591,10 @@
 			box.appendChild(table);
 			// Права вне колонок (редкие) остаются видны подсказкой
 			const extras = [];
-			for (const [objectName, rights] of grantedByObject) {
-				for (const [rightName, value] of rights) {
-					if (value && !RIGHT_COLUMNS.some(function (column) { return column[0] === rightName; })) {
-						extras.push(roleObjectCaption(objectName) + ': ' + rightLabel(rightName));
+			for (const row of visible) {
+				for (const name of row.values.keys()) {
+					if (state.checked(row, name) && !RIGHT_COLUMNS.some(([right]) => right === name)) {
+						extras.push(row.caption + ': ' + rightLabel(name));
 					}
 				}
 			}
@@ -1739,17 +1666,7 @@
 	/** Право тянет за собой те, без которых не действует, а снятое снимает зависящие. */
 	function toggleObjectRight(role, right, value) {
 		const requires = (objectRightsState.model && objectRightsState.model.requires) || {};
-		const linked = [right];
-		if (value) {
-			linked.push(...(requires[right] || []));
-		} else {
-			for (const other of Object.keys(requires)) {
-				if ((requires[other] || []).includes(right)) {
-					linked.push(other);
-				}
-			}
-		}
-		for (const name of linked) {
+		for (const name of window.metadataObjectRights.linked(requires, right, value)) {
 			const key = objectRightKey(role.name, name);
 			if (value === objectRightBaseline(role, name)) {
 				editedObjectRights.delete(key);

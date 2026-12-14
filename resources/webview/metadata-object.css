@@ -1224,6 +1224,9 @@ body.split-view .content > .list-filter {
 	user-select: none;
 	white-space: nowrap;
 }
+.rights-toggle.struct-item-name {
+	white-space: normal;
+}
 .rights-table-box {
 	overflow: auto;
 	border: 1px solid var(--vscode-panel-border);
@@ -1252,7 +1255,7 @@ body.split-view .content > .list-filter {
 	left: 0;
 	z-index: 3;
 	text-align: left;
-	min-width: 220px;
+	min-width: min(220px, 50vw);
 }
 .rights-table td {
 	padding: 3px 8px;
@@ -1267,7 +1270,7 @@ body.split-view .content > .list-filter {
 	background: var(--vscode-editor-background);
 	text-align: left;
 	white-space: nowrap;
-	max-width: 360px;
+	max-width: min(360px, 50vw);
 	overflow: hidden;
 	text-overflow: ellipsis;
 }

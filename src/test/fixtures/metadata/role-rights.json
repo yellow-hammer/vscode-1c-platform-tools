@@ -1,0 +1,102 @@
+{
+	"reportName": "Report.УниверсальныйОтчет",
+	"role": {
+		"setForNewObjects": true,
+		"setForAttributesByDefault": true,
+		"independentRightsOfChildObjects": false,
+		"objects": [
+			{
+				"name": "Catalog.Товары",
+				"rights": [
+					{
+						"name": "Delete",
+						"value": false,
+						"restricted": false
+					},
+					{
+						"name": "InteractiveDelete",
+						"value": false,
+						"restricted": false
+					},
+					{
+						"name": "InteractiveDeleteMarked",
+						"value": false,
+						"restricted": false
+					},
+					{
+						"name": "InteractiveDeletePredefinedData",
+						"value": false,
+						"restricted": false
+					},
+					{
+						"name": "InteractiveDeleteMarkedPredefinedData",
+						"value": false,
+						"restricted": false
+					}
+				]
+			}
+		]
+	},
+	"labels": {
+		"rightsByKind": {
+			"Catalog": [
+				"Read",
+				"Insert",
+				"Update",
+				"Delete",
+				"View",
+				"InteractiveInsert",
+				"Edit",
+				"InteractiveDelete",
+				"InteractiveSetDeletionMark",
+				"InteractiveClearDeletionMark",
+				"InteractiveDeleteMarked",
+				"InputByString",
+				"InteractiveDeletePredefinedData",
+				"InteractiveSetDeletionMarkPredefinedData",
+				"InteractiveClearDeletionMarkPredefinedData",
+				"InteractiveDeleteMarkedPredefinedData",
+				"ReadDataHistory",
+				"ReadDataHistoryOfMissingData",
+				"UpdateDataHistory",
+				"UpdateDataHistoryOfMissingData",
+				"UpdateDataHistorySettings",
+				"UpdateDataHistoryVersionComment",
+				"ViewDataHistory",
+				"EditDataHistoryVersionComment",
+				"SwitchToDataHistoryVersion"
+			],
+			"Report": ["Use", "View"]
+		},
+		"requiresByKind": {
+			"Catalog": {
+				"Insert": ["Read"],
+				"Update": ["Read"],
+				"Delete": ["Read"],
+				"View": ["Read"],
+				"InteractiveInsert": ["Read", "Insert", "Update", "View", "Edit"],
+				"Edit": ["Read", "Update", "View"],
+				"InteractiveDelete": ["Read", "Update", "Delete", "View", "Edit"],
+				"InteractiveSetDeletionMark": ["Read", "Update", "View", "Edit"],
+				"InteractiveClearDeletionMark": ["Read", "Update", "View", "Edit"],
+				"InteractiveDeleteMarked": ["Read", "Update", "Delete", "View", "Edit"],
+				"InputByString": ["Read", "View"],
+				"InteractiveDeletePredefinedData": ["Read", "Update", "Delete", "View", "Edit", "InteractiveDelete"],
+				"InteractiveSetDeletionMarkPredefinedData": ["Read", "Update", "View", "Edit", "InteractiveSetDeletionMark"],
+				"InteractiveClearDeletionMarkPredefinedData": ["Read", "Update", "View", "Edit", "InteractiveClearDeletionMark"],
+				"InteractiveDeleteMarkedPredefinedData": ["Read", "Update", "Delete", "View", "Edit", "InteractiveDeleteMarked"],
+				"ReadDataHistory": ["Read"],
+				"ReadDataHistoryOfMissingData": ["Read", "ReadDataHistory"],
+				"UpdateDataHistory": ["Read", "ReadDataHistory"],
+				"UpdateDataHistoryOfMissingData": ["Read", "ReadDataHistory", "ReadDataHistoryOfMissingData", "UpdateDataHistory"],
+				"UpdateDataHistoryVersionComment": ["Read", "ReadDataHistory"],
+				"ViewDataHistory": ["Read", "View", "ReadDataHistory"],
+				"EditDataHistoryVersionComment": ["Read", "View", "ReadDataHistory", "UpdateDataHistoryVersionComment"],
+				"SwitchToDataHistoryVersion": ["Read", "View"]
+			},
+			"Report": {
+				"View": ["Use"]
+			}
+		}
+	}
+}
