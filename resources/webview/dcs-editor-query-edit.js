@@ -186,22 +186,6 @@
 		return { type: 'select', parts: [emptyPart()], orderBy: null, autoOrder: false, totals: null, indexes: [], forUpdate: null, raw: [] };
 	}
 
-	/** Имя колонки поля: псевдоним, иначе последний сегмент пути; выражение без псевдонима имени не даёт. */
-	function columnName(field) {
-		if (!field) {
-			return null;
-		}
-		if (text(field.alias)) {
-			return field.alias;
-		}
-		const expr = text(field.expr).trim();
-		return PATH_RE.test(expr) && !LITERALS.has(upper(expr)) ? expr.slice(expr.lastIndexOf('.') + 1) : null;
-	}
-
-	function columnNames(part) {
-		return list(part && part.fields).map(columnName);
-	}
-
 	/**
 	 * Источники части плоским списком: верхний уровень ИЗ и соединения любой вложенности. path:
 	 * адрес в дереве [индекс в ИЗ, индекс соединения, индекс вложенного соединения…].
@@ -630,10 +614,40 @@
 	// Конструктор API над моделью запроса
 	// ---------------------------------------------------------------------------------------------
 
-	function create(Q) {
+	function sectionResolver(describe) {
+		if (typeof describe !== 'function') {
+			return undefined;
+		}
+		return (table, name) => {
+			if (table.split('.').length !== 2) {
+				return false;
+			}
+			const found = describe(table + '.' + name);
+			const kind = found && found.table && found.table.kind;
+			if (kind === 'tabularSection' || kind === 'standardTabularSection') {
+				return true;
+			}
+			const owner = describe(table);
+			return owner && owner.state === 'ready' ? false : null;
+		};
+	}
+
+	function create(Q, describe) {
 		if (!Q || typeof Q.parse !== 'function') {
 			throw new Error('DcsQueryEdit: нужна модель запроса (DcsQueryModel).');
 		}
+
+		const isSection = sectionResolver(describe);
+
+		function columnNames(part) {
+			return Q.columnNames(part, isSection);
+		}
+
+		function columnName(field, part) {
+			return columnNames({ fields: [field], from: part && part.from })[0];
+		}
+
+		const ALIAS_CONFLICT = 'Новый псевдоним скроет внешнюю ссылку в подзапросе.';
 
 		function fail(message) {
 			return { error: message };
@@ -926,7 +940,10 @@
 				return fail(problem);
 			}
 			const copy = clone(model);
-			copy.statements[address.statement] = Q.renameAliasInStatement(copy.statements[address.statement], address.part, found.source.alias, value);
+			copy.statements[address.statement] = Q.renameAliasInStatement(copy.statements[address.statement], address.part, found.source.alias, value, isSection);
+			if (!copy.statements[address.statement]) {
+				return fail(ALIAS_CONFLICT);
+			}
 			return { model: copy };
 		}
 
@@ -1026,7 +1043,10 @@
 			place.holder[place.key] = built.source;
 			let copy = target.model;
 			if (upper(newAlias) !== upper(oldAlias)) {
-				copy.statements[address.statement] = Q.renameAliasInStatement(copy.statements[address.statement], address.part, oldAlias, newAlias);
+				copy.statements[address.statement] = Q.renameAliasInStatement(copy.statements[address.statement], address.part, oldAlias, newAlias, isSection);
+				if (!copy.statements[address.statement]) {
+					return fail(ALIAS_CONFLICT);
+				}
 			}
 			const warnings = [];
 			const names = options && Array.isArray(options.fields) ? new Set(options.fields.map(upper)) : null;
@@ -1077,7 +1097,7 @@
 			const names = columnNames(parts[0]);
 			// Поле встаёт в NULL-ячейку колонки со своим именем: иначе обычное «А.Ссылка … ОБЪЕДИНИТЬ ВСЕ Б.Ссылка»
 			// собиралось бы только перестановкой ячеек
-			const own = address.part > 0 && !(options && text(options.alias)) ? columnName({ expr: value, alias: null }) : null;
+			const own = address.part > 0 && !(options && text(options.alias)) ? columnName({ expr: value, alias: null }, target.part) : null;
 			if (own && aligned(target.statement)) {
 				const cells = parts[address.part].fields;
 				const column = names.findIndex((name, k) => name && upper(name) === upper(own) && upper(text(cells[k] && cells[k].expr).trim()) === 'NULL');
@@ -1332,14 +1352,14 @@
 			if (text(field.expr).trim() === value) {
 				return { model: model };
 			}
-			const before = columnName(field);
+			const before = columnNames(target.part)[index];
 			field.expr = value;
 			if (!text(field.alias) && address.part === 0 && !(PATH_RE.test(value) && !LITERALS.has(upper(value)))) {
 				const taken = columnNames(target.part).filter((name, k) => name && k !== index);
 				field.alias = before && !taken.some((name) => upper(name) === upper(before)) ? before : Q.defaultFieldAlias(value, taken);
 			}
 			// Поле-путь без псевдонима сменило неявное имя колонки: ссылки по имени идут за ним, как при переименовании
-			const after = address.part === 0 ? columnName(field) : before;
+			const after = address.part === 0 ? columnNames(target.part)[index] : before;
 			if (before && after && upper(before) !== upper(after)) {
 				renameColumnReferences(target.statement, before, after);
 			}
@@ -1359,7 +1379,7 @@
 			}
 			const aliases = new Set(aliasesOf(part).map(upper));
 			const counts = new Map();
-			for (const name of columnNames(part)) {
+			for (const name of Q.columnNames(part, isSection, true)) {
 				if (name) {
 					counts.set(upper(name), (counts.get(upper(name)) || 0) + 1);
 				}
@@ -1454,6 +1474,10 @@
 
 		// ---------- поля источников и каталог окна выражения ----------
 
+		function subqueryColumns(statement, env) {
+			return Q.outputFields(statement, sectionResolver(env.describe) || isSection);
+		}
+
 		/**
 		 * Поля источника для списка «Таблицы» и окна выражения.
 		 * env.describe(имя таблицы) → {state: ready|loading|none, table?}: описание из кэша вкладки;
@@ -1469,7 +1493,7 @@
 			const options = env || {};
 			const value = source || {};
 			if (value.kind === 'subquery') {
-				const names = Q.outputFields(value.query).filter(Boolean);
+				const names = subqueryColumns(value.query, options).filter(Boolean);
 				const typeOf = (name) => (typeof options.subqueryType === 'function' ? options.subqueryType(value, name) || null : null);
 				return { state: 'ready', fields: names.map((name) => ({ name: name, synonym: '', type: typeOf(name) })) };
 			}
@@ -2082,6 +2106,9 @@
 				[row.left, left],
 				[row.right, right],
 			]);
+			if (condition === null) {
+				return fail(ALIAS_CONFLICT);
+			}
 			const removed = removeLink(model, address, ref);
 			if (removed.error) {
 				return removed;
@@ -2243,11 +2270,6 @@
 			return word + '(' + (fn.distinct ? (lang === 'en' ? 'DISTINCT ' : 'РАЗЛИЧНЫЕ ') : '') + text(arg).trim() + ')';
 		}
 
-		const WRAPPED_ARGUMENT_WORDS = new Set(['ЗНАЧЕНИЕ', 'VALUE', 'ТИП', 'TYPE']);
-
-		/** Слова, за которыми в выражении стоит имя типа, а не путь поля (проверка имён). */
-		const TYPE_NAME_WORDS = new Set(['КАК', 'AS', 'ССЫЛКА', 'REFS']);
-
 		/** Слова периода в НАЧАЛОПЕРИОДА(…, ДЕНЬ) и подобных: по виду имя без точки, но это не поле. */
 		const PERIOD_WORDS = new Set([
 			'СЕКУНДА', 'МИНУТА', 'ЧАС', 'ДЕНЬ', 'НЕДЕЛЯ', 'ДЕКАДА', 'МЕСЯЦ', 'КВАРТАЛ', 'ПОЛУГОДИЕ', 'ГОД',
@@ -2287,7 +2309,7 @@
 				}
 				const word = upper(token);
 				if (tokens[i + 1] === '(') {
-					if (WRAPPED_ARGUMENT_WORDS.has(word)) {
+					if (Q.isTypeFunction(word)) {
 						i = afterParen(tokens, i + 1) - 1;
 					}
 					continue;
@@ -2560,7 +2582,7 @@
 			if (expr === text(field.expr).trim()) {
 				return { model: model };
 			}
-			const before = columnName(field);
+			const before = columnNames(part)[fieldIndex];
 			field.expr = expr;
 			if (!text(field.alias) && address.part === 0 && before) {
 				const taken = columnNames(part).filter((name, k) => name && k !== fieldIndex);
@@ -3044,7 +3066,7 @@
 			if (was === kind) {
 				return kind !== 'select' && name && name !== tempTableOf(current) ? renameTempTable(model, index, name) : { model: model, warnings: [] };
 			}
-			const before = Q.tempTables(model, index);
+			const before = Q.tempTables(model, index, isSection);
 			const exists = (table) => before.some((item) => upper(item.name) === upper(table));
 			const copy = clone(model);
 			const warnings = [];
@@ -3179,7 +3201,7 @@
 			if (problem) {
 				return fail(problem);
 			}
-			const before = Q.tempTables(model, index);
+			const before = Q.tempTables(model, index, isSection);
 			if (kind === 'create' && upper(value) !== upper(old)) {
 				const owner = before.find((item) => upper(item.name) === upper(value));
 				if (owner) {
@@ -3256,7 +3278,7 @@
 		function indexColumns(statement) {
 			const seen = new Set();
 			const out = [];
-			for (const name of Q.outputFields(statement)) {
+			for (const name of Q.outputFields(statement, isSection)) {
 				if (name && !seen.has(upper(name))) {
 					seen.add(upper(name));
 					out.push(name);
@@ -3590,7 +3612,7 @@
 		function pinColumnName(first, k) {
 			const field = list(first.fields)[k];
 			if (field && !text(field.alias)) {
-				const name = columnName(field);
+				const name = columnNames(first)[k];
 				if (name) {
 					field.alias = name;
 				}
@@ -3958,8 +3980,8 @@
 		 * нет имени, сравнивается только число колонок.
 		 */
 		function addColumnsMismatch(created, added) {
-			const before = Q.outputFields(created);
-			const after = Q.outputFields(added);
+			const before = Q.outputFields(created, isSection);
+			const after = Q.outputFields(added, isSection);
 			if (before.indexOf(null) >= 0 || after.indexOf(null) >= 0) {
 				return before.length === after.length ? '' : 'колонок ' + after.length + ', а при создании ' + before.length;
 			}
@@ -4855,7 +4877,7 @@
 				}
 				const next = tokens[i + 1];
 				if (next && next.k === 'p' && next.v === '(') {
-					if (WRAPPED_ARGUMENT_WORDS.has(token.u)) {
+					if (Q.isTypeFunction(token.u)) {
 						i = afterNameParen(tokens, i + 1) - 1;
 					}
 					continue;
@@ -4871,7 +4893,7 @@
 				}
 				// Имя типа, а не путь: ВЫРАЗИТЬ(… КАК Документ.X), … ССЫЛКА Документ.X. Иначе таблица
 				// с псевдонимом «Документ» (в БСП есть «КАК Задача») приняла бы имя типа за свой путь
-				if (previous && previous.k === 'w' && TYPE_NAME_WORDS.has(previous.u)) {
+				if (previous && previous.k === 'w' && Q.isTypeKeyword(previous.u)) {
 					continue;
 				}
 				out.push({ segments: segments });
@@ -4922,21 +4944,21 @@
 		 * Колонки запроса, создавшего ВТ, без учёта регистра. Если есть выражение без псевдонима, null: имя
 		 * такой колонки даёт платформа, и поля ВТ не проверяются.
 		 */
-		function tempColumns(batch, index) {
-			const names = Q.outputFields(list(batch && batch.statements)[index]);
+		function tempColumns(batch, index, resolve) {
+			const names = Q.outputFields(list(batch && batch.statements)[index], resolve);
 			return names.length > 0 && names.every((name) => name !== null) ? new Set(names.map(upper)) : null;
 		}
 
 		/** Временные таблицы, видные запросу statementIndex: внешнего пакета (вложенный конструктор) и свои до него. */
-		function tempIndex(model, statementIndex, outerTemp) {
+		function tempIndex(model, statementIndex, outerTemp, resolve) {
 			const index = new Map();
 			for (const table of list(outerTemp)) {
 				if (table && text(table.name)) {
-					index.set(upper(table.name), table.batch ? tempColumns(table.batch, table.statement) : null);
+					index.set(upper(table.name), table.batch ? tempColumns(table.batch, table.statement, resolve) : null);
 				}
 			}
-			for (const table of Q.tempTables(model, statementIndex)) {
-				index.set(upper(table.name), tempColumns(model, table.statement));
+			for (const table of Q.tempTables(model, statementIndex, resolve)) {
+				index.set(upper(table.name), tempColumns(model, table.statement, resolve));
 			}
 			return index;
 		}
@@ -5102,7 +5124,7 @@
 			if (!env || typeof env.describe !== 'function' || typeof env.objectOf !== 'function') {
 				return out;
 			}
-			const options = Object.assign({}, env, { commonNames: new Set(list(env.commonAttributes).map(upper)) });
+			const options = Object.assign({}, env, { isSection: sectionResolver(env.describe), commonNames: new Set(list(env.commonAttributes).map(upper)) });
 			const statements = list(model && model.statements);
 			const starts = statementStarts(model);
 			const seen = new Set();
@@ -5110,7 +5132,7 @@
 				if (!statement || statement.type === 'drop' || characteristicsTexts(statement).length > 0) {
 					return;
 				}
-				const temps = tempIndex(model, i, options.outerTemp);
+				const temps = tempIndex(model, i, options.outerTemp, options.isSection);
 				// Одна опечатка в выборке, группировке и порядке даёт одно предупреждение части
 				const push = (partIndex, item) => {
 					const key = i + '\u0001' + partIndex + '\u0001' + item.message;
@@ -5139,7 +5161,7 @@
 				const scope = partNameScope(model, part, statementIndex, temps, env, (item) => push(k, item), prefix);
 				checkPartNames(model, part, statementIndex, scope, env, (item) => push(k, item), prefix);
 				if (k === 0 && parts.length === 1 && Array.isArray(statement.orderBy)) {
-					const columns = new Set(Q.outputFields(statement).filter(Boolean).map(upper));
+					const columns = new Set(Q.columnNames(part, env.isSection, true).filter(Boolean).map(upper));
 					for (const item of statement.orderBy) {
 						checkExpressionNames(model, part, statementIndex, scope, env, (problem) => push(0, problem), prefix, text(item && item.expr), { columns: columns });
 					}
@@ -5157,7 +5179,7 @@
 				const source = entry.source;
 				const info = { alias: entry.alias, segments: entry.alias ? entry.alias.split('.') : [], label: '', names: null, lang: 'ru', vtNames: null };
 				if (source.kind === 'subquery') {
-					const columns = Q.outputFields(source.query);
+					const columns = subqueryColumns(source.query, env);
 					info.label = 'вложенный запрос';
 					info.names = columns.length > 0 && columns.every((name) => name !== null) ? new Set(columns.map(upper)) : null;
 					// У вложенного запроса свои источники и алиасы: проверяются его же правилами
@@ -5435,6 +5457,7 @@
 			subModel: subModel,
 			statementAt: statementAt,
 			partAt: partAt,
+			isSection: isSection,
 			columnName: columnName,
 			columnNames: columnNames,
 			sourcesOf: sourcesOf,

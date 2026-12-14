@@ -482,6 +482,18 @@ describe('Через точку: выражения поля выборки', ()
 describe('Через точку: тип колонки запроса', () => {
 	const checksQuery = CHECKS.dataSets[0].query ?? '';
 
+	test('тип вложенной колонки документа доступен по пути СКД и по плоскому источнику', () => {
+		const table = 'Документ._ДемоСчетНаОплатуПокупателю';
+		for (const [text, column] of [
+			[`ВЫБРАТЬ Д.Товары.Номенклатура ИЗ ${table.toLowerCase()} КАК Д`, 'Товары.Номенклатура'],
+			[`ВЫБРАТЬ Д.Товары.(Номенклатура КАК Товар) КАК Т ИЗ ${table} КАК Д`, 'Т.Товар'],
+			[`ВЫБРАТЬ ${table}.Товары.Номенклатура ИЗ ${table}.Товары`, 'Номенклатура'],
+			[`ВЫБРАТЬ В.Товары.Номенклатура ИЗ (ВЫБРАТЬ Д.Товары.Номенклатура ИЗ ${table} КАК Д) КАК В`, 'Товары.Номенклатура'],
+		]) {
+			assert.deepEqual(types.queryColumnType(text, column, loaded, { queryModel }).type?.types, ['cfg:CatalogRef._ДемоНоменклатура'], text);
+		}
+	});
+
 	test('колонка `Алиас.Поле` — тип поля таблицы источника; первый проход просит описание', () => {
 		const first = types.queryColumnType(checksQuery, 'ПравилоПроверки', nothing, { queryModel });
 		assert.equal(first.type, null);
@@ -1692,6 +1704,13 @@ describe('Через точку: сообщение dcs/describe-type панел
 			assert.deepEqual(resolved, {
 				target: { objectXml: path.join(root, 'edt', 'src', 'Catalogs', 'Валюты', 'Валюты.mdo'), cwd: path.join(root, 'edt', 'src'), schemaVersion: '' },
 			});
+		});
+
+		test('имя объекта из текста запроса ищется без учёта регистра', async () => {
+			for (const template of ['cf/Reports/Отчет/Templates/Схема/Ext/Template.xml', 'edt/src/Reports/Отчет/Templates/Схема/Template.dcs']) {
+				const answer = await resolveDcsDescribeTarget(path.join(root, template), 'Catalogs', 'валюты', readMetadata);
+				assert.ok('target' in answer && fs.existsSync(answer.target.objectXml), template);
+			}
 		});
 
 		test('объекта нет в выгрузке — missing; макет вне выгрузки — outside', async () => {
