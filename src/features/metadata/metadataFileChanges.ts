@@ -22,6 +22,13 @@ const changed = new vscode.EventEmitter<readonly string[]>();
 /** Файлы описаний, которые записала правка через md-sparrow. */
 export const onDidChangeMetadataFiles: vscode.Event<readonly string[]> = changed.event;
 
+/** Есть ли в редакторе несохранённые изменения этого файла. */
+export function isMetadataFileDirty(file: string): boolean {
+	const key = directoryKey(file);
+	return vscode.workspace.textDocuments.some((doc) =>
+		doc.isDirty && doc.uri.scheme === 'file' && directoryKey(doc.uri.fsPath) === key);
+}
+
 /**
  * Сообщает о записанных файлах описаний.
  *
@@ -80,6 +87,8 @@ export interface MetadataFileWatch extends vscode.Disposable {
 	readonly onDidChange: vscode.Event<void>;
 	/** Запоминает версию на диске: зовётся перед каждым чтением, в том числе когда файла нет. */
 	remember(): Promise<void>;
+	/** Содержимое на диске и в редакторе соответствует прочитанному. */
+	isCurrent(): Promise<boolean>;
 	/** Переименование или удаление объекта, после которого файла нет на месте. */
 	moved(): MetadataFileMove | undefined;
 	/**
@@ -181,6 +190,9 @@ export function watchMetadataFile(
 
 	return {
 		onDidChange: emitter.event,
+		async isCurrent(): Promise<boolean> {
+			return await metadataFileVersion(file) === version && !isMetadataFileDirty(file);
+		},
 		async remember(): Promise<void> {
 			version = await metadataFileVersion(file);
 			reported = undefined;

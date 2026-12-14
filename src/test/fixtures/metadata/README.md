@@ -83,6 +83,15 @@ cp <prometheus>/packagedef prometheus.packagedef
 «ОсновнаяСхемаКомпоновкиДанных» из `templates`. Из ответа `cf-enum-labels`
 сохраните подписи типов под ключом `labels`.
 
+## object-rights.json
+
+Два ответа `cf-object-rights-get` для справочника «Товары» из
+`src/test/resources/object-rights` в md-sparrow. В копии `cf` замените
+`Roles/Кладовщик/Ext/Rights.xml` одноимённым файлом из `after-edits-2`.
+До и после замены выполните `java -jar md-sparrow-*-all.jar read-json --params params.json`
+с `op` выше и путём к `Catalogs/Товары.xml` из копии в `objectXml`.
+В `before` и `after` сохраните поле `object` и записи «Гость» и «Кладовщик» из `roles`.
+
 ## currency-list-form.json
 
 Срез формы списка справочника «Валюты» из БСП для проверки порядка элементов,

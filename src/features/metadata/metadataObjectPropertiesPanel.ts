@@ -6,6 +6,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import * as vscode from 'vscode';
 import { registerFormPanel } from '../editors/formPanels';
 import { beginOpenPanel, endOpenPanel, revealOpenPanel, trackOpenPanel } from '../editors/openPanels';
@@ -15,10 +16,11 @@ import {
 	commandModuleFileOf,
 	formatOfFile,
 	moduleFileOf,
+	objectDirectoryOf,
 	type ModuleKind,
 } from '../../shared/objectPaths';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
-import { metadataFileVersion, watchMetadataFile, type MetadataFileWatch } from './metadataFileChanges';
+import { isMetadataFileDirty, metadataFileVersion, watchMetadataFile, type MetadataFileWatch } from './metadataFileChanges';
 import { logger } from '../../shared/logger';
 import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
 import {
@@ -2688,6 +2690,31 @@ async function loadRoleRightsModel(
 	};
 }
 
+interface PanelRightsState {
+	role?: MetadataFileWatch;
+	object?: MetadataPanelObjectRightsModel;
+}
+
+/** Файл прав по описанию роли либо по описанию конфигурации и имени роли. */
+export function roleRightsFile(file: string, role?: string): string {
+	const directory = role ? path.join(path.dirname(objectDirectoryOf(file)), 'Roles', role) : objectDirectoryOf(file);
+	return formatOfFile(file) === 'edt' ? path.join(directory, 'Rights.rights') : path.join(directory, 'Ext', 'Rights.xml');
+}
+
+/** Изменение другой роли не мешает сохранить выбранные права. */
+export function objectRightsChanged(
+	before: MetadataPanelObjectRightsModel | undefined,
+	after: MetadataPanelObjectRightsModel,
+	roles: readonly string[]
+): boolean {
+	if (!before || before.object !== after.object) {
+		return true;
+	}
+	const previous = new Map(before.roles.map((role) => [role.name, role]));
+	const current = new Map(after.roles.map((role) => [role.name, role]));
+	return roles.some((name) => !previous.has(name) || !isDeepStrictEqual(previous.get(name), current.get(name)));
+}
+
 /** Права всех ролей на объект: ответ webview на открытие вкладки «Права». */
 async function loadObjectRights(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
@@ -2996,6 +3023,9 @@ async function openMetadataObjectPropertiesEditorInner(
 	const scheduleAware = await withScheduleFieldOptions(runtime, params, schema, propsDto, candidates);
 	const refContent = await loadRefContentModel(runtime, params, schema, propsDto);
 	const commandInterface = await loadCommandInterfaceModel(runtime, params, schema, propsDto);
+	const rights: PanelRightsState = {};
+	const rightsFile = propsDto?.kind === 'role' ? roleRightsFile(params.objectXmlFsPath) : undefined;
+	const rightsVersion = rightsFile && await metadataFileVersion(rightsFile);
 	const roleRights = await loadRoleRightsModel(runtime, params, schema, propsDto);
 	const origin = await loadOriginModel(runtime, params, propsDto);
 	const refTypes = await readRefTypes(runtime, params.cfgPath ?? '', schema, params.cwd);
@@ -3123,7 +3153,9 @@ async function openMetadataObjectPropertiesEditorInner(
 				});
 			}
 			if (msg?.type === 'loadObjectRights') {
-				void panel.webview.postMessage(await loadObjectRights(runtime, params));
+				const result = await loadObjectRights(runtime, params);
+				rights.object = result.model;
+				void panel.webview.postMessage(result);
 			}
 		},
 		undefined,
@@ -3146,6 +3178,10 @@ async function openMetadataObjectPropertiesEditorInner(
 		const relatedWatches = await Promise.all(relatedFiles.map(async (file) =>
 			watchMetadataFile(file, await metadataFileVersion(file), undefined, source.dir)
 		));
+		if (rightsFile && rightsVersion) {
+			rights.role = watchMetadataFile(rightsFile, rightsVersion, undefined, source.dir);
+			relatedWatches.push(rights.role);
+		}
 		panel.onDidDispose(() => {
 			watch.dispose();
 			relatedWatches.forEach((related) => related.dispose());
@@ -3160,6 +3196,7 @@ async function openMetadataObjectPropertiesEditorInner(
 			candidates,
 			enums,
 			watch,
+			rights,
 			subsystems,
 			relatedWatches
 		);
@@ -4165,6 +4202,7 @@ function registerEditableSaveHandler(
 	candidates: MetadataEditCandidates,
 	enums: MetadataEnumDictionary,
 	watch: MetadataFileWatch,
+	rights: PanelRightsState,
 	subsystemsModel?: MetadataPanelSubsystemsModel,
 	relatedWatches: MetadataFileWatch[] = []
 ): void {
@@ -4215,6 +4253,7 @@ function registerEditableSaveHandler(
 		const scheduleAware = await withScheduleFieldOptions(runtime, params, schema, propsResult.value, candidates);
 		const refContent = await loadRefContentModel(runtime, params, schema, propsResult.value);
 		const commandInterface = await loadCommandInterfaceModel(runtime, params, schema, propsResult.value);
+		rights.object = undefined;
 		const roleRights = await loadRoleRightsModel(runtime, params, schema, propsResult.value);
 		const origin = await loadOriginModel(runtime, params, propsResult.value);
 		const refTypes = await readRefTypes(runtime, params.cfgPath ?? '', schema, params.cwd);
@@ -4286,7 +4325,7 @@ function registerEditableSaveHandler(
 	}
 
 	async function runOneMutation(opParams: MdSparrowParams): Promise<string | null> {
-		const res = await enqueue(() => runMdSparrowParamsMutation(runtime, opParams, { cwd: params.cwd }));
+		const res = await runMdSparrowParamsMutation(runtime, opParams, { cwd: params.cwd });
 		if (res.exitCode !== 0) {
 			const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(0, ERR_PREVIEW);
 			log.error(`${opParams.op}: ${errText}`);
@@ -4521,18 +4560,36 @@ function registerEditableSaveHandler(
 		if (predefined) {
 			add('cf-md-predefined-set', predefined);
 		}
+		if (rights.role && !(await rights.role.isCurrent())) {
+			throw new Error('Права роли изменились. Перечитайте свойства.');
+		}
+		if (objectRightsEdits.length > 0) {
+			const roles = objectRightsEdits.map((edit) => edit.role);
+			const latest = await loadObjectRights(runtime, params);
+			if (!latest.model || objectRightsChanged(rights.object, latest.model, roles)) {
+				throw new Error(latest.error || 'Права на объект изменились. Перечитайте свойства.');
+			}
+			const { cfgPath } = params;
+			const dirty = cfgPath && roles.find((role) => isMetadataFileDirty(roleRightsFile(cfgPath, role)));
+			if (dirty) {
+				throw new Error(`Сохраните изменения в файле прав роли «${dirty}».`);
+			}
+		}
 		return operations;
 	}
 
 	async function handleSave(msg: MetadataPanelSaveMessage): Promise<void> {
 		try {
-			const operations = await saveOperations(msg);
-			if (operations.length > 0) {
-				const error = await runOneMutation(operations.length === 1 ? operations[0] : { op: 'batch', operations });
-				if (error) {
-					throw new Error(error);
+			// Для правки нужны данные с учётом предыдущих записей в очереди.
+			await enqueue(async () => {
+				const operations = await saveOperations(msg);
+				if (operations.length > 0) {
+					const error = await runOneMutation(operations.length === 1 ? operations[0] : { op: 'batch', operations });
+					if (error) {
+						throw new Error(error);
+					}
 				}
-			}
+			});
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			void panel.webview.postMessage({ type: 'saved', ok: false, error: message });
@@ -4621,7 +4678,7 @@ function registerEditableSaveHandler(
 			return;
 		}
 
-		const error = await runOneMutation(operation);
+		const error = await enqueue(() => runOneMutation(operation));
 		if (error) {
 			throw new Error(error);
 		}

@@ -2,7 +2,9 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import * as vscode from 'vscode';
 import {
+	isMetadataFileDirty,
 	metadataFileVersion,
 	notifyMetadataFileMoved,
 	notifyMetadataFilesChanged,
@@ -137,6 +139,22 @@ suite('изменения файлов описаний', () => {
 		fs.writeFileSync(file, content);
 		notifyMetadataFilesChanged([file]);
 		await restored;
+	});
+
+	test('несохранённая правка относится только к открытому файлу', async () => {
+		const { file, watch } = await watched();
+		const doc = await vscode.workspace.openTextDocument(file);
+		const edit = new vscode.WorkspaceEdit();
+		edit.insert(doc.uri, doc.positionAt(0), ' ');
+		try {
+			assert.ok(await vscode.workspace.applyEdit(edit));
+			assert.ok(isMetadataFileDirty(file));
+			assert.ok(!isMetadataFileDirty(FIXTURE));
+			assert.ok(!await watch.isCurrent());
+		} finally {
+			await doc.save();
+		}
+		assert.ok(!isMetadataFileDirty(file));
 	});
 
 	test('переименование объекта помнится, пока файла нет на месте', async () => {
