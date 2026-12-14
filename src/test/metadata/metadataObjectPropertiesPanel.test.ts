@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { applyEditedScalars, type MetadataEditField, type MetadataEditTabSpec } from '../../features/metadata/metadataObjectEditSpec';
 import {
+	applyCommandVisibilityEdits,
 	buildMetadataObjectPropertiesEditableForTest,
 	buildRefContentSectionsForTest,
 	buildMetadataObjectPropertiesTabsForTest,
@@ -244,6 +245,24 @@ suite('metadataObjectPropertiesPanel: макеты', () => {
 
 		assert.ok(tabs.some((tab) => tab.title === 'Макеты'), 'вкладка макетов нужна и пустой');
 		assert.strictEqual(lists.lists.some((list) => list.key === 'templates'), false);
+	});
+});
+
+suite('metadataObjectPropertiesPanel: командный интерфейс подсистемы', () => {
+	test('общая видимость меняется без потери исключений по ролям и соседних команд', () => {
+		const { visibility, contentCommand } = JSON.parse(readFileSync(fixturePath('metadata', 'subsystem-visibility.json'), 'utf8'));
+		const [first, second] = visibility;
+		assert.strictEqual(first.roles.length, 2);
+		const edits = [
+			{ command: first.command, common: true },
+			{ command: contentCommand, common: true },
+		];
+
+		assert.deepStrictEqual(applyCommandVisibilityEdits(edits, visibility), [
+			{ ...first, value: 'true' },
+			second,
+			{ command: contentCommand, value: 'true' },
+		]);
 	});
 });
 

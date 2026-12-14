@@ -1,0 +1,24 @@
+{
+	"visibility": [
+		{
+			"command": "Document.Анкета.StandardCommand.OpenList",
+			"value": "false",
+			"roles": [
+				{
+					"role": "Role.РедактированиеРеквизитовОбъектов",
+					"value": "false"
+				},
+				{
+					"role": "Role.ПолныеПрава",
+					"value": "true"
+				}
+			]
+		},
+		{
+			"command": "ChartOfCharacteristicTypes.ВопросыДляАнкетирования.StandardCommand.OpenList",
+			"value": "false",
+			"roles": []
+		}
+	],
+	"contentCommand": "CommonCommand._ДемоПанельОтчетовАнкетирование"
+}

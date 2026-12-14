@@ -3187,15 +3187,7 @@
 				...dataEditors.edits(),
 				structure: serializeStructureEdits(),
 				subsystems: [...editedSubsystems.entries()].map(([xmlPath, member]) => ({ xmlPath, member })),
-				commandVisibility:
-					editedCommandVisibility.size > 0 && model.commandInterface
-						? model.commandInterface.visibility
-								.filter((entry) => entry.stored !== false || editedCommandVisibility.has(entry.command))
-								.map((entry) => ({
-									command: entry.command,
-									common: commandVisibilityChecked(entry.command),
-								}))
-						: [],
+				commandVisibility: [...editedCommandVisibility.entries()].map(([command, common]) => ({ command, common })),
 				content: [...editedContent.entries()].map(([key, edit]) => {
 					const space = key.indexOf(' ');
 					return { key: key.slice(0, space), ref: key.slice(space + 1), member: edit.member, mode: edit.mode };

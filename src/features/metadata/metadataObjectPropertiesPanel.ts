@@ -271,8 +271,7 @@ interface MetadataPanelRefContentModel {
 
 /** Командный интерфейс подсистемы: видимость и размещение команд. */
 interface MetadataPanelCommandInterfaceModel {
-	/** stored: запись уже есть в файле настроек; без неё пишутся только правки. */
-	visibility: Array<{ command: string; common: boolean; stored: boolean }>;
+	visibility: Array<{ command: string; common: boolean }>;
 	placement: Array<{ command: string; group: string; place: string }>;
 	/** Порядок команд внутри групп из файла настроек. */
 	order: Array<{ command: string; group: string }>;
@@ -2558,18 +2557,19 @@ export function buildRefContentSectionsForTest(
 	return spec.sections.map((section) => buildRefContentSection(section, allObjects, raw[section.key]));
 }
 
-/** Командный интерфейс подсистемы: видимость команд правится, размещение показывается. */
-async function loadCommandInterfaceModel(
+interface CommandVisibilityEntry {
+	command: string;
+	value: string;
+	roles?: Array<{ role: string; value: string }>;
+}
+
+function readCommandInterface(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	params: OpenMetadataObjectPropertiesParams,
-	schema: string,
-	props: MdObjectPropertiesDto | null
-): Promise<MetadataPanelCommandInterfaceModel | undefined> {
-	if (props?.kind !== 'subsystem') {
-		return undefined;
-	}
-	const res = await runMdSparrowJson<{
-		visibility?: Array<{ command: string; value: string }>;
+	schema: string
+) {
+	return runMdSparrowJson<{
+		visibility: CommandVisibilityEntry[];
 		placement?: Array<{ command: string; value: string; place?: string }>;
 		order?: Array<{ command: string; value: string }>;
 		subsystemsOrder?: string[];
@@ -2580,20 +2580,32 @@ async function loadCommandInterfaceModel(
 		{ op: 'cf-md-subsystem-command-interface-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
 		params.cwd
 	);
+}
+
+/** Командный интерфейс подсистемы: видимость команд правится, размещение показывается. */
+async function loadCommandInterfaceModel(
+	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	params: OpenMetadataObjectPropertiesParams,
+	schema: string,
+	props: MdObjectPropertiesDto | null
+): Promise<MetadataPanelCommandInterfaceModel | undefined> {
+	if (props?.kind !== 'subsystem') {
+		return undefined;
+	}
+	const res = await readCommandInterface(runtime, params, schema);
 	if (!res.ok) {
 		log.warn(`командный интерфейс: ${res.error.slice(0, ERR_PREVIEW)}`);
 		return undefined;
 	}
-	const visibility = (res.value.visibility ?? []).map((entry) => ({
+	const visibility = res.value.visibility.map((entry) => ({
 		command: entry.command,
 		common: entry.value === 'true',
-		stored: true,
 	}));
 	// Стандартные команды состава видны и без файла настроек: их даёт md-sparrow
 	const known = new Set(visibility.map((entry) => entry.command));
 	for (const command of res.value.contentCommands ?? []) {
 		if (!known.has(command)) {
-			visibility.push({ command, common: false, stored: false });
+			visibility.push({ command, common: false });
 		}
 	}
 	return {
@@ -2786,18 +2798,25 @@ function buildSubsystemsModel(
 	return { objectRef, nodes: nodes.map(convert) };
 }
 
-/** Полный список видимости команд после правок: null, когда правок не было. */
-function parseCommandVisibilityEdits(raw: unknown): Array<{ command: string; value: string }> | null {
-	if (!Array.isArray(raw) || raw.length === 0) {
-		return null;
-	}
-	const out: Array<{ command: string; value: string }> = [];
-	for (const item of raw) {
+/**
+ * Командный интерфейс хранит исключения по ролям рядом с общей видимостью.
+ *
+ * @param edits - Изменённые флажки
+ * @param stored - Видимость из файла перед записью
+ * @returns Полная секция видимости с учётом правок
+ */
+export function applyCommandVisibilityEdits(
+	edits: readonly unknown[],
+	stored: readonly CommandVisibilityEntry[]
+): CommandVisibilityEntry[] {
+	const entries = new Map(stored.map((entry) => [entry.command, entry]));
+	for (const item of edits) {
 		if (isRecord(item) && typeof item.command === 'string' && typeof item.common === 'boolean') {
-			out.push({ command: item.command, value: item.common ? 'true' : 'false' });
+			const { command, common } = item;
+			entries.set(command, { ...entries.get(command), command, value: String(common) });
 		}
 	}
-	return out.length > 0 ? out : null;
+	return [...entries.values()];
 }
 
 /** Полное размещение команд после правок: команда, группа, способ; null без правок. */
@@ -4286,7 +4305,7 @@ function registerEditableSaveHandler(
 	}
 
 	async function runOneMutation(opParams: MdSparrowParams): Promise<string | null> {
-		const res = await enqueue(() => runMdSparrowParamsMutation(runtime, opParams, { cwd: params.cwd }));
+		const res = await runMdSparrowParamsMutation(runtime, opParams, { cwd: params.cwd });
 		if (res.exitCode !== 0) {
 			const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(0, ERR_PREVIEW);
 			log.error(`${opParams.op}: ${errText}`);
@@ -4392,8 +4411,15 @@ function registerEditableSaveHandler(
 		if (objectRightsEdits.length > 0) {
 			add('cf-object-rights-set', { edits: objectRightsEdits });
 		}
+		if (Array.isArray(msg.commandVisibility) && msg.commandVisibility.length > 0) {
+			const current = await readCommandInterface(runtime, params, schema);
+			if (!current.ok) {
+				throw new Error(toUserFacingReadError(current.error).slice(0, ERR_PREVIEW));
+			}
+			const visibility = applyCommandVisibilityEdits(msg.commandVisibility, current.value.visibility);
+			add('cf-md-subsystem-command-visibility-set', visibility);
+		}
 		const commandInterface = [
-			{ edits: parseCommandVisibilityEdits(msg.commandVisibility), op: 'cf-md-subsystem-command-visibility-set' },
 			{ edits: parseCommandPlacement(msg.commandPlacement), op: 'cf-md-subsystem-command-placement-set' },
 			{ edits: parseCommandOrder(msg.commandOrder), op: 'cf-md-subsystem-command-order-set' },
 			{ edits: parseRefOrder(msg.subsystemsOrder), op: 'cf-md-subsystem-subsystems-order-set' },
@@ -4526,13 +4552,16 @@ function registerEditableSaveHandler(
 
 	async function handleSave(msg: MetadataPanelSaveMessage): Promise<void> {
 		try {
-			const operations = await saveOperations(msg);
-			if (operations.length > 0) {
-				const error = await runOneMutation(operations.length === 1 ? operations[0] : { op: 'batch', operations });
-				if (error) {
-					throw new Error(error);
+			// Для правки нужны данные с учётом предыдущих записей в очереди.
+			await enqueue(async () => {
+				const operations = await saveOperations(msg);
+				if (operations.length > 0) {
+					const error = await runOneMutation(operations.length === 1 ? operations[0] : { op: 'batch', operations });
+					if (error) {
+						throw new Error(error);
+					}
 				}
-			}
+			});
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			void panel.webview.postMessage({ type: 'saved', ok: false, error: message });
@@ -4621,7 +4650,7 @@ function registerEditableSaveHandler(
 			return;
 		}
 
-		const error = await runOneMutation(operation);
+		const error = await enqueue(() => runOneMutation(operation));
 		if (error) {
 			throw new Error(error);
 		}
