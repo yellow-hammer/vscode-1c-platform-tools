@@ -12,6 +12,8 @@ import {
 	metadataCommandTarget,
 } from '../../features/metadata/metadataTreeView';
 import { MetadataFilterViewProvider, type FilterSelection } from '../../features/metadata/metadataFilterView';
+import { computeSubsystemFilter } from '../../features/metadata/metadataSubsystemFilter';
+import { subsystems } from '../fixtures/helpers/subsystems';
 import type { ProjectMetadataTreeDto } from '../../features/metadata/metadataTreeService';
 import { CONVENTIONAL_PATHS } from '../../shared/projectPaths';
 import { currentRoot, runWithProject } from '../../shared/workspaceProjects';
@@ -55,7 +57,12 @@ function providerShowingFirst(): { provider: MetadataTreeDataProvider; internals
 suite('метаданные: смена проекта', () => {
 	test('смена проекта снимает отбор по подсистемам и сразу убирает прежний состав', async () => {
 		const { provider, internals } = providerShowingFirst();
-		provider.setSubsystemFilter('Продажи', new Set(['Номенклатура']));
+		const filter = computeSubsystemFilter(subsystems.designer, new Set([subsystems.designer[0].xmlPath]), {
+			includeNested: true,
+			includeParents: false,
+		});
+		assert.ok(filter);
+		provider.setSubsystemFilter(filter);
 		let refreshed = 0;
 		internals.refresh = async () => {
 			refreshed++;
@@ -65,7 +72,7 @@ suite('метаданные: смена проекта', () => {
 
 		await provider.refreshForCurrentProject();
 
-		assert.strictEqual(provider.getSubsystemFilterName(), undefined);
+		assert.strictEqual(provider.getSubsystemFilterCaption(), undefined);
 		assert.strictEqual(refreshed, 1);
 		assert.strictEqual(changes, 1, 'дерево перерисовано до окончания чтения');
 	});
@@ -185,7 +192,7 @@ suite('метаданные: смена проекта', () => {
 		const selections: FilterSelection[] = [];
 		const filter = new MetadataFilterViewProvider(
 			createMockExtensionContext(),
-			{} as MetadataTreeDataProvider,
+			async () => subsystems.designer,
 			(selection) => selections.push(selection)
 		);
 		(filter as unknown as { onMessage(message: unknown): void }).onMessage({

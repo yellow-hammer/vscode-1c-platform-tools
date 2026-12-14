@@ -18,6 +18,14 @@
 java -jar md-sparrow-*-all.jar project-metadata-tree <md-sparrow>/fixtures/unsupported-extension --pretty
 ```
 
+## subsystems.json
+
+Ответы `cf-md-subsystem-tree` для основной конфигурации и двух расширений
+`workspace-templates/full-1c-project` и фрагмент «_ДемоАнкетирование»
+из `fixtures/ssl31-edt/ssl31` в md-sparrow. В EDT оставлены два дочерних узла
+и первая ссылка состава каждого узла. Пути записаны относительно проекта,
+`sourceId` и `sourceLabel` взяты из `project-metadata-tree`.
+
 ## prometheus-library.json, prometheus.packagedef
 
 Ответ `md-sparrow onescript-library` на проект [yellow-hammer/prometheus](https://github.com/yellow-hammer/prometheus)

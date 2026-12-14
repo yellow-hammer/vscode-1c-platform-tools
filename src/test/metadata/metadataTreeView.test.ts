@@ -25,6 +25,8 @@ import {
 	objectChildFromFilePath,
 	metadataCommandConfiguration,
 } from '../../features/metadata/metadataTreeView';
+import { computeSubsystemFilter } from '../../features/metadata/metadataSubsystemFilter';
+import { subsystems } from '../fixtures/helpers/subsystems';
 import { resolveMetadataOpen, type ProjectMetadataTreeDto } from '../../features/metadata/metadataTreeService';
 import { metadataLeafReadsObjectProperties } from '../../features/properties/metadataPaletteSource';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
@@ -34,120 +36,50 @@ import { invalidateProjectLayout } from '../../shared/projectLayout';
 import { moduleFileOf } from '../../shared/objectPaths';
 
 suite('metadataTreeView subsystem filter', () => {
-	function createProviderWithTree(): {
-		provider: MetadataTreeDataProvider;
-		root: MetadataSourceTreeItem;
-		group: MetadataMdGroupTreeItem;
-	} {
-		const context = createMockExtensionContext();
-		const provider = new MetadataTreeDataProvider(context);
-		const root = new MetadataSourceTreeItem(
-			'main',
-			'Основная конфигурация',
-			'main',
-			'C:/ws/src/cf/Configuration.xml',
-			'C:/ws/src/cf'
-		);
-		const group = new MetadataMdGroupTreeItem(
-			'main',
-			'catalogs',
-			'Справочники',
-			'library',
-			true,
-			false,
-			'C:/ws/src/cf/Configuration.xml',
-			'C:/ws/src/cf'
-		);
-		const subsystemGroup = new MetadataMdGroupTreeItem(
-			'main',
-			'common',
-			'Общие',
-			'symbol-namespace',
-			true,
-			false,
-			'C:/ws/src/cf/Configuration.xml',
-			'C:/ws/src/cf'
-		);
-		const catalogAllowed = new MetadataLeafTreeItem(
-			'main',
-			'catalogs',
-			undefined,
-			'Catalog',
-			'Номенклатура',
-			undefined,
-			undefined,
-			'C:/ws',
-			context.extensionUri,
-			'C:/ws/src/cf/Configuration.xml',
-			'C:/ws/src/cf'
-		);
-		const catalogHidden = new MetadataLeafTreeItem(
-			'main',
-			'catalogs',
-			undefined,
-			'Catalog',
-			'Контрагенты',
-			undefined,
-			undefined,
-			'C:/ws',
-			context.extensionUri,
-			'C:/ws/src/cf/Configuration.xml',
-			'C:/ws/src/cf'
-		);
-		const subsystem = new MetadataLeafTreeItem(
-			'main',
-			'common',
-			undefined,
-			'Subsystem',
-			'Продажи',
-			undefined,
-			undefined,
-			'C:/ws',
-			context.extensionUri,
-			'C:/ws/src/cf/Configuration.xml',
-			'C:/ws/src/cf'
-		);
+	const [main, extension] = subsystems.designer;
+	const context = createMockExtensionContext();
 
-		const mutable = provider as unknown as {
-			_workspaceRoot: string;
-			_sourceItems: MetadataSourceTreeItem[];
-			_groupsBySource: Map<string, MetadataMdGroupTreeItem[]>;
-			_leavesByGroup: Map<string, MetadataLeafTreeItem[]>;
-		};
-		mutable._workspaceRoot = 'C:/ws';
-		mutable._sourceItems = [root];
-		mutable._groupsBySource.set('main', [group, subsystemGroup]);
-		mutable._leavesByGroup.set('main|catalogs', [catalogAllowed, catalogHidden]);
-		mutable._leavesByGroup.set('main|common', [subsystem]);
-
-		return { provider, root, group };
+	function leaf(source: string, type: string, name: string, relativePath?: string): MetadataLeafTreeItem {
+		return new MetadataLeafTreeItem(
+			source, 'common', undefined, type, name, relativePath, undefined,
+			path.resolve('.'), context.extensionUri, undefined, undefined
+		);
 	}
 
-	test('без фильтра показывает все элементы группы', async () => {
-		const { provider, root, group } = createProviderWithTree();
-		const rootChildren = await provider.getChildren(root);
-		assert.strictEqual(rootChildren.length, 2);
-		const leaves = await provider.getChildren(group);
-		assert.strictEqual(leaves.length, 2);
-	});
+	test('типизированная ссылка разрешает объект только того же вида и источника', () => {
+		const provider = new MetadataTreeDataProvider(context);
+		const filter = computeSubsystemFilter(subsystems.designer, new Set([main.xmlPath]), {
+			includeNested: true,
+			includeParents: false,
+		});
+		assert.ok(filter);
+		provider.setSubsystemFilter(filter);
 
-	test('фильтр подсистемы оставляет только разрешённые имена и саму подсистему', async () => {
-		const { provider, root, group } = createProviderWithTree();
-		provider.setSubsystemFilter('Продажи', new Set(['Номенклатура']));
+		assert.ok(!provider.isHiddenByFilter(leaf(main.sourceId, 'Catalog', 'Справочник1')));
+		assert.ok(provider.isHiddenByFilter(leaf(main.sourceId, 'Document', 'Справочник1')));
+		assert.ok(provider.isHiddenByFilter(leaf(extension.sourceId, 'Catalog', 'Справочник1')));
+		assert.ok(provider.isHiddenByFilter(leaf(main.sourceId, 'Report', main.name)));
+		assert.ok(!provider.isHiddenByFilter(leaf(main.sourceId, 'Subsystem', main.name, main.xmlPath)));
+		assert.ok(provider.isHiddenByFilter(leaf(extension.sourceId, 'Subsystem', extension.name, extension.xmlPath)));
 
-		const rootChildren = await provider.getChildren(root);
-		assert.strictEqual(rootChildren.length, 2, 'группа подсистем должна оставаться видимой');
-		const catalogLeaves = await provider.getChildren(group);
-		assert.strictEqual(catalogLeaves.length, 1);
-		assert.strictEqual((catalogLeaves[0] as MetadataLeafTreeItem).name, 'Номенклатура');
-	});
-
-	test('сброс фильтра возвращает полный список', async () => {
-		const { provider, group } = createProviderWithTree();
-		provider.setSubsystemFilter('Продажи', new Set(['Номенклатура']));
 		provider.clearSubsystemFilter();
-		const leaves = await provider.getChildren(group);
-		assert.strictEqual(leaves.length, 2);
+		assert.ok(!provider.isHiddenByFilter(leaf(main.sourceId, 'Document', 'Справочник1')));
+	});
+
+	test('путь к описанию сохраняет вид объекта, у короткой ссылки остаётся поиск по имени', () => {
+		const provider = new MetadataTreeDataProvider(context);
+		const catalog = leaf(main.sourceId, 'Catalog', 'Справочник1');
+		const document = leaf(main.sourceId, 'Document', catalog.name);
+		for (const ref of [`Catalogs/${catalog.name}.xml`, catalog.name]) {
+			const filter = computeSubsystemFilter([{ ...main, contentRefs: [ref] }], new Set([main.xmlPath]), {
+				includeNested: false,
+				includeParents: false,
+			});
+			assert.ok(filter);
+			provider.setSubsystemFilter(filter);
+			assert.ok(!provider.isHiddenByFilter(catalog));
+			assert.strictEqual(provider.isHiddenByFilter(document), ref !== catalog.name);
+		}
 	});
 });
 

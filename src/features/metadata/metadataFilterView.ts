@@ -5,8 +5,8 @@
  * @module metadataFilterView
  */
 import * as vscode from 'vscode';
-import { loadSubsystemTrees, type SubsystemNode } from './metadataSubsystemFilter';
-import type { MetadataTreeDataProvider } from './metadataTreeView';
+import { directoryKey } from '../../shared/projectLayout';
+import { subsystemPaths, type SubsystemNode, type SubsystemRoot } from './metadataSubsystemFilter';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 
 export const METADATA_FILTERS_VIEW_ID = '1c-platform-tools-metadata-filters';
@@ -18,7 +18,7 @@ export type FilterOptionKey = 'includeNested' | 'includeParents';
 
 export interface FilterSelection {
 	/** Прочитанное дерево подсистем: по нему считается состав отбора. */
-	readonly roots: readonly SubsystemNode[];
+	readonly roots: readonly SubsystemRoot[];
 	/** Пути к XML отмеченных подсистем. */
 	readonly checkedPaths: ReadonlySet<string>;
 	readonly includeNested: boolean;
@@ -40,22 +40,40 @@ function toWebviewNodes(nodes: readonly SubsystemNode[]): SubsystemTreeNode[] {
 
 export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 	private _view: vscode.WebviewView | undefined;
-	private _roots: SubsystemNode[] = [];
+	private _roots: SubsystemRoot[] = [];
 	private _loading: Promise<void> | undefined;
 	/** Дерево метаданных сменилось, пока подсистемы читались: прочитанное устарело. */
 	private _reloadRequested = false;
-	private readonly _checked = new Set<string>();
+	private _checked = new Set<string>();
 	private readonly _options: Record<FilterOptionKey, boolean> = { includeNested: true, includeParents: false };
 	private _applyTimer: ReturnType<typeof setTimeout> | undefined;
 
 	constructor(
 		private readonly _context: vscode.ExtensionContext,
-		private readonly _treeProvider: MetadataTreeDataProvider,
+		private readonly _readSubsystems: () => Promise<SubsystemRoot[]>,
 		private readonly _onSelectionChanged: (selection: FilterSelection) => void
 	) {}
 
 	get roots(): readonly SubsystemNode[] {
 		return this._roots;
+	}
+
+	/** Контекстное меню выбирает ту же строку, что и флажок на панели. */
+	async select(xmlPath: string): Promise<boolean> {
+		if (this._loading) {
+			await this._loading;
+		} else if (!this._roots.length) {
+			await this.refresh();
+		}
+		const path = subsystemPaths(this._roots).get(directoryKey(xmlPath));
+		if (!path) {
+			return false;
+		}
+		this._checked.clear();
+		this._checked.add(path);
+		this.apply();
+		this.pushTree();
+		return true;
 	}
 
 	async resolveWebviewView(view: vscode.WebviewView): Promise<void> {
@@ -68,25 +86,20 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 		view.webview.onDidReceiveMessage((msg: unknown) => this.onMessage(msg));
 		view.onDidChangeVisibility(() => {
 			if (view.visible) {
-				void this.reload();
+				void this.refresh();
 			}
 		});
 		view.onDidDispose(() => {
 			this._view = undefined;
 		});
-		void this.reload();
-	}
-
-	/** Перечитывает подсистемы: дерево метаданных могло обновиться. */
-	refresh(): void {
-		void this.reload();
+		void this.refresh();
 	}
 
 	/**
 	 * Читает подсистемы через md-sparrow. Вызов во время чтения не запускает второе, а
 	 * повторяет чтение после текущего: прочитанное по прежнему дереву не показывается.
 	 */
-	private reload(): Promise<void> {
+	refresh(): Promise<void> {
 		this._reloadRequested = true;
 		this._loading ??= this.readWhileRequested().finally(() => {
 			this._loading = undefined;
@@ -97,9 +110,15 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 	private async readWhileRequested(): Promise<void> {
 		while (this._reloadRequested) {
 			this._reloadRequested = false;
-			const roots = await loadSubsystemTrees(this._context, this._treeProvider);
+			const roots = await this._readSubsystems();
 			if (!this._reloadRequested) {
 				this._roots = roots;
+				if (this._checked.size) {
+					const paths = subsystemPaths(roots);
+					const selected = [...this._checked].map((path) => paths.get(directoryKey(path)));
+					this._checked = new Set(selected.filter((path) => path !== undefined));
+					this.apply();
+				}
 				this.pushTree();
 			}
 		}
@@ -112,8 +131,8 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 	/** Снимает флажки и сбрасывает отбор. */
 	clear(): void {
 		this._checked.clear();
-		void this._view?.webview.postMessage({ type: 'clearChecked' });
-		this.scheduleApply();
+		this.apply();
+		this.pushTree();
 	}
 
 	/**
@@ -121,22 +140,11 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 	 * сразу, без паузы перед применением.
 	 */
 	resetForProject(): void {
-		if (this._applyTimer) {
-			clearTimeout(this._applyTimer);
-			this._applyTimer = undefined;
-		}
-		this._checked.clear();
 		this._roots = [];
 		if (this._loading) {
 			this._reloadRequested = true;
 		}
-		this.pushTree();
-		this._onSelectionChanged({
-			roots: [],
-			checkedPaths: new Set(),
-			includeNested: this._options.includeNested,
-			includeParents: this._options.includeParents,
-		});
+		this.clear();
 	}
 
 	private onMessage(msg: unknown): void {
@@ -167,24 +175,36 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 		if (this._applyTimer) {
 			clearTimeout(this._applyTimer);
 		}
-		this._applyTimer = setTimeout(() => {
+		this._applyTimer = setTimeout(() => this.apply(), APPLY_DEBOUNCE_MS);
+	}
+
+	private apply(): void {
+		if (this._applyTimer) {
+			clearTimeout(this._applyTimer);
 			this._applyTimer = undefined;
-			this._onSelectionChanged({
-				roots: this._roots,
-				checkedPaths: new Set(this._checked),
-				includeNested: this._options.includeNested,
-				includeParents: this._options.includeParents,
-			});
-		}, APPLY_DEBOUNCE_MS);
+		}
+		this._onSelectionChanged({
+			roots: this._roots,
+			checkedPaths: new Set(this._checked),
+			includeNested: this._options.includeNested,
+			includeParents: this._options.includeParents,
+		});
 	}
 
 	private pushTree(): void {
 		if (!this._view) {
 			return;
 		}
+		const labels = new Map<string, number>();
+		for (const node of this._roots) {
+			labels.set(node.name, (labels.get(node.name) ?? 0) + 1);
+		}
+		const roots = this._roots.map((node) => labels.get(node.name) === 1
+			? node
+			: { ...node, name: `${node.sourceLabel} / ${node.name}` });
 		void this._view.webview.postMessage({
 			type: 'tree',
-			nodes: toWebviewNodes(this._roots),
+			nodes: toWebviewNodes(roots),
 			checked: [...this._checked],
 			options: this._options,
 		});

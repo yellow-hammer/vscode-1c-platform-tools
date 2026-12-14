@@ -45,7 +45,6 @@ import { runMdSparrowMutation } from './mdSparrowMutationQueue';
 import { stopMdSparrowResidents } from './mdSparrowRunner';
 import type { MetadataFilterViewProvider } from './metadataFilterView';
 import { MetadataSearchViewProvider } from './metadataSearchView';
-import { computeSubsystemFilter, findSubsystemByName, loadSubsystemTrees } from './metadataSubsystemFilter';
 import {
 	mdObjectKindLabels,
 	openMetadataObjectPropertiesEditor,
@@ -2115,21 +2114,13 @@ export function registerMetadataFeature(
 					void vscode.window.showInformationMessage('Выберите подсистему в дереве метаданных.');
 					return;
 				}
-				const roots = await loadSubsystemTrees(context, metadataTreeProvider);
-				const subsystem = findSubsystemByName(roots, node.name);
-				if (!subsystem) {
+				if (!(await metadataFilterProvider.select(node.resourceUri.fsPath))) {
 					void vscode.window.showWarningMessage(`Не удалось прочитать подсистему: ${node.name}`);
-					return;
 				}
-				const result = computeSubsystemFilter(roots, new Set([subsystem.xmlPath]), {
-					includeNested: true,
-					includeParents: false,
-				});
-				metadataTreeProvider.setSubsystemFilter(node.name, result.names, result.keys, result.subsystemNames);
 			}
 		),
 		registerMetadataCommand('1c-platform-tools.metadata.clearSubsystemFilter', async () => {
-			metadataTreeProvider.clearSubsystemFilter();
+			metadataFilterProvider.clear();
 		}),
 		registerMetadataCommand(
 			'1c-platform-tools.metadata.copyObjectName',

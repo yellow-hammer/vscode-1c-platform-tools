@@ -1,0 +1,71 @@
+{
+	"designer": [
+		{
+			"name": "Подсистема1",
+			"xmlPath": "src/cf/Subsystems/Подсистема1.xml",
+			"contentRefs": [
+				"DataProcessor.Обработка1",
+				"Report.Отчет1",
+				"Enum.Перечисление1",
+				"Document.Документ1",
+				"Catalog.Справочник1",
+				"Constant.Константа1",
+				"CommonModule.ОбщийМодуль1"
+			],
+			"children": [],
+			"sourceId": "main",
+			"sourceLabel": "Основная конфигурация"
+		},
+		{
+			"name": "Подсистема1",
+			"xmlPath": "src/cfe/Расширение1/Subsystems/Подсистема1.xml",
+			"contentRefs": [
+				"Catalog.Расш1_Справочник1",
+				"Role.Расш1_ОсновнаяРоль"
+			],
+			"children": [],
+			"sourceId": "Расширение1",
+			"sourceLabel": "Расширение1"
+		},
+		{
+			"name": "Подсистема1",
+			"xmlPath": "src/cfe/Расширение2/Subsystems/Подсистема1.xml",
+			"contentRefs": [
+				"Role.Расш2_ОсновнаяРоль",
+				"Catalog.Расш2_Справочник1"
+			],
+			"children": [],
+			"sourceId": "Расширение2",
+			"sourceLabel": "Расширение2"
+		}
+	],
+	"edt": [
+		{
+			"name": "_ДемоАнкетирование",
+			"xmlPath": "src/Subsystems/_ДемоАнкетирование/_ДемоАнкетирование.mdo",
+			"contentRefs": [
+				"CommonModule.Анкетирование"
+			],
+			"children": [
+				{
+					"name": "ХодАнкетированияИАнализ",
+					"xmlPath": "src/Subsystems/_ДемоАнкетирование/Subsystems/ХодАнкетированияИАнализ/ХодАнкетированияИАнализ.mdo",
+					"contentRefs": [
+						"Report.АнализОпроса"
+					],
+					"children": []
+				},
+				{
+					"name": "Респонденты",
+					"xmlPath": "src/Subsystems/_ДемоАнкетирование/Subsystems/Респонденты/Респонденты.mdo",
+					"contentRefs": [
+						"Catalog._ДемоПартнеры"
+					],
+					"children": []
+				}
+			],
+			"sourceId": "main",
+			"sourceLabel": "Основная конфигурация"
+		}
+	]
+}

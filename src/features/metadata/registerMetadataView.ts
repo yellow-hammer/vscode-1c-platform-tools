@@ -7,21 +7,18 @@ import {
 import { OneScriptGroupTreeItem, OneScriptTasksGroupTreeItem } from './oneScriptPackageTree';
 import { METADATA_SEARCH_VIEW_ID, MetadataSearchViewProvider } from './metadataSearchView';
 import { METADATA_FILTERS_VIEW_ID, MetadataFilterViewProvider, type FilterSelection } from './metadataFilterView';
-import { computeSubsystemFilter } from './metadataSubsystemFilter';
+import { computeSubsystemFilter, loadSubsystemTrees } from './metadataSubsystemFilter';
 import { bindProjectDescription } from '../projects/projectViewDescription';
 import { registerMetadataLibrariesView } from './metadataLibrariesView';
 
 /** Отмеченные подсистемы применяются сразу: пустой набор снимает отбор. */
 function applyFilterSelection(metadataTreeProvider: MetadataTreeDataProvider, selection: FilterSelection): void {
-	if (selection.checkedPaths.size === 0) {
+	const filter = computeSubsystemFilter(selection.roots, selection.checkedPaths, selection);
+	if (filter) {
+		metadataTreeProvider.setSubsystemFilter(filter);
+	} else {
 		metadataTreeProvider.clearSubsystemFilter();
-		return;
 	}
-	const result = computeSubsystemFilter(selection.roots, selection.checkedPaths, selection);
-	const single = selection.checkedPaths.size === 1;
-	const label = single ? [...result.subsystemNames][0] ?? 'подсистема' : `подсистем: ${selection.checkedPaths.size}`;
-	const caption = single ? undefined : `подсистемы (${selection.checkedPaths.size})`;
-	metadataTreeProvider.setSubsystemFilter(label, result.names, result.keys, result.subsystemNames, caption);
 }
 
 /** Действующий отбор по подсистемам виден над деревом и включает кнопку сброса. */
@@ -112,14 +109,21 @@ export function registerMetadataView(
 		vscode.window.registerWebviewViewProvider(METADATA_SEARCH_VIEW_ID, metadataSearchProvider)
 	);
 
-	const metadataFilterProvider = new MetadataFilterViewProvider(context, metadataTreeProvider, (selection) => {
-		applyFilterSelection(metadataTreeProvider, selection);
-	});
+	const metadataFilterProvider = new MetadataFilterViewProvider(
+		context,
+		() => loadSubsystemTrees(context, metadataTreeProvider),
+		(selection) => applyFilterSelection(metadataTreeProvider, selection)
+	);
+	let lastTree = metadataTreeProvider.getCachedTree();
 	context.subscriptions.push(
 		vscode.window.registerWebviewViewProvider(METADATA_FILTERS_VIEW_ID, metadataFilterProvider),
-		// Панель открывается раньше, чем дерево прочитано: без этого список подсистем остаётся пустым.
+		// Смена отбора тоже перерисовывает дерево, но не меняет исходный состав.
 		metadataTreeProvider.onDidChangeTreeData(() => {
-			metadataFilterProvider.refresh();
+			const tree = metadataTreeProvider.getCachedTree();
+			if (tree !== lastTree) {
+				lastTree = tree;
+				void metadataFilterProvider.refresh();
+			}
 		})
 	);
 

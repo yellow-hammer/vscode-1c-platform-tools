@@ -287,10 +287,6 @@
 				collapsed = new Set(collectKeys(nodes, []));
 				render();
 			}
-			if (msg.type === 'clearChecked') {
-				checked = new Set();
-				render();
-			}
 		});
 
 		vscodeApi.postMessage({ type: 'ready' });
