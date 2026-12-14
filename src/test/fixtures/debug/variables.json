@@ -1,0 +1,89 @@
+[
+	{
+		"frameId": 1,
+		"variable": {
+			"name": "Данные (Структура)",
+			"value": "Структура",
+			"type": "Структура",
+			"variablesReference": 3
+		},
+		"body": {
+			"variables": [
+				{
+					"name": "Наименование (Строка)",
+					"value": "\"Внутренний\"",
+					"type": "Строка",
+					"variablesReference": 0
+				},
+				{
+					"name": "Количество (Число)",
+					"value": "42",
+					"type": "Число",
+					"variablesReference": 0
+				},
+				{
+					"name": "Активен (Булево)",
+					"value": "Истина",
+					"type": "Булево",
+					"variablesReference": 0
+				}
+			]
+		}
+	},
+	{
+		"frameId": 1,
+		"variable": {
+			"name": "Элементы (Массив)",
+			"value": "Массив",
+			"type": "Массив",
+			"variablesReference": 4
+		},
+		"body": {
+			"variables": [
+				{
+					"name": "0 (Строка)",
+					"value": "\"Внутренний\"",
+					"type": "Строка",
+					"variablesReference": 0
+				},
+				{
+					"name": "1 (Число)",
+					"value": "42",
+					"type": "Число",
+					"variablesReference": 0
+				},
+				{
+					"name": "2 (Структура)",
+					"value": "Структура",
+					"type": "Структура",
+					"variablesReference": 5
+				}
+			]
+		}
+	},
+	{
+		"frameId": 2,
+		"variable": {
+			"name": "Данные (Структура)",
+			"value": "Структура",
+			"type": "Структура",
+			"variablesReference": 8
+		},
+		"body": {
+			"variables": [
+				{
+					"name": "Наименование (Строка)",
+					"value": "\"Внешний\"",
+					"type": "Строка",
+					"variablesReference": 0
+				},
+				{
+					"name": "Количество (Число)",
+					"value": "7",
+					"type": "Число",
+					"variablesReference": 0
+				}
+			]
+		}
+	}
+]

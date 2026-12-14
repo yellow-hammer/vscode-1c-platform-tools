@@ -174,44 +174,87 @@ export function registerDebugFeature(context: vscode.ExtensionContext): void {
 	onecDebugTargets.init(context);
 }
 
-/**
- * Открывает полное значение переменной отладки в отдельном редакторе. Неусечённое значение
- * по возможности берётся через evaluate (контекст clipboard), иначе — value из панели.
- */
+interface VariableContext {
+	sessionId?: string;
+	threadId?: number;
+	frameId?: number;
+	variable: Record<string, unknown>;
+}
+
+/** Значение из выбранного кадра. Ссылки на переменные действуют только до продолжения отладки. */
+export async function debugVariableValue(
+	context: VariableContext,
+	frame: { session: Pick<vscode.DebugSession, 'id' | 'customRequest'>; threadId: number; frameId?: number } | undefined,
+	stillStopped: () => boolean
+): Promise<string> {
+	const { variable } = context;
+	const original = String(variable.value ?? '');
+	if (frame?.frameId === undefined
+		|| (context.sessionId && context.sessionId !== frame.session.id)
+		|| (context.threadId !== undefined && context.threadId !== frame.threadId)
+		|| (context.frameId !== undefined && context.frameId !== frame.frameId)) {
+		return original;
+	}
+	let reference = variable.variablesReference;
+	let value = original;
+	try {
+		if (!reference && typeof variable.evaluateName === 'string' && variable.evaluateName) {
+			const result = await frame.session.customRequest('evaluate', {
+				expression: variable.evaluateName,
+				frameId: frame.frameId,
+				context: 'clipboard',
+			});
+			if (!stillStopped()) {
+				return original;
+			}
+			if (typeof result?.result === 'string' && result.result) {
+				value = result.result;
+			}
+			reference = result?.variablesReference;
+		}
+		if (typeof reference !== 'number' || reference <= 0) {
+			return value;
+		}
+		const response = await frame.session.customRequest('variables', { variablesReference: reference });
+		if (!stillStopped()) {
+			return original;
+		}
+		const members = response?.variables;
+		if (!Array.isArray(members) || !members.length) {
+			return value;
+		}
+		const lines = members.map((item) => `${item.name} = ${item.value}`);
+		if (value && value !== variable.type) {
+			lines.unshift(value);
+		}
+		return lines.join('\n');
+	} catch {
+		return stillStopped() ? value : original;
+	}
+}
+
+/** Открывает значение переменной в текстовом редакторе. */
 async function showVariableInWindow(arg?: unknown): Promise<void> {
-	// Контекстное меню панелей передаёт объект с полем variable; поддерживаем и прямую передачу.
-	const container = arg as { variable?: Record<string, unknown> } | undefined;
-	const variable = (container?.variable ?? arg) as Record<string, unknown> | undefined;
-	if (!variable) {
+	if (!arg || typeof arg !== 'object') {
 		void vscode.window.showWarningMessage('Не удалось определить переменную отладки.');
 		return;
 	}
 
+	const context = 'variable' in arg && arg.variable
+		? arg as VariableContext
+		: { variable: arg as Record<string, unknown> };
+	const { variable } = context;
 	const name = String(variable.name ?? variable.evaluateName ?? 'значение');
 	const type = typeof variable.type === 'string' ? variable.type : undefined;
-	let value = typeof variable.value === 'string' ? variable.value : String(variable.value ?? '');
-
-	const session = vscode.debug.activeDebugSession;
-	const evaluateName = typeof variable.evaluateName === 'string' ? variable.evaluateName : undefined;
-	// activeStackItem есть не во всех версиях VS Code API.
-	const stackItem = (vscode.debug as { activeStackItem?: { frameId?: number } }).activeStackItem;
-	const frameId = stackItem?.frameId;
-	if (session && evaluateName && typeof frameId === 'number') {
-		try {
-			const res = await session.customRequest('evaluate', {
-				expression: evaluateName,
-				frameId,
-				context: 'clipboard',
-			});
-			if (res && typeof res.result === 'string' && res.result.length > 0) {
-				value = res.result;
-			}
-		} catch {
-			// откатываемся на value из панели
-		}
+	const header = type && !name.endsWith(`(${type})`) ? `// ${name}: ${type}\n` : `// ${name}\n`;
+	let stopped = true;
+	const listener = vscode.debug.onDidChangeActiveStackItem?.(() => { stopped = false; });
+	let value: string;
+	try {
+		value = await debugVariableValue(context, vscode.debug.activeStackItem, () => stopped);
+	} finally {
+		listener?.dispose();
 	}
-
-	const header = type ? `// ${name}: ${type}\n` : `// ${name}\n`;
 	const doc = await vscode.workspace.openTextDocument({ content: header + value, language: 'plaintext' });
 	await vscode.window.showTextDocument(doc, { preview: false });
 }
