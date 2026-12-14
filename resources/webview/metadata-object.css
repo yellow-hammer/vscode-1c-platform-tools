@@ -1407,7 +1407,17 @@ body.split-view .content > .list-filter {
 	padding: 1px 0;
 }
 
-/* Командный интерфейс: селект группы и стрелки порядка */
+/* Командный интерфейс подсистемы */
+.ci-visibility {
+	height: auto;
+	min-height: 20px;
+	padding-block: 2px;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.ci-command {
+	flex-wrap: wrap;
+}
 .ci-group-select {
 	background: var(--vscode-dropdown-background);
 	color: var(--vscode-dropdown-foreground);
