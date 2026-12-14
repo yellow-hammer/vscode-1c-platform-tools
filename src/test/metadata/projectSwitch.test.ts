@@ -1,8 +1,11 @@
 import * as assert from 'node:assert';
+import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import {
+	MetadataLeafTreeItem,
+	MetadataSubsystemChildTreeItem,
 	MetadataSourceTreeItem,
 	MetadataTreeDataProvider,
 	metadataCommandRoot,
@@ -12,6 +15,8 @@ import { MetadataFilterViewProvider, type FilterSelection } from '../../features
 import type { ProjectMetadataTreeDto } from '../../features/metadata/metadataTreeService';
 import { CONVENTIONAL_PATHS } from '../../shared/projectPaths';
 import { currentRoot, runWithProject } from '../../shared/workspaceProjects';
+import type { ErGraph } from '../../features/metadata/er/erTypes';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 
 const FIRST = path.join(os.tmpdir(), 'metadata-project-switch', 'учёт');
@@ -21,6 +26,7 @@ interface ProviderInternals {
 	_workspaceRoot: string | undefined;
 	_dto: ProjectMetadataTreeDto | undefined;
 	_sourceItems: MetadataSourceTreeItem[];
+	loadNestedSubsystemChildren(leaf: MetadataLeafTreeItem): Promise<MetadataSubsystemChildTreeItem[]>;
 	refresh: () => Promise<void>;
 }
 
@@ -131,6 +137,48 @@ suite('метаданные: смена проекта', () => {
 			otherProject: subProject,
 		});
 		assert.strictEqual(await provider.locateFile(path.join(FIRST, 'src', 'cf', 'Catalogs', 'Нет.xml'), FIRST), undefined);
+	});
+
+	test('модуль конфигурации ведёт к корню своего источника', async () => {
+		const { provider, internals } = providerShowingFirst();
+		const edt = fixturePath('projectLayout', 'edt-workspace', 'учёт.РасширениеУчёта', 'src');
+		const extension = new MetadataSourceTreeItem(
+			'cfe', path.basename(path.dirname(edt)), 'extension', path.join(edt, 'Configuration', 'Configuration.mdo'), edt
+		);
+		internals._sourceItems.push(extension);
+		const main = internals._sourceItems[0];
+		for (const name of ['ManagedApplicationModule', 'OrdinaryApplicationModule', 'SessionModule', 'ExternalConnectionModule']) {
+			assert.strictEqual(await provider.findNodeForFile(path.join(FIRST, 'src', 'cf', 'Ext', name + '.bsl')), main);
+			assert.strictEqual(await provider.findNodeForFile(path.join(edt, 'Configuration', name + '.bsl')), extension);
+		}
+		assert.strictEqual(await provider.findNodeForFile(path.join(edt, 'Ext', 'SessionModule.bsl')), undefined);
+		assert.strictEqual(await provider.findNodeForFile(path.join(edt, 'Configuration', 'ObjectModule.bsl')), undefined);
+	});
+
+	test('переход находит вложенную подсистему, даже если отбор скрыл её в дереве', async () => {
+		const { provider, internals } = providerShowingFirst();
+		const graph: ErGraph = JSON.parse(fs.readFileSync(fixturePath('er', 'ssl31-anketirovanie.json'), 'utf8'));
+		const [root, ...nested] = graph.nodes.filter((node) => node.objectType === 'Subsystem');
+		const parent = new MetadataLeafTreeItem(
+			root.sourceId, 'common', undefined, root.objectType, root.name, root.relativePath,
+			undefined, FIRST, vscode.Uri.file(FIRST), undefined, undefined
+		);
+		const children = nested.map((node) => new MetadataSubsystemChildTreeItem(
+			parent, node.sourceId, 'common', undefined, node.objectType, node.name, node.relativePath,
+			undefined, FIRST, vscode.Uri.file(FIRST), undefined, undefined
+		));
+		provider.findLeafForFile = () => parent;
+		internals.loadNestedSubsystemChildren = async (item) => item === parent ? children : [];
+		provider.getChildren = async () => [];
+		assert.ok(children.length > 1);
+		for (const child of children) {
+			provider.setTextFilter(child.name);
+			assert.ok(provider.isHiddenByFilter(child), 'поиск скрыл родительскую ветку');
+			assert.ok(child.resourceUri);
+			const file = child.resourceUri.fsPath;
+			assert.strictEqual(await provider.findNodeForFile(file), child);
+			assert.strictEqual(await provider.findNodeForFile(path.join(file.slice(0, -4), 'Ext', 'CommandInterface.xml')), child);
+		}
 	});
 
 	test('сброс отбора при смене проекта применяется сразу и отменяет отложенное применение', async () => {
