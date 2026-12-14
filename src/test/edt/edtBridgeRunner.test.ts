@@ -104,6 +104,62 @@ suite('шаги моста EDT над файлами выгрузок', () => {
 		]);
 	});
 
+	test('пакетная разборка отклоняет две выгрузки одного объекта проекта', async () => {
+		const layout = await resolveProjectLayout(MIXED_WORKSPACE);
+		for (const directory of ['Первая', 'Вторая']) {
+			fs.cpSync(path.join(DUMP, 'Загрузка'), path.join(staging, directory), { recursive: true });
+		}
+
+		await assert.rejects(planEdtExternalImports(staging, 'src/epf', layout), (error: Error) =>
+			['Первая', 'Вторая', 'Загрузка.xml'].every((name) => error.message.includes(name))
+		);
+	});
+
+	test('пакетная разборка отклоняет совпадение каталогов новых проектов', async () => {
+		const layout = await resolveProjectLayout(MIXED_WORKSPACE);
+		for (const directory of ['Первая', 'Вторая']) {
+			const target = path.join(staging, directory, 'Поставка');
+			fs.mkdirSync(target, { recursive: true });
+			fs.copyFileSync(path.join(EXPORT, 'ExternalReports', 'Остатки.xml'), path.join(target, 'Остатки.xml'));
+		}
+
+		await assert.rejects(planEdtExternalImports(staging, 'src/epf', layout), (error: Error) =>
+			['Первая', 'Вторая', 'Поставка'].every((name) => error.message.includes(name))
+		);
+	});
+
+	test('новый проект не попадает в каталог проекта EDT или выгрузки конфигуратора', async () => {
+		const layout = await resolveProjectLayout(MIXED_WORKSPACE);
+		const container = path.join(MIXED_WORKSPACE, 'src', 'epf');
+		for (const name of ['Загрузка', 'Печать']) {
+			const source = path.join(staging, name);
+			fs.cpSync(path.join(EXPORT, 'ExternalReports'), path.join(source, name), { recursive: true });
+
+			await assert.rejects(planEdtExternalImports(source, container, layout), (error: Error) =>
+				error.message.includes('Остатки') && error.message.includes(name) && error.message.includes('занят')
+			);
+		}
+	});
+
+	test('новый проект допускает отсутствующий или пустой каталог назначения', async () => {
+		const layout = await resolveProjectLayout(MIXED_WORKSPACE);
+		const source = path.join(EXPORT, 'ExternalReports');
+		const { orphans } = await planEdtExternalImports(source, staging, layout);
+		assert.deepStrictEqual(orphans.map((dump) => dump.name), ['Остатки']);
+		fs.mkdirSync(path.join(staging, 'Остатки'));
+		assert.deepStrictEqual((await planEdtExternalImports(source, staging, layout)).orphans, orphans);
+	});
+
+	test('пакетная разборка не выбирает первый из одноимённых объектов разных проектов', async () => {
+		const projects = path.join(staging, 'Проекты');
+		for (const directory of ['Первый', 'Второй']) {
+			fs.cpSync(path.join(MIXED_WORKSPACE, 'src', 'epf', 'Загрузка'), path.join(projects, directory), { recursive: true });
+		}
+		const layout = await resolveProjectLayout(projects);
+
+		await assert.rejects(planEdtExternalImports(DUMP, projects, layout), /Загрузка.*нескольких проектах/);
+	});
+
 	test('точечная разборка EDT проверяет внутреннее имя и вид объекта', async () => {
 		const layout = await resolveProjectLayout(MIXED_WORKSPACE);
 		const dump = path.join(staging, 'ВыбранныйОбъект');

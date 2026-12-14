@@ -12,7 +12,7 @@ import type { Dirent } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { notifyQuietFailure } from '../../shared/notify';
-import { invalidateProjectLayoutsContaining, resolveProjectLayout, type ProjectLayout } from '../../shared/projectLayout';
+import { directoryKey, invalidateProjectLayoutsContaining, resolveProjectLayout, type ProjectLayout } from '../../shared/projectLayout';
 import { notifyProjectLayoutChanged } from '../../shared/projectLayoutWatch';
 import { copyExternalDump, readExternalDump, readExternalDumps, type ExternalDump } from '../artifacts/externalDump';
 import { objectDirectoryOf } from '../../shared/objectPaths';
@@ -115,16 +115,13 @@ export async function runEdtImports(steps: readonly EdtImportStep[], context: Ed
 		const source = path.resolve(context.workspaceRoot, step.source);
 		const projectDir = path.resolve(context.workspaceRoot, step.projectDir);
 		const base = step.baseProjectDir === undefined ? undefined : path.resolve(context.workspaceRoot, step.baseProjectDir);
-		const registered = await registerProjects([base], workspaceDir, context);
-		if (registered.exitCode !== 0) {
-			if (step.external) {
-				throw new Error(edtFailureMessage(`Не удалось подключить базовый проект для ${step.projectDir}.`, registered));
-			}
-			firstFailure ??= registered;
-			continue;
-		}
 		if (step.external) {
 			await importExternals(source, projectDir, base, workspaceDir, context, step.externalObject);
+			continue;
+		}
+		const registered = await registerProjects([base], workspaceDir, context);
+		if (registered.exitCode !== 0) {
+			firstFailure ??= registered;
 			continue;
 		}
 		if (!(await exists(path.join(source, 'Configuration.xml')))) {
@@ -145,6 +142,20 @@ export async function runEdtImports(steps: readonly EdtImportStep[], context: Ed
 		}
 	}
 	return firstFailure ?? { exitCode: 0 };
+}
+
+function newExternalProjectDir(source: string, container: string, dump: ExternalDump): string {
+	const directory = path.dirname(dump.descriptor);
+	return path.join(container, directory === source ? dump.name : path.basename(directory));
+}
+
+/** В непустом каталоге EDT может создать проект поверх исходников конфигуратора. */
+async function canCreateExternalProject(target: string): Promise<boolean> {
+	try {
+		return (await fs.lstat(target)).isDirectory() && (await fs.readdir(target)).length === 0;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === 'ENOENT';
+	}
 }
 
 /** Выбирает проекты по имени и виду объекта из XML выгрузки. */
@@ -168,8 +179,20 @@ export async function planEdtExternalImports(
 		return { owned, orphans };
 	}
 
+	const targets = new Map<string, string>();
 	for (const dump of await readExternalDumps(source)) {
 		const owner = edtProjectOfExternal(layout, dump.name, dump.kind);
+		const target = owner ? path.join(owner.dir, `${owner.name}.xml`) : newExternalProjectDir(source, container, dump);
+		const key = directoryKey(target);
+		const previous = targets.get(key);
+		if (previous) {
+			const destination = owner ? `объект «${owner.name}» в проекте «${owner.dir}»` : `проект «${target}»`;
+			throw new Error(`«${previous}» и «${path.relative(source, dump.descriptor)}» заменяют один ${destination}.`);
+		}
+		if (!owner && !await canCreateExternalProject(target)) {
+			throw new Error(`Нельзя создать проект для «${dump.name}». Каталог «${target}» уже занят.`);
+		}
+		targets.set(key, path.relative(source, dump.descriptor));
 		if (owner) {
 			owned.set(owner.dir, [...(owned.get(owner.dir) ?? []), { ...dump, name: owner.name }]);
 		} else {
@@ -196,6 +219,10 @@ async function importExternals(
 	const { owned, orphans } = await planEdtExternalImports(source, container, layout, externalObject);
 	if (owned.size === 0 && orphans.length === 0) {
 		throw new Error(`В каталоге ${source} не найдено выгрузок внешних объектов.`);
+	}
+	const registered = await registerProjects([base], workspaceDir, context);
+	if (registered.exitCode !== 0) {
+		throw new Error(edtFailureMessage(`Не удалось подключить базовый проект для ${container}.`, registered));
 	}
 	const configurations = [...(layout.configuration ? [layout.configuration] : []), ...layout.others]
 		.filter((root) => root.format === 'edt')
@@ -225,8 +252,7 @@ async function importExternals(
 	}
 	for (const dump of orphans) {
 		const dumpDirectory = path.dirname(dump.descriptor);
-		const projectName = dumpDirectory === source ? dump.name : path.basename(dumpDirectory);
-		const target = path.join(container, projectName);
+		const target = newExternalProjectDir(source, container, dump);
 		const imported = await importProject(dumpDirectory, target, [], workspaceDir, context);
 		if (imported.exitCode !== 0) {
 			throw new Error(edtFailureMessage(`Не удалось импортировать объект «${dump.name}».`, imported));

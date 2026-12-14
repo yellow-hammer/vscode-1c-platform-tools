@@ -300,11 +300,18 @@ export function edtStagingTarget(buildDir: string, sourceDir: string): string {
  *
  * @param layout - Раскладка рабочей области
  * @param name - Имя объекта
+ * @param kind - Вид объекта
+ * @returns Проект объекта, если он найден
+ * @throws {Error} Если объект найден в нескольких проектах
  */
 export function edtProjectOfExternal(layout: ProjectLayout, name: string, kind?: ExternalKind): ExternalRoot | undefined {
-	return [...layout.processors, ...layout.reports, ...layout.testProcessors].find(
+	const matches = [...layout.processors, ...layout.reports, ...layout.testProcessors].filter(
 		(root) => root.format === 'edt' && root.name.toLowerCase() === name.toLowerCase() && (kind === undefined || root.kind === kind)
 	);
+	if (matches.length > 1) {
+		throw new Error(`Объект «${name}» найден в нескольких проектах EDT. Разберите его отдельно.`);
+	}
+	return matches[0];
 }
 
 /**
