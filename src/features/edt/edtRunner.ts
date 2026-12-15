@@ -30,6 +30,7 @@ import { projectConfiguration } from '../../shared/projectConfiguration';
 import { currentRoot } from '../../shared/workspaceProjects';
 import { ensureWorkspaceTrusted, WORKSPACE_TRUST_REQUIRED } from '../../shared/workspaceTrust';
 import { VRunnerManager } from '../../shared/vrunnerManager';
+import { checkEdtExport } from './edtExportCheck';
 
 const log = logger.scope('edt');
 
@@ -594,6 +595,20 @@ export async function ensureProjectRegistered(
 		cwd,
 		output,
 	});
+}
+
+/** Проверяет и подключает проект для прямой выгрузки или конвертации. */
+export async function prepareEdtExport(
+	projectDir: string,
+	workspaceDir: string,
+	cwd: string,
+	output: TaskOutputChain
+): Promise<EdtRunResult> {
+	const checked = await checkEdtExport([projectDir], output.io?.token);
+	if (checked.exitCode !== 0) {
+		return checked.error ? notStarted(checked.error, output.background) : checked;
+	}
+	return ensureProjectRegistered(projectDir, workspaceDir, cwd, output);
 }
 
 /**

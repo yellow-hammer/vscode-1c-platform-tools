@@ -20,6 +20,7 @@ import {
 	edtProjectName,
 	edtWorkspaceDir,
 	ensureProjectRegistered,
+	prepareEdtExport,
 	runEdtCommand,
 	type EdtRunResult,
 } from './edtRunner';
@@ -85,7 +86,7 @@ export async function convertSourcesWithEdt(
 	}
 
 	if (conversion.format === 'edt') {
-		const registered = await ensureProjectRegistered(conversion.sourceDir, workspaceDir, workspaceRoot, output);
+		const registered = await prepareEdtExport(conversion.sourceDir, workspaceDir, workspaceRoot, output);
 		if (registered.exitCode !== 0) {
 			return registered;
 		}

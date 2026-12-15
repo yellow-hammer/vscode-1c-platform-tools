@@ -17,6 +17,7 @@ import { notifyProjectLayoutChanged } from '../../shared/projectLayoutWatch';
 import { copyExternalDump, readExternalDump, readExternalDumps, type ExternalDump } from '../artifacts/externalDump';
 import { objectDirectoryOf } from '../../shared/objectPaths';
 import type { TaskOutputChain } from '../tasks/vrunnerTask';
+import { checkEdtExport } from './edtExportCheck';
 import {
 	detachProject,
 	edtFailureMessage,
@@ -67,6 +68,11 @@ interface ProjectStep {
 export async function runEdtExports(steps: readonly EdtExportStep[], context: EdtBridgeContext): Promise<EdtRunResult> {
 	if (steps.length === 0) {
 		return { exitCode: 0 };
+	}
+	const projects = steps.flatMap((step) => 'projectDir' in step ? [path.resolve(context.workspaceRoot, step.projectDir)] : []);
+	const checked = await checkEdtExport(projects, context.output?.io?.token);
+	if (checked.exitCode !== 0) {
+		return checked;
 	}
 	const workspaceDir = edtWorkspaceDir(context.workspaceRoot, context.buildDir);
 	for (const step of steps) {
@@ -141,7 +147,7 @@ export async function runEdtImports(steps: readonly EdtImportStep[], context: Ed
 			notifyProjectLayoutChanged({ projects: false });
 		}
 	}
-	return firstFailure ?? { exitCode: 0 };
+	return firstFailure ?? { exitCode: context.output?.io?.token?.isCancellationRequested ? 1 : 0 };
 }
 
 function newExternalProjectDir(source: string, container: string, dump: ExternalDump): string {
@@ -217,6 +223,13 @@ async function importExternals(
 ): Promise<void> {
 	const layout = await resolveProjectLayout(context.workspaceRoot);
 	const { owned, orphans } = await planEdtExternalImports(source, container, layout, externalObject);
+	const checked = await checkEdtExport(owned.keys(), context.output?.io?.token);
+	if (checked.error) {
+		throw new Error(checked.error);
+	}
+	if (checked.exitCode !== 0) {
+		return;
+	}
 	if (owned.size === 0 && orphans.length === 0) {
 		throw new Error(`В каталоге ${source} не найдено выгрузок внешних объектов.`);
 	}
@@ -278,6 +291,9 @@ async function exportProject(
 	const registered = await registerProjects([step.baseProjectDir, step.projectDir], workspaceDir, context);
 	if (registered.exitCode !== 0) {
 		return registered;
+	}
+	if (context.output?.io?.token?.isCancellationRequested) {
+		return { exitCode: 1 };
 	}
 	await fs.rm(target, { recursive: true, force: true });
 	const name = edtProjectName(path.resolve(context.workspaceRoot, step.projectDir));

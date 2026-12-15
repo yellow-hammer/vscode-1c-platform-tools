@@ -27,6 +27,7 @@ import {
 	edtProjectName,
 	edtWorkspaceDir,
 	ensureProjectRegistered,
+	prepareEdtExport,
 	readEdtSettings,
 	resolveEdt,
 	runEdtCommand,
@@ -313,7 +314,7 @@ export async function exportFromEdt(): Promise<void> {
 	}
 
 	const output = new TaskOutputChain();
-	if ((await ensureProjectRegistered(target.projectPath, target.workspaceDir, target.workspaceRoot, output)).exitCode !== 0) {
+	if ((await prepareEdtExport(target.projectPath, target.workspaceDir, target.workspaceRoot, output)).exitCode !== 0) {
 		return;
 	}
 

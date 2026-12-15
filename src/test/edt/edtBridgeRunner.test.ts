@@ -6,8 +6,10 @@ import {
 	flattenExternalExport,
 	planEdtExternalImports,
 	replaceExternalObject,
+	runEdtExports,
 	stageDesignerExternals,
 } from '../../features/edt/edtBridgeRunner';
+import { checkEdtExport } from '../../features/edt/edtExportCheck';
 import { readExternalDump } from '../../features/artifacts/externalDump';
 import { invalidateProjectLayout, resolveProjectLayout, setLayoutExclusions } from '../../shared/projectLayout';
 
@@ -29,6 +31,46 @@ suite('шаги моста EDT над файлами выгрузок', () => {
 
 	teardown(() => {
 		fs.rmSync(staging, { recursive: true, force: true });
+	});
+
+	for (const file of ['Form.form', 'ОбщаяФорма.mdo', 'MainSectionCommandInterface.cmi', 'HomePageWorkArea.hpwa']) {
+		test(`CDATA в ${file} останавливает выгрузку до очистки каталога`, async () => {
+			const folder = file.endsWith('.form') || file.endsWith('.mdo') ? 'CommonForms/ОбщаяФорма' : 'Configuration';
+			const source = path.join(staging, 'проект', 'src', folder);
+			const target = path.join('build', 'edt-export', 'проект');
+			const previous = path.join(staging, target);
+			fs.mkdirSync(source, { recursive: true });
+			fs.copyFileSync(path.join(FIXTURES, 'edt', 'cdata', file), path.join(source, file));
+			fs.cpSync(EXPORT, previous, { recursive: true });
+
+			const result = await runEdtExports([{ clear: target }, { projectDir: 'проект', target }], {
+				workspaceRoot: staging, buildDir: 'build',
+			});
+
+			assert.notStrictEqual(result.exitCode, 0);
+			assert.ok(result.error?.includes(file) && result.error.includes('CDATA'), result.error);
+			assert.deepStrictEqual(fs.readdirSync(previous), fs.readdirSync(EXPORT));
+		});
+	}
+
+	test('проверка видит форму из подключённого каталога', async () => {
+		const source = path.join(staging, 'src');
+		const linked = path.join(staging, 'ОбщаяФорма');
+		fs.mkdirSync(source);
+		fs.mkdirSync(linked);
+		fs.copyFileSync(path.join(FIXTURES, 'edt', 'cdata', 'Form.form'), path.join(linked, 'Form.form'));
+		fs.symlinkSync(linked, path.join(source, 'ОбщаяФорма'), 'junction');
+
+		const result = await checkEdtExport([staging]);
+		assert.ok(result.error?.includes('Form.form') && result.error.includes('CDATA'), result.error);
+	});
+
+	test('экранированный текст и пример CDATA в комментарии не мешают выгрузке', async () => {
+		const source = path.join(staging, 'src');
+		fs.mkdirSync(source);
+		fs.copyFileSync(path.join(FIXTURES, 'edt', 'cdata', 'Escaped.form'), path.join(source, 'Form.form'));
+
+		assert.deepStrictEqual(await checkEdtExport([staging]), { exitCode: 0 });
 	});
 
 	test('выгрузка одного объекта перекладывается в раскладку раннера, соседи по проекту убираются', async () => {
