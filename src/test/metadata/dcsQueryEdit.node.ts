@@ -364,7 +364,8 @@ function loadModule<T>(file: string): T {
 }
 
 const Q = loadModule<QueryModelApi>('dcs-editor-query-model.js');
-const E = loadModule<{ create(api: QueryModelApi): EditApi }>('dcs-editor-query-edit.js').create(Q);
+const editor = loadModule<{ create(api: QueryModelApi, describe?: typeof describeTable): EditApi }>('dcs-editor-query-edit.js');
+const E = editor.create(Q);
 
 const corpus = (JSON.parse(fs.readFileSync(path.join(FIXTURES, 'queries-ssl31.json'), 'utf8')) as { queries: CorpusQuery[] }).queries;
 const tables = (
@@ -529,6 +530,34 @@ describe('Конструктор запроса: источники', () => {
 		assert.match(E.renameSource(model, A, 'Т', 'Два слова').error ?? '', /одно слово/);
 		assert.equal(E.renameSource(model, A, 'Т', 'Т').model, model, 'то же имя — та же модель');
 		assert.ok(ok(E.renameSource(model, A, 'Т', 'т')).model !== model, 'смена регистра — правка');
+	});
+
+	test('при переименовании источника подзапрос сохраняет свои ссылки и меняет внешние', () => {
+		const { declaration, metadata, shadowed, correlated, union } = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'query-sources.json'), 'utf8'));
+		for (const alias of ['П', 'К']) {
+			const changed = ok(E.renameSource(parsed(declaration), A, 'Справочник', alias));
+			assert.ok(roundTrip(changed.model).includes(`${alias}.Код В (ВЫБРАТЬ К.Код ИЗ Справочник.Склады КАК К)`));
+		}
+		for (const query of metadata) {
+			const changed = ok(E.renameSource(parsed(query), A, 'Справочник', 'П'));
+			const expected = query.replaceAll('Справочник.Код', 'П.Код').replaceAll('Справочник.Ссылка', 'П.Ссылка').replace('КАК Справочник ГДЕ', 'КАК П ГДЕ');
+			assert.equal(roundTrip(changed.model).replace(/\s+/g, ' ').trim(), expected);
+		}
+		const local = parsed(shadowed);
+		const renamed = ok(E.renameSource(local, A, 'н', 'Товары'));
+		assert.ok(roundTrip(renamed.model).includes('Товары.Код В (ВЫБРАТЬ Н.Код ИЗ Справочник.Склады КАК Н)'));
+
+		const outer = parsed(correlated);
+		const changed = ok(E.renameSource(outer, A, 'Н', 'Товары'));
+		assert.ok(roundTrip(changed.model).includes('К.Код = Товары.Код'));
+		const conflict = frozen(outer, () => E.renameSource(outer, A, 'Н', 'к'));
+		assert.match(conflict.error ?? '', /подзапрос/);
+		assert.equal(conflict.model, undefined);
+
+		const mixed = ok(E.renameSource(parsed(union), A, 'Д', 'Заказы'));
+		const result = roundTrip(mixed.model);
+		assert.ok(result.includes('ВЫБРАТЬ Д.Код ИЗ Справочник.Товары КАК Д'));
+		assert.ok(result.includes('К.Код = Заказы.Номер'));
 	});
 
 	test('удаление таблицы: поднятые соединения, снятые ссылки с предупреждением; удаление всех', () => {
@@ -768,7 +797,7 @@ describe('Конструктор запроса: корпус ssl31', () => {
 			const before = model.statements[last].parts[0];
 			const after = again.model.statements[last].parts[0];
 			const aliases = new Set(E.aliasesOf(before).map((name) => name.toUpperCase()));
-			const columns = E.columnNames(before).map((name) => (name ?? '').toUpperCase());
+			const columns = before.fields.map((field) => (field.alias ?? field.expr.split('.').at(-1) ?? '').toUpperCase());
 			before.fields.forEach((field, k) => {
 				const match = /^([\p{L}_][\p{L}\p{N}_]*)\.([\p{L}_][\p{L}\p{N}_]*)$/u.exec(field.expr.trim());
 				const unique = match ? columns.filter((name) => name === match[2].toUpperCase()).length === 1 : false;
@@ -812,6 +841,28 @@ describe('Конструктор запроса: корпус ssl31', () => {
 });
 
 describe('Конструктор запроса: поля источников и окно выражения', () => {
+	test('колонку вложенного запроса по табличной части отличает описание документа', () => {
+		const invoice = corpus.find((item) => item.file.includes('/_ДемоСчетНаОплатуПокупателю/'));
+		assert.ok(invoice);
+		const text = invoice.text.replace(/Товары\.\([\s\S]*?\) КАК Товары/u, 'Товары.Номенклатура');
+		assert.notEqual(text, invoice.text);
+		const query = parsed(text).statements[0];
+		const edit = editor.create(Q, describeTable);
+		const result = edit.fieldsOfSource({ kind: 'subquery', query, alias: 'Счет' }, { describe: describeTable });
+		assert.equal(result.fields.at(-1)?.name, 'Товары');
+		assert.equal(edit.columnNames(query.parts[0]).at(-1), 'Товары');
+	});
+
+	test('список полей и вложенный запрос показывают имена колонок результата', () => {
+		const { selections } = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'query-sources.json'), 'utf8'));
+		for (const { query, names } of selections) {
+			const statement = parsed(query).statements[0];
+			assert.deepEqual(E.columnNames(statement.parts[0]), names, query);
+			const result = E.fieldsOfSource({ kind: 'subquery', query: statement, alias: 'Т' }, {});
+			assert.deepEqual(result.fields.map((field) => field.name), names, query);
+		}
+	});
+
 	test('поля таблицы — из описания, ВТ пакета — из пакета, вложенный запрос — колонки, параметр — нет', () => {
 		const model = parsed(
 			'ВЫБРАТЬ\n\tП.Ссылка КАК Ссылка\nИЗ\n\tСправочник.Пользователи КАК П,\n\tВТ_Т КАК ВТ_Т,\n\t(ВЫБРАТЬ 1 КАК Один) КАК ВЗ,\n\t&Внешняя КАК Вн'

@@ -148,9 +148,9 @@ interface QueryModelApi {
 	canonTokens(text: string): string[];
 	selfCheck(text: string): { ok: boolean; firstDiff?: Position; message?: string };
 	sameModel(a: Model, b: Model): boolean;
-	outputFields(statement: Statement): Array<string | null>;
+	outputFields(statement: Statement, isSection?: (table: string, name: string) => boolean | null): Array<string | null>;
 	lastSelectIndex(statements: Statement[]): number;
-	autofillSelection(text: string): { fields: Array<{ name: string }>; skipped: unknown[] } | { error: string };
+	autofillSelection(text: string, isSection?: (table: string, name: string) => boolean | null): { fields: Array<{ name: string }>; skipped: unknown[] } | { error: string };
 	tempTables(model: Model, beforeIndex: number): Array<{ name: string; fields: string[]; statement: number }>;
 	parametersOf(text: string): string[];
 	defaultFieldAlias(expr: string, taken?: string[]): string;
@@ -1222,6 +1222,34 @@ describe('Модель запроса СКД: помощники UI', () => {
 	test('outputFields: псевдоним, сегменты пути после алиаса таблицы, null у выражения без псевдонима', () => {
 		const model = parsed('ВЫБРАТЬ\n\tТ.А,\n\tТ.Б.В,\n\tТ.Г КАК Д,\n\t1,\n\tТ.*\nИЗ\n\tСправочник.Т КАК Т');
 		assert.deepEqual(api.outputFields(model.statements[0]), ['А', 'БВ', 'Д', null, null]);
+	});
+
+	test('имена колонок СКД учитывают явно занятые имена, источник и вложенную таблицу', () => {
+		const file = path.join(path.dirname(FIXTURE), 'query-sources.json');
+		const { selections, sections, children } = JSON.parse(fs.readFileSync(file, 'utf8'));
+		const isSection = (table: string, name: string) => table.toUpperCase() === 'ДОКУМЕНТ.ЗАКАЗ' && name === 'Строки';
+		for (const { query, fields } of children) {
+			const result = api.autofillSelection(query, isSection);
+			assert.ok('fields' in result, query);
+			assert.deepEqual(result.fields.map((field) => field.name), fields, query);
+			assert.equal(result.skipped.length, fields.length ? 0 : 1, query);
+		}
+		for (const query of sections) {
+			assert.deepEqual(api.outputFields(parsed(query).statements[0], isSection), ['Строки'], query);
+			const selected = api.autofillSelection(query, isSection);
+			assert.ok('fields' in selected, query);
+			assert.deepEqual(selected.fields.map((field) => field.name), ['Строки.Описание'], query);
+			const missing = api.autofillSelection(query, () => null);
+			assert.ok('fields' in missing && missing.fields.length === 0 && missing.skipped.length === 1, query);
+		}
+		for (const { query, names, fields } of selections) {
+			const model = parsed(query);
+			assert.deepEqual(api.outputFields(model.statements[0]), names, query);
+			const selected = api.autofillSelection(query);
+			assert.ok('fields' in selected, query);
+			assert.deepEqual(selected.fields.map((field) => field.name), fields ?? names, query);
+			assert.equal(selected.skipped.length, fields?.length === 0 ? 1 : 0);
+		}
 	});
 
 	test('tempTables: созданные раньше и не уничтоженные, поля — по первой части', () => {

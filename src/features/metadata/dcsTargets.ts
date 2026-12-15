@@ -138,6 +138,18 @@ export type DcsDescribeTargetResolution =
 	| { missing: string }
 	| { error: string };
 
+/** Имена в запросе регистронезависимы, имена файлов на Linux могут отличаться регистром. */
+async function descriptionFile(directory: string, name: string, edt: boolean): Promise<string | undefined> {
+	const file = (entry: string) => edt ? path.join(directory, entry, `${entry}.mdo`) : path.join(directory, entry);
+	const entry = edt ? name : `${name}.xml`;
+	if (await fileExists(file(entry))) {
+		return file(entry);
+	}
+	const names = await fs.readdir(directory).catch(() => []);
+	const match = names.find((item) => item.toUpperCase() === entry.toUpperCase());
+	return match && await fileExists(file(match)) ? file(match) : undefined;
+}
+
 /**
  * Файл объекта для dcs/describe-type от файла макета: `<Каталог вида>/<Имя>.xml` рядом с
  * Configuration.xml выше макета или `<Каталог вида>/<Имя>/<Имя>.mdo` в проекте EDT. Соседний src/cf
@@ -157,16 +169,16 @@ export async function resolveDcsDescribeTarget(
 	const configurationXml = await findUp(path.dirname(templateFile), 'Configuration.xml');
 	if (configurationXml !== undefined) {
 		const root = path.dirname(configurationXml);
-		const objectXml = path.join(root, folder, `${name}.xml`);
-		if (!(await fileExists(objectXml))) {
+		const objectXml = await descriptionFile(path.join(root, folder), name, false);
+		if (!objectXml) {
 			return { missing: `Объекта ${folder}/${name} нет в выгрузке ${root}.` };
 		}
 		return designerTargetFromDescriptor(objectXml, root, configurationXml, readMetadata);
 	}
 	const edtRoot = await edtRootOf(templateFile);
 	if (edtRoot !== undefined) {
-		const objectXml = path.join(edtRoot, folder, name, `${name}.mdo`);
-		if (!(await fileExists(objectXml))) {
+		const objectXml = await descriptionFile(path.join(edtRoot, folder), name, true);
+		if (!objectXml) {
 			return { missing: `Объекта ${folder}/${name} нет в проекте ${edtRoot}.` };
 		}
 		return { target: { objectXml, cwd: edtRoot, schemaVersion: EDT_SCHEMA_FLAG } };

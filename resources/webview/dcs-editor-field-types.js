@@ -1057,11 +1057,6 @@
 		return out;
 	}
 
-	function columnIndex(queryModel, statement, column) {
-		const want = upper(column);
-		return list(queryModel.outputFields(statement)).findIndex((name) => name !== null && upper(name) === want);
-	}
-
 	/** Итоги вывода: known (тип известен, у NULL пустой), waiting (ждёт описаний), unknown (не выводится). */
 	const UNKNOWN = Object.freeze({ type: null, state: 'unknown' });
 	const WAITING = Object.freeze({ type: null, state: 'waiting' });
@@ -1076,6 +1071,24 @@
 	 * у вложенного конструктора запроса своя модель, а ВТ созданы снаружи.
 	 */
 	function inferer(queryModel, batch, lookup, sink, outer) {
+		function isSection(table, name) {
+			const target = tableObjectOf(table, tableLang(table));
+			if (!target || target.tail.length) {
+				return false;
+			}
+			const description = describe(target, lookup, sink);
+			if (!description) {
+				return null;
+			}
+			const section = findTable(description, [name]);
+			return Boolean(section && (section.kind === 'tabularSection' || section.kind === 'standardTabularSection'));
+		}
+
+		function columnIndex(statement, column) {
+			const want = upper(column);
+			return list(queryModel.outputFields(statement, isSection)).findIndex((name) => name !== null && upper(name) === want);
+		}
+
 		/**
 		 * Тип колонки запроса: объединение типов её выражений во всех частях. Часть без типа делает
 		 * невыводимой всю колонку: неполный тип дал бы неполный список. Части обходятся все, чтобы
@@ -1086,15 +1099,29 @@
 			if (!statement || statement.type !== 'select' || depth > MAX_DEPTH) {
 				return UNKNOWN;
 			}
-			const index = columnIndex(queryModel, statement, column);
+			const [head, ...tail] = column.split('.');
+			const index = columnIndex(statement, head);
 			if (index < 0) {
 				return UNKNOWN;
+			}
+			let child = -1;
+			if (tail.length) {
+				const first = queryModel.partColumns(statement.parts[0], isSection)[index];
+				if (first && first.children) {
+					const name = upper(tail.shift());
+					child = first.children.findIndex((item) => upper(item.name) === name);
+					if (child < 0) {
+						return UNKNOWN;
+					}
+				}
 			}
 			const found = [];
 			let state = 'known';
 			for (const part of list(statement.parts)) {
-				const field = list(part && part.fields)[index];
-				const result = field ? (byValue ? valueType : expressionType)(part, field.expr, statementIndex, depth) : UNKNOWN;
+				const field = child < 0 ? list(part && part.fields)[index]
+					: queryModel.partColumns(part, isSection)[index]?.children?.[child];
+				const expr = child < 0 ? field && field.expr : field && field.expression;
+				const result = expr ? (byValue ? valueType : expressionType)(part, expr, statementIndex, depth) : UNKNOWN;
 				if (result.state === 'unknown') {
 					state = 'unknown';
 				} else if (result.state === 'waiting' && state === 'known') {
@@ -1102,7 +1129,7 @@
 				}
 				found.push(result.type);
 			}
-			return state === 'known' ? known(mergeTypes(found)) : state === 'waiting' ? WAITING : UNKNOWN;
+			return state === 'known' ? follow(known(mergeTypes(found)), tail) : state === 'waiting' ? WAITING : UNKNOWN;
 		}
 
 		function expressionType(part, expr, statementIndex, depth) {
@@ -1161,10 +1188,16 @@
 		 */
 		function pathType(part, segments, statementIndex, depth) {
 			const sources = partSources(part);
-			const head = upper(segments[0]);
-			const aliased = segments.length > 1 ? sources.find((source) => upper(source && source.alias) === head) : null;
-			if (aliased) {
-				return sourcePath(aliased, segments.slice(1), statementIndex, depth);
+			if (!sources.length && segments.length > 2) {
+				const table = segments.slice(0, 2).join('.');
+				return sourcePath({ kind: 'table', table }, segments.slice(2), statementIndex, depth);
+			}
+			for (let n = segments.length - 1; n > 0; n--) {
+				const head = upper(segments.slice(0, n).join('.'));
+				const source = sources.find((item) => upper(item.alias || item.table) === head);
+				if (source) {
+					return sourcePath(source, segments.slice(n), statementIndex, depth);
+				}
 			}
 			let result = UNKNOWN;
 			let hits = 0;
@@ -1189,11 +1222,21 @@
 			if (!source || segments.length === 0) {
 				return UNKNOWN;
 			}
-			const first = sourceColumn(source, segments[0], statementIndex, depth);
-			if (first.state !== 'known' || segments.length === 1) {
+			if (source.kind === 'subquery') {
+				return statementColumn(source.query, statementIndex, segments.join('.'), depth + 1);
+			}
+			if (source.kind === 'table' && segments.length > 1 && isSection(source.table, segments[0])) {
+				source = { kind: 'table', table: source.table + '.' + segments[0] };
+				segments = segments.slice(1);
+			}
+			return follow(sourceColumn(source, segments[0], statementIndex, depth), segments.slice(1));
+		}
+
+		function follow(first, tail) {
+			if (first.state !== 'known' || !tail.length || !first.type) {
 				return first;
 			}
-			const walked = walkType(first.type, segments.slice(1), lookup);
+			const walked = walkType(first.type, tail, lookup);
 			sink.merge(walked.pending);
 			if (walked.type) {
 				return known(walked.type);
@@ -1202,9 +1245,6 @@
 		}
 
 		function sourceColumn(source, column, statementIndex, depth) {
-			if (source.kind === 'subquery') {
-				return statementColumn(source.query, statementIndex, column, depth + 1);
-			}
 			if (source.kind !== 'table') {
 				return UNKNOWN;
 			}
@@ -1224,7 +1264,7 @@
 			}
 			if (name.indexOf('.') < 0) {
 				// Без точки: временная таблица пакета, тип по создавшему её запросу
-				const temp = list(queryModel.tempTables(batch, statementIndex)).find((table) => upper(table.name) === upper(name));
+				const temp = list(queryModel.tempTables(batch, statementIndex, isSection)).find((table) => upper(table.name) === upper(name));
 				if (temp) {
 					return statementColumn(batch.statements[temp.statement], temp.statement, column, depth + 1);
 				}
@@ -1249,7 +1289,7 @@
 			return field && hasTypes(field.type) ? known(field.type) : UNKNOWN;
 		}
 
-		return { statementColumn: statementColumn, expressionType: expressionType, valueType: valueType };
+		return { columnIndex: columnIndex, statementColumn: statementColumn, expressionType: expressionType, valueType: valueType };
 	}
 
 	/**
@@ -1295,19 +1335,10 @@
 		if (index < 0) {
 			return blind;
 		}
-		const present = columnIndex(queryModel, statements[index], segments[0]) >= 0;
-		const result = inferer(queryModel, parsed.model, lookup, sink).statementColumn(statements[index], index, segments[0], 0, opts.byValue === true);
-		if (result.state !== 'known' || !result.type || segments.length === 1) {
-			return { state: result.state, type: result.state === 'known' ? result.type : null, present: present, pending: sink.pending };
-		}
-		const walked = walkType(result.type, segments.slice(1), lookup);
-		sink.merge(walked.pending);
-		return {
-			state: walked.type ? 'known' : walked.pending.length > 0 ? 'waiting' : 'unknown',
-			type: walked.type,
-			present: present,
-			pending: sink.pending,
-		};
+		const inference = inferer(queryModel, parsed.model, lookup, sink);
+		const present = inference.columnIndex(statements[index], segments[0]) >= 0;
+		const result = inference.statementColumn(statements[index], index, column, 0, opts.byValue === true);
+		return { state: result.state, type: result.state === 'known' ? result.type : null, present: present, pending: sink.pending };
 	}
 
 	/**

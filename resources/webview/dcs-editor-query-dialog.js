@@ -16,13 +16,13 @@
 
 	const api = window.DcsEditorApi;
 	const Q = window.DcsQueryModel;
-	const QE = window.DcsQueryEdit;
 	const FT = window.DcsFieldTypes;
 	const completer = window.DcsComplete;
-	if (!api || !Q || !QE) {
+	if (!api || !Q || !window.DcsQueryEdit) {
 		// Без API редактора и модели window.DcsQueryDialog не появляется
 		return;
 	}
+	const QE = window.DcsQueryEdit.create(Q, api.describeTable);
 	const el = api.el;
 
 	/** Порядок групп функций окна выражения: частые сверху. */
@@ -2985,12 +2985,13 @@
 		rows.push({ key: 'q', level: 0, label: 'Поля запроса', badge: String(part.fields.length), expandable: true, expanded: open });
 		info.set('q', { kind: 'group' });
 		if (open) {
+			const names = QE.columnNames(ctx.statement().parts[0]);
 			part.fields.forEach((field, index) => {
 				if (QE.hasAggregate(field.expr)) {
 					return;
 				}
 				const key = 'q:' + index;
-				const column = QE.columnName(ctx.statement().parts[0].fields[index] || field);
+				const column = names[index];
 				rows.push({
 					key: key,
 					level: 1,
@@ -3786,7 +3787,7 @@
 			} else if (kind === 'add' || kind === 'drop') {
 				// Имя набирается вручную: известные таблицы перечислены в подсказке, неизвестную назовёт
 				// предупреждение правки
-				const known = Q.tempTables(state.model, index).map((table) => table.name);
+				const known = Q.tempTables(state.model, index, QE.isSection).map((table) => table.name);
 				hint(name, known.length > 0 ? 'Таблицы пакета до этого запроса: ' + known.join(', ') : 'До этого запроса временных таблиц нет');
 			}
 			ctx.keys.set(name, 'adv-name');
@@ -5448,7 +5449,7 @@
 	 * помнит свой пакет, чтобы тип колонки выводился по запросу, который её создал.
 	 */
 	function tempTablesOf(state, statementIndex) {
-		return state.outerTemp.concat(Q.tempTables(state.model, statementIndex).map((table) => Object.assign({ batch: state.model }, table)));
+		return state.outerTemp.concat(Q.tempTables(state.model, statementIndex, QE.isSection).map((table) => Object.assign({ batch: state.model }, table)));
 	}
 
 	/** Тип колонки временной таблицы по запросу-создателю или null, пока нет описаний: ответ перерисует окно. */

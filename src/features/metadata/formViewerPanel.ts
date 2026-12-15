@@ -394,7 +394,7 @@ async function resolveFormEditor(
 		params.cfgPath ? runMdSparrowParamsRead(runtime, {
 			op, configurationXml: params.cfgPath, schemaVersion: schema,
 		}, { cwd: params.cwd }) : undefined;
-	const [initial, dictionary, getTitles, readonlyReason, catalog, configuration] = await Promise.all([
+	const [initial, dictionary, { getTitles, isSection }, readonlyReason, catalog, configuration] = await Promise.all([
 		document.isDirty ? readBuffer() : read(file),
 		loadItemPropertyDictionary(runtime, schema, params.cwd, file),
 		loadTitleSource(runtime, params, schema),
@@ -430,7 +430,7 @@ async function resolveFormEditor(
 	const listFields = (query: string) => {
 		let names = projected.get(query);
 		if (!names) {
-			const parsed = loadDcsQueryModel(context.extensionPath).autofillSelection(query);
+			const parsed = loadDcsQueryModel(context.extensionPath).autofillSelection(query, isSection);
 			names = 'fields' in parsed ? parsed.fields.map((field) => field.name) : [];
 			projected.set(query, names);
 		}
@@ -1320,7 +1320,7 @@ async function loadTitleSource(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	params: OpenFormViewerParams,
 	schema: string
-): Promise<(content: FormContentDto) => FormTitles> {
+) {
 	const objectXml = params.ownerFile ?? formOwnerFileOf(params.formXmlFsPath);
 	const [result, standardCommands, hasHelp] = await Promise.all([
 		objectXml && runMdSparrowParamsRead(
@@ -1344,7 +1344,18 @@ async function loadTitleSource(
 			`${ownerKind}.${structure.internalName}.Command.${name}`, structure.commandSynonyms?.[name] || name,
 		]),
 	) : {};
-	return (content) => {
+	const isSection = (table: string, name: string) => {
+		const [kind, object, tail] = table.split('.');
+		if (!object || tail) {
+			return false;
+		}
+		const kinds = [ownerKind, mdObjectKindLabels()[ownerKind]?.replaceAll(' ', '')];
+		if (object.toUpperCase() !== structure.internalName?.toUpperCase() || !kinds.some((item) => item?.toUpperCase() === kind.toUpperCase())) {
+			return null;
+		}
+		return (structure.tabularSections ?? []).some((section) => section.name?.toUpperCase() === name.toUpperCase());
+	};
+	const getTitles = (content: FormContentDto): FormTitles => {
 		const main = content.attributes?.find((attribute) => attribute.main)?.name ?? '';
 		return {
 			dataPathTitles: dataPathTitles(structure, main, content.attributes),
@@ -1358,6 +1369,7 @@ async function loadTitleSource(
 			autoCommandBarKnown: knowsAutoCommandBar(content, standardCommands),
 		};
 	};
+	return { getTitles, isSection };
 }
 
 function allDataTypes(content: FormContentDto, titles: FormTitles): string[] {

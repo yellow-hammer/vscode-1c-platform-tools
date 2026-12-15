@@ -527,7 +527,7 @@ describe('Конструктор запроса: подсказки, недос�
 		assert.ok(/if \(kind === 'create'\) \{\s*hint\(name, 'Новое имя переименует таблицу/.test(dialog), 'поле имени ВТ не объясняет переименование');
 		// ДОБАВИТЬ и УНИЧТОЖИТЬ: таблицы пакета до запроса в подсказке поля, у уничтожения нет вкладки с веткой ВТ
 		assert.ok(
-			/else if \(kind === 'add' \|\| kind === 'drop'\) \{[\s\S]{0,400}const known = Q\.tempTables\(state\.model, index\)[\s\S]{0,200}hint\(name, known\.length > 0 \? 'Таблицы пакета до этого запроса: ' \+ known\.join\(', '\) : 'До этого запроса временных таблиц нет'\)/.test(
+			/else if \(kind === 'add' \|\| kind === 'drop'\) \{[\s\S]{0,400}const known = Q\.tempTables\(state\.model, index, QE\.isSection\)[\s\S]{0,200}hint\(name, known\.length > 0 \? 'Таблицы пакета до этого запроса: ' \+ known\.join\(', '\) : 'До этого запроса временных таблиц нет'\)/.test(
 				dialog
 			),
 			'поле имени ВТ у добавления и уничтожения не называет таблицы пакета'

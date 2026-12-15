@@ -268,6 +268,10 @@
 		'RECORDSWITHEXTDIMENSIONS', 'SCHEDULEDATA', 'ACTUALACTIONPERIOD', 'BOUNDARIES', 'TASKBYPERFORMER',
 	]);
 
+	const TYPE_FUNCTIONS = new Set(['ЗНАЧЕНИЕ', 'VALUE', 'ТИП', 'TYPE']);
+	const TYPE_KEYWORDS = new Set(['КАК', 'AS', 'ССЫЛКА', 'REFS']);
+	const REFERENCE = /^(Ссылка|Ref)$/iu;
+
 	const AGGREGATES = new Set(['СУММА', 'КОЛИЧЕСТВО', 'СРЕДНЕЕ', 'МИНИМУМ', 'МАКСИМУМ', 'SUM', 'COUNT', 'AVG', 'MIN', 'MAX']);
 
 	/** Литералы-слова: по виду это путь из одного сегмента, но имени поля они не дают. */
@@ -905,7 +909,7 @@
 			return { text: slice(x, y) };
 		}
 
-		function parseFrom(part, x, y) {
+		function parseFrom(part, x, y, declarations) {
 			let pos = x;
 			let groupNo = 0;
 
@@ -928,6 +932,9 @@
 					node = { kind: 'param', name: text.slice(token.s + 1, token.e), alias: null };
 					pos++;
 				} else if (token.k === 'w') {
+					if (declarations) {
+						declarations.add(pos);
+					}
 					const segments = [tt(token)];
 					pos++;
 					while (pos + 1 < end && isPunct(T[pos], '.') && T[pos + 1].k === 'w') {
@@ -1381,8 +1388,39 @@
 			return ranges;
 		}
 
+		/** Внутри выражения каждая часть объединения объявляет свои источники. */
+		function aliasScopes() {
+			const scopes = new Map();
+			const declarations = new Set();
+			for (let i = 0; i < T.length; i++) {
+				if (!isPunct(T[i], '(') || !isWord(T[i + 1], 'ВЫБРАТЬ') || match[i] < 0) {
+					continue;
+				}
+				let scope;
+				for (const clause of scanClauses(i + 1, match[i])) {
+					if (clause.name === 'select') {
+						scope = { end: match[i], sources: new Map() };
+						scopes.set(clause.kw, scope);
+					} else if (scope && clause.name === 'union') {
+						scope.end = clause.kw;
+					} else if (scope && clause.name === 'from') {
+						const part = { from: [] };
+						parseFrom(part, clause.start, clause.end, declarations);
+						scope.sources = sourceNames(part.from);
+					}
+				}
+			}
+			return { scopes, declarations };
+		}
+
 		return {
 			all: all,
+			aliasScopes: aliasScopes,
+			fieldList: function () {
+				const part = newPart(null);
+				parseSelectBody(part, 0, T.length);
+				return part.fields;
+			},
 			tokens: T,
 			diagnostics: diagnostics,
 			statementRanges: statementRanges,
@@ -2089,33 +2127,154 @@
 		return -1;
 	}
 
-	function resultFields(statement) {
-		const first = statement && statement.type === 'select' ? arr(statement.parts)[0] : null;
-		return arr(first && first.fields);
+	function sourceNames(entries, names = new Map()) {
+		for (const entry of arr(entries)) {
+			const source = entry && entry.source;
+			const name = source && (source.alias || source.table);
+			if (name) {
+				names.set(name.toUpperCase(), source);
+			}
+			sourceNames(entry && entry.joins, names);
+		}
+		return names;
 	}
 
-	function outputFieldName(field) {
-		if (field && present(field.alias)) {
-			return field.alias;
+	/** У полного имени таблицы без псевдонима отбрасывается весь источник. */
+	function fieldPath(path, sources, nested) {
+		const segments = path.split(/\s*\.\s*/);
+		if (!sources) {
+			return { fields: segments };
 		}
-		const expr = field && typeof field.expr === 'string' ? field.expr.trim() : '';
-		if (!PATH_RE.test(expr) || LITERALS.has(expr.toUpperCase())) {
-			return null;
+		// Имя поля может совпадать с псевдонимом. В Т.* последнее слово — ещё источник.
+		for (let n = nested ? segments.length : segments.length - 1; n > 0; n--) {
+			const source = sources.get(segments.slice(0, n).join('.').toUpperCase());
+			if (source) {
+				return { sources: [source], fields: segments.slice(n) };
+			}
 		}
-		const segments = expr.split(/\s*\.\s*/);
-		return segments.length === 1 ? segments[0] : segments.slice(1).join('');
+		// В запросе без ИЗ полное имя само задаёт источник.
+		if (!sources.size && segments.length > 2) {
+			return { sources: [{ table: segments.slice(0, 2).join('.') }], fields: segments.slice(2) };
+		}
+		return { sources: sources.values(), fields: segments };
 	}
 
-	/**
-	 * Имена колонок по первой части объединения: псевдоним или сегменты пути после алиаса таблицы,
-	 * как их именует платформа. Выражение без имени даёт null.
-	 */
-	function outputFields(statement) {
-		return resultFields(statement).map(outputFieldName);
+	/** Для пути без префикса табличная часть должна принадлежать одному из источников. */
+	function sectionOf(sources, name, isSection) {
+		if (REFERENCE.test(name)) {
+			return false;
+		}
+		let found = false;
+		for (const source of sources) {
+			let section = false;
+			if (source.query) {
+				const columns = partColumns(firstPart(source.query), isSection);
+				const column = columns.find((item) => item.name && item.name.toUpperCase() === name.toUpperCase());
+				if (column && !column.children && !column.reason && PATH_RE.test(column.expression)) {
+					// Подзапрос может вернуть табличную часть целиком: ВЫБРАТЬ Д.Строки.
+					const part = firstPart(source.query);
+					const path = fieldPath(column.expression, sourceNames(part.from), false);
+					if (path.fields.length === 1) {
+						section = sectionOf(path.sources, path.fields[0], isSection);
+					}
+				} else {
+					section = column ? Boolean(column.children) : columns.some((item) => item.reason) ? null : false;
+				}
+			} else if (source.table && isSection) {
+				section = isSection(source.table, name);
+			}
+			if (section == null || (section && found)) {
+				return null;
+			}
+			found = found || section;
+		}
+		return found;
+	}
+
+	/** Внутри табличной части Ссылка.Номер даёт колонку Номер, Ссылка.Ссылка.Номер — СсылкаНомер. */
+	function childName(parts) {
+		return (parts.length > 1 && REFERENCE.test(parts[0]) ? parts.slice(1) : parts).join('');
+	}
+
+	/** Явные псевдонимы занимают имена раньше автоматически названных колонок. */
+	function columnsOf(fields, sources, isSection, local) {
+		const used = new Set(fields.filter((field) => field && field.alias).map((field) => field.alias.toUpperCase()));
+		return fields.map((field) => {
+			const expr = field && typeof field.expr === 'string' ? field.expr.trim() : '';
+			let unwrapped = expr;
+			while (unwrapped.startsWith('(') && unwrapped.endsWith(')')) {
+				unwrapped = unwrapped.slice(1, -1).trim();
+			}
+			const nested = /^(.+?)\s*\.\s*(\*|\(([\s\S]+)\))$/u.exec(unwrapped);
+			const path = nested ? nested[1] : unwrapped;
+			let name = (field && field.alias) || null;
+			let children = null;
+			if (PATH_RE.test(path) && !LITERALS.has(path.toUpperCase())) {
+				const value = fieldPath(path, sources, nested);
+				const parts = value.fields;
+				if (nested && parts.length) {
+					const inner = nested[3] && createParser(nested[3]).fieldList();
+					// Д.Строки.(Д.Строки.Ссылка.Номер) допускает повтор префикса таблицы.
+					const prefix = path.replace(/\s/g, '') + '.';
+					for (const child of arr(inner)) {
+						if (PATH_RE.test(child.expr)) {
+							const full = child.expr.replace(/\s/g, '');
+							if (full.toUpperCase().startsWith(prefix.toUpperCase())) {
+								child.expr = full.slice(prefix.length);
+							}
+						}
+					}
+					children = inner ? columnsOf(inner, null).map((item) => ({
+						name: item.name,
+						expression: PATH_RE.test(item.expression) ? path + '.' + item.expression : item.expression,
+					})) : [];
+				} else if (parts.length > 1 && value.sources) {
+					const throughRef = parts.length > 2 && REFERENCE.test(parts[0]);
+					const section = sectionOf(value.sources, throughRef ? parts[1] : parts[0], isSection);
+					if (section === null) {
+						return { name, expression: expr, reason: 'не удалось определить табличную часть по описанию источника' };
+					}
+					if (section && throughRef) {
+						return name ? { name, expression: expr } : { name, expression: expr, reason: 'задайте псевдоним для обращения к табличной части по ссылке' };
+					}
+					if (section) {
+						children = [{ name: childName(parts.slice(1)), expression: expr }];
+					}
+				}
+				if (!name && parts.length) {
+					const base = children ? parts[0] : sources ? parts.join('') : childName(parts);
+					name = local ? base : freeName(base, used);
+					used.add(name.toUpperCase());
+				}
+			}
+			return { name: name, children: children, expression: expr };
+		});
+	}
+
+	function firstPart(statement) {
+		return statement && statement.type === 'select' ? arr(statement.parts)[0] : null;
+	}
+
+	function partColumns(part, isSection, local) {
+		return columnsOf(arr(part && part.fields), sourceNames(part && part.from), isSection, local);
+	}
+
+	// Внутри самой выборки автоматические суффиксы ещё недоступны для ссылок.
+	function columnNames(part, isSection, local) {
+		const fields = arr(part && part.fields);
+		if (fields.every((field) => field && field.alias)) {
+			return fields.map((field) => field.alias);
+		}
+		return partColumns(part, isSection, local).map((column) => column.name);
+	}
+
+	/** Имена колонок первой части объединения. Выражение без имени даёт null. */
+	function outputFields(statement, isSection) {
+		return columnNames(firstPart(statement), isSection);
 	}
 
 	/** Результирующие поля для автозаполнения набора md-sparrow. */
-	function autofillSelection(text) {
+	function autofillSelection(text, isSection) {
 		const parsed = parse(text);
 		const statements = parsed.model.statements;
 		const index = lastSelectIndex(statements);
@@ -2126,12 +2285,26 @@
 		}
 		const fields = [];
 		const skipped = [];
-		for (const field of resultFields(statements[index])) {
-			const expression = field.expr.trim().replace(/\s+/g, ' ');
+		for (const column of partColumns(firstPart(statements[index]), isSection)) {
+			const expression = column.expression.replace(/\s+/g, ' ');
+			const name = column.name;
+			if (column.reason) {
+				skipped.push({ expression: expression, reason: column.reason });
+				continue;
+			}
+			if (column.children) {
+				if (!column.children.length || column.children.some((child) => !child.name)) {
+					skipped.push({ expression: expression, reason: 'перечислите поля вложенной таблицы по именам' });
+				} else {
+					for (const child of column.children) {
+						fields.push({ name: name + '.' + child.name, expression: expression });
+					}
+				}
+				continue;
+			}
 			if (STAR_RE.test(expression)) {
 				return { error: 'В списке выборки звёздочка (' + expression + '): её разворачивает платформа, перечислите поля по именам.' };
 			}
-			const name = outputFieldName(field);
 			if (name !== null) {
 				fields.push({ name: name, expression: expression });
 			} else {
@@ -2148,7 +2321,7 @@
 	}
 
 	/** Временные таблицы, созданные запросами пакета до beforeIndex, без уничтоженных. */
-	function tempTables(model, beforeIndex) {
+	function tempTables(model, beforeIndex, isSection) {
 		const statements = arr(model && model.statements);
 		const limit = typeof beforeIndex === 'number' ? Math.min(beforeIndex, statements.length) : statements.length;
 		const tables = new Map();
@@ -2172,7 +2345,7 @@
 			}
 			tables.set(key, {
 				name: owner.into.table,
-				fields: outputFields(statement).filter((name) => name !== null),
+				fields: outputFields(statement, isSection).filter((name) => name !== null),
 				statement: i,
 			});
 		}
@@ -2199,7 +2372,7 @@
 	}
 
 	function freeName(base, taken) {
-		const used = new Set(arr(taken).map((name) => String(name).toUpperCase()));
+		const used = taken instanceof Set ? taken : new Set(arr(taken).map((name) => String(name).toUpperCase()));
 		if (!used.has(base.toUpperCase())) {
 			return base;
 		}
@@ -2262,43 +2435,78 @@
 		return freeName(base, taken);
 	}
 
+	/** Имя типа после КАК/ССЫЛКА либо в ЗНАЧЕНИЕ(…) и ТИП(…) не является ссылкой на источник. */
+	function typePath(tokens, i) {
+		const previous = tokens[i - 1];
+		return (previous && TYPE_KEYWORDS.has(previous.u))
+			|| (isPunct(previous, '(') && tokens[i - 2] && TYPE_FUNCTIONS.has(tokens[i - 2].u));
+	}
+
+	/** Полное имя таблицы подзапроса имеет приоритет над внешним псевдонимом того же вида. */
+	function localTable(tokens, i, tables) {
+		let path = tokens[i].u;
+		for (let j = i + 2; tokens[j] && tokens[j].k === 'w' && isPunct(tokens[j + 1], '.'); j += 2) {
+			path += '.' + tokens[j].u;
+			if (tables.get(path) > i) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** Замена алиаса таблицы в тексте выражения: только голова пути `Алиас.`, не строки и не комментарии. */
 	function renameAliasInText(value, from, to) {
 		if (typeof value !== 'string' || !value || !from) {
 			return value;
 		}
 		const want = String(from).toUpperCase();
-		const tokens = lex(value);
+		const target = String(to).toUpperCase();
+		const parser = createParser(value);
+		const tokens = parser.tokens;
+		const { scopes, declarations } = parser.aliasScopes();
+		const tables = new Map();
+		let conflictUntil = 0;
 		let out = '';
 		let last = 0;
-		let previous = null;
 		for (let i = 0; i < tokens.length; i++) {
+			const scope = scopes.get(i);
+			if (scope) {
+				if (scope.sources.has(want)) {
+					i = scope.end - 1;
+					continue;
+				}
+				for (const name of scope.sources.keys()) {
+					if (name.startsWith(want + '.')) {
+						tables.set(name, Math.max(scope.end, tables.get(name) || 0));
+					}
+				}
+				if (scope.sources.has(target)) {
+					conflictUntil = Math.max(conflictUntil, scope.end);
+				}
+			}
 			const token = tokens[i];
-			if (token.k === 'ws' || token.k === 'com') {
-				continue;
-			}
-			if (token.k === 'w' && token.u === want && !isPunct(previous, '.')) {
-				let j = i + 1;
-				while (j < tokens.length && (tokens[j].k === 'ws' || tokens[j].k === 'com')) {
-					j++;
+			if (token.k === 'w' && token.u === want && !isPunct(tokens[i - 1], '.') && isPunct(tokens[i + 1], '.')) {
+				if (declarations.has(i) || typePath(tokens, i) || localTable(tokens, i, tables)) {
+					continue;
 				}
-				if (isPunct(tokens[j], '.')) {
-					out += value.slice(last, token.s) + to;
-					last = token.e;
+				// После замены ссылка на внешнюю таблицу указывала бы на местную.
+				if (i < conflictUntil) {
+					return null;
 				}
+				out += value.slice(last, token.s) + to;
+				last = token.e;
 			}
-			previous = token;
 		}
 		return out + value.slice(last);
 	}
 
-	function renameInJoins(joins, from, to) {
+	function renameInJoins(joins, from, to, text) {
 		return arr(joins).map((join) => {
 			const copy = Object.assign({}, join);
 			copy.source = renameSource(join && join.source, from, to);
-			copy.joins = renameInJoins(join && join.joins, from, to);
+			copy.joins = renameInJoins(join && join.joins, from, to, text);
 			if (join && join.on) {
-				copy.on = { conditions: arr(join.on.conditions).map((c) => renameAliasInText(c, from, to)) };
+				copy.on = { conditions: arr(join.on.conditions).map(text) };
 			}
 			return copy;
 		});
@@ -2317,19 +2525,26 @@
 
 	/**
 	 * Переименование алиаса таблицы в части объединения: алиас источника и ссылки `Алиас.…` во всех
-	 * её предложениях. Возвращает новую часть. Вложенные запросы не трогаются (своя область имён),
-	 * {ВЫБРАТЬ} тоже: он ссылается на псевдонимы выборки, а не на алиасы.
+	 * её предложениях. В подзапросе меняются только внешние ссылки. Если новый псевдоним
+	 * скроет внешнюю ссылку, возвращает null. {ВЫБРАТЬ} ссылается на поля выборки.
 	 */
 	function renameAlias(part, from, to) {
 		if (!part || typeof part !== 'object' || !present(from) || !present(to)) {
 			return part;
 		}
-		const text = (value) => renameAliasInText(value, from, to);
+		let conflict = false;
+		const text = (value) => {
+			const result = renameAliasInText(value, from, to);
+			if (result === null && typeof value === 'string') {
+				conflict = true;
+			}
+			return result;
+		};
 		const copy = Object.assign({}, part);
 		copy.fields = arr(part.fields).map((field) => Object.assign({}, field, { expr: text(field && field.expr) }));
 		copy.from = arr(part.from).map((entry) => ({
 			source: renameSource(entry && entry.source, from, to),
-			joins: renameInJoins(entry && entry.joins, from, to),
+			joins: renameInJoins(entry && entry.joins, from, to, text),
 		}));
 		if (part.where) {
 			copy.where = { conditions: arr(part.where.conditions).map(text) };
@@ -2358,7 +2573,7 @@
 				}),
 			});
 		}
-		return copy;
+		return conflict ? null : copy;
 	}
 
 	/**
@@ -2367,7 +2582,7 @@
 	 * объединения он по колонкам результата) и только если алиас не совпадает с именем колонки
 	 * результата: тогда голова пути может означать саму колонку. Возвращает новый запрос.
 	 */
-	function renameAliasInStatement(statement, partIndex, from, to) {
+	function renameAliasInStatement(statement, partIndex, from, to, isSection) {
 		if (!statement || typeof statement !== 'object' || statement.type === 'drop' || !present(from) || !present(to)) {
 			return statement;
 		}
@@ -2378,14 +2593,20 @@
 		const copy = Object.assign({}, statement);
 		copy.parts = parts.slice();
 		copy.parts[partIndex] = renameAlias(parts[partIndex], from, to);
+		if (!copy.parts[partIndex]) {
+			return null;
+		}
 		const want = String(from).toUpperCase();
-		const columns = outputFields(statement)
+		const columns = columnNames(parts[0], isSection, true)
 			.filter((name) => name !== null)
 			.map((name) => String(name).toUpperCase());
 		if (parts.length === 1 && Array.isArray(statement.orderBy) && columns.indexOf(want) < 0) {
 			copy.orderBy = statement.orderBy.map((item) =>
 				item && typeof item.expr === 'string' ? Object.assign({}, item, { expr: renameAliasInText(item.expr, from, to) }) : item
 			);
+			if (copy.orderBy.some((item, i) => item && item.expr === null && typeof statement.orderBy[i].expr === 'string')) {
+				return null;
+			}
 		}
 		return copy;
 	}
@@ -2399,6 +2620,10 @@
 		canonTokens: canonTokens,
 		selfCheck: selfCheck,
 		sameModel: sameModel,
+		isTypeFunction: (word) => TYPE_FUNCTIONS.has(word),
+		isTypeKeyword: (word) => TYPE_KEYWORDS.has(word),
+		partColumns: partColumns,
+		columnNames: columnNames,
 		outputFields: outputFields,
 		lastSelectIndex: lastSelectIndex,
 		autofillSelection: autofillSelection,
