@@ -37,6 +37,23 @@
 			}
 		]
 	},
+	"attributeRole": {
+		"setForNewObjects": false,
+		"setForAttributesByDefault": true,
+		"independentRightsOfChildObjects": false,
+		"objects": [
+			{
+				"name": "Catalog.Товары.Attribute.Цена",
+				"rights": [
+					{
+						"name": "Edit",
+						"value": false,
+						"restricted": false
+					}
+				]
+			}
+		]
+	},
 	"deniedRead": {
 		"name": "Catalog.Товары",
 		"rights": [
@@ -76,7 +93,8 @@
 				"EditDataHistoryVersionComment",
 				"SwitchToDataHistoryVersion"
 			],
-			"Report": ["Use", "View"]
+			"Report": ["Use", "View"],
+			"Attribute": ["View", "Edit"]
 		},
 		"requiresByKind": {
 			"Catalog": {
@@ -106,6 +124,9 @@
 			},
 			"Report": {
 				"View": ["Use"]
+			},
+			"Attribute": {
+				"Edit": ["View"]
 			}
 		}
 	}
