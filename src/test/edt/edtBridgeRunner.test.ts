@@ -141,12 +141,16 @@ suite('шаги моста EDT над файлами выгрузок', () => {
 		}
 	});
 
-	test('новый проект допускает отсутствующий или пустой каталог назначения', async () => {
-		const layout = await resolveProjectLayout(MIXED_WORKSPACE);
-		const source = path.join(EXPORT, 'ExternalReports');
+	test('новый проект можно создать в пустом каталоге или рядом с EPF', async () => {
+		const layout = await resolveProjectLayout(staging);
+		const source = path.join(MIXED_WORKSPACE, 'src', 'epf', 'Печать');
+		const target = path.join(staging, 'Печать');
 		const { orphans } = await planEdtExternalImports(source, staging, layout);
-		assert.deepStrictEqual(orphans.map((dump) => dump.name), ['Остатки']);
-		fs.mkdirSync(path.join(staging, 'Остатки'));
+		assert.deepStrictEqual(orphans.map((dump) => dump.name), ['Печать']);
+
+		fs.mkdirSync(target);
+		assert.deepStrictEqual((await planEdtExternalImports(source, staging, layout)).orphans, orphans);
+		fs.copyFileSync(path.join(FIXTURES, 'workspaceScan', 'пакет', 'tests', 'Печать.epf'), path.join(target, 'Печать.epf'));
 		assert.deepStrictEqual((await planEdtExternalImports(source, staging, layout)).orphans, orphans);
 	});
 
