@@ -5723,7 +5723,7 @@
   },
   "dependencies": {
     "@vscode/debugadapter": "^1.68.0",
-    "cross-spawn": "^8.0.0",
+    "cross-spawn": "^7.1.2",
     "cytoscape": "^3.35.1",
     "cytoscape-elk": "^2.4.0",
     "elkjs": "^0.12.2",

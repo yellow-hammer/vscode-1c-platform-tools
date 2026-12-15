@@ -16,6 +16,9 @@ updates:
       # (peer typescript <6.1.0) — мажор ломает npm ci. Снять, когда появится поддержка.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # cross-spawn 8 требует Node.js 22.13 и запрещает % в пути к команде Windows.
+      - dependency-name: "cross-spawn"
+        versions: ["8.x"]
       # Типы VS Code не новее engines.vscode: иначе vsce не собирает VSIX
       - dependency-name: "@types/vscode"
     commit-message:
