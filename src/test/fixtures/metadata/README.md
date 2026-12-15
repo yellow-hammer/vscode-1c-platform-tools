@@ -84,6 +84,16 @@ cp <prometheus>/packagedef prometheus.packagedef
 `catalog` и `attributes` под ключом `props`. Из второго сохраните `kind`, `forms` и
 `templates` под ключом `structure`.
 
+## role-rights.json
+
+В md-sparrow выполните `java -jar md-sparrow-*-all.jar read-json --params params.json`
+для трёх значений `op`. В `role` сохраните ответ `cf-role-rights-get` с путём к
+`src/test/resources/object-rights/cf/Roles/Администратор.xml` в `objectXml`.
+В `labels` оставьте из `cf-enum-labels` права и зависимости
+(`rightsByKind`, `requiresByKind`) для `Catalog` и `Report`.
+В `reportName` запишите `object` из `cf-object-rights-get` для
+`fixtures/ssl31/src/cf/Reports/УниверсальныйОтчет.xml`.
+
 ## file-child-properties.json
 
 Срезы `cf-md-object-get` для основного макета СКД отчёта

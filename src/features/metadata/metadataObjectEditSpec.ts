@@ -4571,6 +4571,8 @@ export interface EnumValueLabels {
 	readonly rights?: Readonly<Record<string, string>>;
 	/** Виды объектов с правами в ролях: вид -> права в порядке платформы. */
 	readonly rightsByKind?: Readonly<Record<string, readonly string[]>>;
+	/** Права, необходимые для выдачи каждого права вида. */
+	readonly requiresByKind?: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>;
 	/** Группы командного интерфейса подсистемы. */
 	readonly commandGroups?: Readonly<Record<string, string>>;
 	/** Стандартные команды объекта: открыть список, создать и прочие. */
