@@ -1,10 +1,11 @@
 html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; color: var(--vscode-foreground); font-family: var(--vscode-font-family); background: var(--vscode-editor-background); }
-.toolbar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #454545)); }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #454545)); }
 .toolbar input { margin-left: auto; width: 180px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 4px; padding: 3px 8px; font: inherit; }
 .toolbar input:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 td[data-edit] { cursor: text; }
-td input.cell-edit { width: 100%; box-sizing: border-box; font: inherit; color: inherit; background: #fff; border: 1px solid #0b5f8a; padding: 0; }
+td .cell-edit { display: block; width: 100%; box-sizing: border-box; font: inherit; color: inherit; background: #fff; border: 1px solid var(--vscode-focusBorder); padding: 0; }
+td textarea.cell-edit { field-sizing: content; min-height: 1lh; resize: vertical; }
 .main { display: flex; flex: 1; min-height: 0; }
 .sheet-column { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .areas { width: 200px; flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; overflow: auto; padding: 8px; border-right: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #454545)); }
@@ -31,3 +32,5 @@ td.mark { background: #fff6d8; }
 td.hit { outline: 2px solid #d97706; outline-offset: -2px; }
 .empty { padding: 24px; color: var(--vscode-descriptionForeground); }
 .found { color: var(--vscode-descriptionForeground); font-size: 12px; }
+.toolbar [role="alert"] { color: var(--vscode-errorForeground); overflow-wrap: anywhere; }
+.toolbar [role="alert"]:empty { display: none; }

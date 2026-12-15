@@ -90,44 +90,60 @@ input.addEventListener('keydown', (event) => {
 	}
 });
 
-document.querySelector('tbody')?.addEventListener('dblclick', (event) => {
-	const cell = event.target.closest('td[data-edit]');
-	if (!cell || cell.querySelector('input')) {
-		return;
+const saveError = document.querySelector('[role="alert"]');
+window.addEventListener('message', ({ data }) => {
+	if (data.type === 'saveFailed') {
+		const editor = document.querySelector('.cell-edit');
+		if (editor) {
+			editor.readOnly = false;
+			saveError.textContent = data.error;
+			editor.focus();
+		}
 	}
-	const editor = document.createElement('input');
+});
+
+function openEditor(cell, draft) {
+	const parameter = cell.dataset.parameter === '1';
+	const original = cell.dataset.text || '';
+	const editor = document.createElement(parameter ? 'input' : 'textarea');
 	editor.className = 'cell-edit';
-	editor.value = cell.dataset.text || '';
+	editor.setAttribute('aria-label', parameter ? 'Имя параметра' : 'Текст ячейки');
+	editor.value = draft ?? original;
 	cell.textContent = '';
 	cell.append(editor);
-	editor.focus();
+	editor.focus({ preventScroll: true });
 	editor.select();
-	let done = false;
+	const row = Number(cell.dataset.srcRow);
+	const column = Number(cell.dataset.srcCol);
+	const rememberEdit = () => {
+		remember({ edit: { row, column, original, text: editor.value, version: sheetState.version } });
+	};
+	editor.addEventListener('input', rememberEdit);
 	const cancel = () => {
-		if (done) {
-			return;
-		}
-		done = true;
-		cell.textContent = cell.dataset.parameter === '1' ? '<' + (cell.dataset.text || '') + '>' : (cell.dataset.text || '');
+		editor.readOnly = true;
+		saveError.textContent = '';
+		remember({ edit: null });
+		cell.textContent = parameter && original ? '<' + original + '>' : original;
 	};
 	const commit = () => {
-		if (done) {
+		if (editor.readOnly) {
 			return;
 		}
-		done = true;
 		const text = editor.value;
-		cell.dataset.text = text;
-		cell.textContent = cell.dataset.parameter === '1' ? '<' + text + '>' : text;
-		vscodeApi.postMessage({
-			type: 'setText',
-			row: Number(cell.dataset.srcRow),
-			column: Number(cell.dataset.srcCol),
-			text: text,
-			parameter: cell.dataset.parameter === '1',
-		});
+		if (text === original.replace(/\r\n?/g, '\n')) {
+			cancel();
+			return;
+		}
+		editor.readOnly = true;
+		saveError.textContent = '';
+		rememberEdit();
+		vscodeApi.postMessage({ type: 'setText', row, column, text, parameter });
 	};
 	editor.addEventListener('keydown', (keyEvent) => {
-		if (keyEvent.key === 'Enter') {
+		if (keyEvent.isComposing || editor.readOnly) {
+			return;
+		}
+		if (keyEvent.key === 'Enter' && (!keyEvent.shiftKey || parameter)) {
 			keyEvent.preventDefault();
 			commit();
 		}
@@ -136,10 +152,20 @@ document.querySelector('tbody')?.addEventListener('dblclick', (event) => {
 			cancel();
 		}
 	});
-	editor.addEventListener('blur', () => commit());
-});
+	editor.addEventListener('blur', () => {
+		if (!saveError.textContent) {
+			commit();
+		}
+	});
+}
 
 const scroller = document.querySelector('.scroll');
+scroller.addEventListener('dblclick', (event) => {
+	const cell = event.target.closest('td[data-edit]');
+	if (cell && !document.querySelector('.cell-edit')) {
+		openEditor(cell);
+	}
+});
 let scrollPending = false;
 scroller.addEventListener('scroll', () => {
 	if (scrollPending) {
@@ -162,3 +188,13 @@ if (saved.query) {
 }
 scroller.scrollTop = saved.top || 0;
 scroller.scrollLeft = saved.left || 0;
+
+if (saved.edit) {
+	const { row, column, original, text } = saved.edit;
+	const cell = scroller.querySelector('td[data-src-row="' + row + '"][data-src-col="' + column + '"]');
+	if (cell && saved.edit.version === sheetState.version && cell.dataset.text === original && original !== text) {
+		openEditor(cell, text);
+	} else {
+		remember({ edit: null });
+	}
+}

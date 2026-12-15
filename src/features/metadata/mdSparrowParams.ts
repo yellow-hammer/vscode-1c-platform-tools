@@ -228,6 +228,8 @@ export interface MdSparrowParams {
 	op: MdSparrowOp;
 	configurationXml?: string;
 	objectXml?: string;
+	/** Версия файла objectXml, по которой подготовлена правка. */
+	expectedSha256?: string;
 	moduleFile?: string;
 	moduleFiles?: string[];
 	/** Файл содержимого формы: `Ext/Form.xml` в выгрузке конфигуратора, `Form.form` в проекте EDT. */

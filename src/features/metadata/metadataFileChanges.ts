@@ -22,6 +22,13 @@ const changed = new vscode.EventEmitter<readonly string[]>();
 /** Файлы описаний, которые записала правка через md-sparrow. */
 export const onDidChangeMetadataFiles: vscode.Event<readonly string[]> = changed.event;
 
+/** Есть ли в редакторе несохранённые изменения этого файла. */
+export function isMetadataFileDirty(file: string): boolean {
+	const key = directoryKey(file);
+	return vscode.workspace.textDocuments.some((doc) =>
+		doc.isDirty && doc.uri.scheme === 'file' && directoryKey(doc.uri.fsPath) === key);
+}
+
 /**
  * Сообщает о записанных файлах описаний.
  *
@@ -68,10 +75,22 @@ const MISSING = 'нет файла';
  */
 export async function metadataFileVersion(file: string): Promise<string> {
 	try {
-		return createHash('sha1').update(await fs.readFile(file)).digest('hex');
+		return createHash('sha256').update(await fs.readFile(file)).digest('hex');
 	} catch {
 		return MISSING;
 	}
+}
+
+/** Проверка перед записью по координатам из открытого макета. */
+export async function templateWriteConflict(file: string, version: string): Promise<string | undefined> {
+	const current = await metadataFileVersion(file);
+	if (current === MISSING || current !== version) {
+		return 'Макет изменился. Откройте его заново.';
+	}
+	if (isMetadataFileDirty(file)) {
+		return `Сначала сохраните или отмените правки в файле «${path.basename(file)}».`;
+	}
+	return undefined;
 }
 
 /** Слежение за файлом описания, который показывает панель. */

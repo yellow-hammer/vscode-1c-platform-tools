@@ -7,11 +7,12 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { metadataFileVersion } from '../metadata/metadataFileChanges';
 import { ensureMdSparrowRuntime } from '../metadata/mdSparrowBootstrap';
 import { runMdSparrowParamsRead } from '../metadata/mdSparrowParams';
 import { mdSparrowSchemaFlagFromConfigurationXml } from '../metadata/mdSparrowSchemaVersion';
 import { renderSpreadsheetHtml, spreadsheetWebviewDir, type SpreadsheetDto } from './spreadsheetHtml';
-import { saveSpreadsheetCell } from './saveSpreadsheetCell';
+import { registerSpreadsheetEdits, saveSpreadsheetCell } from './saveSpreadsheetCell';
 
 export const SPREADSHEET_VIEW_TYPE = '1c-platform-tools.spreadsheet';
 
@@ -25,7 +26,7 @@ export class SpreadsheetEditorProvider implements vscode.CustomReadonlyEditorPro
 		return vscode.window.registerCustomEditorProvider(
 			SPREADSHEET_VIEW_TYPE,
 			new SpreadsheetEditorProvider(context),
-			{ supportsMultipleEditorsPerDocument: true }
+			{ webviewOptions: { retainContextWhenHidden: true }, supportsMultipleEditorsPerDocument: true }
 		);
 	}
 
@@ -38,36 +39,34 @@ export class SpreadsheetEditorProvider implements vscode.CustomReadonlyEditorPro
 		webview.options = { enableScripts: true };
 		const title = path.basename(document.uri.fsPath);
 		const filePath = document.uri.fsPath;
+		let version: string;
+		let closed = false;
+		webviewPanel.onDidDispose(() => { closed = true; });
 		const show = async (): Promise<void> => {
 			const nonce = Math.random().toString(36).slice(2);
 			try {
+				if (closed) {
+					return;
+				}
+				version = await metadataFileVersion(filePath);
 				const sheet = await readSpreadsheet(this.context, filePath);
-				webview.html = renderSpreadsheetHtml(sheet, title, nonce, spreadsheetWebviewDir(this.context.extensionUri.fsPath));
+				if (closed) {
+					return;
+				}
+				webview.html = renderSpreadsheetHtml(sheet, title, nonce, spreadsheetWebviewDir(this.context.extensionUri.fsPath), version);
 			} catch (error) {
 				const message = error instanceof Error ? error.message : 'Табличный документ не прочитан.';
-				webview.html = messageHtml(title, message, nonce);
+				if (!closed) {
+					webview.html = messageHtml(title, message, nonce);
+				}
 			}
 		};
-		webview.onDidReceiveMessage(async (message: { type?: string; row?: number; column?: number; text?: string; parameter?: boolean }) => {
-			if (message.type !== 'setText' || message.row === undefined || message.column === undefined) {
-				return;
+		registerSpreadsheetEdits(webviewPanel, () => !closed, async (edit) => {
+			const error = await saveSpreadsheetCell(this.context, filePath, edit, await schemaNear(filePath), version);
+			if (!error) {
+				await show();
 			}
-			const error = await saveSpreadsheetCell(
-				this.context,
-				filePath,
-				{
-					row: message.row,
-					column: message.column,
-					text: message.text ?? '',
-					parameter: message.parameter === true,
-				},
-				await schemaNear(filePath)
-			);
-			if (error) {
-				void vscode.window.showErrorMessage(error);
-				return;
-			}
-			await show();
+			return error;
 		});
 		await show();
 	}
