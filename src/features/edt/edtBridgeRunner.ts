@@ -12,7 +12,7 @@ import type { Dirent } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { notifyQuietFailure } from '../../shared/notify';
-import { directoryKey, invalidateProjectLayoutsContaining, resolveProjectLayout, type ProjectLayout } from '../../shared/projectLayout';
+import { directoryKey, invalidateProjectLayoutsContaining, resolveProjectLayout, stopsLayoutWalk, type ProjectLayout } from '../../shared/projectLayout';
 import { notifyProjectLayoutChanged } from '../../shared/projectLayoutWatch';
 import { copyExternalDump, readExternalDump, readExternalDumps, type ExternalDump } from '../artifacts/externalDump';
 import { objectDirectoryOf } from '../../shared/objectPaths';
@@ -152,7 +152,9 @@ function newExternalProjectDir(source: string, container: string, dump: External
 /** В непустом каталоге EDT может создать проект поверх исходников конфигуратора. */
 async function canCreateExternalProject(target: string): Promise<boolean> {
 	try {
-		return (await fs.lstat(target)).isDirectory() && (await fs.readdir(target)).length === 0;
+		return (await fs.lstat(target)).isDirectory()
+			&& !stopsLayoutWalk(target)
+			&& !await exists(path.join(target, '.project'));
 	} catch (error) {
 		return (error as NodeJS.ErrnoException).code === 'ENOENT';
 	}
