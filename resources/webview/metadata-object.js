@@ -1386,14 +1386,9 @@
 			contentRoot.innerHTML = '<div class="empty">Файл прав не прочитан.</div>';
 			return;
 		}
-		const state = window.metadataObjectRights.role(
-			model_.objects, platformLabels(), editedRoleRights, () => roleFlagChecked('setForNewObjects')
-		);
-		const readonly = !editable || editable.readonly === true || !state.canEdit;
+		const state = window.metadataObjectRights.role(model_.objects, platformLabels(), editedRoleRights, roleFlagChecked);
+		const readonly = !editable || editable.readonly === true;
 		contentRoot.textContent = '';
-		if (!state.canEdit) {
-			contentRoot.appendChild(readonlyNotice('Не удалось прочитать зависимости прав.'));
-		}
 
 		const flags = document.createElement('div');
 		flags.className = 'struct-list';
@@ -1413,7 +1408,7 @@
 			box.disabled = readonly;
 			box.addEventListener('change', function () {
 				toggleRoleFlag(pair[0], box.checked);
-				if (pair[0] === 'setForNewObjects') {
+				if (pair[0] === 'setForNewObjects' || pair[0] === 'setForAttributesByDefault') {
 					state.refreshDependencies();
 					renderTable();
 				}

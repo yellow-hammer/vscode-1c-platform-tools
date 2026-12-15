@@ -5,7 +5,6 @@ import * as vm from 'node:vm';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 interface Rights {
-	canEdit: boolean;
 	row(name: string): unknown;
 	refreshDependencies(): void;
 	checked(row: unknown, right: string): boolean;
@@ -17,11 +16,11 @@ suite('Права роли', () => {
 	const file = path.resolve(fixturePath(), '../../../resources/webview/metadata-object-rights.js');
 	const window = {} as {
 		metadataObjectRights: {
-			role(objects: unknown[], labels: object, edits: Map<string, boolean>, byDefault: () => boolean): Rights;
+			role(objects: unknown[], labels: object, edits: Map<string, boolean>, flag: (name: string) => boolean): Rights;
 		};
 	};
 	vm.runInNewContext(readFileSync(file, 'utf8'), { window }, { filename: file });
-	const { role, deniedRead, labels, reportName } = JSON.parse(readFileSync(fixturePath('metadata', 'role-rights.json'), 'utf8'));
+	const { role, attributeRole, deniedRead, labels, reportName } = JSON.parse(readFileSync(fixturePath('metadata', 'role-rights.json'), 'utf8'));
 
 	test('фильтр учитывает умолчание, явный запрет сохраняется при переключении флага', () => {
 		let byDefault = role.setForNewObjects;
@@ -96,11 +95,25 @@ suite('Права роли', () => {
 		}
 	});
 
-	test('без словаря зависимостей изменение прав недоступно', () => {
+	test('после повторной выгрузки можно снять право просмотра реквизита', () => {
+		const edits = new Map<string, boolean>();
+		const state = window.metadataObjectRights.role(attributeRole.objects, labels, edits, (name) => attributeRole[name]);
+		const object = attributeRole.objects[0].name;
+		const price = state.row(object);
+		assert.ok(state.checked(price, 'View'));
+		assert.ok(!state.checked(price, 'Edit'));
+		state.toggle(price, 'View', false);
+		assert.deepStrictEqual(edits, new Map([[object + ' View', false]]));
+		state.toggle(price, 'Edit', true);
+		assert.ok(state.checked(price, 'View'));
+		assert.deepStrictEqual(edits, new Map([[object + ' Edit', true]]));
+	});
+
+	test('без словаря зависимостей меняется только выбранное право', () => {
 		const edits = new Map<string, boolean>();
 		const state = window.metadataObjectRights.role(role.objects, { ...labels, requiresByKind: undefined }, edits, () => false);
-		assert.ok(!state.canEdit);
-		state.toggle(state.row(role.objects[0].name), 'InteractiveDelete', true);
-		assert.strictEqual(edits.size, 0);
+		const object = role.objects[0].name;
+		state.toggle(state.row(object), 'Read', true);
+		assert.deepStrictEqual(edits, new Map([[object + ' Read', true]]));
 	});
 });
