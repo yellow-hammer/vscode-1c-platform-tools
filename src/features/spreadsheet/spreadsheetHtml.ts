@@ -9,6 +9,7 @@ import * as path from 'node:path';
 
 /** Ответ `cf-spreadsheet-get`. Координаты нулевые, как в выгрузке. */
 export interface SpreadsheetDto {
+	defaultFormatIndex?: number;
 	rowCount?: number;
 	rows?: SpreadsheetRow[];
 	columnSets?: SpreadsheetColumnSet[];
@@ -34,10 +35,8 @@ interface SpreadsheetCell {
 	text?: string;
 	formatIndex?: number;
 	parameter?: boolean;
-	editable?: boolean;
+	editable: boolean;
 	detail?: string;
-	/** Колонка в файле, если на листе она сдвинута в общую сетку. */
-	sourceColumn?: number;
 }
 
 interface SpreadsheetColumnSet {
@@ -98,6 +97,7 @@ interface SpreadsheetDrawing {
 
 const MAX_ROWS = 400;
 const DEFAULT_COLUMN_WIDTH = 72;
+const ROW_NUMBER_WIDTH = 36;
 
 function escapeHtml(text: string): string {
 	return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
@@ -203,9 +203,9 @@ function spanBorders(
 	const at = (r: number, c: number, side: 'left' | 'top' | 'right' | 'bottom'): LineEdge | undefined =>
 		formatEdge(sheet, formatAt(sheet, formats.get(`${r}:${c}`)), side);
 	let left: LineEdge | undefined;
-	let right: LineEdge | undefined;
+	let right = at(row, column, 'right');
 	let top: LineEdge | undefined;
-	let bottom: LineEdge | undefined;
+	let bottom = at(row, column, 'bottom');
 	for (let r = row; r < row + rowSpan; r += 1) {
 		left = stronger(left, at(r, column, 'left') ?? at(r, column - 1, 'right'));
 		right = stronger(right, at(r, column + colSpan - 1, 'right') ?? at(r, column + colSpan, 'left'));
@@ -239,30 +239,18 @@ function sectionsOf(rows: Map<number, SpreadsheetRow>, rowCount: number): Sectio
 	return sections;
 }
 
-function mergeMatches(merge: SpreadsheetMerge, columnsId: string | undefined): boolean {
-	if (!merge.columnsId) {
-		return columnsId === undefined;
-	}
-	return merge.columnsId === columnsId;
-}
-
 function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number, SpreadsheetRow>): string {
 	const set = sheet.columnSets?.find((item) => item.id === section.columnsId) ?? sheet.columnSets?.[0];
-	const widths = new Map<number, number>();
-	for (const column of set?.columns ?? []) {
-		if (column.column === undefined) {
-			continue;
-		}
-		const width = widthPx(formatAt(sheet, column.formatIndex)?.width);
-		if (width !== undefined) {
-			widths.set(column.column, width);
-		}
-	}
+	const formats = new Map<string, number>();
 	let columns = set?.size ?? 0;
 	for (let index = section.from; index <= section.to; index += 1) {
 		for (const cell of rows.get(index)?.cells ?? []) {
-			if (cell.column !== undefined) {
-				columns = Math.max(columns, cell.column + 1);
+			if (cell.column === undefined) {
+				continue;
+			}
+			columns = Math.max(columns, cell.column + 1);
+			if (cell.formatIndex) {
+				formats.set(`${index}:${cell.column}`, cell.formatIndex);
 			}
 		}
 	}
@@ -270,20 +258,12 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 		if (merge.row === undefined || merge.column === undefined || merge.row < section.from || merge.row > section.to) {
 			continue;
 		}
-		if (!mergeMatches(merge, section.columnsId)) {
+		if (merge.columnsId && merge.columnsId !== section.columnsId) {
 			continue;
 		}
 		columns = Math.max(columns, merge.column + (merge.colSpan ?? 1));
 	}
 	columns = Math.max(columns, 1);
-	const formats = new Map<string, number>();
-	for (const [index, row] of rows) {
-		for (const cell of row.cells ?? []) {
-			if (cell.column !== undefined && cell.formatIndex !== undefined && cell.formatIndex > 0) {
-				formats.set(`${index}:${cell.column}`, cell.formatIndex);
-			}
-		}
-	}
 	const covered = new Set<string>();
 	const spans = new Map<string, { rowSpan: number; colSpan: number }>();
 	for (const merge of sheet.merges ?? []) {
@@ -292,7 +272,7 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 			|| merge.column === undefined
 			|| merge.row < section.from
 			|| merge.row > section.to
-			|| !mergeMatches(merge, section.columnsId)
+			|| (merge.columnsId && merge.columnsId !== section.columnsId)
 			|| merge.column >= columns
 		) {
 			continue;
@@ -323,8 +303,21 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 		}
 		drawings.set(`${drawing.row}:${drawing.column}`, drawing.label);
 	}
-	const cols = Array.from({ length: columns }, (_, column) => `<col style="width:${widths.get(column) ?? DEFAULT_COLUMN_WIDTH}px">`).join('');
-	const head = Array.from({ length: columns }, (_, column) => `<th class="col">${column + 1}</th>`).join('');
+	const defaultWidth = widthPx(formatAt(sheet, sheet.defaultFormatIndex)?.width) ?? DEFAULT_COLUMN_WIDTH;
+	const widths = Array<number>(columns).fill(defaultWidth);
+	for (const column of set?.columns ?? []) {
+		if (column.column !== undefined && column.column >= 0 && column.column < columns) {
+			widths[column.column] = widthPx(formatAt(sheet, column.formatIndex)?.width) ?? defaultWidth;
+		}
+	}
+	const width = widths.reduce((sum, value) => sum + value, ROW_NUMBER_WIDTH);
+	const cols = widths.map((value) => `<col style="width:${value}px">`).join('');
+	const table = `<table style="width:${width}px"><colgroup><col style="width:${ROW_NUMBER_WIDTH}px">${cols}</colgroup>`;
+	let header = '';
+	if (section.from === 0) {
+		const head = widths.map((_, column) => `<th class="col">${column + 1}</th>`).join('');
+		header = `${table}<thead><tr><th class="corner"></th>${head}</tr></thead></table>`;
+	}
 	const body: string[] = [];
 	for (let index = section.from; index <= section.to; index += 1) {
 		const row = rows.get(index);
@@ -345,104 +338,16 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 			const css = `${cellCss(sheet, formatAt(sheet, cell?.formatIndex))}${spanBorders(sheet, formats, index, column, spanSize.rowSpan, spanSize.colSpan)}`;
 			const title = cell?.detail ? ` title="${escapeHtml(cell.detail)}"` : '';
 			const spanAttr = span ? ` rowspan="${span.rowSpan}" colspan="${span.colSpan}"` : '';
-			const editable = cell?.editable ?? (raw.length > 0 || cell?.parameter === true);
 			const srcRow = row?.sourceIndex ?? index;
-			const srcCol = cell?.sourceColumn ?? column;
 			const mark = cell?.parameter ? ' class="param"' : !raw && drawing ? ' class="drawing"' : '';
-			const editAttr = editable
-				? ` data-edit="1" data-src-row="${srcRow}" data-src-col="${srcCol}" data-text="${escapeHtml(raw)}"${cell?.parameter ? ' data-parameter="1"' : ''}`
+			const editAttr = cell?.editable
+				? ` data-edit="1" data-src-row="${srcRow}" data-src-col="${column}" data-text="${escapeHtml(raw)}"${cell.parameter ? ' data-parameter="1"' : ''}`
 				: '';
 			tds.push(`<td data-col="${column}" style="${css}"${spanAttr}${title}${mark}${editAttr}>${escapeHtml(shown)}</td>`);
 		}
 		body.push(`<tr data-row="${index}"${height ? ` style="height:${height}px"` : ''}>${tds.join('')}</tr>`);
 	}
-	return `<div class="paper"><table><colgroup><col class="rn">${cols}</colgroup><thead><tr><th class="corner"></th>${head}</tr></thead><tbody>${body.join('')}</tbody></table></div>`;
-}
-
-function columnWidths(sheet: SpreadsheetDto, set: SpreadsheetColumnSet | undefined, count: number): number[] {
-	const widths = Array.from({ length: count }, () => DEFAULT_COLUMN_WIDTH);
-	for (const column of set?.columns ?? []) {
-		if (column.column === undefined || column.column < 0 || column.column >= count) {
-			continue;
-		}
-		widths[column.column] = widthPx(formatAt(sheet, column.formatIndex)?.width) ?? DEFAULT_COLUMN_WIDTH;
-	}
-	return widths;
-}
-
-function edgesOf(widths: number[]): number[] {
-	const edges = [0];
-	for (const width of widths) {
-		edges.push((edges[edges.length - 1] ?? 0) + width);
-	}
-	return edges;
-}
-
-/** Колонка общей сетки, в которую попадает координата x. */
-function columnAt(edges: number[], x: number): number {
-	let index = 0;
-	for (let cursor = 0; cursor < edges.length - 1; cursor += 1) {
-		if ((edges[cursor] ?? 0) <= x) {
-			index = cursor;
-		}
-	}
-	return index;
-}
-
-/**
- * Одна сетка на весь лист.
- *
- * У макета бывают разные наборы колонок для шапки и таблицы. В конфигураторе
- * это всё равно один лист: узкие колонки шапки складываются в широкие колонки таблицы.
- */
-function unifySheet(sheet: SpreadsheetDto): SpreadsheetDto {
-	const sets = sheet.columnSets ?? [];
-	if (sets.length <= 1) {
-		return sheet;
-	}
-	const primary = sets.reduce((best, set) => ((set.size ?? 0) > (best.size ?? 0) ? set : best), sets[0]);
-	const count = Math.max(primary?.size ?? 0, 1);
-	const primaryEdges = edgesOf(columnWidths(sheet, primary, count));
-	const mappedMerges: NonNullable<SpreadsheetDto['merges']> = [];
-	const rows = (sheet.rows ?? []).map((row) => {
-		const set = sets.find((item) => item.id && item.id === row.columnsId) ?? sets.find((item) => !item.id) ?? primary;
-		if (!row.columnsId || set === primary) {
-			return { ...row, columnsId: undefined };
-		}
-		const used = (row.cells ?? []).reduce((max, cell) => Math.max(max, (cell.column ?? 0) + 1), set?.size ?? 0);
-		const setEdges = edgesOf(columnWidths(sheet, set, Math.max(used, 1)));
-		const cells = (row.cells ?? []).map((cell) => {
-			const column = cell.column ?? 0;
-			const start = columnAt(primaryEdges, setEdges[column] ?? 0);
-			const end = columnAt(primaryEdges, Math.max((setEdges[column + 1] ?? start) - 1, setEdges[column] ?? 0));
-			if (end > start && row.index !== undefined) {
-				mappedMerges.push({ row: row.index, column: start, rowSpan: 1, colSpan: end - start + 1 });
-			}
-			return { ...cell, column: start, sourceColumn: cell.sourceColumn ?? column };
-		});
-		return { ...row, columnsId: undefined, cells };
-	});
-	const merges = [...(sheet.merges ?? []), ...mappedMerges].map((merge) => {
-		if (!merge.columnsId) {
-			return merge;
-		}
-		const set = sets.find((item) => item.id === merge.columnsId);
-		if (!set) {
-			return { ...merge, columnsId: undefined };
-		}
-		const span = merge.colSpan ?? 1;
-		const used = Math.max(set.size ?? 0, (merge.column ?? 0) + span);
-		const setEdges = edgesOf(columnWidths(sheet, set, used));
-		const start = columnAt(primaryEdges, setEdges[merge.column ?? 0] ?? 0);
-		const end = columnAt(primaryEdges, Math.max((setEdges[(merge.column ?? 0) + span] ?? start) - 1, 0));
-		return { ...merge, column: start, colSpan: Math.max(1, end - start + 1), columnsId: undefined };
-	});
-	return {
-		...sheet,
-		rows,
-		merges,
-		columnSets: [{ size: count, columns: primary?.columns }],
-	};
+	return `${header}${table}<tbody>${body.join('')}</tbody></table>`;
 }
 
 /** Область на весь лист не показываем: это сам документ, а не секция макета. */
@@ -463,8 +368,7 @@ export function spreadsheetWebviewDir(extensionPath: string): string {
 }
 
 /** HTML вкладки просмотра. */
-export function renderSpreadsheetHtml(sheet: SpreadsheetDto, title: string, nonce: string, webviewDir: string, version?: string): string {
-	sheet = unifySheet(sheet);
+export function renderSpreadsheetHtml(sheet: SpreadsheetDto, title: string, nonce: string, webviewDir: string, version: string): string {
 	const declared = sheet.rowCount ?? 0;
 	const last = (sheet.rows ?? []).reduce((max, row) => Math.max(max, (row.index ?? 0) + 1), 0);
 	const rowCount = Math.min(Math.max(declared, last), MAX_ROWS);
@@ -499,7 +403,7 @@ export function renderSpreadsheetHtml(sheet: SpreadsheetDto, title: string, nonc
 		.join('');
 	const tables = rowCount > 0 ? sectionsOf(rows, rowCount).map((section) => renderSection(sheet, section, rows)).join('') : '';
 	const note = truncated ? `<div class="note">Показаны первые ${rowCount} строк</div>` : '';
-	const sheetHtml = `${note}${tables || '<div class="empty">В документе нет строк</div>'}`;
+	const sheetHtml = tables ? `${note}<div class="paper">${tables}</div>` : '<div class="empty">В документе нет строк</div>';
 	const slots: Record<string, string> = {
 		TITLE: escapeHtml(title),
 		NONCE: nonce,
