@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { registerMetadataGitFilter } from './metadataGitFilter';
 import {
 	MetadataLeafTreeItem,
 	MetadataSourceTreeItem,
@@ -26,9 +27,10 @@ function bindSubsystemFilterMessage(
 	metadataTreeProvider: MetadataTreeDataProvider,
 	metadataTreeView: vscode.TreeView<vscode.TreeItem>
 ): vscode.Disposable {
-	let shown: string | undefined;
+	let shown = '';
 	return metadataTreeProvider.onDidChangeTreeData(() => {
-		const caption = metadataTreeProvider.getSubsystemFilterCaption();
+		const subsystem = metadataTreeProvider.getSubsystemFilterCaption();
+		const caption = [subsystem, metadataTreeProvider.gitFilterActive ? 'изменения Git' : undefined].filter(Boolean).join(', ');
 		if (caption === shown) {
 			return;
 		}
@@ -37,7 +39,7 @@ function bindSubsystemFilterMessage(
 		void vscode.commands.executeCommand(
 			'setContext',
 			'1c-platform-tools.metadata.subsystemFilterActive',
-			caption !== undefined
+			subsystem !== undefined
 		);
 	});
 }
@@ -126,6 +128,8 @@ export function registerMetadataView(
 			}
 		})
 	);
+
+	registerMetadataGitFilter(context, metadataTreeProvider, metadataFilterProvider);
 
 	const syncMetadataCatalogSelectionContext = (): void => {
 		const has = metadataTreeView.selection.some(

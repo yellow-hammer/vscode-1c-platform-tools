@@ -139,6 +139,7 @@
 	</div>
 	<div id="tree"></div>
 	<div class="options">
+		<div id="gitFilter" hidden><label><input id="git" type="checkbox" /><span>Только изменённые в Git</span></label></div>
 		<label><input id="includeNested" type="checkbox" checked /><span>Включать объекты из подчинённых подсистем</span></label>
 		<label><input id="includeParents" type="checkbox" /><span>Включать объекты из родительских подсистем</span></label>
 	</div>
@@ -148,6 +149,7 @@
 		const searchInput = document.getElementById('q');
 		const clearSearchBtn = document.getElementById('clearSearch');
 		const nestedBox = document.getElementById('includeNested');
+		const gitBox = document.getElementById('git');
 		const parentsBox = document.getElementById('includeParents');
 		const ICON_LIGHT = '{{ICON_LIGHT}}';
 		const ICON_DARK = '{{ICON_DARK}}';
@@ -264,6 +266,9 @@
 			searchInput.focus();
 			render();
 		});
+		gitBox.addEventListener('change', function () {
+			vscodeApi.postMessage({ type: 'git', checked: gitBox.checked });
+		});
 		nestedBox.addEventListener('change', function () {
 			vscodeApi.postMessage({ type: 'option', option: 'includeNested', checked: nestedBox.checked });
 		});
@@ -275,6 +280,10 @@
 			const msg = event.data;
 			if (!msg) {
 				return;
+			}
+			if (msg.type === 'git') {
+				document.getElementById('gitFilter').hidden = typeof msg.checked !== 'boolean';
+				gitBox.checked = msg.checked === true;
 			}
 			if (msg.type === 'tree') {
 				nodes = msg.nodes || [];

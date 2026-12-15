@@ -1,0 +1,22 @@
+{
+	"indexChanges": [
+		{
+			"uri": "full-1c-project/src/cfe/Расширение1/Subsystems/Подсистема2.xml",
+			"originalUri": "full-1c-project/src/cfe/Расширение1/Subsystems/Подсистема1.xml",
+			"renameUri": "full-1c-project/src/cfe/Расширение1/Subsystems/Подсистема2.xml"
+		}
+	],
+	"workingTreeChanges": [
+		{
+			"uri": "ssl31/src/Catalogs/Валюты/Forms/ФормаСписка/Module.bsl",
+			"originalUri": "ssl31/src/Catalogs/Валюты/Forms/ФормаСписка/Module.bsl"
+		}
+	],
+	"untrackedChanges": [
+		{
+			"uri": "full-1c-project/src/cf/Catalogs/Справочник1/Ext/ObjectModule.bsl",
+			"originalUri": "full-1c-project/src/cf/Catalogs/Справочник1/Ext/ObjectModule.bsl"
+		}
+	],
+	"mergeChanges": []
+}
