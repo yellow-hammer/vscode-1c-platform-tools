@@ -577,6 +577,9 @@ export class PlatformServerManager {
 			this.setState('error');
 			return false;
 		}
+		if (child.signalCode && !STOP_SIGNALS.some(({ signal }) => signal === child.signalCode)) {
+			this.output.appendLine(`При остановке ibsrv (pid ${pid}) завершился по сигналу ${child.signalCode}.`);
+		}
 		if (active) {
 			const freed = await this.waitPortFree(active.host, active.port, STOP_PORT_TIMEOUT_MS);
 			if (!freed) {
