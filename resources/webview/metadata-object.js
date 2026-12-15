@@ -1376,6 +1376,26 @@
 	/** Состояние фильтров вкладки прав: живёт, пока открыта панель. */
 	const rightsFilter = { query: '', showAll: false, tag: '' };
 
+	let attributeRequest = 0;
+	window.addEventListener('message', function (event) {
+		const msg = event.data;
+		const role = model.roleRights;
+		if (msg?.type !== 'roleAttributes' || !role || msg.request !== role.attributeRequest) {
+			return;
+		}
+		role.attributes = msg.names || [];
+		role.attributeError = msg.error;
+		if (activeTabId === 'roleRights' && rightsFilter.showAll) {
+			const filter = contentRoot.querySelector('.list-filter:focus');
+			renderContent();
+			if (filter) {
+				const input = contentRoot.querySelector('.list-filter');
+				input.focus({ preventScroll: true });
+				input.setSelectionRange(filter.selectionStart, filter.selectionEnd);
+			}
+		}
+	});
+
 	/** Права роли: кросс-таблица, строки - объекты конфигурации, колонки - права. */
 	function renderRoleRightsTab() {
 		if (!contentRoot) {
@@ -1423,13 +1443,14 @@
 
 		const rows = [];
 		const known = new Set();
-		function addRow(name) {
+		function addRow(name, implicit = false) {
 			const key = name.toLowerCase();
 			if (known.has(key)) {
 				return;
 			}
 			known.add(key);
 			const row = state.row(name);
+			row.implicit = implicit;
 			row.caption = roleObjectCaption(name);
 			rows.push(row);
 		}
@@ -1445,6 +1466,9 @@
 		}
 		for (const object of model_.objects) {
 			addRow(object.name);
+		}
+		for (const name of model_.attributes || []) {
+			addRow(name, true);
 		}
 
 		const controls = document.createElement('div');
@@ -1486,10 +1510,16 @@
 		contentRoot.appendChild(note);
 
 		function renderTable() {
+			if (rightsFilter.showAll && !model_.attributeRequest && platformLabels().rightsByKind?.Attribute && vscodeApi) {
+				model_.attributeRequest = ++attributeRequest;
+				vscodeApi.postMessage({ type: 'loadRoleAttributes', request: model_.attributeRequest });
+			}
 			const needle = rightsFilter.query.trim().toLowerCase();
 			const visible = [];
 			for (const row of rows) {
-				if (!rightsFilter.showAll && !state.hasRights(row)) {
+				if (!rightsFilter.showAll && (row.implicit
+					? !row.rights.some((right) => editedRoleRights.has(row.name + ' ' + right))
+					: !state.hasRights(row))) {
 					continue;
 				}
 				if (rightsFilter.tag && row.tag !== rightsFilter.tag) {
@@ -1504,14 +1534,19 @@
 				}
 			}
 			box.textContent = '';
-			note.textContent = '';
+			note.textContent = rightsFilter.showAll && model_.attributeRequest
+				? model_.attributeError || (model_.attributes ? '' : 'Загрузка реквизитов…')
+				: '';
 			if (visible.length === 0) {
+				if (note.textContent) {
+					return;
+				}
 				note.textContent = rightsFilter.showAll
 					? 'Ничего не найдено: уточните фильтр.'
 					: 'Выданных прав нет. Флажок «Все объекты» показывает всю конфигурацию.';
 				return;
 			}
-			if (visible.length >= RIGHTS_ROW_CAP) {
+			if (!note.textContent && visible.length >= RIGHTS_ROW_CAP) {
 				note.textContent = 'Показаны первые ' + RIGHTS_ROW_CAP + ' строк: уточните фильтр.';
 			}
 			const table = document.createElement('table');

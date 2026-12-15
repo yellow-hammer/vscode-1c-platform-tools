@@ -3173,6 +3173,20 @@ async function openMetadataObjectPropertiesEditorInner(
 						: { error: toUserFacingReadError(result.error).slice(0, ERR_PREVIEW) }),
 				});
 			}
+			if (msg?.type === 'loadRoleAttributes' && viewModel.roleRights) {
+				const result = await runMdSparrowJson<unknown>(
+					runtime,
+					{ op: 'cf-role-rights-get', objectXml: params.objectXmlFsPath, schemaVersion: schema, tag: 'attributes' },
+					params.cwd
+				);
+				void panel.webview.postMessage({
+					type: 'roleAttributes',
+					request: msg.request,
+					...(result.ok && isStringArray(result.value)
+						? { names: result.value }
+						: { error: result.ok ? 'Не удалось прочитать реквизиты.' : toUserFacingReadError(result.error).slice(0, ERR_PREVIEW) }),
+				});
+			}
 			if (msg?.type === 'loadObjectRights') {
 				const result = await loadObjectRights(runtime, params);
 				rights.object = result.model;
