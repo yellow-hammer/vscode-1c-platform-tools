@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "command": "check",
+  "status": "ok",
+  "data": {
+    "manifestPath": "/project/packagedef",
+    "engineVersion": "1.9.3",
+    "target": "latest",
+    "summary": {
+      "dependencyCount": 0,
+      "resolvedCount": 0,
+      "updateCount": 0,
+      "notCheckedCount": 0,
+      "unresolvedCount": 0
+    },
+    "dependencies": []
+  }
+}

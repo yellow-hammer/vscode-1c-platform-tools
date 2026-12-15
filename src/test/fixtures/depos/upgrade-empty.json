@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "command": "upgrade",
+  "status": "ok",
+  "data": {
+    "manifestPath": "/project/packagedef",
+    "engineVersion": "1.9.3",
+    "modified": false,
+    "summary": {
+      "changeCount": 0,
+      "unresolvedCount": 0
+    },
+    "changes": [],
+    "unresolvedDependencies": []
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "command": "upgrade",
+  "status": "ok",
+  "data": {
+    "manifestPath": "/project/packagedef",
+    "engineVersion": "2.0.0",
+    "modified": true,
+    "summary": {
+      "changeCount": 1,
+      "unresolvedCount": 1
+    },
+    "changes": [
+      {
+        "packageName": "native-errors",
+        "isDev": false,
+        "fromMinVersion": "0.1.0",
+        "toMinVersion": "0.2.0",
+        "maxVersion": null
+      }
+    ],
+    "unresolvedDependencies": [
+      {
+        "packageName": "autumn",
+        "isDev": false
+      }
+    ]
+  }
+}

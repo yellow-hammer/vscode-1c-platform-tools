@@ -1,108 +1,84 @@
 {
-  "manifestPath": "packagedef",
-  "problemCount": 2,
-  "recommendationCount": 1,
-  "sections": [
-    {
-      "number": "01",
-      "type": "НеУстановлен",
-      "title": "Не установлены",
-      "description": "",
-      "items": [
-        {
-          "type": "НеУстановлен",
-          "packageName": "oneunit",
-          "isDev": true,
-          "isProblem": true,
-          "summary": "Пакет не установлен",
-          "reason": "",
-          "installedVersion": "",
-          "requiredVersion": "0.5.0",
-          "files": [],
-          "directory": "",
-          "requirements": [],
-          "conflictType": ""
-        }
-      ]
+  "schemaVersion": 1,
+  "command": "doctor",
+  "status": "findings",
+  "data": {
+    "manifestPath": "/project/packagedef",
+    "summary": {
+      "errorCount": 1,
+      "warningCount": 1,
+      "recommendationCount": 1
     },
-    {
-      "number": "02",
-      "type": "ТранзитивныйКонфликт",
-      "title": "Конфликты транзитивных зависимостей",
-      "description": "",
-      "items": [
-        {
-          "type": "ТранзитивныйКонфликт",
-          "packageName": "entity",
-          "isDev": false,
-          "isProblem": true,
-          "summary": "Несовместимые требования",
-          "reason": "Разные границы версий",
-          "installedVersion": "1.2.0",
-          "requiredVersion": "",
-          "files": [],
-          "directory": "",
+    "diagnostics": [
+      {
+        "code": "dependency.transitive_marker_missing",
+        "severity": "recommendation",
+        "message": "Транзитивные зависимости без пометки",
+        "packageName": "asserts",
+        "isDev": true,
+        "locations": [
+          {
+            "path": "/project/packagedef",
+            "line": 13
+          }
+        ],
+        "details": {
+          "conflictType": null,
+          "currentMinVersion": null,
+          "transitiveMinVersion": null,
           "requirements": [
             {
-              "packageName": "entity",
-              "isDev": false,
-              "rootDirectDependency": "autumn",
-              "requirementSource": "autumn",
-              "minVersion": "1.2.0",
-              "maxVersion": "",
-              "requiredVersion": ">=1.2.0",
-              "dependencyChain": ["autumn", "entity"]
+              "rootDirectDependency": "errors",
+              "requirementSource": "logos",
+              "versionConstraint": ">=0.4.0",
+              "dependencyChain": [
+                "errors",
+                "logos",
+                "asserts"
+              ]
             }
-          ],
-          "conflictType": "incompatible"
+          ]
+        },
+        "suggestedFix": {
+          "kind": "add_transitive_marker",
+          "description": "Добавить пометку транзитивной зависимости",
+          "location": {
+            "path": "/project/packagedef",
+            "line": 13
+          },
+          "before": ".РазработкаЗависитОт(\"asserts\")",
+          "after": ".РазработкаЗависитОт(\"asserts\") // Транзитивная"
         }
-      ]
-    },
-    {
-      "number": "03",
-      "type": "ОтсутствуетВМанифесте",
-      "title": "Отсутствуют в манифесте",
-      "description": "",
-      "items": [
-        {
-          "type": "ОтсутствуетВМанифесте",
-          "packageName": "strings",
-          "isDev": false,
-          "isProblem": true,
-          "summary": "Пакет используется в коде",
-          "reason": "",
-          "installedVersion": "",
-          "requiredVersion": "",
-          "files": ["src/main.os"],
-          "directory": "",
-          "requirements": [],
-          "conflictType": ""
+      },
+      {
+        "code": "dependency.not_used_directly",
+        "severity": "warning",
+        "message": "Не обнаружено прямого использования",
+        "packageName": "oneunit",
+        "isDev": true,
+        "locations": [
+          {
+            "path": "/project/packagedef",
+            "line": 14
+          }
+        ]
+      },
+      {
+        "code": "package.not_installed",
+        "severity": "error",
+        "message": "Не установлены",
+        "packageName": "oneunit",
+        "isDev": true,
+        "locations": [
+          {
+            "path": "/project/packagedef",
+            "line": 14
+          }
+        ],
+        "details": {
+          "directory": null
         }
-      ]
-    },
-    {
-      "number": "04",
-      "type": "РекомендацияВерсии",
-      "title": "Рекомендации по версиям",
-      "description": "",
-      "items": [
-        {
-          "type": "РекомендацияВерсии",
-          "packageName": "autumn",
-          "isDev": false,
-          "isProblem": false,
-          "summary": "Ограничение уже обеспечено",
-          "reason": "",
-          "installedVersion": "",
-          "requiredVersion": "",
-          "currentMinVersion": "5.0.0",
-          "transitiveMinVersion": "5.0.0",
-          "files": [],
-          "directory": "",
-          "requirements": [],
-          "conflictType": ""
-        }
-      ]
-    }
-  ]
+      }
+    ]
+  }
 }

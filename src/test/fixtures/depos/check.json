@@ -1,16 +1,51 @@
-[
-  {
-    "packageName": "autumn",
-    "isDev": false,
-    "currentMinVersion": "5.0.0",
-    "targetMinVersion": "5.1.2",
-    "maxVersion": ""
-  },
-  {
-    "packageName": "oneunit",
-    "isDev": true,
-    "currentMinVersion": "0.5.0",
-    "targetMinVersion": "0.5.0",
-    "maxVersion": ""
+{
+  "schemaVersion": 1,
+  "command": "check",
+  "status": "ok",
+  "data": {
+    "manifestPath": "/project/packagedef",
+    "engineVersion": "2.0.0",
+    "target": "latest",
+    "summary": {
+      "dependencyCount": 3,
+      "resolvedCount": 3,
+      "updateCount": 1,
+      "notCheckedCount": 0,
+      "unresolvedCount": 0
+    },
+    "dependencies": [
+      {
+        "packageName": "errors",
+        "isDev": false,
+        "currentMinVersion": "0.2.0",
+        "currentMaxVersion": null,
+        "resolvedVersion": "0.3.0",
+        "resolutionStatus": "resolved",
+        "updateAvailable": true,
+        "eligibleForUpgrade": true
+      },
+      {
+        "packageName": "asserts",
+        "isDev": true,
+        "currentMinVersion": null,
+        "currentMaxVersion": null,
+        "resolvedVersion": "1.6.2",
+        "resolutionStatus": "resolved",
+        "updateAvailable": false,
+        "eligibleForUpgrade": false,
+        "upgradeSkipReason": "noMinimumVersion"
+      },
+      {
+        "packageName": "oneunit",
+        "isDev": true,
+        "currentMinVersion": null,
+        "currentMaxVersion": null,
+        "resolvedVersion": "0.5.1",
+        "resolutionStatus": "resolved",
+        "updateAvailable": false,
+        "eligibleForUpgrade": false,
+        "upgradeSkipReason": "noMinimumVersion"
+      }
+    ]
   }
-]
+}

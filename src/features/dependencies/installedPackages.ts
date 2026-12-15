@@ -16,6 +16,23 @@ export interface InstalledPackage {
 }
 
 /**
+ * Читает метаданные одного локального пакета.
+ *
+ * @param root - Корень проекта
+ * @param name - Имя каталога пакета в oscript_modules
+ * @returns Пакет или undefined, если метаданные недоступны
+ */
+export function readInstalledPackage(root: string, name: string): InstalledPackage | undefined {
+	const file = path.join(root, MODULES_DIRECTORY, name, 'opm-metadata.xml');
+	try {
+		const metadata = parseOpmMetadata(fs.readFileSync(file, 'utf8'));
+		return metadata && { ...metadata, name: metadata.name ?? name };
+	} catch {
+		return undefined;
+	}
+}
+
+/**
  * Пакеты из `oscript_modules` корня проекта.
  *
  * Каталог без `opm-metadata.xml` (например `bin`) пропускается.
@@ -35,22 +52,10 @@ export function readInstalledPackages(root: string): InstalledPackage[] {
 		if (!entry.isDirectory()) {
 			continue;
 		}
-		let xml: string;
-		try {
-			xml = fs.readFileSync(path.join(directory, entry.name, 'opm-metadata.xml'), 'utf8');
-		} catch {
-			continue;
+		const pkg = readInstalledPackage(root, entry.name);
+		if (pkg !== undefined) {
+			packages.push(pkg);
 		}
-		const metadata = parseOpmMetadata(xml);
-		if (metadata === undefined) {
-			continue;
-		}
-		const name = metadata.name ?? entry.name;
-		packages.push({
-			name,
-			...(metadata.version !== undefined ? { version: metadata.version } : {}),
-			dependencies: metadata.dependencies,
-		});
 	}
 	packages.sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }));
 	return packages;

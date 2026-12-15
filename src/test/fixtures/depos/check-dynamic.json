@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "command": "check",
+  "status": "ok",
+  "data": {
+    "manifestPath": "/project/packagedef",
+    "engineVersion": "2.2.0",
+    "target": "latest",
+    "summary": {
+      "dependencyCount": 1,
+      "resolvedCount": 1,
+      "updateCount": 1,
+      "notCheckedCount": 0,
+      "unresolvedCount": 0
+    },
+    "dependencies": [
+      {
+        "packageName": "fs",
+        "isDev": false,
+        "currentMinVersion": "1.0.0",
+        "currentMaxVersion": null,
+        "resolvedVersion": "1.2.0",
+        "resolutionStatus": "resolved",
+        "updateAvailable": true,
+        "eligibleForUpgrade": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "command": "doctor",
+  "status": "ok",
+  "data": {
+    "manifestPath": "/project/packagedef",
+    "summary": {
+      "errorCount": 1,
+      "warningCount": 0,
+      "recommendationCount": 0
+    },
+    "diagnostics": [
+      {
+        "code": "package.corrupted",
+        "severity": "error",
+        "message": "Повреждены установленные пакеты",
+        "packageName": "missing-metadata",
+        "isDev": false,
+        "locations": [
+          {
+            "path": "/project/packagedef",
+            "line": 3
+          }
+        ],
+        "reason": "Отсутствует файл opm-metadata.xml",
+        "details": {
+          "directory": "/project/oscript_modules/missing-metadata"
+        }
+      }
+    ]
+  }
+}

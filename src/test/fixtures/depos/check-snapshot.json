@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "command": "check",
+  "status": "ok",
+  "data": {
+    "manifestPath": "/project/packagedef",
+    "engineVersion": "2.2.0",
+    "target": "latest",
+    "summary": {
+      "dependencyCount": 1,
+      "resolvedCount": 0,
+      "updateCount": 0,
+      "notCheckedCount": 1,
+      "unresolvedCount": 0
+    },
+    "dependencies": [
+      {
+        "packageName": "local-package",
+        "isDev": false,
+        "currentMinVersion": "SNAPSHOT",
+        "currentMaxVersion": null,
+        "resolvedVersion": null,
+        "resolutionStatus": "notChecked",
+        "updateAvailable": false,
+        "eligibleForUpgrade": false,
+        "upgradeSkipReason": "snapshot"
+      }
+    ]
+  }
+}

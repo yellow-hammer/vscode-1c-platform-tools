@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "command": "doctor",
+  "status": "ok",
+  "data": {
+    "manifestPath": "/project/packagedef",
+    "summary": {
+      "errorCount": 1,
+      "warningCount": 1,
+      "recommendationCount": 0
+    },
+    "diagnostics": [
+      {
+        "code": "dependency.duplicate_declaration",
+        "severity": "warning",
+        "message": "Повторные объявления зависимостей",
+        "packageName": "duplicate",
+        "isDev": false,
+        "locations": [
+          {
+            "path": "/project/packagedef",
+            "line": 3
+          },
+          {
+            "path": "/project/packagedef",
+            "line": 4
+          }
+        ],
+        "reason": "Строка 3: .ЗависитОт(\"DuPlIcAtE\", \"1.0.0\")\nСтрока 4: .ЗависитОт(\"duplicate\", \"1.0.0\")",
+        "details": {
+          "declarations": [
+            {
+              "text": ".ЗависитОт(\"DuPlIcAtE\", \"1.0.0\")",
+              "location": {
+                "path": "/project/packagedef",
+                "line": 3
+              }
+            },
+            {
+              "text": ".ЗависитОт(\"duplicate\", \"1.0.0\")",
+              "location": {
+                "path": "/project/packagedef",
+                "line": 4
+              }
+            }
+          ]
+        },
+        "suggestedFix": {
+          "kind": "remove_declaration",
+          "description": "Удалить лишнее объявление зависимости",
+          "location": {
+            "path": "/project/packagedef",
+            "line": 4
+          },
+          "before": ".ЗависитОт(\"duplicate\", \"1.0.0\")",
+          "after": ""
+        }
+      },
+      {
+        "code": "dependency.development_used_in_production",
+        "severity": "error",
+        "message": "Зависимости для разработки в производственном коде",
+        "packageName": "dev_in_prod",
+        "isDev": true,
+        "locations": [
+          {
+            "path": "/project/src/Использования.os"
+          },
+          {
+            "path": "/project/packagedef",
+            "line": 5
+          }
+        ],
+        "suggestedFix": {
+          "kind": "change_context",
+          "description": "Перенести зависимость в зависимости для выполнения",
+          "location": {
+            "path": "/project/packagedef",
+            "line": 5
+          },
+          "before": ".РазработкаЗависитОт(\"dev_in_prod\", \"1.0.0\")",
+          "after": ".ЗависитОт(\"dev_in_prod\", \"1.0.0\")"
+        }
+      }
+    ]
+  }
+}
