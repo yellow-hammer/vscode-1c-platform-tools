@@ -9,6 +9,17 @@
 		return [right, ...others];
 	}
 
+	/** Связи, которые редактор учитывал до появления словаря зависимостей в md-sparrow. */
+	const basicRequires = {
+		Update: ['Read'],
+		Delete: ['Read'],
+		Posting: ['Read', 'Update'],
+		UndoPosting: ['Read', 'Update'],
+		InteractiveInsert: ['Insert'],
+		InteractiveDelete: ['Read', 'Delete'],
+		InteractiveDeleteMarked: ['Read', 'Delete']
+	};
+
 	function role(objects, labels, edits, roleFlagChecked) {
 		const stored = new Map(objects.map((object) => [object.name.toLowerCase(), object.rights]));
 		const kinds = labels.rightsByKind || {};
@@ -20,7 +31,7 @@
 			const entries = stored.get(name.toLowerCase()) || [];
 			const values = new Map(entries.map(({ name, value }) => [names.get(name.toLowerCase()) || name, value]));
 			const rights = kinds[kind] || (parts.length > 2 ? [...values.keys()] : []);
-			const requires = labels.requiresByKind?.[kind] || {};
+			const requires = labels.requiresByKind ? labels.requiresByKind[kind] || {} : basicRequires;
 			const flag = kind === 'Attribute' ? 'setForAttributesByDefault' : 'setForNewObjects';
 			return { name, tag: parts[0], rights, values, requires, flag };
 		}

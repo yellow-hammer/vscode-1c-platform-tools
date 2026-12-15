@@ -20,7 +20,7 @@ suite('Права роли', () => {
 		};
 	};
 	vm.runInNewContext(readFileSync(file, 'utf8'), { window }, { filename: file });
-	const { role, attributeRole, deniedRead, labels, reportName } = JSON.parse(readFileSync(fixturePath('metadata', 'role-rights.json'), 'utf8'));
+	const { role, attributeRole, deniedRead, readUpdate, labels, reportName } = JSON.parse(readFileSync(fixturePath('metadata', 'role-rights.json'), 'utf8'));
 
 	test('фильтр учитывает умолчание, явный запрет сохраняется при переключении флага', () => {
 		let byDefault = role.setForNewObjects;
@@ -109,11 +109,13 @@ suite('Права роли', () => {
 		assert.deepStrictEqual(edits, new Map([[object + ' Edit', true]]));
 	});
 
-	test('без словаря зависимостей меняется только выбранное право', () => {
+	test('без словаря зависимостей снятие чтения снимает и изменение', () => {
 		const edits = new Map<string, boolean>();
-		const state = window.metadataObjectRights.role(role.objects, { ...labels, requiresByKind: undefined }, edits, () => false);
-		const object = role.objects[0].name;
-		state.toggle(state.row(object), 'Read', true);
-		assert.deepStrictEqual(edits, new Map([[object + ' Read', true]]));
+		const state = window.metadataObjectRights.role([readUpdate], { ...labels, requiresByKind: undefined }, edits, () => false);
+		state.toggle(state.row(readUpdate.name), 'Read', false);
+		assert.deepStrictEqual(edits, new Map([
+			[readUpdate.name + ' Read', false],
+			[readUpdate.name + ' Update', false]
+		]));
 	});
 });

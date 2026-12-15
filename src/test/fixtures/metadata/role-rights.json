@@ -1,5 +1,20 @@
 {
 	"reportName": "Report.УниверсальныйОтчет",
+	"readUpdate": {
+		"name": "Catalog.ТоварыПоставщиков",
+		"rights": [
+			{
+				"name": "Read",
+				"value": true,
+				"restricted": false
+			},
+			{
+				"name": "Update",
+				"value": true,
+				"restricted": false
+			}
+		]
+	},
 	"role": {
 		"setForNewObjects": true,
 		"setForAttributesByDefault": true,

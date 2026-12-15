@@ -92,6 +92,8 @@ cp <prometheus>/packagedef prometheus.packagedef
 В копии той же конфигурации для `Roles/Кладовщик.xml` снимите `Read` у `Catalog.Товары`
 через `apply-mutation --params params.json` с операцией `cf-role-rights-set`.
 В `deniedRead` сохраните этот объект из ответа `cf-role-rights-get`.
+Для `readUpdate` разрешите Кладовщику изменение `Catalog.ТоварыПоставщиков` и сохраните
+строку этого объекта после выгрузки из 1С.
 Для `attributeRole` у Кладовщика разрешите `View` для `Catalog.Товары.Attribute.Цена`.
 После загрузки и повторной выгрузки через 1С сохраните из `cf-role-rights-get`
 флаги роли и строку этого реквизита.
