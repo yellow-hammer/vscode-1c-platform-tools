@@ -1,0 +1,26 @@
+{
+	"tabs": [
+		{
+			"id": "commandInterface",
+			"title": "Командный интерфейс",
+			"render": "commandInterface"
+		}
+	],
+	"commandInterface": {
+		"visibility": [],
+		"placement": [],
+		"order": [
+			{
+				"command": "Catalog._ДемоПартнеры.StandardCommand.OpenList",
+				"group": "NavigationPanelOrdinary"
+			}
+		],
+		"groupsOrder": [],
+		"subsystemsOrder": []
+	},
+	"labels": {
+		"commandGroups": {
+			"NavigationPanelOrdinary": "Панель навигации: Обычное"
+		}
+	}
+}

@@ -65,6 +65,13 @@ cp <prometheus>/packagedef prometheus.packagedef
 Путь программы задан строкой, имя команды вычисляется.
 
 
+## command-interface-order.json
+
+Модель вкладки «Командный интерфейс» для подсистемы «_ДемоАдресныйКлассификатор»
+из БСП 3.1. Для регенерации прочитайте её через `cf-md-subsystem-command-interface-get`
+в md-sparrow, в записях `order` перенесите `value` в `group`. Подпись этой группы
+возьмите из `commandGroups` в `ui-labels.json`.
+
 ## catalog-without-file-children.json
 
 Срез ответов `cf-md-object-get` и `cf-md-object-structure-get` для пустого справочника

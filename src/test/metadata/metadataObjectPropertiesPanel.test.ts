@@ -1,6 +1,7 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { applyEditedScalars, type MetadataEditField, type MetadataEditTabSpec } from '../../features/metadata/metadataObjectEditSpec';
 import {
@@ -71,6 +72,26 @@ suite('metadataObjectPropertiesPanel tabs', () => {
 			schema: 'V2_22',
 		});
 		assert.deepStrictEqual(tabs.map((tab) => tab.id), ['edit_main', 'functionalOptions']);
+	});
+
+	test('вкладка показывает подпись группы, когда задан только порядок команд', () => {
+		const textContent = readFileSync(fixturePath('metadata', 'command-interface-order.json'), 'utf8');
+		const captions: string[] = [];
+		const appendChild = (child: { textContent: string }) => captions.push(child.textContent);
+		const roots: Record<string, unknown> = {
+			'metadata-object-initial': { textContent },
+			content: { appendChild, addEventListener() {}, toggleAttribute() {} },
+		};
+		const document = {
+			getElementById: (id: string) => roots[id],
+			createElement: () => ({ appendChild }),
+			body: { classList: { remove() {} } },
+		};
+		const script = path.resolve(__dirname, '../../../resources/webview/metadata-object.js');
+		const window = { addEventListener() {}, createMetadataObjectDataEditors: () => ({}) };
+		runInNewContext(readFileSync(script, 'utf8'), { document, window });
+		assert.ok(captions.includes('Порядок команд'));
+		assert.ok(captions.includes('Панель навигации: Обычное'));
 	});
 
 	test('subsystem content builds grouped summary and full list', () => {

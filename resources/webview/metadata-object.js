@@ -1184,12 +1184,17 @@
 			return;
 		}
 		const model_ = model.commandInterface;
-		if (!model_ || (model_.visibility.length === 0 && model_.placement.length === 0)) {
+		if (!model_ || !Object.values(model_).some((entries) => entries.length > 0)) {
 			contentRoot.innerHTML = '<div class="empty">Настроек командного интерфейса нет.</div>';
 			return;
 		}
 		const readonly = !editable || editable.readonly === true;
 		contentRoot.textContent = '';
+
+		const commandGroups = platformLabels().commandGroups || {};
+		function commandGroupCaption(group) {
+			return commandGroups[group] || group;
+		}
 
 		function commandCaption(command) {
 			const parts = String(command).split('.');
@@ -1213,7 +1218,7 @@
 			contentRoot.appendChild(tree);
 			for (const entry of model_.visibility) {
 				const row = document.createElement('div');
-				row.className = 'subsys-row';
+				row.className = 'subsys-row ci-visibility';
 				const pad = document.createElement('span');
 				pad.className = 'subsys-twist';
 				row.appendChild(pad);
@@ -1234,35 +1239,6 @@
 				tree.appendChild(row);
 			}
 		}
-		function namedListSection(title, rows) {
-			if (rows.length === 0) {
-				return;
-			}
-			const heading = document.createElement('div');
-			heading.className = 'section-title section-title-spaced';
-			heading.textContent = title;
-			contentRoot.appendChild(heading);
-			const list = document.createElement('div');
-			list.className = 'struct-list';
-			contentRoot.appendChild(list);
-			for (const row of rows) {
-				const item = document.createElement('div');
-				item.className = 'struct-item';
-				const name = document.createElement('span');
-				name.className = 'struct-item-name';
-				name.title = row.hint || row.name;
-				name.textContent = row.name;
-				item.appendChild(name);
-				if (row.value) {
-					const value = document.createElement('span');
-					value.className = 'struct-item-syn ref-selected-mode';
-					value.textContent = row.value;
-					item.appendChild(value);
-				}
-				list.appendChild(item);
-			}
-		}
-
 		// Размещение: группа панели меняется селектом и пишется своей операцией
 		if (model_.placement.length > 0) {
 			const heading = document.createElement('div');
@@ -1274,7 +1250,7 @@
 			contentRoot.appendChild(list);
 			for (const entry of model_.placement) {
 				const item = document.createElement('div');
-				item.className = 'struct-item';
+				item.className = 'struct-item ci-command';
 				const name = document.createElement('span');
 				name.className = 'struct-item-name';
 				name.title = entry.command;
@@ -1283,7 +1259,7 @@
 				const select = document.createElement('select');
 				select.className = 'ci-group-select';
 				select.disabled = readonly;
-				const groups = Object.keys(platformLabels().commandGroups || {});
+				const groups = Object.keys(commandGroups);
 				if (!groups.includes(entry.group)) {
 					groups.unshift(entry.group);
 				}
@@ -1317,7 +1293,7 @@
 			contentRoot.appendChild(list);
 			orderEntries.forEach(function (entry, index) {
 				const item = document.createElement('div');
-				item.className = 'struct-item';
+				item.className = 'struct-item ci-command';
 				const name = document.createElement('span');
 				name.className = 'struct-item-name';
 				name.title = entry.command;
