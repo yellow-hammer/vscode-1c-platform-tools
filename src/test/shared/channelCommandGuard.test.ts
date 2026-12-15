@@ -57,6 +57,8 @@ suite('канал: проект вызова', () => {
 			);
 			const { commandResult } = response.result as { commandResult: StructuredCommandResult };
 			assert.strictEqual(commandResult.success, false);
+			assert.strictEqual(commandResult.exitCode, 7);
+			assert.strictEqual(commandResult.stderr, 'Two');
 			assert.deepStrictEqual(commandResult.artifacts, artifacts);
 		} finally {
 			fixture.instance.dispose();
