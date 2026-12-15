@@ -41,14 +41,13 @@ suite('токен GitHub', () => {
 		const order = [
 			'githubTokenFromStore()',
 			'PLATFORM_TOOLS_GITHUB_TOKEN',
-			'PLATFORM_TOOLS_MD_SPARROW_GITHUB_TOKEN',
 			'githubTokenFromSession()',
 		].map((needle) => source.indexOf(needle, source.indexOf('const candidates = [')));
 		assert.ok(order.every((index) => index > 0), 'кандидаты токена не найдены');
 		assert.deepStrictEqual(
 			[...order].sort((a, b) => a - b),
 			order,
-			'порядок: сохранённый токен, переменные окружения, сессия редактора'
+			'порядок: сохранённый токен, переменная окружения, сессия редактора'
 		);
 	});
 

@@ -6,7 +6,6 @@
  *
  * Хранится в SecretStorage: в settings.json он лежал бы открытым текстом,
  * уезжал бы в Settings Sync, а из `.vscode/settings.json` мог бы уйти в коммит.
- * Переменные окружения продолжают работать как раньше.
  *
  * @module githubToken
  */
@@ -117,7 +116,7 @@ export function githubTokenSource(): string {
 	if (storedToken !== '') {
 		return 'сохранённый командой';
 	}
-	if (process.env.PLATFORM_TOOLS_GITHUB_TOKEN?.trim() || process.env.PLATFORM_TOOLS_MD_SPARROW_GITHUB_TOKEN?.trim()) {
+	if (process.env.PLATFORM_TOOLS_GITHUB_TOKEN?.trim()) {
 		return 'переменная окружения';
 	}
 	if (sessionToken !== '') {
@@ -187,7 +186,7 @@ export async function forgetGithubToken(): Promise<void> {
 	await secretStorage.delete(SECRET_KEY);
 	storedToken = '';
 
-	const fromEnv = process.env.PLATFORM_TOOLS_GITHUB_TOKEN?.trim() || process.env.PLATFORM_TOOLS_MD_SPARROW_GITHUB_TOKEN?.trim();
+	const fromEnv = process.env.PLATFORM_TOOLS_GITHUB_TOKEN?.trim();
 	notifyQuiet(fromEnv ? 'Токен GitHub забыт, остался токен из переменной окружения' : 'Токен GitHub забыт');
 }
 
