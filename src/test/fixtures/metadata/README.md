@@ -26,6 +26,20 @@ java -jar md-sparrow-*-all.jar project-metadata-tree <md-sparrow>/fixtures/unsup
 и первая ссылка состава каждого узла. Пути записаны относительно проекта,
 `sourceId` и `sourceLabel` взяты из `project-metadata-tree`.
 
+## subsystem-visibility.json
+
+Срез `fixtures/ssl31/src/cf` из md-sparrow. В копии
+`Subsystems/_ДемоАнкетирование/Ext/CommandInterface.xml` дополните
+`Visibility` первой команды двумя `xr:Value` из `Visible` формы
+`Documents/_ДемоПоступлениеТоваров/Forms/ФормаДокумента/Ext/Form.xml`
+для ролей «РедактированиеРеквизитовОбъектов» и «ПолныеПрава».
+
+Выполните `java -jar md-sparrow-*-all.jar read-json --params params.json`
+с `op: "cf-md-subsystem-command-interface-get"`, `schemaVersion: "V2_20"`
+и путём к `Subsystems/_ДемоАнкетирование.xml` в `objectXml`.
+Оставьте первые две записи `visibility` и `CommonCommand._ДемоПанельОтчетовАнкетирование`
+из `contentCommands` под ключом `contentCommand`.
+
 ## prometheus-library.json, prometheus.packagedef
 
 Ответ `md-sparrow onescript-library` на проект [yellow-hammer/prometheus](https://github.com/yellow-hammer/prometheus)
