@@ -3,7 +3,6 @@ import * as net from 'node:net';
 import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
 import { logger } from './logger';
-import type { VRunnerExecutionResult } from './vrunnerManager';
 import type { CommandExecutionOptions, StructuredCommandResult } from './commandExecutionTypes';
 import {
 	commandRunsInProject,
@@ -56,8 +55,6 @@ interface StructuredCommandResultWithTiming extends StructuredCommandResult {
 	durationMs: number;
 	/** Корень проекта, в котором выполнилась команда. */
 	projectRoot?: string;
-	/** Данные команды, например список проектов. */
-	data?: unknown;
 }
 
 function buildResponseBase(id: unknown): Pick<ChannelResponse, 'id'> {
@@ -156,8 +153,7 @@ async function resolveCommandRoot(
 /**
  * Выполняет команду синхронно через vscode.commands.executeCommand с флагом wait.
  *
- * Команда должна принимать аргумент CommandExecutionOptions и возвращать
- * StructuredCommandResult (или VRunnerExecutionResult — для обратной совместимости).
+ * Команда принимает CommandExecutionOptions и возвращает StructuredCommandResult.
  * Если команда возвращает undefined (не реализовала sync-режим), возвращает понятное
  * сообщение агенту вместо тихого «Выполнено.».
  *
@@ -211,19 +207,17 @@ async function handleExecuteCommandSync(
 			};
 		}
 
-		// Команда может вернуть StructuredCommandResult (новый формат) или VRunnerExecutionResult.
-		// Оба формата имеют поля success, exitCode, stdout, stderr.
-		const r = rawResult as VRunnerExecutionResult & Partial<StructuredCommandResult> & { data?: unknown };
+		const result = rawResult as StructuredCommandResult;
 		const structured: StructuredCommandResultWithTiming = {
-			success: r.success,
-			exitCode: typeof r.exitCode === 'number' ? r.exitCode : r.success ? 0 : 1,
-			stdout: r.stdout ?? '',
-			stderr: r.stderr ?? '',
-			artifact: r.artifact,
-			artifacts: r.artifacts,
-			tests: r.tests,
-			errors: r.errors,
-			data: r.data,
+			success: result.success,
+			exitCode: result.exitCode,
+			stdout: result.stdout,
+			stderr: result.stderr,
+			artifact: result.artifact,
+			artifacts: result.artifacts,
+			tests: result.tests,
+			errors: result.errors,
+			data: result.data,
 			startedAt,
 			finishedAt,
 			durationMs,
