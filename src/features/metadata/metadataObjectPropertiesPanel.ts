@@ -122,9 +122,9 @@ interface MdObjectStructureDto {
 	internalName: string;
 	attributes?: unknown[];
 	tabularSections?: unknown[];
-	forms?: unknown[];
+	forms?: Array<{ name: string; formType?: string; contentFile?: string }>;
 	commands?: unknown[];
-	templates?: unknown[];
+	templates?: Array<{ name: string; templateType?: string }>;
 	values?: unknown[];
 	columns?: unknown[];
 	accountingFlags?: unknown[];
@@ -1898,7 +1898,7 @@ function buildSimpleEditableTabs(
 				templateNames: rawNameList(structure?.templates),
 				analyticsTemplateNames: typeof kindProps.mainAnalyticsSystemSchema === 'string'
 					? rawNameList(structure?.templates?.filter(item =>
-						isRecord(item) && item.templateType === 'ANALYTICS_SYSTEM_SCHEMA'))
+						item.templateType === 'ANALYTICS_SYSTEM_SCHEMA'))
 					: undefined,
 				settingsStorageNames: candidates.settingsStorageNames,
 			});
@@ -2209,8 +2209,8 @@ function buildViewModel(
 		origin,
 		labels: {
 			rights: valueLabels.rights ?? {},
-			rightsByKind: roleRights ? valueLabels.rightsByKind : undefined,
-			requiresByKind: roleRights ? valueLabels.requiresByKind : undefined,
+			rightsByKind: objectKind === 'role' ? valueLabels.rightsByKind : undefined,
+			requiresByKind: objectKind === 'role' ? valueLabels.requiresByKind : undefined,
 			commandGroups: valueLabels.commandGroups ?? {},
 			objectStandardCommands: valueLabels.objectStandardCommands ?? {},
 			objectKinds: objectKindLabels,
@@ -2574,11 +2574,11 @@ function readCommandInterface(
 ) {
 	return runMdSparrowJson<{
 		visibility: CommandVisibilityEntry[];
-		placement?: Array<{ command: string; value: string; place?: string }>;
-		order?: Array<{ command: string; value: string }>;
-		subsystemsOrder?: string[];
-		groupsOrder?: string[];
-		contentCommands?: string[];
+		placement: Array<{ command: string; value: string; place?: string }>;
+		order: Array<{ command: string; value: string }>;
+		subsystemsOrder: string[];
+		groupsOrder: string[];
+		contentCommands: string[];
 	}>(
 		runtime,
 		{ op: 'cf-md-subsystem-command-interface-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
@@ -2607,21 +2607,21 @@ async function loadCommandInterfaceModel(
 	}));
 	// Стандартные команды состава видны и без файла настроек: их даёт md-sparrow
 	const known = new Set(visibility.map((entry) => entry.command));
-	for (const command of res.value.contentCommands ?? []) {
+	for (const command of res.value.contentCommands) {
 		if (!known.has(command)) {
 			visibility.push({ command, common: false });
 		}
 	}
 	return {
 		visibility,
-		placement: (res.value.placement ?? []).map((entry) => ({
+		placement: res.value.placement.map((entry) => ({
 			command: entry.command,
 			group: entry.value,
 			place: entry.place ?? '',
 		})),
-		order: (res.value.order ?? []).map((entry) => ({ command: entry.command, group: entry.value })),
-		subsystemsOrder: res.value.subsystemsOrder ?? [],
-		groupsOrder: res.value.groupsOrder ?? [],
+		order: res.value.order.map((entry) => ({ command: entry.command, group: entry.value })),
+		subsystemsOrder: res.value.subsystemsOrder,
+		groupsOrder: res.value.groupsOrder,
 	};
 }
 
@@ -3173,7 +3173,7 @@ async function openMetadataObjectPropertiesEditorInner(
 						: { error: toUserFacingReadError(result.error).slice(0, ERR_PREVIEW) }),
 				});
 			}
-			if (msg?.type === 'loadRoleAttributes' && viewModel.roleRights) {
+			if (msg?.type === 'loadRoleAttributes' && viewModel.objectKind === 'role') {
 				const result = await runMdSparrowJson<unknown>(
 					runtime,
 					{ op: 'cf-role-rights-get', objectXml: params.objectXmlFsPath, schemaVersion: schema, tag: 'attributes' },
@@ -4669,7 +4669,7 @@ function registerEditableSaveHandler(
 					params.cwd
 				);
 				const form = structure.ok
-					? structure.value.forms?.filter(isRecord).find((item) => item.name === name)
+					? structure.value.forms?.find((item) => item.name === name)
 					: undefined;
 				await openObjectFormViewer({
 					objectXml: params.objectXmlFsPath,

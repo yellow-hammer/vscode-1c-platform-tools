@@ -1696,7 +1696,6 @@ function itemSpecs(item: FormItemDto, dictionary?: FormItemPropertyDictionary): 
  *
  * Состав берём из словаря формата: в файле лежат только изменённые свойства, а показывать нужно
  * весь набор вида элемента - со значениями по умолчанию там, где в файле ничего нет.
- * Без словаря (старая сборка md-sparrow) показываем то, что записано в файле.
  */
 export function formItemProperties(
 	item: FormItemDto,
