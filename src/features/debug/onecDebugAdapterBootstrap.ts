@@ -4,7 +4,7 @@
  *
  * Релиз адаптера содержит самостоятельные (self-contained) сборки под платформы: в них входит рантайм
  * .NET, поэтому запускается нативный исполняемый файл и системный .NET не нужен. Для платформ без такой
- * сборки и для старых релизов остаётся универсальный архив, который запускается через `dotnet`.
+ * сборки есть универсальный архив, который запускается через `dotnet`.
  * @module onecDebugAdapterBootstrap
  */
 
@@ -68,14 +68,11 @@ export function adapterRid(
 }
 
 /**
- * Регэкспы asset'ов релиза по убыванию приоритета: сначала самостоятельная сборка под систему,
- * затем универсальный архив (он же единственный вариант в релизах до self-contained).
+ * @param rid Идентификатор самостоятельной сборки или undefined для остальных платформ
+ * @returns Шаблон имени архива для этой платформы
  */
-export function adapterAssetRegexes(rid: string | undefined): RegExp[] {
-	if (!rid) {
-		return [PORTABLE_ASSET_REGEX];
-	}
-	return [new RegExp(`^onec-debug-adapter-${rid}-.*\\.zip$`, 'i'), PORTABLE_ASSET_REGEX];
+export function adapterAssetRegex(rid: string | undefined): RegExp {
+	return rid ? new RegExp(`^onec-debug-adapter-${rid}-.*\\.zip$`, 'i') : PORTABLE_ASSET_REGEX;
 }
 
 function onecDebugAdapterSpec(): ReleaseComponentSpec {
@@ -83,7 +80,7 @@ function onecDebugAdapterSpec(): ReleaseComponentSpec {
 		repoSlug: 'yellow-hammer/onec-debug-adapter',
 		cacheSubdir: 'onec-debug-adapter',
 		stampName: '.dap-info.json',
-		assetRegex: adapterAssetRegexes(adapterRid()),
+		assetRegex: adapterAssetRegex(adapterRid()),
 		label: 'onec-debug-adapter',
 		extract: true,
 		isCacheValid: (assetPath) => adapterCacheMatchesPlatform(assetPath),

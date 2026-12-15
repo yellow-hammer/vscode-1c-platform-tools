@@ -10,3 +10,11 @@
    через `scopes` и `variables` получите локальные переменные. Сохраните `frameId`,
    описание переменной и тело ответа `variables` при её раскрытии. Порядок в файле —
    `Данные` и `Элементы` внутреннего кадра, затем `Данные` вызывающего.
+
+# Архивы адаптера
+
+Имена файлов релиза для проверки выбора сборки. Обновить из корня расширения можно командой
+
+```bash
+gh api repos/yellow-hammer/onec-debug-adapter/releases/latest | jq --tab '[.assets[].name]' > src/test/fixtures/debug/adapter-assets.json
+```

@@ -55,16 +55,13 @@ export interface ReleaseComponentSpec {
 	cacheSubdir: string;
 	/** Имя файла-штампа с информацией о загрузке. */
 	stampName: string;
-	/** Регэксп имени нужного asset'а релиза; массив задаёт приоритет: берётся первый совпавший. */
-	assetRegex: RegExp | RegExp[];
+	/** Регулярное выражение для имени файла в релизе. */
+	assetRegex: RegExp;
 	/** Человекочитаемое имя для статус-бара/логов. */
 	label: string;
 	/** Распаковать архив (true) или сохранить файл как есть (false). */
 	extract: boolean;
-	/**
-	 * Дополнительная проверка распакованного кэша. Нужна, когда в штампе ещё нет имени asset'а
-	 * (старый кэш): например, в каталоге лежат нативные библиотеки чужой ОС.
-	 */
+	/** Проверка содержимого распакованного кэша, например нативных библиотек адаптера. */
 	isCacheValid?: (assetPath: string) => boolean;
 	/** Освобождает файлы кэша перед заменой и удалением: на Windows живой процесс держит их открытыми. */
 	beforeReplace?: () => Promise<void>;
@@ -76,15 +73,11 @@ export interface EnsuredComponent {
 	assetPath: string;
 }
 
-interface StampInfo {
-	tag?: string;
-	assetPath?: string;
+interface StampInfo extends EnsuredComponent {
 	/** Имя скачанного asset'а релиза — чтобы не оставлять в кэше сборку чужой платформы. */
-	assetName?: string;
+	assetName: string;
 	/** Время последней проверки обновления (ms) — троттлинг фоновых опросов GitHub. */
 	lastCheckMs?: number;
-	/** Легаси-поле прежнего загрузчика md-sparrow. */
-	jarPath?: string;
 }
 
 /**
@@ -151,17 +144,13 @@ export function installBaseDir(context: vscode.ExtensionContext): string {
 }
 
 /**
- * Единый источник GitHub-токена для всех загружаемых компонентов: сначала
- * сохранённый командой «Указать токен GitHub», затем общий
- * {@code PLATFORM_TOOLS_GITHUB_TOKEN}, затем легаси {@code PLATFORM_TOOLS_MD_SPARROW_GITHUB_TOKEN};
- * иначе {@code ''} (анонимный доступ). Пустые/пробельные значения пропускаются.
- * Токен нужен лишь против лимита GitHub (60→5000 запросов/час) и для приватных репозиториев.
+ * Сначала используем сохранённый токен, затем переменную окружения и сессию редактора.
+ * @returns Первый непустой токен или пустая строка для анонимного доступа
  */
 export function resolveGithubToken(): string {
 	const candidates = [
 		githubTokenFromStore(),
 		process.env.PLATFORM_TOOLS_GITHUB_TOKEN,
-		process.env.PLATFORM_TOOLS_MD_SPARROW_GITHUB_TOKEN,
 		githubTokenFromSession(),
 	];
 	for (const candidate of candidates) {
@@ -265,31 +254,8 @@ export function showStatus(message: string): vscode.Disposable {
 	return vscode.window.setStatusBarMessage(`$(sync~spin) ${message}`);
 }
 
-/** Артефакт релиза по первому подошедшему регэкспу спецификации; undefined — совпадений нет. */
-export function findAsset(assets: GithubAsset[] | undefined, assetRegex: RegExp | RegExp[]): GithubAsset | undefined {
-	const patterns = Array.isArray(assetRegex) ? assetRegex : [assetRegex];
-	for (const pattern of patterns) {
-		const asset = assets?.find((a) => pattern.test(a.name));
-		if (asset) {
-			return asset;
-		}
-	}
-	return undefined;
-}
-
-/**
- * Имя asset'а из штампа подходит под текущие регэксп спецификации.
- * Пустое имя — штамп старого формата, пригодность кэша проверяет {@link ReleaseComponentSpec.isCacheValid}.
- */
-export function stampAssetMatchesSpec(assetName: string | undefined, assetRegex: RegExp | RegExp[]): boolean {
-	if (!assetName) {
-		return true;
-	}
-	return findAsset([{ name: assetName, browser_download_url: '' }], assetRegex) !== undefined;
-}
-
 function pickAsset(rel: GithubRelease, spec: ReleaseComponentSpec): GithubAsset {
-	const asset = findAsset(rel.assets, spec.assetRegex);
+	const asset = rel.assets?.find((item) => spec.assetRegex.test(item.name));
 	if (!asset) {
 		throw new Error(
 			`В релизе ${rel.tag_name} (${spec.repoSlug}) нет артефакта ${spec.assetRegex}. Опубликуйте релиз с нужным asset'ом.`
@@ -305,7 +271,11 @@ function stampPathOf(baseDir: string, spec: ReleaseComponentSpec): string {
 async function readStamp(baseDir: string, spec: ReleaseComponentSpec): Promise<StampInfo | undefined> {
 	try {
 		const raw = await fs.readFile(stampPathOf(baseDir, spec), 'utf8');
-		return JSON.parse(raw) as StampInfo;
+		const stamp = JSON.parse(raw) as StampInfo;
+		if (!stamp?.tag || !stamp.assetPath || !stamp.assetName) {
+			return undefined;
+		}
+		return stamp;
 	} catch {
 		return undefined;
 	}
@@ -329,11 +299,10 @@ function tagDirOf(baseDir: string, spec: ReleaseComponentSpec, tag: string): str
  * @param stamp штамп
  */
 function versionDirOf(root: string, stamp: StampInfo | undefined): string | undefined {
-	const assetPath = stamp?.assetPath ?? stamp?.jarPath;
-	if (!assetPath) {
+	if (!stamp) {
 		return undefined;
 	}
-	const relative = path.relative(root, assetPath);
+	const relative = path.relative(root, stamp.assetPath);
 	if (relative === '' || path.isAbsolute(relative) || relative.startsWith('..')) {
 		return undefined;
 	}
@@ -406,13 +375,11 @@ export async function installReleaseAsset(
 ): Promise<EnsuredComponent> {
 	// Ту же версию могло поставить другое окно, пока шла загрузка
 	const stamp = await readStamp(baseDir, spec);
-	if (
-		stamp?.tag === install.tag &&
-		stamp.assetName === install.assetName &&
-		stamp.assetPath !== undefined &&
-		fssync.existsSync(stamp.assetPath)
-	) {
-		return { tag: stamp.tag, assetPath: stamp.assetPath };
+	if (stamp?.tag === install.tag && stamp.assetName === install.assetName) {
+		const cached = usableCachedComponent(stamp, spec);
+		if (cached) {
+			return cached;
+		}
 	}
 	await spec.beforeReplace?.();
 	let destDir = tagDirOf(baseDir, spec, install.tag);
@@ -461,21 +428,20 @@ function usableCachedComponent(
 	cached: StampInfo | undefined,
 	spec: ReleaseComponentSpec
 ): EnsuredComponent | undefined {
-	const cachedPath = cached?.assetPath ?? cached?.jarPath;
-	if (!cached?.tag || !cachedPath || !fssync.existsSync(cachedPath)) {
+	if (!cached || !fssync.existsSync(cached.assetPath)) {
 		return undefined;
 	}
-	if (!stampAssetMatchesSpec(cached.assetName, spec.assetRegex)) {
+	if (!spec.assetRegex.test(cached.assetName)) {
 		log.info(
 			`${spec.label}: кэш отброшен (артефакт ${cached.assetName} не подходит для этой системы)`
 		);
 		return undefined;
 	}
-	if (spec.isCacheValid && !spec.isCacheValid(cachedPath)) {
+	if (spec.isCacheValid && !spec.isCacheValid(cached.assetPath)) {
 		log.info(`${spec.label}: кэш отброшен (содержимое не подходит для этой системы)`);
 		return undefined;
 	}
-	return { tag: cached.tag, assetPath: cachedPath };
+	return { tag: cached.tag, assetPath: cached.assetPath };
 }
 
 export async function ensureReleaseComponent(
@@ -507,13 +473,8 @@ export async function ensureReleaseComponent(
 			tidyReleaseCache(baseDir, spec);
 			return inCache;
 		}
-		if (inCache && !isNewerTag(rel.tag_name, inCache.tag)) {
-			await writeStamp(baseDir, spec, {
-				tag: inCache.tag,
-				assetPath: inCache.assetPath,
-				assetName: cached?.assetName,
-				lastCheckMs: Date.now(),
-			});
+		if (cached && inCache && !isNewerTag(rel.tag_name, inCache.tag)) {
+			await writeStamp(baseDir, spec, { ...cached, lastCheckMs: Date.now() });
 			log.debug(`${spec.label} актуален: ${inCache.tag}`);
 			tidyReleaseCache(baseDir, spec);
 			return inCache;
@@ -601,7 +562,7 @@ export function checkReleaseUpdateInBackground(
 	void (async () => {
 		try {
 			const cached = await readStamp(baseDir, spec);
-			if (!cached?.tag) {
+			if (!cached) {
 				return;
 			}
 			if (cached.lastCheckMs && Date.now() - cached.lastCheckMs < UPDATE_CHECK_THROTTLE_MS) {

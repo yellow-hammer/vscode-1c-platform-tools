@@ -3,23 +3,16 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {
-	adapterAssetRegexes,
+	adapterAssetRegex,
 	adapterCacheMatchesPlatform,
 	adapterHostName,
 	adapterRid,
 	resolveAdapterRuntime,
 	runtimeFromFile,
 } from '../../features/debug/onecDebugAdapterBootstrap';
-import { findAsset } from '../../shared/githubReleaseLoader';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 
-/** Имена asset'ов релиза адаптера с самостоятельными сборками. */
-const RELEASE_ASSETS = [
-	{ name: 'onec-debug-adapter-v0.3.0.zip', browser_download_url: 'u0' },
-	{ name: 'onec-debug-adapter-win-x64-v0.3.0.zip', browser_download_url: 'u1' },
-	{ name: 'onec-debug-adapter-linux-x64-v0.3.0.zip', browser_download_url: 'u2' },
-	{ name: 'onec-debug-adapter-osx-x64-v0.3.0.zip', browser_download_url: 'u3' },
-	{ name: 'onec-debug-adapter-osx-arm64-v0.3.0.zip', browser_download_url: 'u4' },
-];
+const RELEASE_ASSETS = JSON.parse(fs.readFileSync(fixturePath('debug', 'adapter-assets.json'), 'utf8')) as string[];
 
 function tempDir(prefix: string): string {
 	return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -55,32 +48,20 @@ suite('onecDebugAdapterBootstrap', () => {
 		assert.strictEqual(adapterRid('freebsd', 'x64'), undefined);
 	});
 
-	test('сборка под систему выбирается раньше универсального архива', () => {
-		assert.strictEqual(findAsset(RELEASE_ASSETS, adapterAssetRegexes('win-x64'))?.name,
-			'onec-debug-adapter-win-x64-v0.3.0.zip');
-		assert.strictEqual(findAsset(RELEASE_ASSETS, adapterAssetRegexes('osx-arm64'))?.name,
-			'onec-debug-adapter-osx-arm64-v0.3.0.zip');
+	test('для каждой поддерживаемой платформы подходит только её сборка', () => {
+		for (const rid of ['win-x64', 'linux-x64', 'osx-x64', 'osx-arm64']) {
+			const pattern = adapterAssetRegex(rid);
+			const matches = RELEASE_ASSETS.filter((name) => pattern.test(name));
+			assert.strictEqual(matches.length, 1);
+			assert.ok(matches[0].startsWith(`onec-debug-adapter-${rid}-`));
+		}
 	});
 
-	test('без сборки под систему берётся универсальный архив', () => {
-		assert.strictEqual(findAsset(RELEASE_ASSETS, adapterAssetRegexes(undefined))?.name,
-			'onec-debug-adapter-v0.3.0.zip');
-	});
-
-	test('в релизе без самостоятельных сборок остаётся универсальный архив', () => {
-		const oldRelease = [{ name: 'onec-debug-adapter-v0.2.0.zip', browser_download_url: 'u' }];
-		assert.strictEqual(findAsset(oldRelease, adapterAssetRegexes('win-x64'))?.name, 'onec-debug-adapter-v0.2.0.zip');
-	});
-
-	test('сборка под чужую платформу не сходит за универсальный архив', () => {
-		const onlyLinux = [{ name: 'onec-debug-adapter-linux-x64-v0.3.0.zip', browser_download_url: 'u' }];
-		assert.strictEqual(findAsset(onlyLinux, adapterAssetRegexes('win-x64')), undefined);
-		assert.strictEqual(findAsset(onlyLinux, adapterAssetRegexes(undefined)), undefined);
-	});
-
-	test('универсальный архив узнаётся и по предварительному тегу', () => {
-		const rc = [{ name: 'onec-debug-adapter-v0.3.0-rc.1.zip', browser_download_url: 'u' }];
-		assert.strictEqual(findAsset(rc, adapterAssetRegexes(undefined))?.name, 'onec-debug-adapter-v0.3.0-rc.1.zip');
+	test('для остальных платформ подходит только универсальный архив', () => {
+		const pattern = adapterAssetRegex(undefined);
+		const matches = RELEASE_ASSETS.filter((name) => pattern.test(name));
+		assert.strictEqual(matches.length, 1);
+		assert.ok(matches[0].startsWith('onec-debug-adapter-v'));
 	});
 
 	test('в самостоятельной сборке запускается нативный хост', () => {
