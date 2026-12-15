@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { PropertyPaletteViewProvider } from '../properties/propertyPaletteView';
 import { openSpreadsheetPanel } from '../spreadsheet/openSpreadsheetPanel';
 import { findTemplateContent } from '../spreadsheet/templateContent';
 import { openDcsEditorPanel } from './dcsEditorPanel';
@@ -20,6 +21,7 @@ export async function openMetadataTemplate(context: vscode.ExtensionContext, tar
 	cwd: string;
 	schema: () => Promise<string | undefined>;
 	requireDcs?: boolean;
+	propertyPalette?: PropertyPaletteViewProvider;
 }): Promise<void> {
 	const content = await findTemplateContent(target.objectXml, target.name);
 	if (!content) {
@@ -49,6 +51,6 @@ export async function openMetadataTemplate(context: vscode.ExtensionContext, tar
 	if (kind === 'dcs') {
 		await openDcsEditorPanel(context, { ...params, enqueueMutation: runMdSparrowMutation });
 	} else {
-		await openSpreadsheetPanel(context, params);
+		await openSpreadsheetPanel(context, { ...params, propertyPalette: target.propertyPalette });
 	}
 }

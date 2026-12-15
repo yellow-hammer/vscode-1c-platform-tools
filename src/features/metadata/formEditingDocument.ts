@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { MdSparrowRuntime } from './mdSparrowBootstrap';
-import { runMdSparrowParamsMutation, runMdSparrowParamsRead, supportEnabled, type MdSparrowParams } from './mdSparrowParams';
+import { runMdSparrowParamsMutation, runMdSparrowParamsRead, supportReadonlyReason, type MdSparrowParams } from './mdSparrowParams';
 import { formContentFileOf, formatOfFile, formOwnerFileOf } from '../../shared/objectPaths';
 import type { ListSettingsChange } from './formListEditor';
 import { formTextChange } from './formEditing';
@@ -177,19 +177,10 @@ export async function formReadonlyReason(runtime: MdSparrowRuntime, file: string
 		&& await readOptional(path.join(path.dirname(directory), EDT_FORM))) {
 		return 'Сохранённая форма BaseForm доступна только для чтения.';
 	}
-	if (!supportEnabled()) {
-		return undefined;
-	}
 	const objectXml = formatOfFile(file) === 'edt'
 		? formOwnerFileOf(file) ?? path.join(path.dirname(file), path.basename(path.dirname(file)) + '.mdo')
 		: file;
-	const result = await runMdSparrowParamsRead(runtime, { op: 'cf-support-object-get', objectXml }, { cwd });
-	if (result.exitCode !== 0) {
-		// Внешняя форма может жить без исходников конфигурации и правил поддержки.
-		return undefined;
-	}
-	const state = JSON.parse(result.stdout) as { editable?: boolean; reason?: string };
-	return state.editable === false ? state.reason || 'Форма доступна только для просмотра.' : undefined;
+	return supportReadonlyReason(runtime, objectXml, cwd, 'Форма доступна только для просмотра.');
 }
 
 /** Путь временной формы сохраняет контекст выгрузки: язык, версию проекта EDT и данные владельца. */

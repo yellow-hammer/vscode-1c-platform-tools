@@ -1,0 +1,171 @@
+{
+	"rowCount": 35,
+	"columnSets": [
+		{
+			"size": 12,
+			"columns": [
+				{
+					"column": 0,
+					"formatIndex": 1
+				},
+				{
+					"column": 1,
+					"formatIndex": 2
+				},
+				{
+					"column": 2,
+					"formatIndex": 3
+				},
+				{
+					"column": 3,
+					"formatIndex": 4
+				},
+				{
+					"column": 10,
+					"formatIndex": 5
+				},
+				{
+					"column": 11,
+					"formatIndex": 6
+				}
+			]
+		}
+	],
+	"lines": [
+		{
+			"style": "solid",
+			"width": 2
+		},
+		{
+			"style": "solid",
+			"width": 1
+		}
+	],
+	"formats": [
+		{
+			"width": 24,
+			"parameterFill": false
+		},
+		{
+			"width": 86,
+			"parameterFill": false
+		},
+		{
+			"width": 110,
+			"parameterFill": false
+		},
+		{
+			"width": 105,
+			"parameterFill": false
+		},
+		{
+			"width": 95,
+			"parameterFill": false
+		},
+		{
+			"width": 208,
+			"parameterFill": false
+		},
+		{
+			"width": 151,
+			"parameterFill": false
+		},
+		{
+			"parameterFill": false
+		},
+		{
+			"parameterFill": true
+		},
+		{
+			"parameterFill": true
+		},
+		{
+			"parameterFill": false
+		},
+		{
+			"parameterFill": false
+		},
+		{
+			"parameterFill": false
+		},
+		{
+			"border": 0,
+			"parameterFill": true
+		},
+		{
+			"parameterFill": false
+		},
+		{
+			"border": 1,
+			"parameterFill": true
+		},
+		{
+			"border": 1,
+			"parameterFill": true
+		}
+	],
+	"rows": [
+		{
+			"index": 8,
+			"formatIndex": 0,
+			"cells": [
+				{
+					"column": 0,
+					"text": "",
+					"editable": false,
+					"formatIndex": 13,
+					"parameter": false,
+					"font": 2,
+					"placement": "wrap"
+				},
+				{
+					"column": 1,
+					"text": "ИмяРаздела",
+					"editable": true,
+					"formatIndex": 14,
+					"parameter": true,
+					"font": 2,
+					"placement": "wrap"
+				}
+			]
+		},
+		{
+			"index": 10,
+			"formatIndex": 0,
+			"cells": [
+				{
+					"column": 0,
+					"text": "",
+					"editable": false,
+					"formatIndex": 15,
+					"parameter": false,
+					"font": 3,
+					"placement": "wrap"
+				},
+				{
+					"column": 1,
+					"text": "ФормулировкаВопроса",
+					"editable": true,
+					"formatIndex": 16,
+					"parameter": true,
+					"font": 4,
+					"placement": "wrap"
+				}
+			]
+		}
+	],
+	"merges": [
+		{
+			"row": 8,
+			"column": 1,
+			"rowSpan": 1,
+			"colSpan": 9
+		},
+		{
+			"row": 10,
+			"column": 1,
+			"rowSpan": 1,
+			"colSpan": 9
+		}
+	]
+}

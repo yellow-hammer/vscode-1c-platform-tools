@@ -71,9 +71,9 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Pl
 	context.subscriptions.push(registerFormSaveCommand());
 	context.subscriptions.push(HooksEditorProvider.register(context.extensionUri));
 	context.subscriptions.push(ArtifactPreviewProvider.register(context));
-	context.subscriptions.push(SpreadsheetEditorProvider.register(context));
 	const isProject = await detectAndSetInitialProjectContext();
 	const propertyPaletteProvider = registerPropertiesFlow(context);
+	context.subscriptions.push(SpreadsheetEditorProvider.register(context, propertyPaletteProvider));
 	const { metadataTreeProvider } = registerMetadataFlow(context, isProject, propertyPaletteProvider);
 	checkMdSparrowUpdateInBackground(context, () => void metadataTreeProvider.refresh());
 

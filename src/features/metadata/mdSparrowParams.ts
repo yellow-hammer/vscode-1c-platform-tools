@@ -319,6 +319,32 @@ export function supportEnabled(): boolean {
 	return vscode.workspace.getConfiguration('1c-platform-tools').get<boolean>('metadata.supportEnabled') !== false;
 }
 
+/**
+ * Проверяет, разрешает ли поставщик правку объекта.
+ *
+ * @param runtime - Запуск md-sparrow
+ * @param objectXml - Путь объекта или его содержимого
+ * @param cwd - Рабочий каталог
+ * @param fallback - Сообщение, если запрет пришёл без причины
+ * @returns Промис, который разрешается причиной запрета или undefined
+ */
+export async function supportReadonlyReason(
+	runtime: MdSparrowRuntime,
+	objectXml: string,
+	cwd: string,
+	fallback: string
+): Promise<string | undefined> {
+	if (!supportEnabled()) {
+		return undefined;
+	}
+	const result = await runMdSparrowParamsRead(runtime, { op: 'cf-support-object-get', objectXml }, { cwd });
+	if (result.exitCode !== 0) {
+		return undefined;
+	}
+	const state = JSON.parse(result.stdout) as { editable?: boolean; reason?: string };
+	return state.editable === false ? state.reason || fallback : undefined;
+}
+
 /** Сквозной счётчик имён params-файлов: параллельные вызовы в одну миллисекунду не должны делить файл. */
 let paramsFileSeq = 0;
 

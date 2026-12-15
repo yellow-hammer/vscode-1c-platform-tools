@@ -97,8 +97,8 @@ export async function templateWriteConflict(file: string, version: string): Prom
 export interface MetadataFileWatch extends vscode.Disposable {
 	/** Содержимое на диске разошлось с запомненной версией. */
 	readonly onDidChange: vscode.Event<void>;
-	/** Запоминает версию на диске: зовётся перед каждым чтением, в том числе когда файла нет. */
-	remember(): Promise<void>;
+	/** Запоминает и возвращает версию на диске, в том числе когда файла нет. */
+	remember(): Promise<string>;
 	/** Содержимое на диске и в редакторе соответствует прочитанному. */
 	isCurrent(): Promise<boolean>;
 	/** Переименование или удаление объекта, после которого файла нет на месте. */
@@ -205,13 +205,14 @@ export function watchMetadataFile(
 		async isCurrent(): Promise<boolean> {
 			return await metadataFileVersion(file) === version && !isMetadataFileDirty(file);
 		},
-		async remember(): Promise<void> {
+		async remember(): Promise<string> {
 			version = await metadataFileVersion(file);
 			reported = undefined;
 			// Файл снова на месте: прежнее переименование или удаление к нему уже не относится
 			if (version !== MISSING) {
 				move = undefined;
 			}
+			return version;
 		},
 		moved(): MetadataFileMove | undefined {
 			return move;

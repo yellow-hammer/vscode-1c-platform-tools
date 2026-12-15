@@ -4660,6 +4660,7 @@ function registerEditableSaveHandler(
 			const title = `${editable.props.internalName}.${name}`;
 			if (childKind === 'template') {
 				await openMetadataTemplate(context, {
+					propertyPalette: params.propertyPalette,
 					objectXml: params.objectXmlFsPath, name, title, cwd: params.cwd, schema: async () => schema,
 				});
 			} else {

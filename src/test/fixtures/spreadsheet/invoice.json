@@ -1,12 +1,12 @@
 {
 	"version": "ea66370cf75ddc88864767eefc184d24c4172028dd98f6ad9b4849e41a2c89f0",
+	"readonlyReason": "Объект на поддержке поставщика «Фирма \"1С\"» без возможности изменения. Включите возможность изменения или снимите объект с поддержки.",
 	"sheet": {
 		"defaultFormatIndex": 1,
 		"rowCount": 24,
 		"rows": [
 			{
 				"index": 8,
-				"sourceIndex": 8,
 				"formatIndex": 0,
 				"cells": [
 					{
@@ -14,7 +14,9 @@
 						"text": "Организация:",
 						"editable": true,
 						"formatIndex": 11,
-						"parameter": false
+						"parameter": false,
+						"font": 1,
+						"vAlign": "center"
 					},
 					{
 						"column": 4,
@@ -28,13 +30,15 @@
 						"text": "ОрганизацияПредставление",
 						"editable": true,
 						"formatIndex": 12,
-						"parameter": true
+						"parameter": true,
+						"font": 2,
+						"vAlign": "top",
+						"placement": "wrap"
 					}
 				]
 			},
 			{
 				"index": 16,
-				"sourceIndex": 16,
 				"formatIndex": 0,
 				"columnsId": "21ac26ec-da37-46e6-a3eb-2c728037c2d1",
 				"cells": [
@@ -43,7 +47,9 @@
 						"text": "НомерСтроки",
 						"editable": true,
 						"formatIndex": 21,
-						"parameter": true
+						"parameter": true,
+						"hAlign": "center",
+						"vAlign": "top"
 					},
 					{
 						"column": 2,
@@ -51,20 +57,25 @@
 						"editable": true,
 						"formatIndex": 22,
 						"parameter": true,
-						"detail": "Номенклатура"
+						"detail": "Номенклатура",
+						"hAlign": "left",
+						"vAlign": "top",
+						"placement": "wrap"
 					},
 					{
 						"column": 3,
 						"text": "Количество",
 						"editable": true,
 						"formatIndex": 23,
-						"parameter": true
+						"parameter": true,
+						"hAlign": "right",
+						"vAlign": "top",
+						"placement": "wrap"
 					}
 				]
 			},
 			{
 				"index": 22,
-				"sourceIndex": 22,
 				"formatIndex": 0,
 				"cells": [
 					{
@@ -72,7 +83,8 @@
 						"text": "",
 						"editable": true,
 						"formatIndex": 29,
-						"parameter": false
+						"parameter": false,
+						"font": 2
 					},
 					{
 						"column": 4,
@@ -86,7 +98,8 @@
 						"text": "Получил",
 						"editable": true,
 						"formatIndex": 33,
-						"parameter": false
+						"parameter": false,
+						"font": 2
 					}
 				]
 			}
@@ -155,143 +168,98 @@
 		"formats": [
 			{
 				"width": 24,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
 				"width": 39,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
 				"width": 32,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
 				"width": 517,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
 				"width": 56,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
 				"width": 54,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
 				"height": 4,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
 				"height": 84,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
-				"font": 0,
 				"bottomBorder": 0,
 				"height": 84,
 				"width": 24,
-				"vAlign": "center",
-				"wrap": false,
 				"parameterFill": true
 			},
 			{
 				"height": 84,
 				"width": 24,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
-				"font": 1,
 				"width": 24,
-				"vAlign": "center",
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
-				"font": 2,
 				"width": 24,
-				"vAlign": "top",
-				"wrap": true,
 				"parameterFill": true
 			},
 			{
 				"height": 21,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
-				"font": 1,
-				"vAlign": "center",
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
-				"font": 2,
-				"vAlign": "top",
-				"wrap": true,
 				"parameterFill": true
 			},
 			{
 				"height": 28,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
-				"font": 2,
 				"leftBorder": 0,
 				"topBorder": 0,
-				"hAlign": "center",
-				"vAlign": "center",
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
-				"font": 2,
 				"leftBorder": 1,
 				"topBorder": 0,
-				"hAlign": "center",
-				"vAlign": "center",
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
-				"font": 2,
 				"leftBorder": 1,
 				"topBorder": 0,
 				"rightBorder": 0,
 				"width": 72,
-				"hAlign": "center",
-				"vAlign": "center",
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
 				"width": 72,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
 				"leftBorder": 0,
 				"topBorder": 1,
-				"hAlign": "center",
-				"vAlign": "top",
-				"wrap": false,
 				"parameterFill": true
 			},
 			{
 				"leftBorder": 1,
 				"topBorder": 1,
-				"hAlign": "left",
-				"vAlign": "top",
-				"wrap": true,
 				"parameterFill": true
 			},
 			{
@@ -299,82 +267,56 @@
 				"topBorder": 1,
 				"rightBorder": 0,
 				"width": 72,
-				"hAlign": "right",
-				"vAlign": "top",
-				"wrap": true,
 				"parameterFill": true
 			},
 			{
 				"topBorder": 0,
 				"width": 32,
-				"hAlign": "center",
-				"vAlign": "top",
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
 				"topBorder": 0,
 				"width": 334,
-				"hAlign": "left",
-				"vAlign": "top",
-				"wrap": true,
 				"parameterFill": false
 			},
 			{
 				"topBorder": 0,
 				"width": 72,
-				"hAlign": "right",
-				"vAlign": "top",
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
 				"height": 6,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
 				"bottomBorder": 2,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
-				"font": 2,
-				"wrap": false,
-				"parameterFill": false
-			},
-			{
-				"bottomBorder": 1,
-				"width": 24,
-				"wrap": false,
-				"parameterFill": false
-			},
-			{
-				"bottomBorder": 1,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
 				"bottomBorder": 1,
 				"width": 24,
-				"hAlign": "right",
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
-				"font": 2,
+				"bottomBorder": 1,
+				"parameterFill": false
+			},
+			{
+				"bottomBorder": 1,
 				"width": 24,
-				"wrap": false,
 				"parameterFill": false
 			},
 			{
-				"vAlign": "top",
-				"wrap": false,
+				"width": 24,
 				"parameterFill": false
 			},
 			{
-				"vAlign": "top",
-				"wrap": false,
+				"parameterFill": false
+			},
+			{
 				"parameterFill": false
 			}
 		],
@@ -419,7 +361,8 @@
 			},
 			{
 				"style": "none",
-				"width": 1
+				"width": 1,
+				"drawing": true
 			}
 		],
 		"merges": [
