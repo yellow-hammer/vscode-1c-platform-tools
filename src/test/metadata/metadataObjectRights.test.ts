@@ -21,7 +21,7 @@ suite('Права роли', () => {
 		};
 	};
 	vm.runInNewContext(readFileSync(file, 'utf8'), { window }, { filename: file });
-	const { role, labels, reportName } = JSON.parse(readFileSync(fixturePath('metadata', 'role-rights.json'), 'utf8'));
+	const { role, deniedRead, labels, reportName } = JSON.parse(readFileSync(fixturePath('metadata', 'role-rights.json'), 'utf8'));
 
 	test('фильтр учитывает умолчание, явный запрет сохраняется при переключении флага', () => {
 		let byDefault = role.setForNewObjects;
@@ -45,6 +45,18 @@ suite('Права роли', () => {
 		state.refreshDependencies();
 		assert.ok(!state.checked(goods, 'Read'));
 		assert.ok(!state.checked(goods, 'ViewDataHistory'));
+	});
+
+	test('запрет чтения с ограничением исключает зависимые права по умолчанию', () => {
+		const edits = new Map<string, boolean>();
+		let byDefault = false;
+		const state = window.metadataObjectRights.role([deniedRead], labels, edits, () => byDefault);
+		const goods = state.row(deniedRead.name);
+		byDefault = true;
+		state.refreshDependencies();
+		const granted = labels.rightsByKind.Catalog.filter((right: string) => state.checked(goods, right));
+		assert.deepStrictEqual(granted, ['UpdateDataHistorySettings']);
+		assert.strictEqual(edits.size, 0);
 	});
 
 	test('недоступное право не меняет роль, зависимости учитывают вид объекта', () => {

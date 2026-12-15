@@ -32,7 +32,9 @@
 		}
 
 		function checked(item, right) {
-			return edits.get(item.name + ' ' + right) ?? baseline(item, right);
+			const explicit = (name) => edits.get(item.name + ' ' + name) ?? item.values.get(name);
+			const requires = labels.requiresByKind?.[item.tag]?.[right] || [];
+			return explicit(right) ?? (baseline(item, right) && requires.every((name) => explicit(name) !== false));
 		}
 
 		function hasRights(item) {

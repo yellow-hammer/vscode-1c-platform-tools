@@ -89,6 +89,9 @@ cp <prometheus>/packagedef prometheus.packagedef
 В md-sparrow выполните `java -jar md-sparrow-*-all.jar read-json --params params.json`
 для трёх значений `op`. В `role` сохраните ответ `cf-role-rights-get` с путём к
 `src/test/resources/object-rights/cf/Roles/Администратор.xml` в `objectXml`.
+В копии той же конфигурации для `Roles/Кладовщик.xml` снимите `Read` у `Catalog.Товары`
+через `apply-mutation --params params.json` с операцией `cf-role-rights-set`.
+В `deniedRead` сохраните этот объект из ответа `cf-role-rights-get`.
 В `labels` оставьте из `cf-enum-labels` права и зависимости
 (`rightsByKind`, `requiresByKind`) для `Catalog` и `Report`.
 В `reportName` запишите `object` из `cf-object-rights-get` для

@@ -37,6 +37,16 @@
 			}
 		]
 	},
+	"deniedRead": {
+		"name": "Catalog.Товары",
+		"rights": [
+			{
+				"name": "Read",
+				"value": false,
+				"restricted": true
+			}
+		]
+	},
 	"labels": {
 		"rightsByKind": {
 			"Catalog": [
