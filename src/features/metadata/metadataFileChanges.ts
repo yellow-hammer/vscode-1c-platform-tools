@@ -99,6 +99,8 @@ export interface MetadataFileWatch extends vscode.Disposable {
 	readonly onDidChange: vscode.Event<void>;
 	/** Запоминает версию на диске: зовётся перед каждым чтением, в том числе когда файла нет. */
 	remember(): Promise<void>;
+	/** Содержимое на диске и в редакторе соответствует прочитанному. */
+	isCurrent(): Promise<boolean>;
 	/** Переименование или удаление объекта, после которого файла нет на месте. */
 	moved(): MetadataFileMove | undefined;
 	/**
@@ -200,6 +202,9 @@ export function watchMetadataFile(
 
 	return {
 		onDidChange: emitter.event,
+		async isCurrent(): Promise<boolean> {
+			return await metadataFileVersion(file) === version && !isMetadataFileDirty(file);
+		},
 		async remember(): Promise<void> {
 			version = await metadataFileVersion(file);
 			reported = undefined;

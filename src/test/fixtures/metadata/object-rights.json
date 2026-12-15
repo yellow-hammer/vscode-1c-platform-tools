@@ -1,0 +1,87 @@
+{
+	"before": {
+		"object": "Catalog.Товары",
+		"roles": [
+			{
+				"name": "Гость",
+				"setForNewObjects": false,
+				"granted": [],
+				"restrictions": {},
+				"children": []
+			},
+			{
+				"name": "Кладовщик",
+				"synonym": "Кладовщик склада",
+				"setForNewObjects": false,
+				"granted": [
+					"Read",
+					"View"
+				],
+				"restrictions": {
+					"Read": [
+						{
+							"fields": [],
+							"condition": "#Если &ОграничениеПоСкладу #Тогда\n#ПоЗначениям(\"Справочник.Товары\", \"\", \"\", \"Склады\", \"Склад\")\n#КонецЕсли"
+						},
+						{
+							"fields": [
+								"Цена"
+							],
+							"condition": "ГДЕ ЛОЖЬ"
+						}
+					]
+				},
+				"children": [
+					{
+						"name": "Attribute.Цена",
+						"rights": {
+							"View": false,
+							"Edit": false
+						}
+					}
+				]
+			}
+		]
+	},
+	"after": {
+		"object": "Catalog.Товары",
+		"roles": [
+			{
+				"name": "Гость",
+				"setForNewObjects": false,
+				"granted": [],
+				"restrictions": {},
+				"children": []
+			},
+			{
+				"name": "Кладовщик",
+				"synonym": "Кладовщик склада",
+				"setForNewObjects": false,
+				"granted": [],
+				"restrictions": {
+					"Read": [
+						{
+							"fields": [],
+							"condition": "#Если &ОграничениеПоСкладу #Тогда\n#ПоЗначениям(\"Справочник.Товары\", \"\", \"\", \"Склады\", \"Склад\")\n#КонецЕсли"
+						},
+						{
+							"fields": [
+								"Цена"
+							],
+							"condition": "ГДЕ ЛОЖЬ"
+						}
+					]
+				},
+				"children": [
+					{
+						"name": "Attribute.Цена",
+						"rights": {
+							"View": false,
+							"Edit": false
+						}
+					}
+				]
+			}
+		]
+	}
+}

@@ -1,4 +1,5 @@
 import * as assert from 'node:assert';
+import * as path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { applyEditedScalars, type MetadataEditField, type MetadataEditTabSpec } from '../../features/metadata/metadataObjectEditSpec';
@@ -8,10 +9,31 @@ import {
 	buildMetadataObjectPropertiesTabsForTest,
 	buildStructureListsForTest,
 	objectPropsNeedWrite,
+	objectRightsChanged,
+	roleRightsFile,
 	parsePredefinedDraft,
 	projectStructNames,
 	withEditLanguage,
 } from '../../features/metadata/metadataObjectPropertiesPanel';
+
+suite('metadataObjectPropertiesPanel: права', () => {
+	test('права роли находятся в отдельном файле выгрузки или EDT', () => {
+		const designer = path.join('cf', 'Roles', 'Гость', 'Ext', 'Rights.xml');
+		const edt = path.join('src', 'Roles', 'Гость', 'Rights.rights');
+		assert.strictEqual(roleRightsFile('cf/Roles/Гость.xml'), designer);
+		assert.strictEqual(roleRightsFile('cf/Configuration.xml', 'Гость'), designer);
+		assert.strictEqual(roleRightsFile('src/Roles/Гость/Гость.mdo'), edt);
+		assert.strictEqual(roleRightsFile('src/Configuration/Configuration.mdo', 'Гость'), edt);
+	});
+
+	test('сверяются только изменяемые роли, в том числе удалённые', () => {
+		const { before, after } = JSON.parse(readFileSync(fixturePath('metadata', 'object-rights.json'), 'utf8'));
+		assert.deepStrictEqual(before.roles.map((role: { name: string }) => role.name), ['Гость', 'Кладовщик']);
+		assert.strictEqual(objectRightsChanged(before, after, ['Гость']), false);
+		assert.strictEqual(objectRightsChanged(before, after, ['Гость', 'Кладовщик']), true);
+		assert.strictEqual(objectRightsChanged(before, { ...after, roles: [] }, ['Гость']), true);
+	});
+});
 
 suite('metadataObjectPropertiesPanel tabs', () => {
 	test('подчинённые формы и макеты показывают свои свойства без вкладок объекта конфигурации', () => {
