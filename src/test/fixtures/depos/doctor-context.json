@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "command": "doctor",
+  "status": "ok",
+  "data": {
+    "manifestPath": "/project/packagedef",
+    "summary": {
+      "errorCount": 2,
+      "warningCount": 0,
+      "recommendationCount": 0
+    },
+    "diagnostics": [
+      {
+        "code": "dependency.not_declared",
+        "severity": "error",
+        "message": "Отсутствуют в манифесте",
+        "packageName": "missing_manifests_present_src_tests",
+        "isDev": false,
+        "locations": [
+          {
+            "path": "/project/src/Классы/Класс1.os"
+          },
+          {
+            "path": "/project/src/Классы/Класс2.os"
+          }
+        ],
+        "suggestedFix": {
+          "kind": "add_declaration",
+          "description": "Добавить объявление зависимости",
+          "location": {
+            "path": "/project/packagedef"
+          },
+          "before": "",
+          "after": ".ЗависитОт(\"missing_manifests_present_src_tests\")"
+        }
+      },
+      {
+        "code": "dependency.not_declared",
+        "severity": "error",
+        "message": "Отсутствуют в манифесте",
+        "packageName": "missing_manifests_present_src_tests",
+        "isDev": true,
+        "locations": [
+          {
+            "path": "/project/tests/Тесты.os"
+          }
+        ],
+        "suggestedFix": {
+          "kind": "add_declaration",
+          "description": "Добавить объявление зависимости",
+          "location": {
+            "path": "/project/packagedef"
+          },
+          "before": "",
+          "after": ".РазработкаЗависитОт(\"missing_manifests_present_src_tests\")"
+        }
+      }
+    ]
+  }
+}

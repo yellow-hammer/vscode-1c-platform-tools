@@ -1,0 +1,11 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<opm-metadata xmlns="http://oscript.io/schemas/opm-metadata/1.0">
+    <name>errors</name>
+    <version>0.3.0</version>
+    <author>Dmitry Ivanov</author>
+    <repo-address>https://github.com/Stivo182/oscript-errors</repo-address>
+    <description>Библиотека структурированных ошибок</description>
+    <engine-version>2.0.0</engine-version>
+    <depends-on name="logos" dev="false" version="1.7.1"/>
+    <depends-on name="asserts" dev="true"/>
+</opm-metadata>

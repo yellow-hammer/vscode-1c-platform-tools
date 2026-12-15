@@ -1,196 +1,245 @@
 /**
- * Разбор JSON-отчётов depos: `check` и `doctor`.
- *
- * Поля — сериализация depos (`packageName`, `currentMinVersion`, `sections`).
- * Модуль чистый.
+ * Разбор JSON-отчётов depos.
  * @module deposReport
  */
 
-/** Целевая версия из `depos check`: минимум в манифесте и найденная. */
-export interface DeposVersionUpdate {
-	currentMin: string;
-	targetMin: string;
+import type { PackageDependency } from '../../shared/packagedef';
+
+export interface DeposVersionUpdate extends PackageDependency {
+	available?: string;
+	resolutionStatus: 'resolved' | 'unresolved' | 'notChecked';
+	engineVersion?: string;
 }
 
-/** Строка отчёта `check` или `upgrade`. */
-export interface DeposVersionChange {
-	name: string;
-	dev: boolean;
-	currentMin: string;
-	targetMin: string;
-}
-
-/** Замечание depos по пакету. */
 export interface DeposPackageProblem {
-	/** Тип из отчёта depos, например `НеУстановлен`. */
 	code: string;
-	/** Короткий текст для строки дерева. */
+	isDev: boolean;
 	text: string;
-	/** Проблема, а не рекомендация. */
-	severity: 'problem' | 'hint';
-	/** Подробности для подсказки. */
+	severity: 'error' | 'warning' | 'recommendation';
 	detail?: string;
 }
 
-const PROBLEM_LABELS: Readonly<Record<string, { text: string; severity: 'problem' | 'hint' }>> = {
-	ОтсутствуетВМанифесте: { text: 'нет в packagedef', severity: 'problem' },
-	НеИспользуетсяНапрямую: { text: 'не используется в коде', severity: 'hint' },
-	ПометкаТранзитивностиНеПодтверждена: { text: 'пометка не подтверждена', severity: 'problem' },
-	НеУстановлен: { text: 'не установлен', severity: 'problem' },
-	Поврежден: { text: 'повреждён', severity: 'problem' },
-	НесоответствиеВерсий: { text: 'версия не совпадает', severity: 'problem' },
-	НесовместимостьВерсийДвижка: { text: 'нужен новее OneScript', severity: 'problem' },
-	ТранзитивныйКонфликт: { text: 'конфликт версий', severity: 'problem' },
-	РекомендацияВерсии: { text: 'ограничение версии лишнее', severity: 'hint' },
-};
-
-/** Прямая зависимость есть в packagedef, каталога в `oscript_modules` нет. */
-export function notInstalledProblem(): DeposPackageProblem {
-	const known = PROBLEM_LABELS.НеУстановлен;
-	return { code: 'НеУстановлен', text: known.text, severity: known.severity };
-}
-
-/**
- * Строки JSON `depos check` и `depos upgrade`.
- *
- * @param text - Содержимое файла отчёта
- * @returns undefined, если это не отчёт
- */
-export function parseDeposChanges(text: string): DeposVersionChange[] | undefined {
-	const parsed = parseJson(text);
-	if (!Array.isArray(parsed)) {
-		return undefined;
-	}
-	const changes: DeposVersionChange[] = [];
-	for (const item of parsed) {
-		if (!isRecord(item)) {
-			continue;
-		}
-		const name = textOf(item['packageName']);
-		if (name === undefined) {
-			continue;
-		}
-		changes.push({
-			name,
-			dev: item['isDev'] === true,
-			currentMin: textOf(item['currentMinVersion']) ?? '',
-			targetMin: textOf(item['targetMinVersion']) ?? '',
-		});
-	}
-	return changes;
-}
-
-/**
- * Обновления из JSON `depos check --format json`.
- *
- * @param text - Содержимое файла отчёта
- * @returns Имя пакета в нижнем регистре → версии; undefined, если это не отчёт
- */
-export function parseDeposCheck(text: string): Map<string, DeposVersionUpdate> | undefined {
-	const changes = parseDeposChanges(text);
-	if (changes === undefined) {
-		return undefined;
-	}
-	const updates = new Map<string, DeposVersionUpdate>();
-	for (const change of changes) {
-		const key = change.name.toLowerCase();
-		const existing = updates.get(key);
-		if (existing === undefined || !change.dev) {
-			updates.set(key, { currentMin: change.currentMin, targetMin: change.targetMin });
-		}
-	}
-	return updates;
-}
-
-/** Замечания одного пакета из отчёта doctor, с именем как в отчёте. */
 export interface DeposPackageDiagnosis {
 	name: string;
 	problems: DeposPackageProblem[];
 }
 
+interface DoctorSummary {
+	errorCount: number;
+	warningCount: number;
+	recommendationCount: number;
+}
+
+export interface DeposUpgrade {
+	command: 'upgrade';
+	modified: boolean;
+	updates: { name: string; dev: boolean; from: string; to: string }[];
+	unresolvedDependencies: { packageName: string; isDev: boolean }[];
+}
+
+type DeposReport =
+	| { command: 'check'; updates: Map<string, DeposVersionUpdate>; engineVersion: string | null }
+	| { command: 'doctor'; problems: Map<string, DeposPackageDiagnosis>; summary: DoctorSummary }
+	| DeposUpgrade;
+
+export type DeposAction = DeposReport['command'];
+
+const LABELS: Readonly<Record<string, string>> = {
+	'dependency.not_declared': 'нет в packagedef',
+	'dependency.not_used_directly': 'не используется в коде',
+	'dependency.transitive_marker_unconfirmed': 'пометка не подтверждена',
+	'package.not_installed': 'не установлен',
+	'package.corrupted': 'повреждён',
+	'dependency.version_mismatch': 'версия не совпадает',
+	'dependency.engine_incompatible': 'нужен новее OneScript',
+	'dependency.transitive_conflict': 'конфликт версий',
+	'dependency.redundant_version_constraint': 'ограничение версии лишнее',
+	'dependency.duplicate_declaration': 'повторное объявление',
+	'dependency.development_used_in_production': 'зависимость для разработки в рабочем коде',
+	'dependency.redundant_development_declaration': 'лишняя зависимость для разработки',
+	'dependency.production_used_only_in_development': 'используется только для разработки',
+	'dependency.obsolete_marker': 'устаревшая пометка',
+	'dependency.transitive_marker_missing': 'нет пометки о транзитивности',
+};
+
 /**
- * Замечания из JSON `depos doctor --format json`.
+ * Читает файл --output. В строгом режиме doctor возвращает 1 при наличии ошибок.
  *
- * @param text - Содержимое файла отчёта
- * @returns Имя пакета в нижнем регистре → замечания; undefined, если это не отчёт
+ * @param action - Запущенная команда
+ * @param body - Содержимое файла, если он был создан
+ * @param exitCode - Код завершения depos
+ * @returns Проверенный отчёт или undefined при сбое
  */
-export function parseDeposDoctor(text: string): Map<string, DeposPackageDiagnosis> | undefined {
-	const parsed = parseJson(text);
-	if (!isRecord(parsed) || !Array.isArray(parsed['sections'])) {
+export function parseDeposReport(action: DeposAction, body: string | undefined, exitCode: number): DeposReport | undefined {
+	const report = parseJson(body);
+	if (!isRecord(report) || report.schemaVersion !== 1 || report.command !== action || !isRecord(report.data)) {
+		return undefined;
+	}
+	const data = report.data;
+	if (!isRecord(data.summary)) {
+		return undefined;
+	}
+	const findings = action === 'doctor' && report.status === 'findings' && exitCode === 1;
+	if (!findings && (report.status !== 'ok' || exitCode !== 0)) {
+		return undefined;
+	}
+	switch (action) {
+		case 'check':
+			return checkReport(data, data.summary);
+		case 'doctor':
+			return doctorReport(data.diagnostics, data.summary, findings);
+		case 'upgrade':
+			return upgradeReport(data, data.summary);
+	}
+}
+
+/**
+ * Даже с --output ошибки depos приходят в stdout.
+ *
+ * @param action - Запущенная команда
+ * @param stdout - Стандартный вывод depos
+ * @returns Код и сообщение ошибки, если ответ соответствует схеме
+ */
+export function parseDeposError(action: DeposAction, stdout: string): { code: string; message: string } | undefined {
+	const report = parseJson(stdout);
+	if (!isRecord(report) || report.schemaVersion !== 1 || report.command !== action || report.status !== 'error' || !isRecord(report.error)) {
+		return undefined;
+	}
+	const { code, message, details } = report.error;
+	if (!isText(code) || !isText(message)) {
+		return undefined;
+	}
+	if (code === 'depos.manifest.restore_failed') {
+		const backup = isRecord(details) && isText(details.backupPath) ? ` Резервная копия: ${details.backupPath}` : '';
+		return { code, message: `Не удалось восстановить packagedef. Состояние файла неизвестно.${backup}` };
+	}
+	return { code, message: message.trim() };
+}
+
+function checkReport(data: Record<string, unknown>, summary: Record<string, unknown>): DeposReport | undefined {
+	const { dependencies, engineVersion } = data;
+	if (!Array.isArray(dependencies) || dependencies.length !== summary.dependencyCount || !isVersionOrNull(engineVersion)) {
+		return undefined;
+	}
+	const updates = new Map<string, DeposVersionUpdate>();
+	const counts = { resolvedCount: 0, notCheckedCount: 0, unresolvedCount: 0, updateCount: 0 };
+	for (const item of dependencies) {
+		if (!isPackage(item)) {
+			return undefined;
+		}
+		const { resolutionStatus, updateAvailable, resolvedVersion, currentMinVersion } = item;
+		if ((resolutionStatus !== 'resolved' && resolutionStatus !== 'unresolved' && resolutionStatus !== 'notChecked')
+			|| typeof updateAvailable !== 'boolean' || !isVersionOrNull(currentMinVersion) || !isVersionOrNull(resolvedVersion)) {
+			return undefined;
+		}
+		if ((resolutionStatus === 'resolved') !== (resolvedVersion !== null)) {
+			return undefined;
+		}
+		counts[`${resolutionStatus}Count`]++;
+		let available: string | undefined;
+		if (updateAvailable) {
+			if (resolvedVersion === null || currentMinVersion === null || item.eligibleForUpgrade !== true) {
+				return undefined;
+			}
+			available = resolvedVersion;
+			counts.updateCount++;
+		}
+		const key = item.packageName.toLowerCase();
+		if (!item.isDev || !updates.has(key)) {
+			updates.set(key, {
+				name: item.packageName,
+				dev: item.isDev,
+				version: currentMinVersion ?? undefined,
+				resolutionStatus,
+				available,
+				engineVersion: engineVersion ?? undefined,
+			});
+		}
+	}
+	if (counts.resolvedCount !== summary.resolvedCount || counts.notCheckedCount !== summary.notCheckedCount
+		|| counts.unresolvedCount !== summary.unresolvedCount || counts.updateCount !== summary.updateCount) {
+		return undefined;
+	}
+	return { command: 'check', updates, engineVersion };
+}
+
+function doctorReport(diagnostics: unknown, summary: Record<string, unknown>, findings: boolean): DeposReport | undefined {
+	if (!Array.isArray(diagnostics)) {
 		return undefined;
 	}
 	const problems = new Map<string, DeposPackageDiagnosis>();
-	for (const section of parsed['sections']) {
-		if (!isRecord(section) || !Array.isArray(section['items'])) {
-			continue;
+	const counts: DoctorSummary = { errorCount: 0, warningCount: 0, recommendationCount: 0 };
+	for (const item of diagnostics) {
+		if (!isPackage(item)) {
+			return undefined;
 		}
-		for (const item of section['items']) {
-			if (!isRecord(item)) {
-				continue;
-			}
-			const name = textOf(item['packageName']);
-			if (name === undefined) {
-				continue;
-			}
-			const key = name.toLowerCase();
-			const diagnosis = problems.get(key) ?? { name, problems: [] };
-			diagnosis.problems.push(problemOf(item));
-			problems.set(key, diagnosis);
+		const { code, message, severity, details } = item;
+		if (!isText(code) || !isText(message) || (severity !== 'error' && severity !== 'warning' && severity !== 'recommendation')) {
+			return undefined;
 		}
+		counts[`${severity}Count`]++;
+		const text = code === 'dependency.not_declared' && item.isDev
+			? 'нет в зависимостях для разработки'
+			: LABELS[code] ?? message;
+		const detail = problemDetail(item.reason, isRecord(details) ? details : {});
+		const name = item.packageName;
+		const key = name.toLowerCase();
+		const diagnosis = problems.get(key) ?? { name, problems: [] };
+		diagnosis.problems.push({ code, isDev: item.isDev, text, severity, detail });
+		problems.set(key, diagnosis);
 	}
-	return problems;
-}
-
-function problemOf(item: Record<string, unknown>): DeposPackageProblem {
-	const type = textOf(item['type']) ?? '';
-	const known = PROBLEM_LABELS[type];
-	const summary = textOf(item['summary']);
-	const severity = item['isProblem'] === false ? 'hint' : (known?.severity ?? 'problem');
-	const code = type === '' ? 'замечание' : type;
-	const text = known?.text ?? summary ?? code;
-	const detailParts = [summary, textOf(item['reason']), versionDetail(item), chainDetail(item['requirements'])]
-		.filter((part): part is string => part !== undefined && part !== '' && part !== text);
-	const detail = [...new Set(detailParts)].join('\n');
-	return detail === '' ? { code, text, severity } : { code, text, severity, detail };
-}
-
-function versionDetail(item: Record<string, unknown>): string | undefined {
-	const installed = textOf(item['installedVersion']);
-	const required = textOf(item['requiredVersion']);
-	const parts: string[] = [];
-	if (installed !== undefined) {
-		parts.push(`установлено ${installed}`);
-	}
-	if (required !== undefined) {
-		parts.push(`в packagedef ${required}`);
-	}
-	return parts.length > 0 ? parts.join(', ') : undefined;
-}
-
-function chainDetail(value: unknown): string | undefined {
-	if (!Array.isArray(value)) {
+	if ((findings && counts.errorCount === 0) || counts.errorCount !== summary.errorCount || counts.warningCount !== summary.warningCount
+		|| counts.recommendationCount !== summary.recommendationCount) {
 		return undefined;
 	}
+	return { command: 'doctor', problems, summary: counts };
+}
+
+function problemDetail(reason: unknown, details: Record<string, unknown>): string | undefined {
 	const lines: string[] = [];
-	for (const item of value) {
-		if (!isRecord(item) || !Array.isArray(item['dependencyChain'])) {
-			continue;
-		}
-		const chain = item['dependencyChain'].filter((part): part is string => typeof part === 'string' && part !== '');
-		if (chain.length > 0) {
-			lines.push(chain.join(' → '));
+	if (isText(reason)) {
+		lines.push(reason);
+	}
+	if (isText(details.installedVersion)) {
+		lines.push(`установлено ${details.installedVersion}`);
+	}
+	const required = details.versionConstraint;
+	if (isText(required)) {
+		lines.push(`в packagedef ${required}`);
+	}
+	if (Array.isArray(details.requirements)) {
+		for (const item of details.requirements) {
+			if (isRecord(item) && Array.isArray(item.dependencyChain) && item.dependencyChain.every(isText)) {
+				lines.push(item.dependencyChain.join(' → '));
+			}
 		}
 	}
 	return lines.length > 0 ? lines.join('\n') : undefined;
 }
 
-function parseJson(text: string): unknown {
-	const body = text.replace(/^\uFEFF/, '').trim();
-	if (body === '') {
+function upgradeReport(data: Record<string, unknown>, summary: Record<string, unknown>): DeposUpgrade | undefined {
+	const { changes, modified, unresolvedDependencies } = data;
+	if (!Array.isArray(changes) || changes.length !== summary.changeCount || modified !== (changes.length > 0)
+		|| !Array.isArray(unresolvedDependencies) || unresolvedDependencies.length !== summary.unresolvedCount
+		|| !unresolvedDependencies.every(isPackage)) {
+		return undefined;
+	}
+	const updates: DeposUpgrade['updates'] = [];
+	for (const item of changes) {
+		if (!isPackage(item) || !isText(item.fromMinVersion) || !isText(item.toMinVersion)) {
+			return undefined;
+		}
+		updates.push({ name: item.packageName, dev: item.isDev, from: item.fromMinVersion, to: item.toMinVersion });
+	}
+	return { command: 'upgrade', modified, updates, unresolvedDependencies };
+}
+
+function parseJson(text: string | undefined): unknown {
+	if (!text) {
 		return undefined;
 	}
 	try {
-		return JSON.parse(body) as unknown;
+		return JSON.parse(text.replace(/^\uFEFF/, '')) as unknown;
 	} catch {
 		return undefined;
 	}
@@ -200,10 +249,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function textOf(value: unknown): string | undefined {
-	if (typeof value !== 'string') {
-		return undefined;
-	}
-	const trimmed = value.trim();
-	return trimmed === '' ? undefined : trimmed;
+function isText(value: unknown): value is string {
+	return typeof value === 'string' && value.trim() !== '';
+}
+
+function isVersionOrNull(value: unknown): value is string | null {
+	return value === null || isText(value);
+}
+
+function isPackage(value: unknown): value is Record<string, unknown> & { packageName: string; isDev: boolean } {
+	return isRecord(value) && isText(value.packageName) && typeof value.isDev === 'boolean';
 }

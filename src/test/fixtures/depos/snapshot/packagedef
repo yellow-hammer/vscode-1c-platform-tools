@@ -1,0 +1,3 @@
+Описание.Имя("snapshot-fixture")
+    .Версия("1.0.0")
+    .ЗависитОт("local-package", "SNAPSHOT");

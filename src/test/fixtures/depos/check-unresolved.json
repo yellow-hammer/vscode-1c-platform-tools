@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "command": "check",
+  "status": "ok",
+  "data": {
+    "manifestPath": "/project/packagedef",
+    "engineVersion": "1.0.17",
+    "target": "latest",
+    "summary": {
+      "dependencyCount": 4,
+      "resolvedCount": 3,
+      "updateCount": 0,
+      "notCheckedCount": 0,
+      "unresolvedCount": 1
+    },
+    "dependencies": [
+      {
+        "packageName": "logos",
+        "isDev": false,
+        "currentMinVersion": null,
+        "currentMaxVersion": null,
+        "resolvedVersion": "1.0.2",
+        "resolutionStatus": "resolved",
+        "updateAvailable": false,
+        "eligibleForUpgrade": false,
+        "upgradeSkipReason": "noMinimumVersion"
+      },
+      {
+        "packageName": "asserts",
+        "isDev": false,
+        "currentMinVersion": null,
+        "currentMaxVersion": null,
+        "resolvedVersion": "1.1.1",
+        "resolutionStatus": "resolved",
+        "updateAvailable": false,
+        "eligibleForUpgrade": false,
+        "upgradeSkipReason": "noMinimumVersion"
+      },
+      {
+        "packageName": "semver",
+        "isDev": false,
+        "currentMinVersion": null,
+        "currentMaxVersion": null,
+        "resolvedVersion": null,
+        "resolutionStatus": "unresolved",
+        "updateAvailable": false,
+        "eligibleForUpgrade": false,
+        "upgradeSkipReason": "noMinimumVersion"
+      },
+      {
+        "packageName": "tempfiles",
+        "isDev": false,
+        "currentMinVersion": null,
+        "currentMaxVersion": null,
+        "resolvedVersion": "1.2.0",
+        "resolutionStatus": "resolved",
+        "updateAvailable": false,
+        "eligibleForUpgrade": false,
+        "upgradeSkipReason": "noMinimumVersion"
+      }
+    ]
+  }
+}

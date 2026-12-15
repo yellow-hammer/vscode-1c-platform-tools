@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "command": "doctor",
+  "status": "ok",
+  "data": {
+    "manifestPath": "/project/packagedef",
+    "summary": {
+      "errorCount": 0,
+      "warningCount": 0,
+      "recommendationCount": 0
+    },
+    "diagnostics": []
+  }
+}

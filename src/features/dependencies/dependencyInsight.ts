@@ -6,7 +6,9 @@
  * @module dependencyInsight
  */
 
-import { directoryKey } from '../../shared/projectLayout';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { directoryKey, PROJECT_FILE } from '../../shared/projectLayout';
 import type { DeposPackageDiagnosis, DeposVersionUpdate } from './deposReport';
 
 /** Что уже известно о зависимостях проекта. */
@@ -17,7 +19,7 @@ export interface DependencyInsight {
 	problems: Map<string, DeposPackageDiagnosis>;
 }
 
-const insights = new Map<string, DependencyInsight>();
+const insights = new Map<string, DependencyInsight & { manifest: string | undefined }>();
 const listeners = new Set<() => void>();
 
 /**
@@ -79,17 +81,39 @@ export function forgetDependencyInsight(root: string): void {
 	insights.delete(directoryKey(root));
 }
 
+/**
+ * При откате upgrade перезаписывает packagedef исходным содержимым.
+ *
+ * @param root - Корень проекта
+ */
+export function forgetIfManifestChanged(root: string): void {
+	const cached = insights.get(directoryKey(root));
+	if (cached && cached.manifest !== manifestText(root)) {
+		forgetDependencyInsight(root);
+	}
+}
+
+function manifestText(root: string): string | undefined {
+	try {
+		return fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8');
+	} catch {
+		return undefined;
+	}
+}
+
 function ensure(root: string): DependencyInsight {
 	const key = directoryKey(root);
+	const manifest = manifestText(root);
 	const existing = insights.get(key);
-	if (existing !== undefined) {
+	if (existing && existing.manifest === manifest) {
 		return existing;
 	}
-	const created: DependencyInsight = {
+	const created = {
+		manifest,
 		checked: false,
 		diagnosed: false,
-		updates: new Map(),
-		problems: new Map(),
+		updates: new Map<string, DeposVersionUpdate>(),
+		problems: new Map<string, DeposPackageDiagnosis>(),
 	};
 	insights.set(key, created);
 	return created;

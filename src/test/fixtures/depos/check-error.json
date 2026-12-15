@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "command": "check",
+  "status": "error",
+  "error": {
+    "code": "depos.engine.version_invalid",
+    "message": "Некорректная версия OneScript '1.6'. Ожидается SemVer или A.B.C.D."
+  }
+}

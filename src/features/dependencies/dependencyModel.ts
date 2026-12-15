@@ -9,7 +9,7 @@
 
 import type { PackageDependency } from '../../shared/packagedef';
 import type { InstalledPackage } from './installedPackages';
-import { notInstalledProblem, type DeposPackageDiagnosis, type DeposPackageProblem, type DeposVersionUpdate } from './deposReport';
+import type { DeposPackageDiagnosis, DeposPackageProblem, DeposVersionUpdate } from './deposReport';
 
 /** Узел дерева зависимостей. */
 export interface DependencyNode {
@@ -22,10 +22,7 @@ export interface DependencyNode {
 	required?: string;
 	/** Версия установленного пакета. */
 	installed?: string;
-	/** Более новая версия из `depos check`. */
-	available?: string;
-	/** В хабе есть версия новее минимума из `packagedef`. */
-	outdated: boolean;
+	check?: DeposVersionUpdate;
 	/** Прямые зависимости, из-за которых пакет оказался в проекте. */
 	via: string[];
 	problems: DeposPackageProblem[];
@@ -45,8 +42,6 @@ export interface DependencyInsightState {
 	diagnosed: boolean;
 }
 
-const NOT_INSTALLED = notInstalledProblem();
-
 /**
  * Собирает дерево: прямые зависимости, пакеты под тем, кто их затянул,
  * остальные установленные и замечания depos о пакетах вне дерева.
@@ -54,17 +49,21 @@ const NOT_INSTALLED = notInstalledProblem();
  * @param declared - Зависимости из `packagedef`
  * @param installed - Пакеты из `oscript_modules`
  * @param updates - Отчёт `depos check`; пустая карта, если проверки не было
- * @param problems - Отчёт `depos doctor`; пустая карта, если диагностики не было
+ * @param problems - Отчёт `depos doctor`, если диагностика выполнялась
  */
 export function buildDependencyForest(
 	declared: readonly PackageDependency[],
 	installed: readonly InstalledPackage[],
 	updates: ReadonlyMap<string, DeposVersionUpdate>,
-	problems: ReadonlyMap<string, DeposPackageDiagnosis>,
+	problems: ReadonlyMap<string, DeposPackageDiagnosis> = new Map(),
 ): DependencyForest {
 	const declaredByKey = new Map<string, PackageDependency>();
 	for (const dependency of declared) {
 		declaredByKey.set(dependency.name.toLowerCase(), dependency);
+	}
+	// Depos вычисляет и те объявления, где имя или версия заданы выражением.
+	for (const [key, dependency] of updates) {
+		declaredByKey.set(key, dependency);
 	}
 	const installedByKey = new Map<string, InstalledPackage>();
 	for (const pkg of installed) {
@@ -83,7 +82,7 @@ export function buildDependencyForest(
 
 	const placed = new Map<string, DependencyNode>();
 	const packages: DependencyNode[] = [];
-	const declaredOrder = [...declared].sort((left, right) => {
+	const declaredOrder = [...declaredByKey.values()].sort((left, right) => {
 		if (left.dev !== right.dev) {
 			return left.dev ? 1 : -1;
 		}
@@ -91,9 +90,6 @@ export function buildDependencyForest(
 	});
 	for (const dependency of declaredOrder) {
 		const key = dependency.name.toLowerCase();
-		if (placed.has(key)) {
-			continue;
-		}
 		const node = makeNode(key, true, dependency.dev, declaredByKey, installedByKey, updates, problems, []);
 		placed.set(key, node);
 		packages.push(node);
@@ -148,8 +144,7 @@ export function buildDependencyForest(
 		notes.push({
 			name: diagnosis.name,
 			direct: false,
-			dev: false,
-			outdated: false,
+			dev: diagnosis.problems.every((item) => item.isDev),
 			via: [],
 			problems: [...diagnosis.problems],
 			children: [],
@@ -169,21 +164,29 @@ export function dependencyVersionLabel(node: DependencyNode): string {
 	if (node.direct && node.dev) {
 		parts.push('для разработки');
 	}
-	const current = node.installed ?? node.required;
-	if (node.outdated && node.available !== undefined) {
-		parts.push(`${current !== undefined && current !== '' ? current : '*'} → ${node.available}`);
+	if (node.check?.available !== undefined && node.required !== undefined) {
+		parts.push(`${node.required} → ${node.check.available}`);
 	} else if (node.installed !== undefined) {
 		parts.push(node.installed);
 	}
-	if (node.direct && node.installed === undefined) {
-		parts.push(NOT_INSTALLED.text);
+	if (node.check?.resolutionStatus === 'unresolved') {
+		parts.push('не удалось подобрать версию');
+	} else if (node.check?.resolutionStatus === 'notChecked') {
+		parts.push('проверка пропущена');
 	}
-	const problem = node.problems.find((item) => item.severity === 'problem' && item.code !== NOT_INSTALLED.code);
+	const problem = node.problems.find((item) => item.severity === 'error')
+		?? node.problems.find((item) => item.severity === 'warning');
 	if (problem !== undefined) {
 		parts.push(problem.text);
 	}
 	return parts.join(' · ');
 }
+
+const SEVERITY_LABELS = {
+	error: 'Ошибка',
+	warning: 'Предупреждение',
+	recommendation: 'Рекомендация',
+};
 
 /**
  * Подсказка узла: версии, откуда пришёл пакет и замечания.
@@ -200,21 +203,19 @@ export function dependencyTooltip(node: DependencyNode): string {
 	}
 	if (node.installed !== undefined) {
 		lines.push(`установлено: ${node.installed}`);
-	} else if (node.direct) {
-		lines.push(NOT_INSTALLED.text);
 	}
-	if (node.available !== undefined) {
-		lines.push(`доступно: ${node.available}`);
+	if (node.check?.engineVersion !== undefined) {
+		lines.push(`подбор для OneScript ${node.check.engineVersion}`);
+	}
+	if (node.check?.available !== undefined) {
+		lines.push(`доступно: ${node.check.available}`);
 	}
 	if (node.via.length > 0) {
 		lines.push(`пришёл через: ${node.via.join(', ')}`);
 	}
 	for (const problem of node.problems) {
-		if (problem.code === NOT_INSTALLED.code && node.direct && node.installed === undefined) {
-			continue;
-		}
 		lines.push('');
-		lines.push(problem.text);
+		lines.push(`${SEVERITY_LABELS[problem.severity]}: ${problem.text}`);
 		if (problem.detail !== undefined) {
 			lines.push(problem.detail);
 		}
@@ -230,25 +231,42 @@ export function dependencyTooltip(node: DependencyNode): string {
  */
 export function dependencySummary(nodes: readonly DependencyNode[], state: DependencyInsightState): string {
 	if (nodes.length === 0) {
-		return 'нет';
+		return 'Нет зависимостей';
 	}
 	const parts: string[] = [];
-	const problemCount = nodes.filter((node) => node.problems.some((item) => item.severity === 'problem')).length;
-	if (problemCount > 0) {
-		parts.push(countLabel(problemCount, 'проблема', 'проблемы', 'проблем'));
+	const problems = nodes.flatMap((node) => node.problems);
+	const errors = problems.filter((item) => item.severity === 'error').length;
+	const warnings = problems.filter((item) => item.severity === 'warning').length;
+	const recommendations = problems.length - errors - warnings;
+	if (errors > 0) {
+		parts.push(countLabel(errors, 'ошибка', 'ошибки', 'ошибок'));
 	}
-	const outdated = nodes.filter((node) => node.outdated).length;
+	if (warnings > 0) {
+		parts.push(countLabel(warnings, 'предупреждение', 'предупреждения', 'предупреждений'));
+	}
+	if (recommendations > 0) {
+		parts.push(countLabel(recommendations, 'рекомендация', 'рекомендации', 'рекомендаций'));
+	}
+	const outdated = nodes.filter((node) => node.check?.available !== undefined).length;
+	const unresolved = nodes.filter((node) => node.check?.resolutionStatus === 'unresolved').length;
+	const skipped = nodes.filter((node) => node.check?.resolutionStatus === 'notChecked').length;
 	if (outdated > 0) {
 		parts.push(`можно обновить: ${outdated}`);
+	}
+	if (unresolved > 0) {
+		parts.push(`не удалось подобрать версию: ${unresolved}`);
+	}
+	if (skipped > 0) {
+		parts.push(`пропущено: ${skipped}`);
 	}
 	if (parts.length > 0) {
 		return parts.join(' · ');
 	}
 	if (state.checked) {
-		return 'актуальны';
+		return 'Зависимости актуальны';
 	}
 	if (state.diagnosed) {
-		return 'проблем нет';
+		return 'Проблем не найдено';
 	}
 	return countLabel(nodes.length, 'пакет', 'пакета', 'пакетов');
 }
@@ -276,6 +294,8 @@ export interface DependencyReportPackage {
 	required?: string;
 	installed?: string;
 	available?: string;
+	resolutionStatus?: DeposVersionUpdate['resolutionStatus'];
+	diagnostics?: DeposPackageProblem[];
 	via: string[];
 	problems: string[];
 	hints: string[];
@@ -293,10 +313,12 @@ export function dependencyReport(forest: DependencyForest): DependencyReportPack
 		direct: node.direct,
 		...(node.required !== undefined ? { required: node.required } : {}),
 		...(node.installed !== undefined ? { installed: node.installed } : {}),
-		...(node.available !== undefined ? { available: node.available } : {}),
+		...(node.check?.available !== undefined ? { available: node.check.available } : {}),
+		...(node.check?.resolutionStatus !== undefined ? { resolutionStatus: node.check.resolutionStatus } : {}),
+		...(node.problems.length > 0 ? { diagnostics: node.problems } : {}),
 		via: node.via,
-		problems: node.problems.filter((item) => item.severity === 'problem').map((item) => item.text),
-		hints: node.problems.filter((item) => item.severity === 'hint').map((item) => item.text),
+		problems: node.problems.filter((item) => item.severity !== 'recommendation').map((item) => item.text),
+		hints: node.problems.filter((item) => item.severity === 'recommendation').map((item) => item.text),
 	}));
 }
 
@@ -313,26 +335,15 @@ function makeNode(
 ): DependencyNode {
 	const declared = declaredByKey.get(key);
 	const installed = installedByKey.get(key);
-	const update = updates.get(key);
-	const available = update !== undefined && update.targetMin !== '' && update.targetMin !== update.currentMin
-		? update.targetMin
-		: undefined;
-	const shown = installed?.version ?? declared?.version ?? (update !== undefined && update.currentMin !== '' ? update.currentMin : undefined);
-	const outdated = available !== undefined && available !== shown;
-	const nodeProblems = [...(problems.get(key)?.problems ?? [])];
-	if (direct && installed === undefined && !nodeProblems.some((item) => item.code === NOT_INSTALLED.code)) {
-		nodeProblems.unshift(NOT_INSTALLED);
-	}
 	return {
 		name: declared?.name ?? installed?.name ?? fallbackName ?? key,
 		direct,
 		dev,
 		...(declared?.version !== undefined ? { required: declared.version } : {}),
 		...(installed?.version !== undefined ? { installed: installed.version } : {}),
-		...(available !== undefined ? { available } : {}),
-		outdated,
+		check: updates.get(key),
 		via,
-		problems: nodeProblems,
+		problems: problems.get(key)?.problems ?? [],
 		children: [],
 	};
 }

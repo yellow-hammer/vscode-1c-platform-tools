@@ -6,7 +6,9 @@
  * кнопки шапки получают выбранную строку и выполняются в этом проекте.
  */
 
+import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { PROJECT_FILE } from '../../shared/projectLayout';
 import {
 	onDidChangeCurrentProject,
 	onDidChangeProjects,
@@ -18,7 +20,7 @@ import {
 	projectLabel,
 	selectedRoot,
 } from '../artifacts/projectScan';
-import { forgetDependencyInsight, onDidChangeDependencyInsight } from './dependencyInsight';
+import { forgetDependencyInsight, forgetIfManifestChanged, onDidChangeDependencyInsight } from './dependencyInsight';
 import { dependencyTreeMessage, dependencyTreeRows, type DependencyRowIcon, type DependencyTreeRow } from './dependencyTree';
 
 /** Откуда панель берёт проекты и строки. В тестах подменяется. */
@@ -44,6 +46,8 @@ function dependencyIcon(icon: DependencyRowIcon): vscode.ThemeIcon {
 	switch (icon) {
 		case 'folder':
 			return new vscode.ThemeIcon('library');
+		case 'error':
+			return new vscode.ThemeIcon('error', new vscode.ThemeColor('list.errorForeground'));
 		case 'warning':
 			return new vscode.ThemeIcon('warning', new vscode.ThemeColor('list.warningForeground'));
 		case 'update':
@@ -121,7 +125,6 @@ export class PackagesViewProvider implements vscode.TreeDataProvider<PackagesTre
 
 	private view: PackagesTreeMessage | undefined;
 	private modulesWatcher: vscode.Disposable | undefined;
-	private modulesTimer: ReturnType<typeof setTimeout> | undefined;
 	private watched: string[] = [];
 	private readonly subscriptions: vscode.Disposable[] = [];
 
@@ -168,9 +171,6 @@ export class PackagesViewProvider implements vscode.TreeDataProvider<PackagesTre
 
 	dispose(): void {
 		this.modulesWatcher?.dispose();
-		if (this.modulesTimer !== undefined) {
-			clearTimeout(this.modulesTimer);
-		}
 		for (const subscription of this.subscriptions) {
 			subscription.dispose();
 		}
@@ -220,7 +220,7 @@ export class PackagesViewProvider implements vscode.TreeDataProvider<PackagesTre
 		this.view.message = roots.length > 1 ? `${projectLabel(current)}: ${summary}` : summary;
 	}
 
-	/** packagedef и установленные пакеты каждого проекта: список перечитывается, прошлый отчёт depos сбрасывается. */
+	/** Следит за манифестом и установленными пакетами каждого проекта. */
 	private syncWatchers(): void {
 		const roots = [...this.source.roots()];
 		if (
@@ -238,26 +238,24 @@ export class PackagesViewProvider implements vscode.TreeDataProvider<PackagesTre
 		const watcher = vscode.workspace.createFileSystemWatcher(
 			new vscode.RelativePattern(root, '{packagedef,oscript_modules/*/opm-metadata.xml}')
 		);
-		const schedule = (): void => {
-			this.scheduleRefresh(root);
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const schedule = (uri: vscode.Uri): void => {
+			if (path.basename(uri.fsPath) !== PROJECT_FILE) {
+				forgetDependencyInsight(root);
+			}
+			clearTimeout(timer);
+			timer = setTimeout(() => {
+				forgetIfManifestChanged(root);
+				this.refresh();
+			}, 400);
 		};
 		return vscode.Disposable.from(
 			watcher,
 			watcher.onDidCreate(schedule),
 			watcher.onDidChange(schedule),
-			watcher.onDidDelete(schedule)
+			watcher.onDidDelete(schedule),
+			{ dispose: () => clearTimeout(timer) }
 		);
-	}
-
-	private scheduleRefresh(root: string): void {
-		forgetDependencyInsight(root);
-		if (this.modulesTimer !== undefined) {
-			clearTimeout(this.modulesTimer);
-		}
-		this.modulesTimer = setTimeout(() => {
-			this.modulesTimer = undefined;
-			this.refresh();
-		}, 400);
 	}
 }
 

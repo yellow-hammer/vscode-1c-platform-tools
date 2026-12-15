@@ -19,7 +19,7 @@ import {
 import { readInstalledPackages } from './installedPackages';
 
 /** Какая иконка у строки. */
-export type DependencyRowIcon = 'folder' | 'warning' | 'update' | 'hint' | 'dev' | 'package' | 'extra';
+export type DependencyRowIcon = 'folder' | 'error' | 'warning' | 'update' | 'hint' | 'dev' | 'package' | 'extra';
 
 /** Строка дерева пакетов, без типов VS Code. */
 export interface DependencyTreeRow {
@@ -96,19 +96,19 @@ function forestOf(root: string): DependencyForest {
 		readPackageManifest(root)?.dependencies ?? [],
 		readInstalledPackages(root),
 		insight?.updates ?? new Map(),
-		insight?.problems ?? new Map(),
+		insight?.problems,
 	);
 }
 
 function rowOf(node: DependencyNode): DependencyTreeRow {
-	const problem = node.problems.some((item) => item.severity === 'problem');
-	const hint = node.problems.some((item) => item.severity === 'hint');
 	let icon: DependencyRowIcon = 'package';
-	if (problem) {
+	if (node.problems.some((item) => item.severity === 'error')) {
+		icon = 'error';
+	} else if (node.problems.some((item) => item.severity === 'warning') || node.check?.resolutionStatus === 'unresolved') {
 		icon = 'warning';
-	} else if (node.outdated) {
+	} else if (node.check?.available !== undefined) {
 		icon = 'update';
-	} else if (hint) {
+	} else if (node.problems.length > 0) {
 		icon = 'hint';
 	} else if (node.direct && node.dev) {
 		icon = 'dev';

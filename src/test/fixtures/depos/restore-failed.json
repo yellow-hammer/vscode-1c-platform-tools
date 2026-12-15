@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "command": "upgrade",
+  "status": "error",
+  "error": {
+    "code": "depos.manifest.restore_failed",
+    "message": "Не удалось восстановить файл манифеста 'packagedef' из резервной копии 'packagedef_backup'",
+    "details": {
+      "manifestState": "unknown",
+      "manifestPath": "/project/packagedef",
+      "backupPath": "/project/packagedef_backup"
+    }
+  }
+}
