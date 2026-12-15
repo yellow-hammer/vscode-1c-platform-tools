@@ -75,5 +75,6 @@ jobs:
           --config "$GITHUB_WORKSPACE/.vscode-test.mjs"
           --fail-zero --run
           "$GITHUB_WORKSPACE/out/test/features/vrunnerTask.test.js"
+          "$GITHUB_WORKSPACE/out/test/shared/oneScriptInvocation.test.js"
           "$GITHUB_WORKSPACE/out/test/shared/commandHooks.test.js"
           "$GITHUB_WORKSPACE/out/test/shared/channelCommandGuard.test.js"
