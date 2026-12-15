@@ -68,30 +68,25 @@ const log = logger.scope('metadata');
 interface MdObjectStructureDto {
 	readonly kind: string;
 	readonly internalName: string;
-	readonly attributes: Array<{ name: string; synonym: string; comment: string }>;
-	readonly tabularSections: Array<{
-		name: string;
-		synonym: string;
-		comment: string;
-		attributes: Array<{ name: string; synonym: string; comment: string }>;
-	}>;
-	readonly forms: string[];
+	readonly attributes: Array<{ name: string }>;
+	readonly tabularSections: Array<{ name: string; attributes: Array<{ name: string }> }>;
+	readonly forms: Array<{ name: string }>;
 	readonly commands: string[];
-	readonly templates: Array<string | { name: string; templateContentKind?: string }>;
-	readonly values?: unknown[];
-	readonly columns?: unknown[];
-	readonly accountingFlags?: unknown[];
-	readonly extDimensionAccountingFlags?: unknown[];
-	readonly dimensions?: unknown[];
-	readonly resources?: unknown[];
-	readonly recalculations?: unknown[];
-	readonly addressingAttributes?: unknown[];
-	readonly operations?: unknown[];
-	readonly urlTemplates?: unknown[];
-	readonly channels?: unknown[];
-	readonly tables?: unknown[];
-	readonly cubes?: unknown[];
-	readonly functions?: unknown[];
+	readonly templates: Array<{ name: string; templateContentKind?: string }>;
+	readonly values?: string[];
+	readonly columns?: string[];
+	readonly accountingFlags?: string[];
+	readonly extDimensionAccountingFlags?: string[];
+	readonly dimensions?: string[];
+	readonly resources?: string[];
+	readonly recalculations?: string[];
+	readonly addressingAttributes?: string[];
+	readonly operations?: string[];
+	readonly urlTemplates?: string[];
+	readonly channels?: string[];
+	readonly tables?: string[];
+	readonly cubes?: string[];
+	readonly functions?: string[];
 }
 
 const METADATA_OBJECT_TYPE_ALIASES: Record<string, string> = {
@@ -759,9 +754,6 @@ type MetadataNodeKind =
 	| 'cube'
 	| 'function';
 
-type MdNamedNode = { name: string; synonym: string; comment: string };
-type MdTabularSection = { name: string; synonym: string; comment: string; attributes: MdNamedNode[] };
-
 interface MetadataSectionSpec {
 	readonly kind: MetadataSectionKind;
 	readonly title: string;
@@ -1082,119 +1074,15 @@ function hasNestedSubsystemChildren(subsystemFile: string): boolean {
 	}
 }
 
-function objectStructureValueAsName(value: unknown): string {
-	if (typeof value === 'string') {
-		return value.trim();
-	}
-	if (typeof value !== 'object' || value === null) {
-		return '';
-	}
-	const record = value as Record<string, unknown>;
-	for (const key of ['name', 'Name', 'value', 'Value']) {
-		const raw = record[key];
-		if (typeof raw === 'string' && raw.trim().length > 0) {
-			return raw.trim();
-		}
-	}
-	return '';
-}
-
-function objectStructureStringList(value: unknown): string[] {
-	if (!Array.isArray(value)) {
-		return [];
-	}
-	const names = value.map(objectStructureValueAsName).filter((name) => name.length > 0);
-	return Array.from(new Set(names));
-}
-
-function objectStructureNamedList(value: unknown): MdNamedNode[] {
-	if (!Array.isArray(value)) {
-		return [];
-	}
-	const out: MdNamedNode[] = [];
-	for (const item of value) {
-		const name = objectStructureValueAsName(item);
-		if (!name) {
-			continue;
-		}
-		if (typeof item === 'object' && item !== null) {
-			const record = item as Record<string, unknown>;
-			out.push({
-				name,
-				synonym: typeof record.synonym === 'string' ? record.synonym : '',
-				comment: typeof record.comment === 'string' ? record.comment : '',
-			});
-			continue;
-		}
-		out.push({ name, synonym: '', comment: '' });
-	}
-	return out;
-}
-
-function objectStructureTabularSectionsList(value: unknown): MdTabularSection[] {
-	if (!Array.isArray(value)) {
-		return [];
-	}
-	const out: MdTabularSection[] = [];
-	for (const item of value) {
-		if (typeof item !== 'object' || item === null) {
-			continue;
-		}
-		const record = item as Record<string, unknown>;
-		const name = objectStructureValueAsName(record.name ?? record.Name ?? record);
-		if (!name) {
-			continue;
-		}
-		out.push({
-			name,
-			synonym: typeof record.synonym === 'string' ? record.synonym : '',
-			comment: typeof record.comment === 'string' ? record.comment : '',
-			attributes: objectStructureNamedList(record.attributes),
-		});
-	}
-	return out;
-}
-
 function objectStructureItemsForSection(dto: MdObjectStructureDto, source: MetadataSectionSpec['source']): string[] {
 	switch (source) {
 		case 'attributes':
-			return objectStructureNamedList(dto.attributes).map((it) => it.name);
 		case 'forms':
-			return objectStructureStringList(dto.forms);
-		case 'commands':
-			return objectStructureStringList(dto.commands);
 		case 'templates':
-			return objectStructureStringList(dto.templates);
-		case 'values':
-			return objectStructureStringList(dto.values);
-		case 'columns':
-			return objectStructureStringList(dto.columns);
-		case 'accountingFlags':
-			return objectStructureStringList(dto.accountingFlags);
-		case 'extDimensionAccountingFlags':
-			return objectStructureStringList(dto.extDimensionAccountingFlags);
-		case 'dimensions':
-			return objectStructureStringList(dto.dimensions);
-		case 'resources':
-			return objectStructureStringList(dto.resources);
-		case 'recalculations':
-			return objectStructureStringList(dto.recalculations);
-		case 'addressingAttributes':
-			return objectStructureStringList(dto.addressingAttributes);
-		case 'operations':
-			return objectStructureStringList(dto.operations);
-		case 'urlTemplates':
-			return objectStructureStringList(dto.urlTemplates);
-		case 'channels':
-			return objectStructureStringList(dto.channels);
-		case 'tables':
-			return objectStructureStringList(dto.tables);
-		case 'cubes':
-			return objectStructureStringList(dto.cubes);
-		case 'functions':
-			return objectStructureStringList(dto.functions);
 		case 'tabularSections':
-			return objectStructureTabularSectionsList(dto.tabularSections).map((it) => it.name);
+			return dto[source].map((item) => item.name);
+		default:
+			return dto[source] ?? [];
 	}
 }
 
@@ -2844,7 +2732,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		const sections: MetadataObjectSectionTreeItem[] = [];
 		for (const spec of sectionSpecs) {
 			if (spec.source === 'tabularSections') {
-				const tabularSections = objectStructureTabularSectionsList(dto.tabularSections);
+				const tabularSections = dto.tabularSections;
 				const tsSection = new MetadataObjectSectionTreeItem(
 					`${leafKey}|${spec.kind}`,
 					spec.kind,
@@ -2893,8 +2781,8 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			const items = objectStructureItemsForSection(dto, spec.source);
 			const templateKinds = new Map<string, string>();
 			if (spec.nodeKind === 'template') {
-				for (const template of dto.templates ?? []) {
-					if (typeof template !== 'string' && template.templateContentKind) {
+				for (const template of dto.templates) {
+					if (template.templateContentKind) {
 						templateKinds.set(template.name, template.templateContentKind);
 					}
 				}

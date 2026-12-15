@@ -108,12 +108,4 @@ suite('Права роли', () => {
 		assert.ok(state.checked(price, 'View'));
 		assert.deepStrictEqual(edits, new Map([[object + ' Edit', true]]));
 	});
-
-	test('без словаря зависимостей меняется только выбранное право', () => {
-		const edits = new Map<string, boolean>();
-		const state = window.metadataObjectRights.role(role.objects, { ...labels, requiresByKind: undefined }, edits, () => false);
-		const object = role.objects[0].name;
-		state.toggle(state.row(object), 'Read', true);
-		assert.deepStrictEqual(edits, new Map([[object + ' Read', true]]));
-	});
 });

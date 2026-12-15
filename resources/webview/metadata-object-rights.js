@@ -11,7 +11,7 @@
 
 	function role(objects, labels, edits, roleFlagChecked) {
 		const stored = new Map(objects.map((object) => [object.name.toLowerCase(), object.rights]));
-		const kinds = labels.rightsByKind || {};
+		const kinds = labels.rightsByKind;
 		const names = new Map(Object.keys(labels.rights || {}).map((name) => [name.toLowerCase(), name]));
 
 		function row(name) {
@@ -20,7 +20,7 @@
 			const entries = stored.get(name.toLowerCase()) || [];
 			const values = new Map(entries.map(({ name, value }) => [names.get(name.toLowerCase()) || name, value]));
 			const rights = kinds[kind] || (parts.length > 2 ? [...values.keys()] : []);
-			const requires = labels.requiresByKind?.[kind] || {};
+			const requires = labels.requiresByKind[kind] || {};
 			const flag = kind === 'Attribute' ? 'setForAttributesByDefault' : 'setForNewObjects';
 			return { name, tag: parts[0], rights, values, requires, flag };
 		}

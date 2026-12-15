@@ -218,7 +218,7 @@ suite('metadataObjectEditSpec', () => {
 		const structure = {
 			kind: 'catalog',
 			internalName: 'Номенклатура',
-			forms: ['ФормаСписка'],
+			forms: [{ name: 'ФормаСписка' }],
 			commands: ['Команда1'],
 		};
 		const tabs = buildMetadataObjectPropertiesTabsForTest('Catalog', catalogProps(), structure);
@@ -511,7 +511,7 @@ suite('metadataObjectEditSpec: документ', () => {
 	});
 
 	test('панель документа начинается с редактируемых вкладок', () => {
-		const structure = { kind: 'document', internalName: 'ЗаказПокупателя', forms: ['ФормаДокумента'], commands: [] };
+		const structure = { kind: 'document', internalName: 'ЗаказПокупателя', forms: [{ name: 'ФормаДокумента' }], commands: [] };
 		const tabs = buildMetadataObjectPropertiesTabsForTest('Document', documentProps(), structure);
 		assert.strictEqual(tabs[0]?.id, 'edit_main');
 		assert.strictEqual(tabs[0]?.render, 'edit');
@@ -651,7 +651,7 @@ suite('metadataObjectEditSpec: перечисление, константа, о�
 			tabularSections: [],
 			enumeration: { choiceMode: 'BOTH_WAYS', quickChoice: true, objectBelonging: 'NATIVE' },
 		};
-		const structure = { kind: 'enum', internalName: 'СтатусыЗаказов', forms: ['ФормаСписка'], commands: [] };
+		const structure = { kind: 'enum', internalName: 'СтатусыЗаказов', forms: [{ name: 'ФормаСписка' }], commands: [] };
 		const tabs = buildMetadataObjectPropertiesTabsForTest('Enum', props, structure);
 		assert.strictEqual(tabs[0]?.id, 'edit_main');
 		assert.strictEqual(tabs[0]?.render, 'edit');

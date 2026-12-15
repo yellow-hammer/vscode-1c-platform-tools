@@ -436,7 +436,7 @@
 		if (!editedCommandOrder || !model.commandInterface) {
 			return false;
 		}
-		const base = model.commandInterface.order || [];
+		const base = model.commandInterface.order;
 		return editedCommandOrder.some((entry, index) => base[index] && base[index].command !== entry.command);
 	}
 
@@ -1219,7 +1219,7 @@
 		}
 
 		// Порядок команд: строки переставляются стрелками, блок пишется целиком
-		const orderEntries = editedCommandOrder || model_.order || [];
+		const orderEntries = editedCommandOrder || model_.order;
 		if (orderEntries.length > 0) {
 			const heading = document.createElement('div');
 			heading.className = 'section-title section-title-spaced';
@@ -1244,7 +1244,7 @@
 					item.appendChild(
 						moveButtons(index, orderEntries.length, function (from, to) {
 							if (!editedCommandOrder) {
-								editedCommandOrder = (model_.order || []).map((row) => ({ command: row.command, group: row.group }));
+								editedCommandOrder = model_.order.map((row) => ({ command: row.command, group: row.group }));
 							}
 							const swap = editedCommandOrder[from];
 							editedCommandOrder[from] = editedCommandOrder[to];
@@ -1259,7 +1259,7 @@
 		}
 		reorderableSection(
 			'Порядок подсистем',
-			editedSubsystemsOrder || model_.subsystemsOrder || [],
+			editedSubsystemsOrder || model_.subsystemsOrder,
 			function (ref) {
 				const parts = String(ref).split('.');
 				return parts[parts.length - 1] || ref;
@@ -1270,7 +1270,7 @@
 		);
 		reorderableSection(
 			'Порядок групп',
-			editedGroupsOrder || model_.groupsOrder || [],
+			editedGroupsOrder || model_.groupsOrder,
 			commandGroupCaption,
 			function (next) {
 				editedGroupsOrder = next;
@@ -1402,11 +1402,12 @@
 			return;
 		}
 		const model_ = model.roleRights;
-		if (!model_) {
-			contentRoot.innerHTML = '<div class="empty">Файл прав не прочитан.</div>';
+		const labels = platformLabels();
+		if (!model_ || !labels.rightsByKind || !labels.requiresByKind) {
+			contentRoot.innerHTML = '<div class="empty">Не удалось прочитать права роли.</div>';
 			return;
 		}
-		const state = window.metadataObjectRights.role(model_.objects, platformLabels(), editedRoleRights, roleFlagChecked);
+		const state = window.metadataObjectRights.role(model_.objects, labels, editedRoleRights, roleFlagChecked);
 		const readonly = !editable || editable.readonly === true;
 		contentRoot.textContent = '';
 
@@ -1510,7 +1511,7 @@
 		contentRoot.appendChild(note);
 
 		function renderTable() {
-			if (rightsFilter.showAll && !model_.attributeRequest && platformLabels().rightsByKind?.Attribute && vscodeApi) {
+			if (rightsFilter.showAll && !model_.attributeRequest && vscodeApi) {
 				model_.attributeRequest = ++attributeRequest;
 				vscodeApi.postMessage({ type: 'loadRoleAttributes', request: model_.attributeRequest });
 			}
@@ -1671,7 +1672,7 @@
 
 	/** Право тянет за собой те, без которых не действует, а снятое снимает зависящие. */
 	function toggleObjectRight(role, right, value) {
-		const requires = (objectRightsState.model && objectRightsState.model.requires) || {};
+		const { requires } = objectRightsState.model;
 		for (const name of window.metadataObjectRights.linked(requires, right, value)) {
 			const key = objectRightKey(role.name, name);
 			if (value === objectRightBaseline(role, name)) {

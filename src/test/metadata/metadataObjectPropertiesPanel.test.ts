@@ -265,7 +265,7 @@ suite('metadataObjectPropertiesPanel: состав объекта', () => {
 suite('metadataObjectPropertiesPanel: макеты', () => {
 	test('макеты идут своей вкладкой в общем стиле, сразу за командами', () => {
 		const props = { kind: 'exchangePlan', internalName: 'Демо', exchangePlan: {}, attributes: [] };
-		const structure = { kind: 'exchangePlan', forms: [], commands: [], templates: ['ПравилаРегистрации'] };
+		const structure = { kind: 'exchangePlan', forms: [], commands: [], templates: [{ name: 'ПравилаРегистрации' }] };
 
 		const tabs = buildMetadataObjectPropertiesTabsForTest('ExchangePlan', props, structure);
 		const titles = tabs.filter((tab) => tab.render === 'edit').map((tab) => tab.title);
@@ -533,7 +533,7 @@ suite('metadataObjectPropertiesPanel: ссылочные скаляры канд
 			scalars: { DefaultForm: '' },
 			scalarMeta: { DefaultForm: { type: 'string' } },
 		};
-		const structure = { kind: 'filterCriterion', internalName: 'СвязанныеДокументы', forms: ['ФормаСписка'] };
+		const structure = { kind: 'filterCriterion', internalName: 'СвязанныеДокументы', forms: [{ name: 'ФормаСписка' }] };
 		const model = buildMetadataObjectPropertiesEditableForTest('FilterCriterion', props, structure);
 		const field = model?.tabs
 			.flatMap((tab) => tab.groups)
