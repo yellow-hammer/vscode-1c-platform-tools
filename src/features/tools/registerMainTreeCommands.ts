@@ -7,14 +7,8 @@ import { OscriptTasksCommands } from '../../commands/oscriptTasksCommands';
 import { SetVersionCommands } from '../../commands/setVersionCommands';
 import { WorkspaceTasksCommands } from '../../commands/workspaceTasksCommands';
 import { PlatformTreeDataProvider } from './treeViewProvider';
-import { favoriteKey, favoritesFromElsewhere, mergeFavorites, type TreeProjectTrait } from './treeStructure';
-import {
-	getPickableCommandsByGroup,
-	getFavorites,
-	setFavorites,
-	type FavoriteEntry,
-	type PickableCommandGroup,
-} from './favorites';
+import { favoriteKey, favoritesFromElsewhere, mergeFavorites, type TreeGroup, type TreeProjectTrait } from './treeStructure';
+import { getPickableCommandsByGroup, getFavorites, setFavorites, type FavoriteEntry } from './favorites';
 import {
 	getHideableToolGroups,
 	getHiddenToolGroups,
@@ -53,7 +47,7 @@ export interface RegisterMainTreeCommandsParams {
 
 async function pushSetVersionDynamicItems(
 	items: vscode.QuickPickItem[],
-	group: PickableCommandGroup,
+	group: TreeGroup,
 	favoriteKeys: Set<string>,
 	setVersionCommands: SetVersionCommands
 ): Promise<void> {
@@ -173,7 +167,7 @@ async function pushOscriptTasksItems(
 
 function appendStaticGroupCommands(
 	items: vscode.QuickPickItem[],
-	group: PickableCommandGroup,
+	group: TreeGroup,
 	favoriteKeys: Set<string>
 ): void {
 	for (const command of group.commands) {

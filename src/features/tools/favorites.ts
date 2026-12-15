@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { TREE_GROUPS, groupCommandsFor, groupVisibleFor, type TreeGroup, type TreeCommandEntry, type TreeProjectTrait } from './treeStructure';
+import { TREE_GROUPS, groupCommandsFor, groupVisibleFor, type TreeGroup, type TreeProjectTrait } from './treeStructure';
 
 /** Ключ хранения избранных команд в globalState */
 const FAVORITES_STORAGE_KEY = '1c-platform-tools.favorites';
@@ -20,40 +20,16 @@ export interface FavoriteEntry {
 	sectionType?: string;
 }
 
-/** Элемент списка команд в группе (для окна настройки избранного) — из treeStructure */
-export type PickableCommandInGroup = TreeCommandEntry;
-
-/** Группа команд для окна настройки избранного — из treeStructure */
-export type PickableCommandGroup = TreeGroup;
-
-/**
- * Элемент списка команд, доступных для добавления в избранное (плоский, для обратной совместимости)
- */
-export interface PickableCommand {
-	command: string;
-	title: string;
-}
-
 /**
  * Возвращает список команд по группам для окна настройки избранного (из единой структуры дерева)
  * @param traits - Черты проекта: команды, которых у проекта нет, не предлагаются
  * @returns Массив групп с командами
  */
-export function getPickableCommandsByGroup(traits?: ReadonlySet<TreeProjectTrait>): PickableCommandGroup[] {
+export function getPickableCommandsByGroup(traits?: ReadonlySet<TreeProjectTrait>): TreeGroup[] {
 	return TREE_GROUPS.filter((group) => groupVisibleFor(group, traits)).map((group) => ({
 		...group,
 		commands: groupCommandsFor(group, undefined, traits),
 	}));
-}
-
-/**
- * Возвращает плоский список команд для обратной совместимости
- * @returns Массив команд с идентификатором и заголовком
- */
-export function getPickableCommands(): PickableCommand[] {
-	return TREE_GROUPS.flatMap((g) =>
-		g.commands.map((c) => ({ command: c.command, title: c.title }))
-	);
 }
 
 /**
