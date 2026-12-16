@@ -1,13 +1,11 @@
-/**
- * Локатор проектов 1С:
- * кэш в файле (globalStoragePath), загрузка при создании, сканирование через fs.readdirSync.
- */
+/** Поиск проектов для списка «Все проекты». */
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import * as vscode from 'vscode';
 
-import { expandHomePath, expandWithGlobPatterns, updateWithPathSeparator } from './projectsPathUtils';
+import { expandWithGlobPatterns, updateWithPathSeparator } from './projectsPathUtils';
 
 /**
  * Простое сопоставление с glob-подобным шаблоном (matchBase: только по последнему сегменту пути).
@@ -27,21 +25,20 @@ interface CacheShape {
 	paths: string[];
 	baseFolders: string[];
 	ignorePatterns: string[];
+	maxDepth: number;
 }
 
 export class OneCLocator {
 	public projectList: string[] = [];
-	private alreadyLocated = false;
+	private cache?: CacheShape;
 	private baseFolders: string[] = [];
 	private maxDepth = 0;
 	private ignoredFolders: string[] = [];
 	private useCachedProjects = true;
 	private readonly cacheFilePath: string;
 
-	constructor(private readonly context: vscode.ExtensionContext) {
+	constructor(context: vscode.ExtensionContext) {
 		this.cacheFilePath = path.join(context.globalStoragePath, CACHE_FILENAME);
-		this.refreshConfig();
-		this.initializeCfg();
 	}
 
 	private getPathDepth(p: string): number {
@@ -71,58 +68,30 @@ export class OneCLocator {
 		this.useCachedProjects = config.get<boolean>('projects.cacheBetweenSessions', true);
 	}
 
-	private initializeCfg(): void {
-		if (!this.useCachedProjects || !fs.existsSync(this.cacheFilePath)) {
-			return;
+	private readCache(): CacheShape | undefined {
+		if (!fs.existsSync(this.cacheFilePath)) {
+			return undefined;
 		}
 		try {
-			const raw = fs.readFileSync(this.cacheFilePath, 'utf8');
-			const data = JSON.parse(raw) as CacheShape;
-			if (Array.isArray(data.paths) && Array.isArray(data.baseFolders) && Array.isArray(data.ignorePatterns)) {
-				this.projectList = data.paths.map((p) => path.normalize(p));
-				this.alreadyLocated = true;
-			}
+			const data = JSON.parse(fs.readFileSync(this.cacheFilePath, 'utf8')) as CacheShape;
+			return Array.isArray(data.paths) && data.paths.every((p) => typeof p === 'string') ? data : undefined;
 		} catch {
-			this.deleteCacheFile();
+			return undefined;
 		}
 	}
 
 	private updateCacheFile(): void {
-		this.alreadyLocated = true;
+		this.cache = {
+			paths: this.projectList,
+			baseFolders: this.baseFolders,
+			ignorePatterns: this.ignoredFolders,
+			maxDepth: this.maxDepth,
+		};
 		try {
-			const dir = path.dirname(this.cacheFilePath);
-			if (!fs.existsSync(dir)) {
-				fs.mkdirSync(dir, { recursive: true });
-			}
-			fs.writeFileSync(
-				this.cacheFilePath,
-				JSON.stringify(
-					{
-						paths: this.projectList,
-						baseFolders: this.baseFolders,
-						ignorePatterns: this.ignoredFolders,
-					} satisfies CacheShape,
-					null,
-					'\t'
-				),
-				'utf8'
-			);
+			fs.mkdirSync(path.dirname(this.cacheFilePath), { recursive: true });
+			fs.writeFileSync(this.cacheFilePath, JSON.stringify(this.cache, null, '\t'), 'utf8');
 		} catch {
 			// ignore
-		}
-	}
-
-	public isAlreadyLocated(): boolean {
-		return this.alreadyLocated;
-	}
-
-	public deleteCacheFile(): void {
-		if (fs.existsSync(this.cacheFilePath)) {
-			try {
-				fs.unlinkSync(this.cacheFilePath);
-			} catch {
-				// ignore
-			}
 		}
 	}
 
@@ -156,26 +125,37 @@ export class OneCLocator {
 		}
 	}
 
-	public async locateProjects(): Promise<string[]> {
+	/**
+	 * Находит проекты в папках поиска.
+	 *
+	 * @param forceRefresh - Заново обойти папки даже при совпадении настроек
+	 * @returns Пути к каталогам с packagedef
+	 */
+	public async locateProjects(forceRefresh = false): Promise<string[]> {
 		this.refreshConfig();
-		let projectsDirList = this.baseFolders.map((p) => expandHomePath(p));
-		projectsDirList = await expandWithGlobPatterns(projectsDirList);
-		projectsDirList = updateWithPathSeparator(projectsDirList);
-		this.baseFolders = projectsDirList.slice();
-
-		if (projectsDirList.length === 0) {
+		this.baseFolders = updateWithPathSeparator(await expandWithGlobPatterns(this.baseFolders));
+		if (this.baseFolders.length === 0) {
 			this.projectList = [];
-			return [];
+			return this.projectList;
 		}
 
-		if (this.alreadyLocated && this.useCachedProjects) {
-			return this.projectList;
+		if (this.useCachedProjects && !forceRefresh) {
+			this.cache ??= this.readCache();
+			if (
+				this.cache &&
+				this.cache.maxDepth === this.maxDepth &&
+				isDeepStrictEqual(this.cache.baseFolders, this.baseFolders) &&
+				isDeepStrictEqual(this.cache.ignorePatterns, this.ignoredFolders)
+			) {
+				this.projectList = this.cache.paths;
+				return this.projectList;
+			}
 		}
 
 		this.projectList = [];
 		const seen = new Set<string>();
 
-		for (const projectBasePath of projectsDirList) {
+		for (const projectBasePath of this.baseFolders) {
 			if (!fs.existsSync(projectBasePath)) {
 				continue;
 			}
@@ -188,16 +168,9 @@ export class OneCLocator {
 		}
 
 		this.projectList.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
-		this.updateCacheFile();
+		if (this.useCachedProjects) {
+			this.updateCacheFile();
+		}
 		return this.projectList;
-	}
-
-	public async refreshProjects(forceRefresh: boolean): Promise<boolean> {
-		this.refreshConfig();
-		this.projectList = [];
-		this.deleteCacheFile();
-		this.alreadyLocated = false;
-		await this.locateProjects();
-		return true;
 	}
 }
