@@ -1,6 +1,8 @@
 import * as assert from 'node:assert';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import * as fs from 'node:fs';
+import * as http from 'node:http';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -70,6 +72,7 @@ suite('остановка автономного сервера', () => {
 	const config = () => vscode.workspace.getConfiguration('1c-platform-tools');
 	let root: string;
 	let dataDir: string;
+	let port: number;
 	let binary: string;
 	let manager: PlatformServerManager;
 	let platformPathBefore: string | undefined;
@@ -112,9 +115,10 @@ suite('остановка автономного сервера', () => {
 		root = fs.mkdtempSync(path.join(os.tmpdir(), 'ibsrv-stop-'));
 		dataDir = path.join(root, 'build', 'out', 'ibsrv');
 		fs.mkdirSync(dataDir, { recursive: true });
+		port = await freePort();
 		fs.writeFileSync(
 			path.join(dataDir, 'publication.yaml'),
-			`server:\n  address: localhost\n  port: ${await freePort()}\ndatabase:\n  path: ${path.join(root, 'build', 'ib')}\n`
+			`server:\n  address: localhost\n  port: ${port}\ndatabase:\n  path: ${path.join(root, 'build', 'ib')}\n`
 		);
 
 		const script = path.join(root, 'fake', 'ibsrv');
@@ -153,6 +157,19 @@ suite('остановка автономного сервера', () => {
 		} finally {
 			await config().update('platform.path', platformPathBefore, vscode.ConfigurationTarget.Workspace);
 			fs.rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	test('ответ другого сервера на порту публикации не подтверждает запуск', async () => {
+		const other = http.createServer((_request, response) => response.end()).listen(port, '127.0.0.1');
+		await once(other, 'listening');
+		try {
+			await manager.start(root);
+			assert.strictEqual(manager.state, 'error');
+			assert.strictEqual(manager.getUrls(), undefined);
+			assert.strictEqual(manager.ownerRoot, undefined);
+		} finally {
+			other.close();
 		}
 	});
 
