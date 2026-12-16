@@ -3203,6 +3203,10 @@
           "when": "false"
         },
         {
+          "command": "1c-platform-tools.todo.showPanel",
+          "when": "1c-platform-tools.is1CProject == true"
+        },
+        {
           "command": "1c-platform-tools.todo.refresh",
           "when": "false"
         },
