@@ -288,7 +288,7 @@ export function registerProjectsCommands(
 					cancellable: false,
 				},
 				async () => {
-					await locator.refreshProjects(true);
+					await locator.locateProjects(true);
 					providers.refreshAll();
 					providers.updateStorageTitle();
 					providers.updateAutodetectTitle();

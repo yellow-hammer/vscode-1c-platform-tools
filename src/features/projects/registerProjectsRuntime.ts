@@ -100,7 +100,7 @@ export async function registerProjectsRuntime(
 
 	const onProjectsConfigChange = vscode.workspace.onDidChangeConfiguration((e) => {
 		if (e.affectsConfiguration('1c-platform-tools.projects')) {
-			void oneCLocator.refreshProjects(true).then(() => {
+			void oneCLocator.locateProjects(true).then(() => {
 				providers.refreshAll();
 				providers.updateStorageTitle();
 				providers.updateAutodetectTitle();
