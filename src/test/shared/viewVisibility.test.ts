@@ -30,15 +30,18 @@ interface ViewContribution {
 	when?: string;
 }
 
-function readViews(): ViewContribution[] {
-	const raw = fs.readFileSync(path.join(EXTENSION_ROOT, 'package.json'), 'utf8');
-	const manifest = JSON.parse(raw) as { contributes: { views: Record<string, ViewContribution[]> } };
-	return Object.values(manifest.contributes.views).flat();
-}
-
 suite('видимость представлений', () => {
+	const raw = fs.readFileSync(path.join(EXTENSION_ROOT, 'package.json'), 'utf8');
+	const { contributes } = JSON.parse(raw) as {
+		contributes: {
+			views: Record<string, ViewContribution[]>;
+			menus: { commandPalette: Array<{ command: string; when?: string }> };
+		};
+	};
+	const views = Object.values(contributes.views).flat();
+
 	test('вне проекта 1С видны только проекты, администрирование и цели отладки', () => {
-		const missing = readViews()
+		const missing = views
 			.filter((view) => !ALWAYS_AVAILABLE.has(view.id))
 			.filter((view) => !view.when?.includes(IS_PROJECT))
 			.map((view) => view.id);
@@ -51,8 +54,13 @@ suite('видимость представлений', () => {
 		);
 	});
 
+	test('команда «Показать список дел» доступна в палитре вместе с панелью', () => {
+		const command = contributes.menus.commandPalette.find((entry) => entry.command === '1c-platform-tools.todo.showPanel');
+		assert.strictEqual(command?.when, IS_PROJECT);
+	});
+
 	test('список исключений не разъехался с манифестом', () => {
-		const ids = new Set(readViews().map((view) => view.id));
+		const ids = new Set(views.map((view) => view.id));
 		const stale = [...ALWAYS_AVAILABLE.keys()].filter((id) => !ids.has(id));
 
 		assert.deepStrictEqual(stale, [], `в манифесте нет представлений: ${stale.join(', ')}`);

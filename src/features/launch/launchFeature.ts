@@ -289,6 +289,10 @@ async function editOverrides(
 	refresh: () => void,
 	showBack = false
 ): Promise<boolean> {
+	if (!vrunner.getWorkspaceRoot()) {
+		showWorkspaceRequired();
+		return false;
+	}
 	const draft: EnvOverrides = { ...(vrunner.getActiveEnvOverrides() ?? {}) };
 
 	for (;;) {
@@ -343,12 +347,20 @@ async function editOverrides(
  *
  * @param vrunner - Менеджер vrunner
  * @param refresh - Колбэк обновления статус-бара
+ * @param agent - Вызов агента без диалогов
  * @returns Результат операции для синхронного вызова
  */
 async function clearOverrides(
 	vrunner: VRunnerManager,
-	refresh: () => void
+	refresh: () => void,
+	agent = false
 ): Promise<StructuredCommandResult> {
+	if (!vrunner.getWorkspaceRoot()) {
+		if (!agent) {
+			showWorkspaceRequired();
+		}
+		return { success: false, exitCode: 1, stdout: '', stderr: 'Откройте рабочую область с проектом 1С' };
+	}
 	await vrunner.setActiveEnvOverrides(undefined);
 	refresh();
 	const message = 'Временные параметры сброшены';
@@ -678,7 +690,9 @@ export function registerLaunchFeature(
 			'Временные параметры задаются в окнах VS Code; для агента передавайте settingsFile или ibConnection в вызове.',
 			inCurrentProject(() => editOverrides(vrunner, refresh))
 		)),
-		vscode.commands.registerCommand('1c-platform-tools.env.clearOverrides', inCurrentProject(() => clearOverrides(vrunner, refresh))),
+		vscode.commands.registerCommand('1c-platform-tools.env.clearOverrides', inCurrentProject((arg?: unknown) =>
+			clearOverrides(vrunner, refresh, isAgentOptions(arg))
+		)),
 		vscode.commands.registerCommand('1c-platform-tools.env.statusBarRefresh', () => refresh()),
 		vscode.commands.registerCommand('1c-platform-tools.env.refreshVersion', inCurrentProject(async (): Promise<StructuredCommandResult> => {
 			const version = await vrunner.getVRunnerVersion(true);
