@@ -709,6 +709,12 @@ select.edit-input {
 	color: var(--vscode-foreground);
 }
 
+.edit-method:not([hidden]) {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
 .edit-module-link {
 	border: none;
 	background: transparent;
@@ -1532,6 +1538,7 @@ body.split-view .content > .list-filter {
 }
 
 @media (max-width: 540px) {
+	.edit-group:has(.edit-method) .edit-row,
 	.composition-layout {
 		grid-template-columns: 1fr;
 	}

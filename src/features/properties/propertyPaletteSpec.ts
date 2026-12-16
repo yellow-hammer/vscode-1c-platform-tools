@@ -70,8 +70,9 @@ function enabled(field: MetadataEditField, dto: unknown): boolean {
 }
 
 function row(field: MetadataEditField, dto: unknown): PropertyRow | undefined {
-	const value = readPath(dto, field.path);
+	const raw = readPath(dto, field.path);
 	const kind = controlKind(field.control);
+	const value = kind === 'text' ? field.options?.find((item) => item.value === raw)?.label ?? raw : raw;
 	const options = field.options?.map((option) => ({ value: option.value, label: option.label }));
 	const state = field.state ? { state: field.state } : {};
 	if (kind === undefined) {
@@ -146,7 +147,7 @@ export function applyPaletteEdits(
 				if (incoming === undefined || controlKind(field.control) === undefined) {
 					continue;
 				}
-				writePath(next, field.path, typedValue(field.control, incoming));
+				writePath(next, field.path, typedValue(field, incoming));
 			}
 		}
 	}
@@ -154,11 +155,14 @@ export function applyPaletteEdits(
 }
 
 /** Палитра отдаёт строки, а DTO ждёт булево и число. */
-function typedValue(control: MetadataEditControl, value: string): unknown {
-	if (control === 'check') {
+function typedValue(field: MetadataEditField, value: string): unknown {
+	if (field.control === 'text') {
+		return field.options?.find((item) => item.label === value)?.value ?? value;
+	}
+	if (field.control === 'check') {
 		return value === 'true';
 	}
-	if (control === 'number') {
+	if (field.control === 'number') {
 		const parsed = Number(value);
 		return Number.isFinite(parsed) ? parsed : value;
 	}

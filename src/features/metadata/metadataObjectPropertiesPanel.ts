@@ -10,10 +10,11 @@ import { isDeepStrictEqual } from 'node:util';
 import * as vscode from 'vscode';
 import { registerFormPanel } from '../editors/formPanels';
 import { beginOpenPanel, endOpenPanel, revealOpenPanel, trackOpenPanel } from '../editors/openPanels';
-import { openObjectFormViewer, type OpenFormViewerParams } from './formViewerPanel';
+import { findHandlerLine, openObjectFormViewer, type OpenFormViewerParams } from './formViewerPanel';
 import { ensureBslModuleFile } from './bslModuleFile';
 import {
 	commandModuleFileOf,
+	commonModuleMethod,
 	formatOfFile,
 	moduleFileOf,
 	objectDirectoryOf,
@@ -4132,6 +4133,22 @@ async function openModuleFile(modulePath: string, createdMessage: string): Promi
 	await vscode.window.showTextDocument(doc, { preview: false });
 }
 
+async function openCommonModuleMethod(params: OpenMetadataObjectPropertiesParams, reference: string): Promise<void> {
+	const target = commonModuleMethod(formatOfFile(params.objectXmlFsPath), reference);
+	if (!target) {
+		void vscode.window.showErrorMessage('Укажите метод общего модуля.');
+		return;
+	}
+	const file = vscode.Uri.file(path.join(params.cwd, target.file));
+	const doc = await vscode.workspace.openTextDocument(file);
+	const line = findHandlerLine(doc.getText(), target.method);
+	if (line < 0) {
+		void vscode.window.showErrorMessage(`Метод «${target.method}» не найден.`);
+		return;
+	}
+	await vscode.window.showTextDocument(doc, { preview: false, selection: new vscode.Range(line, 0, line, 0) });
+}
+
 function fileExists(file: string): Promise<boolean> {
 	return fs.access(file).then(
 		() => true,
@@ -4762,6 +4779,14 @@ function registerEditableSaveHandler(
 					if (msg.action !== 'open') {
 						void panel.webview.postMessage({ type: 'objectFileChildDone' });
 					}
+				}
+				return;
+			}
+			if (msg.type === 'openMethod' && typeof msg.name === 'string') {
+				try {
+					await openCommonModuleMethod(params, msg.name);
+				} catch {
+					void vscode.window.showErrorMessage('Не удалось открыть общий модуль.');
 				}
 				return;
 			}

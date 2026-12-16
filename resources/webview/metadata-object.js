@@ -2377,6 +2377,17 @@
 		return primitive ? primitive.label : String(type).replace(/^cfg:/, '');
 	}
 
+	function subscriptionSourceLabel(type) {
+		const match = /^cfg:(\w+?)(Object|ValueManager|Manager|RecordSet)?(?:\.(.+))?$/.exec(type);
+		const kind = match && (objectKindLabel(match[1]) || memberKindLabels[match[1]]);
+		if (!kind) {
+			return typeLabel(type);
+		}
+		const qualifiers = { Object: 'объект', Manager: 'менеджер', ValueManager: 'менеджер значения', RecordSet: 'набор записей' };
+		const label = match[2] ? `${kind} (${qualifiers[match[2]]})` : kind;
+		return match[3] ? `${label}: ${match[3]}` : label;
+	}
+
 	function typeQualifierRows(field, value, type, disabled) {
 		const row = (label, html) =>
 			`<div class="type-row"><span class="type-label">${escapeHtml(label)}</span>${html}</div>`;
@@ -2451,16 +2462,19 @@
 				${typeAddRowHtml(field, types, disabled)}
 			</div>`;
 		}
-		const chips = types.length === 0
+		const source = field.path === 'eventSubscription.source';
+		const shown = source && Array.isArray(value?.typeSets) ? types.concat(value.typeSets) : types;
+		const chips = shown.length === 0
 			? '<span class="edit-static-empty">(не задан)</span>'
-			: types
+			: shown
 					.map(function (type, index) {
-						const remove = disabled
+						const remove = disabled || index >= types.length
 							? ''
 							: `<button type="button" class="edit-chip-remove" data-type-remove-path="${escapeHtml(
 									field.path
 								)}" data-type-remove-index="${index}" title="Убрать тип">✕</button>`;
-						return `<span class="edit-chip" title="${escapeHtml(type)}">${escapeHtml(typeLabel(type))}${remove}</span>`;
+						const label = source ? subscriptionSourceLabel(type) : typeLabel(type);
+						return `<span class="edit-chip" title="${escapeHtml(type)}">${escapeHtml(label)}${remove}</span>`;
 					})
 					.join('');
 		const qualifiers = types
@@ -2568,8 +2582,18 @@
 					.map((item) => `<span class="edit-chip">${escapeHtml(toDisplayText(item))}</span>`)
 					.join('')}</div>`;
 			}
-			default:
-				return `<input id="${id}" class="edit-input" type="text" data-path="${escapeHtml(field.path)}" data-control="text" value="${escapeHtml(typeof value === 'string' ? value : '')}"${disabled} />`;
+			default: {
+				const text = field.options?.find((option) => option.value === value)?.label ?? (typeof value === 'string' ? value : '');
+				const linked = field.methodLink && text.trim();
+				const input = `<input id="${id}" class="edit-input" type="text" data-path="${escapeHtml(field.path)}" data-control="text" value="${escapeHtml(text)}"${disabled}${linked ? ' hidden' : ''} />`;
+				if (!field.methodLink) {
+					return input;
+				}
+				const edit = disabled ? '' : '<button type="button" class="struct-btn" data-edit-method title="Изменить метод" aria-label="Изменить метод">…</button>';
+				return `<span class="edit-method"${linked ? '' : ' hidden'}>
+					<button type="button" class="edit-module-link struct-item-name" data-open-method="${id}">${linked ? escapeHtml(toDisplayText(text)) : ''}</button>${edit}
+				</span>${input}`;
+			}
 		}
 	}
 
@@ -2811,18 +2835,39 @@
 				} else if (control === 'select') {
 					setPath(editedProps, path, input.value === '' ? null : input.value);
 				} else {
-					setPath(editedProps, path, input.value);
+					const field = fieldByPath(spec, path);
+					const value = field?.options?.find((option) => option.label === input.value)?.value ?? input.value;
+					setPath(editedProps, path, value);
 				}
-				const field = fieldByPath(spec, path);
 				if (control === 'check' || control === 'select') {
 					// Возможна смена доступности зависимых полей.
 					renderEditTab(spec.id);
 				}
-				void field;
 				markRowChanged(input, path);
 				renderSaveBar();
 			};
 			input.addEventListener(control === 'check' || control === 'select' ? 'change' : 'input', handler);
+		}
+		for (const button of contentRoot.querySelectorAll('[data-open-method]')) {
+			const input = document.getElementById(button.dataset.openMethod);
+			const group = button.parentElement;
+			button.addEventListener('click', () => {
+				vscodeApi?.postMessage({ type: 'openMethod', name: input.value.trim() });
+			});
+			group.querySelector('[data-edit-method]')?.addEventListener('click', () => {
+				group.hidden = true;
+				input.hidden = false;
+				input.focus();
+				input.select();
+			});
+			input.addEventListener('blur', () => {
+				const name = input.value.trim();
+				if (name) {
+					button.textContent = toDisplayText(name);
+					group.hidden = false;
+					input.hidden = true;
+				}
+			});
 		}
 		bindRefListButtons(spec);
 		bindTypeInputs(spec);
@@ -3767,6 +3812,7 @@
 		Template: 'Макет',
 		Command: 'Команда',
 		EnumValue: 'Значение',
+		Recalculation: 'Перерасчёт',
 	};
 
 	function humanizeMetadataReference(value, fullPath = false) {

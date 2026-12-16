@@ -1,8 +1,10 @@
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import {
 	commandModuleFileOf,
+	commonModuleMethod,
 	configurationDescriptorFile,
 	configurationModuleFile,
 	formContentFileOf,
@@ -70,6 +72,18 @@ suite('пути объектов метаданных', () => {
 			moduleFile('designer', 'ОбщаяКоманда', 'Команда', 'command'),
 			'CommonCommands/Команда/Ext/CommandModule.bsl'
 		);
+	});
+
+	test('ссылки задания и подписки ведут к методам общих модулей', () => {
+		const { methodName, handler } = JSON.parse(fs.readFileSync(fixturePath('metadata', 'common-module-methods.json'), 'utf8'));
+		assert.deepStrictEqual(commonModuleMethod('designer', methodName), {
+			file: 'CommonModules/РаботаСКурсамиВалютЛокализация/Ext/Module.bsl',
+			method: 'ПриЗагрузкеАктуальныхКурсов',
+		});
+		assert.deepStrictEqual(commonModuleMethod('edt', handler), {
+			file: 'CommonModules/СтандартныеПодсистемыСервер/Module.bsl',
+			method: 'ПриОтправкеДанныхПодчиненномуСобытие',
+		});
 	});
 
 	test('модуль формы: подчинённая и общая', () => {
