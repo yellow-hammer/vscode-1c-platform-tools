@@ -1,31 +1,12 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
+import { fixturePath } from './fixturePath';
 
 export interface TestWorkspaceOptions {
 	template?: 'minimal-1c-project' | 'full-1c-project' | 'empty-project';
 	customFiles?: Record<string, string>; // Путь относительно workspace -> содержимое
 	modifyFiles?: Record<string, (content: string) => string>; // Модификация существующих файлов
-}
-
-/**
- * Получить путь к директории с шаблонами фикстур.
- * Работает в исходниках и в скомпилированном коде (тесты бандлятся в out/test/).
- */
-function getFixturesPath(): string {
-	const templatesRel = path.join('src', 'test', 'fixtures', 'workspace-templates');
-	if (__dirname.includes(path.join('out', 'test'))) {
-		let dir = __dirname;
-		const { existsSync } = require('node:fs');
-		while (dir !== path.dirname(dir)) {
-			const candidate = path.join(dir, templatesRel);
-			if (existsSync(candidate)) {
-				return candidate;
-			}
-			dir = path.dirname(dir);
-		}
-	}
-	return path.join(path.resolve(__dirname, '../../..'), templatesRel);
 }
 
 /**
@@ -64,7 +45,7 @@ export async function createTestWorkspace(
 
 	// Копируем шаблон, если он указан и не пустой
 	if (template !== 'empty-project') {
-		const templatePath = path.join(getFixturesPath(), template);
+		const templatePath = fixturePath('workspace-templates', template);
 		try {
 			await copyDirectory(templatePath, tempDir);
 		} catch (error) {
@@ -115,26 +96,6 @@ export async function readFixtureFile(
 	template: string,
 	filePath: string
 ): Promise<string> {
-	const templatePath = path.join(getFixturesPath(), template, filePath);
+	const templatePath = fixturePath('workspace-templates', template, filePath);
 	return await fs.readFile(templatePath, 'utf8');
 }
-
-/**
- * Валидирует структуру шаблона
- */
-export async function validateTemplate(template: string): Promise<boolean> {
-	const templatePath = path.join(getFixturesPath(), template);
-	const requiredFiles = ['Configuration.xml', 'packagedef'];
-
-	for (const file of requiredFiles) {
-		const filePath = path.join(templatePath, file);
-		try {
-			await fs.access(filePath);
-		} catch {
-			throw new Error(`Шаблон ${template} не содержит обязательный файл: ${file}`);
-		}
-	}
-
-	return true;
-}
-

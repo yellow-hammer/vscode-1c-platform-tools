@@ -2,19 +2,22 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { mock } from 'node:test';
 import * as vscode from 'vscode';
 import { openErCanvasPanel, type ErGraphLoader } from '../../features/metadata/er/erCanvasPanel';
 import type { ErGraph, ErScope } from '../../features/metadata/er/erTypes';
 import { sameProjectRoot } from '../../shared/workspaceProjects';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
-const FIXTURE_GRAPH = path.join(EXTENSION_ROOT, 'src', 'test', 'fixtures', 'er', 'ssl31-anketirovanie.json');
+const FIXTURE_GRAPH = fixturePath('er', 'ssl31-anketirovanie.json');
 const ANKETA_DOC = 'Document.Анкета';
 
 interface PostedMessage {
 	readonly type: string;
 	readonly payload?: {
+		readonly defaultFormat?: string;
 		readonly catalog?: readonly { readonly key: string }[];
 		readonly subgraph?: { readonly nodes: readonly { readonly key: string }[] };
 		readonly scope?: { readonly seeds: readonly string[] };
@@ -106,6 +109,7 @@ async function waitFor(condition: () => boolean): Promise<void> {
 
 suite('ER-диаграмма: смена проекта', () => {
 	let stub: { panels: FakePanel[]; restore: () => void };
+	let restoreConfiguration: () => void;
 	let temp: string;
 	let first: string;
 	let second: string;
@@ -116,12 +120,23 @@ suite('ER-диаграмма: смена проекта', () => {
 		temp = fs.mkdtempSync(path.join(os.tmpdir(), 'er-canvas-'));
 		first = path.join(temp, 'учёт');
 		second = path.join(temp, 'склад');
+		const original = vscode.workspace.getConfiguration;
+		const config = mock.method(vscode.workspace, 'getConfiguration', (section?: string, scope?: vscode.ConfigurationScope | null) => {
+			const settings = original(section, scope);
+			if (section !== '1c-platform-tools' || !(scope instanceof vscode.Uri) || !sameProjectRoot(scope.fsPath, second)) {
+				return settings;
+			}
+			const values: Record<string, string> = { 'metadata.er.defaultExportFormat': 'png', 'metadata.er.path.export': 'docs/diagrams' };
+			return { ...settings, get: (key: string, fallback: unknown) => values[key] ?? settings.get(key, fallback) };
+		});
+		restoreConfiguration = () => config.mock.restore();
 	});
 
 	teardown(() => {
 		for (const panel of stub.panels) {
 			panel.dispose();
 		}
+		restoreConfiguration();
 		stub.restore();
 		fs.rmSync(temp, { recursive: true, force: true });
 	});
@@ -141,13 +156,14 @@ suite('ER-диаграмма: смена проекта', () => {
 
 		assert.strictEqual(stub.panels.length, 1);
 		assert.deepStrictEqual(loaded, [first, second]);
+		assert.strictEqual(panel.posted.find(message => message.type === 'init')?.payload?.defaultFormat, 'png');
 		assert.deepStrictEqual(catalogs(panel).at(-1), [ANKETA_DOC]);
 
 		panel.send({
 			type: 'exportContent',
 			payload: { format: 'mermaid', fileExtension: 'md', scopeLabel: 'Анкета', content: 'flowchart LR', base64: false },
 		});
-		const exportDir = path.join(second, 'docs', 'schemas');
+		const exportDir = path.join(second, 'docs', 'diagrams');
 		await waitFor(() => fs.existsSync(exportDir) && fs.readdirSync(exportDir).length === 1);
 		assert.ok(!fs.existsSync(first));
 	});

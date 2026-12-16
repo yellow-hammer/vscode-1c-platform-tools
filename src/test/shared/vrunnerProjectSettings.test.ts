@@ -1,6 +1,7 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { decideUpdateDb } from '../../features/configuration/updateDbDecision';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { DEFAULT_ENV, DEFAULT_PATHS, DEFAULT_VRUNNER } from '../../shared/pathDefaults';
 import { DEFAULT_PROFILE_ID } from '../../shared/envProfiles';
@@ -17,6 +18,7 @@ suite('настройки проекта в командах vrunner', () => {
 		'path.out': 'out',
 		'vrunner.path.initSettings': 'tools/init.folder.json',
 		'env.defaultProfile': 'ci',
+		'cf.load.updateDb': 'always',
 	};
 
 	setup(() => {
@@ -37,6 +39,12 @@ suite('настройки проекта в командах vrunner', () => {
 
 	teardown(() => {
 		workspace.getConfiguration = original;
+	});
+
+	test('загрузка без вопросов учитывает настройку обновления БД проекта вызова', async () => {
+		const decide = () => decideUpdateDb({ wait: true });
+		assert.strictEqual(await vrunner.runWithProjectRoot(root, decide), true);
+		assert.strictEqual(await vrunner.runWithProjectRoot(path.resolve('/w/другой-проект'), decide), false);
 	});
 
 	test('пути сборки, файл инициализации и профиль по умолчанию читаются из папки проекта вызова', async () => {

@@ -11,6 +11,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { logger } from '../../../shared/logger';
+import { projectConfiguration } from '../../../shared/projectConfiguration';
 import { sameProjectRoot } from '../../../shared/workspaceProjects';
 import { clearMdSparrowJarCache } from '../mdSparrowBootstrap';
 import { MdSparrowOutdatedError } from '../mdSparrowErrors';
@@ -85,8 +86,7 @@ interface InboundMessage {
 
 interface CanvasInstance {
 	readonly panel: vscode.WebviewPanel;
-	readonly defaultFormat: ErExportFormat;
-	readonly exportDirRel: string;
+	exportDirRel: string;
 	/** Проект, чей граф в панели */
 	root: string;
 	graph: ErGraph;
@@ -107,6 +107,7 @@ let activeCanvas: CanvasInstance | undefined;
 export async function openErCanvasPanel(params: OpenErCanvasParams): Promise<void> {
 	const { context, workspaceRoot, initialScope } = params;
 	const loadGraph = params.loadGraph ?? loadProjectGraph;
+	const init = emptyInitPayload(initialScope, workspaceRoot);
 	if (activeCanvas) {
 		const instance = activeCanvas;
 		instance.panel.reveal(vscode.ViewColumn.Active);
@@ -122,17 +123,11 @@ export async function openErCanvasPanel(params: OpenErCanvasParams): Promise<voi
 		instance.graph = emptyGraph(workspaceRoot);
 		instance.graphState = 'loading';
 		instance.scope = initialScope;
-		await instance.panel.webview.postMessage({
-			type: 'init',
-			payload: emptyInitPayload(initialScope, instance.defaultFormat, instance.exportDirRel),
-		});
+		instance.exportDirRel = init.defaultExportDirRel;
+		await instance.panel.webview.postMessage({ type: 'init', payload: init });
 		void loadAndInitCanvas(instance, context, loadGraph);
 		return;
 	}
-
-	const cfg = vscode.workspace.getConfiguration('1c-platform-tools');
-	const defaultFormat = (cfg.get<string>('metadata.er.defaultExportFormat', 'mermaid') as ErExportFormat) || 'mermaid';
-	const exportDirRel = (cfg.get<string>('metadata.er.path.export', 'docs/schemas') || 'docs/schemas').trim();
 
 	const webviewRoot = vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview');
 	const outRoot = vscode.Uri.joinPath(context.extensionUri, 'out', 'webviews', 'metadataErCanvas');
@@ -148,8 +143,7 @@ export async function openErCanvasPanel(params: OpenErCanvasParams): Promise<voi
 	);
 	const instance: CanvasInstance = {
 		panel,
-		defaultFormat,
-		exportDirRel,
+		exportDirRel: init.defaultExportDirRel,
 		root: workspaceRoot,
 		graph: emptyGraph(workspaceRoot),
 		graphState: 'loading',
@@ -164,13 +158,12 @@ export async function openErCanvasPanel(params: OpenErCanvasParams): Promise<voi
 	});
 
 	// Панель показывается мгновенно с пустым состоянием — граф грузится в фоне
-	const emptyInit = emptyInitPayload(initialScope, defaultFormat, exportDirRel);
 	const nonce = randomUUID();
-	panel.webview.html = await loadCanvasHtml(panel.webview, context.extensionUri, emptyInit, nonce);
+	panel.webview.html = await loadCanvasHtml(panel.webview, context.extensionUri, init, nonce);
 
 	panel.webview.onDidReceiveMessage(
 		(message: InboundMessage) => {
-			void handleMessage(message, instance, exportDirRel);
+			void handleMessage(message, instance);
 		},
 		undefined,
 		context.subscriptions
@@ -240,7 +233,8 @@ async function loadAndInitCanvas(
 }
 
 /** Пустая панель: граф ещё не загружен. */
-function emptyInitPayload(scope: ErScope, defaultFormat: ErExportFormat, exportDirRel: string): InitPayload {
+function emptyInitPayload(scope: ErScope, workspaceRoot: string): InitPayload {
+	const cfg = projectConfiguration(workspaceRoot);
 	return {
 		subgraph: { nodes: [], edges: [] },
 		scope,
@@ -250,8 +244,8 @@ function emptyInitPayload(scope: ErScope, defaultFormat: ErExportFormat, exportD
 		availableRelationKinds: [],
 		catalog: [],
 		availableFormats: supportedErFormats(),
-		defaultFormat,
-		defaultExportDirRel: exportDirRel,
+		defaultFormat: cfg.get<ErExportFormat>('metadata.er.defaultExportFormat') || 'mermaid',
+		defaultExportDirRel: (cfg.get<string>('metadata.er.path.export') || 'docs/schemas').trim(),
 	};
 }
 
@@ -329,11 +323,7 @@ function emptyGraph(projectRoot: string): ErGraph {
 	};
 }
 
-async function handleMessage(
-	message: InboundMessage,
-	instance: CanvasInstance,
-	defaultExportDirRel: string
-): Promise<void> {
+async function handleMessage(message: InboundMessage, instance: CanvasInstance): Promise<void> {
 	if (!message || typeof message !== 'object' || typeof message.type !== 'string') {
 		return;
 	}
@@ -374,7 +364,7 @@ async function handleMessage(
 		if (!payload) {
 			return;
 		}
-		await saveExport(payload, instance.root, defaultExportDirRel);
+		await saveExport(payload, instance.root, instance.exportDirRel);
 		return;
 	}
 	if (message.type === 'requestScope') {
