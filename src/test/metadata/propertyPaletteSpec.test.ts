@@ -1,5 +1,7 @@
 import * as assert from 'node:assert';
-import type { MetadataEditTabSpec } from '../../features/metadata/metadataObjectEditSpec';
+import * as fs from 'node:fs';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
+import { buildEventSubscriptionEditTabs, type MetadataEditTabSpec } from '../../features/metadata/metadataObjectEditSpec';
 import { applyPaletteEdits, paletteGroupsFromSpec } from '../../features/properties/propertyPaletteSpec';
 import { SOURCE_PROPERTIES_TABS } from '../../features/properties/sourcePropertiesSpec';
 
@@ -68,6 +70,16 @@ const dto = {
 };
 
 suite('Палитра свойств по спецификации', () => {
+	test('событие подписки отображается по-русски, в DTO остаётся имя платформы', () => {
+		const { event, handler } = JSON.parse(fs.readFileSync(fixturePath('metadata', 'common-module-methods.json'), 'utf8'));
+		const subscription = { eventSubscription: { event, handler } };
+		const spec = buildEventSubscriptionEditTabs();
+		const key = 'eventSubscription.event';
+		const row = paletteGroupsFromSpec(spec, subscription).flatMap((group) => group.rows).find((item) => item.key === key);
+		assert.strictEqual(row?.value, 'ПриОтправкеДанныхПодчиненному');
+		assert.deepStrictEqual(applyPaletteEdits(subscription, spec, { [key]: row.value }), subscription);
+	});
+
 	test('строки собираются из всех вкладок, одноимённые группы сливаются', () => {
 		const groups = paletteGroupsFromSpec(tabs, dto);
 

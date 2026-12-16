@@ -148,3 +148,10 @@ cp <prometheus>/packagedef prometheus.packagedef
 в поле `formXml`. В дереве оставьте узлы с идентификаторами из среза, сохраняя
 их порядок, вложенность, привязки и признак `attached`. В `catalog` сохраните
 описания поля ввода, кнопки, таблицы и страницы вместе с допустимыми родителями.
+
+## common-module-methods.json
+
+В БСП 3.1 выполните `md-sparrow cf-md-object-get -v=V2_20 <файл>` для
+`ScheduledJobs/ЗагрузкаКурсовВалют.xml` и
+`EventSubscriptions/ПриОтправкеДанныхПодчиненному/ПриОтправкеДанныхПодчиненному.mdo`.
+Сохраните значения `scheduledJob.methodName`, `eventSubscription.event` и `eventSubscription.handler`.

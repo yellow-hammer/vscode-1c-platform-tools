@@ -151,6 +151,16 @@ export function moduleFile(
 		: `${directory}/Ext/${MODULE_FILES[kind]}`;
 }
 
+/** Модуль и метод по ссылке из подписки на событие или регламентного задания. */
+export function commonModuleMethod(format: SourceFormat, reference: string): { file: string; method: string } | undefined {
+	const match = /^CommonModule\.([\wА-ЯЁа-яё]+)\.([\wА-ЯЁа-яё]+)$/i.exec(reference);
+	if (!match) {
+		return undefined;
+	}
+	const file = moduleFile(format, 'ОбщийМодуль', match[1], 'module');
+	return file ? { file, method: match[2] } : undefined;
+}
+
 /**
  * Каталог форм объекта относительно каталога исходников.
  *

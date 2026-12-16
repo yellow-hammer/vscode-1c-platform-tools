@@ -66,7 +66,8 @@ export interface MetadataEditField {
 	readonly path: string;
 	readonly label: string;
 	readonly control: MetadataEditControl;
-	/** Для select — значения; для refList — кандидаты на добавление. */
+	readonly methodLink?: boolean;
+	/** Для select — значения, для refList — кандидаты на добавление, для text — подписи известных строк. */
 	readonly options?: readonly MetadataEditOption[];
 	readonly readonly?: boolean;
 	/** select: пустой выбор — это очистка значения (пишется пустым), а не «оставить как есть». */
@@ -3469,6 +3470,45 @@ export function buildDocumentNumeratorEditTabs(): MetadataEditTabSpec[] {
 	];
 }
 
+/** Имена событий объектов, менеджеров и наборов записей из описаний типов EDT (name и nameRu). */
+const SUBSCRIPTION_EVENTS = opts(
+	['AfterWriteDataHistoryVersionsProcessing', 'ОбработкаПослеЗаписиВерсийИсторииДанных'],
+	['BeforeBeginSendDataToMaster', 'ПередНачаломОтправкиДанныхГлавному'],
+	['BeforeBeginSendDataToSlave', 'ПередНачаломОтправкиДанныхПодчиненному'],
+	['BeforeCreateInitialImage', 'ПередСозданиемНачальногоОбраза'],
+	['BeforeDelete', 'ПередУдалением'],
+	['BeforeExecute', 'ПередВыполнением'],
+	['BeforeExecuteInteractively', 'ПередИнтерактивнымВыполнением'],
+	['BeforeWrite', 'ПередЗаписью'],
+	['ChoiceDataGetProcessing', 'ОбработкаПолученияДанныхВыбора'],
+	['FillCheckProcessing', 'ОбработкаПроверкиЗаполнения'],
+	['Filling', 'ОбработкаЗаполнения'],
+	['FormGetProcessing', 'ОбработкаПолученияФормы'],
+	['GenerateFromDataHistoryVersionProcessing', 'ОбработкаФормированияПоВерсииИсторииДанных'],
+	['GetDescriptionProcessing', 'ОбработкаПолученияОписания'],
+	['InteractiveActivationProcessing', 'ОбработкаИнтерактивнойАктивации'],
+	['LoadProcessing', 'ОбработкаЗагрузки'],
+	['OnAutoCreateNewNode', 'ПриАвтоматическомСозданииНовогоУзла'],
+	['OnCheckExecutionProcessing', 'ОбработкаПроверкиВыполнения'],
+	['OnCopy', 'ПриКопировании'],
+	['OnExecute', 'ПриВыполнении'],
+	['OnReceiveDataFromMaster', 'ПриПолученииДанныхОтГлавного'],
+	['OnReceiveDataFromSlave', 'ПриПолученииДанныхОтПодчиненного'],
+	['OnReceiveNodeDataFromMaster', 'ПриПолученииДанныхУзлаОтГлавного'],
+	['OnSendDataToMaster', 'ПриОтправкеДанныхГлавному'],
+	['OnSendDataToSlave', 'ПриОтправкеДанныхПодчиненному'],
+	['OnSendNodeDataToSlave', 'ПриОтправкеДанныхУзлаПодчиненному'],
+	['OnSetNewCode', 'ПриУстановкеНовогоКода'],
+	['OnSetNewNumber', 'ПриУстановкеНовогоНомера'],
+	['OnWrite', 'ПриЗаписи'],
+	['Posting', 'ОбработкаПроведения'],
+	['PresentationFieldsGetProcessing', 'ОбработкаПолученияПолейПредставления'],
+	['PresentationGetProcessing', 'ОбработкаПолученияПредставления'],
+	['SaveProcessing', 'ОбработкаСохранения'],
+	['SetDescriptionProcessing', 'ОбработкаУстановкиОписания'],
+	['UndoPosting', 'ОбработкаУдаленияПроведения']
+);
+
 /** Вкладки подписки на событие: источник, событие и обработчик. */
 export function buildEventSubscriptionEditTabs(): MetadataEditTabSpec[] {
 	return [
@@ -3488,8 +3528,8 @@ export function buildEventSubscriptionEditTabs(): MetadataEditTabSpec[] {
 					title: 'Данные',
 					fields: [
 						{ path: 'eventSubscription.source', label: 'Источник', control: 'type' },
-						{ path: 'eventSubscription.event', label: 'Событие', control: 'text' },
-						{ path: 'eventSubscription.handler', label: 'Обработчик', control: 'text' },
+						{ path: 'eventSubscription.event', label: 'Событие', control: 'text', options: SUBSCRIPTION_EVENTS },
+						{ path: 'eventSubscription.handler', label: 'Обработчик', control: 'text', methodLink: true },
 					],
 				},
 			],
@@ -3515,7 +3555,7 @@ export function buildScheduledJobEditTabs(hasSchedule = false): MetadataEditTabS
 				{
 					title: 'Данные',
 					fields: [
-						{ path: 'scheduledJob.methodName', label: 'Имя метода', control: 'text' },
+						{ path: 'scheduledJob.methodName', label: 'Имя метода', control: 'text', methodLink: true },
 						{ path: 'scheduledJob.description', label: 'Наименование', control: 'text' },
 						{ path: 'scheduledJob.key', label: 'Ключ', control: 'text' },
 						{ path: 'scheduledJob.use', label: 'Использование', control: 'check' },
