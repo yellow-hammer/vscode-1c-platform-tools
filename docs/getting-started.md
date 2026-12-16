@@ -11,10 +11,10 @@
 | Редактор | Откуда ставить |
 |----------|----------------|
 | Visual Studio Code | [VS Marketplace](https://marketplace.visualstudio.com/items?itemName=yellow-hammer.1c-platform-tools) |
-| Cursor, Windsurf, VSCodium | [Open VSX](https://open-vsx.org/extension/yellow-hammer/1c-platform-tools) |
+| Cursor, Windsurf, VSCodium, Kiro, Antigravity IDE | [Open VSX](https://open-vsx.org/extension/yellow-hammer/1c-platform-tools) |
 | Без доступа к маркетплейсу | файл `.vsix` из [релизов](https://github.com/yellow-hammer/vscode-1c-platform-tools/releases), `Extensions: Install from VSIX…` |
 
-В Cursor работают те же панели и команды. Подключение MCP — в разделе [MCP-сервер](https://yellow-hammer.github.io/vscode-1c-platform-tools/mcp/).
+Для вызова команд из чата в VS Code или Cursor установите отдельное расширение [1C: Platform Tools MCP](https://yellow-hammer.github.io/vscode-1c-platform-tools/mcp/).
 
 Расширение активируется, когда в рабочей области есть [проект](projects.md): каталог с файлом `packagedef`. Панели **1С: Проекты** и **1С: Администрирование** работают и без открытого проекта: первая поможет найти и открыть нужный, вторая не привязана к рабочей области вовсе.
 
@@ -23,9 +23,8 @@
 - **Платформа 1С:Предприятие 8** — клиент, конфигуратор, `1cestart`, `rac`/`ras`, `ibsrv`, `ibcmd`.
 - **OneScript, OPM и vanessa-runner** — из раздела **Зависимости** в дереве **1С: Инструменты**.
 - **1С:EDT**, если его используете.
-- **MCP** — расширение [1C: Platform Tools MCP](https://marketplace.visualstudio.com/items?itemName=yellow-hammer.mcp-1c-platform-tools), если команды вызывает агент, см. [MCP-сервер](https://yellow-hammer.github.io/vscode-1c-platform-tools/mcp/).
 
-<img src="../resources/brand/bird.png" alt="" width="28" align="left"> Без локальной 1С команды можно выполнять в Docker — см. [Docker и ibcmd](docker.md).
+<img src="../resources/brand/bird.png" alt="" width="28" align="left"> Если платформа 1С не установлена локально, команды можно выполнять [в контейнере](docker.md).
 
 ## Первые шаги
 

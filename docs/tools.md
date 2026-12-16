@@ -299,6 +299,5 @@ Java для команд EDT задаёт `1c-platform-tools.edt.java`: путь
 - `1c-platform-tools.vrunner.*` — путь и параметры vanessa-runner; по умолчанию используется `oscript_modules/bin/vrunner.bat` проекта, если он есть.
 - `1c-platform-tools.execution.useTasks` — запускать команды как задачи VS Code (Rerun Last Task, запуск из списка задач); по умолчанию `true`. `false` — обычный интерактивный терминал.
 - `1c-platform-tools.notifications.onCommandFinish`, `1c-platform-tools.notifications.sound` — сигнал по завершении команды, см. [Сигнал о завершении](#сигнал-о-завершении).
-- `1c-platform-tools.docker.*` — выполнение команд в контейнере с платформой, см. [Docker и ibcmd](docker.md).
+- `1c-platform-tools.docker.*` для [выполнения команд в контейнере](docker.md).
 - `1c-platform-tools.components.*` — пути к внешним компонентам и их автозагрузка, включая выбор `oscript.exe`; см. [Внешние компоненты](components.md).
-- Выполнение в Docker — [docker.md](docker.md).

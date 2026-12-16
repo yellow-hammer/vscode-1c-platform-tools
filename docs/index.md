@@ -19,7 +19,7 @@ hero:
       text: VS Code Marketplace
       link: https://marketplace.visualstudio.com/items?itemName=yellow-hammer.1c-platform-tools
     - theme: alt
-      text: Open VSX (Cursor, Windsurf, VSCodium)
+      text: Open VSX (Cursor, Windsurf и другие)
       link: https://open-vsx.org/extension/yellow-hammer/1c-platform-tools
     - theme: alt
       text: GitHub
@@ -77,7 +77,7 @@ features:
   - title: Автоматизация
     details: Пайплайны с визуальным редактором графа шагов и хуки команд до, после и при ошибке.
     link: /automation
-  - title: Docker и ibcmd
+  - title: Docker
     details: Выполнение команд в контейнере без локальной платформы 1С, включая GitHub Codespaces.
     link: /docker
   - title: Внешние компоненты

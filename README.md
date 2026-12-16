@@ -8,7 +8,7 @@
 [![telegram chat](resources/badges/telegram-chat.png)](https://t.me/wonder_yellow)
 [![Ask Devin](resources/badges/deepwiki-badge.png)](https://deepwiki.com/yellow-hammer/vscode-1c-platform-tools)
 
-Расширение для Visual Studio Code (а также Cursor, Windsurf и VSCodium), которое собирает повседневные инструменты разработки 1С в одном интерфейсе: команды vanessa-runner, навигацию по проектам и артефактам, дерево метаданных, TODO-панель, отладку и интеграцию с AI-агентами. Работает с проектами 1C:Конфигуратор, 1C:EDT и OneScript.
+Расширение для Visual Studio Code, Cursor, Windsurf, VSCodium, Kiro и Antigravity IDE собирает в одном интерфейсе команды, навигацию по проектам и артефактам, дерево метаданных, TODO-панель, отладку и интеграцию с AI-агентами. Работает с проектами 1C:Конфигуратор, 1C:EDT и OneScript.
 
 ![Панель команд 1C: Platform Tools](resources/treeview-screenshot.png)
 
@@ -36,7 +36,7 @@
 - **[Тестирование](docs/testing.md)** — панель тестирования VS Code: Vanessa, xUnit, YAxUnit, OneScript и 1bdd, запуск из редактора, статусы и переход к падению; мутационное тестирование через mutatos.
 - **[AI-агенты](docs/ai-mcp.md)** — навыки для агентов и вызов команд через MCP.
 - **[MCP-сервер](https://yellow-hammer.github.io/vscode-1c-platform-tools/mcp/)** — агент вызывает команды расширения через MCP: установка, подключение, параметры инструментов и примеры фраз.
-- **[Docker и ibcmd](docs/docker.md)** — выполнение команд в контейнере без локальной платформы 1С, включая GitHub Codespaces.
+- **[Docker](docs/docker.md)** — выполнение команд в контейнере без локальной платформы 1С, включая GitHub Codespaces.
 - **[Внешние компоненты](docs/components.md)** — отладчик, дерево метаданных, JRE, OVM и Allure: загрузка, свои сборки и работа без доступа к GitHub.
 - **[Сочетания клавиш](docs/keyboard.md)** — панели по номеру, синтаксический контроль как в конфигураторе.
 
@@ -47,10 +47,10 @@
 | Редактор | Откуда ставить |
 |----------|----------------|
 | Visual Studio Code | [VS Marketplace](https://marketplace.visualstudio.com/items?itemName=yellow-hammer.1c-platform-tools) |
-| Cursor, Windsurf, VSCodium | [Open VSX](https://open-vsx.org/extension/yellow-hammer/1c-platform-tools) |
+| Cursor, Windsurf, VSCodium, Kiro, Antigravity IDE | [Open VSX](https://open-vsx.org/extension/yellow-hammer/1c-platform-tools) |
 | Без доступа к маркетплейсу | файл `.vsix` из [релизов](https://github.com/yellow-hammer/vscode-1c-platform-tools/releases), `Extensions: Install from VSIX…` |
 
-В Cursor работают те же панели и команды. Подключение MCP — в разделе [MCP-сервер](https://yellow-hammer.github.io/vscode-1c-platform-tools/mcp/).
+Для вызова команд из чата в VS Code или Cursor установите отдельное расширение [1C: Platform Tools MCP](https://yellow-hammer.github.io/vscode-1c-platform-tools/mcp/).
 
 Расширение активируется, когда в рабочей области есть [проект](docs/projects.md): каталог с файлом `packagedef`. Панели **1С: Проекты** и **1С: Администрирование** работают и без открытого проекта: первая поможет найти и открыть нужный, вторая не привязана к рабочей области вовсе.
 
@@ -59,9 +59,8 @@
 - **Платформа 1С:Предприятие 8** — клиент, конфигуратор, `1cestart`, `rac`/`ras`, `ibsrv`, `ibcmd`.
 - **OneScript, OPM и vanessa-runner** — из раздела **Зависимости** в дереве **1С: Инструменты**.
 - **1С:EDT**, если его используете.
-- **MCP** — расширение [1C: Platform Tools MCP](https://marketplace.visualstudio.com/items?itemName=yellow-hammer.mcp-1c-platform-tools), если команды вызывает агент, см. [MCP-сервер](https://yellow-hammer.github.io/vscode-1c-platform-tools/mcp/).
 
-<img src="resources/brand/bird.png" alt="" width="28" align="left"> Без локальной 1С команды можно выполнять в Docker — см. [Docker и ibcmd](docs/docker.md).
+<img src="resources/brand/bird.png" alt="" width="28" align="left"> Если платформа 1С не установлена локально, команды можно выполнять [в контейнере](docs/docker.md).
 
 ## Быстрый старт
 

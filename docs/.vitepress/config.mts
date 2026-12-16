@@ -70,7 +70,7 @@ const guides = [
 	{ text: 'Автономный сервер', link: '/autonomous-server' },
 	{ text: 'Данные через OData', link: '/odata' },
 	{ text: 'Автоматизация', link: '/automation' },
-	{ text: 'Docker и ibcmd', link: '/docker' },
+	{ text: 'Docker', link: '/docker' },
 	{ text: 'Внешние компоненты', link: '/components' },
 	{ text: 'AI-агенты', link: '/ai-mcp' },
 	{ text: 'Сочетания клавиш', link: '/keyboard' },
@@ -90,7 +90,7 @@ export default defineConfig({
 	lang: 'ru-RU',
 	title: '1C: Platform Tools',
 	description:
-		'Расширение Visual Studio Code (Cursor, Windsurf, VSCodium): проекты 1C:Конфигуратор, 1C:EDT и OneScript, метаданные, отладка, тестирование, автоматизация и MCP.',
+		'Расширение Visual Studio Code (Cursor, Windsurf, VSCodium, Kiro, Antigravity IDE): проекты 1C:Конфигуратор, 1C:EDT и OneScript, метаданные, отладка, тестирование, автоматизация и MCP.',
 	base: '/vscode-1c-platform-tools/',
 	srcExclude: ['README.md'],
 	cleanUrls: true,
@@ -110,8 +110,6 @@ export default defineConfig({
 			{ text: 'Начало работы', link: '/getting-started', activeMatch: '^/getting-started' },
 			{ text: 'Руководства', link: '/projects', activeMatch: '^/(?!$|getting-started|support)' },
 			{
-				// Списком, а не одной ссылкой: у Cursor и VSCodium свой маркетплейс,
-				// а на закрытой машине ставят файлом из релизов
 				text: 'Установить',
 				items: [
 					{
@@ -119,7 +117,7 @@ export default defineConfig({
 						link: 'https://marketplace.visualstudio.com/items?itemName=yellow-hammer.1c-platform-tools',
 					},
 					{
-						text: 'Cursor, Windsurf, VSCodium',
+						text: 'Cursor, Windsurf, VSCodium, Kiro, Antigravity IDE',
 						link: 'https://open-vsx.org/extension/yellow-hammer/1c-platform-tools',
 					},
 					{
@@ -156,7 +154,7 @@ export default defineConfig({
 					svg: '<svg role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>Open VSX</title><path d="M12 1.5 2.6 6.75v10.5L12 22.5l9.4-5.25V6.75L12 1.5zm0 2.3 7.4 4.14v8.12L12 20.2l-7.4-4.14V7.94L12 3.8zm0 3.05L7.3 9.5v5l4.7 2.65 4.7-2.65v-5L12 6.85zm0 2.3 2.7 1.52v2.86L12 15.15 9.3 13.63v-2.86L12 9.25z"/></svg>',
 				},
 				link: 'https://open-vsx.org/extension/yellow-hammer/1c-platform-tools',
-				ariaLabel: 'Установить из Open VSX для Cursor и Windsurf',
+				ariaLabel: 'Установить из Open VSX для Cursor, Windsurf, VSCodium, Kiro и Antigravity IDE',
 			},
 			{ icon: 'github', link: 'https://github.com/yellow-hammer/vscode-1c-platform-tools' },
 		],
@@ -189,7 +187,10 @@ export default defineConfig({
 		returnToTopLabel: 'Наверх',
 		langMenuLabel: 'Язык',
 		editLink: {
-			pattern: 'https://github.com/yellow-hammer/vscode-1c-platform-tools/edit/main/docs/:path',
+			pattern: ({ filePath }) =>
+				filePath.startsWith('mcp/')
+					? `https://github.com/yellow-hammer/mcp-1c-platform-tools/edit/main/docs/${filePath.slice('mcp/'.length)}`
+					: `https://github.com/yellow-hammer/vscode-1c-platform-tools/edit/main/docs/${filePath}`,
 			text: 'Предложить правку на GitHub',
 		},
 		footer: {
