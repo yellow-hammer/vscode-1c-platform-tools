@@ -20,6 +20,7 @@ export type MetadataEditControl =
 	| 'staticList'
 	| 'refList'
 	| 'moduleLink'
+	| 'scheduleLink'
 	| 'type';
 
 /** Примитивные типы платформы: значение — как в XML, подпись — как в конфигураторе. */
@@ -3497,7 +3498,7 @@ export function buildEventSubscriptionEditTabs(): MetadataEditTabSpec[] {
 }
 
 /** Вкладки регламентного задания: метод, ключ, расписание и перезапуски. */
-export function buildScheduledJobEditTabs(): MetadataEditTabSpec[] {
+export function buildScheduledJobEditTabs(hasSchedule = false): MetadataEditTabSpec[] {
 	return [
 		{
 			id: 'edit_main',
@@ -3519,7 +3520,9 @@ export function buildScheduledJobEditTabs(): MetadataEditTabSpec[] {
 						{ path: 'scheduledJob.key', label: 'Ключ', control: 'text' },
 						{ path: 'scheduledJob.use', label: 'Использование', control: 'check' },
 						{ path: 'scheduledJob.predefined', label: 'Предопределённое', control: 'check' },
-						{ path: 'scheduledJob.schedule', label: 'Расписание', control: 'textarea' },
+						...(hasSchedule
+							? [{ path: 'scheduledJob.schedule', label: 'Расписание', control: 'scheduleLink' as const, readonly: true }]
+							: []),
 					],
 				},
 				{

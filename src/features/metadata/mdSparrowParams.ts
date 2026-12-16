@@ -166,6 +166,8 @@ export type MdSparrowOp =
 	| 'cf-md-subsystem-subsystems-order-set'
 	| 'cf-md-subsystem-groups-order-set'
 	| 'cf-dcs-info'
+	| 'cf-job-schedule-get'
+	| 'cf-job-schedule-set'
 	| 'cf-spreadsheet-get'
 	| 'cf-spreadsheet-set-cell'
 	| 'cf-dcs-set-query'

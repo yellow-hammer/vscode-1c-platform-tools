@@ -8,6 +8,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import * as vscode from 'vscode';
+import { openJobSchedule } from './jobSchedulePanel';
 import { registerFormPanel } from '../editors/formPanels';
 import { beginOpenPanel, endOpenPanel, revealOpenPanel, trackOpenPanel } from '../editors/openPanels';
 import { openObjectFormViewer, type OpenFormViewerParams } from './formViewerPanel';
@@ -1603,6 +1604,7 @@ function rawNameList(value: unknown): string[] {
 
 /** Кандидаты для подбора в редактируемых списках (читаются из конфигурации). */
 export interface MetadataEditCandidates {
+	hasJobSchedule?: boolean;
 	catalogNames: readonly string[];
 	documentNames: readonly string[];
 	numeratorNames: readonly string[];
@@ -1880,7 +1882,7 @@ function buildSimpleEditableTabs(
 		case 'eventSubscription':
 			return buildEventSubscriptionEditTabs();
 		case 'scheduledJob':
-			return buildScheduledJobEditTabs();
+			return buildScheduledJobEditTabs(candidates.hasJobSchedule);
 		case 'commonCommand':
 			return buildCommonCommandEditTabs();
 		case 'commonAttribute':
@@ -2338,19 +2340,24 @@ const STRUCT_LIST_BY_SOURCE: Partial<
 	functions: { tab: 'edit_data' },
 };
 
-/**
- * Поля графика регистра расчёта зависят от выбранного регистра-графика:
- * дата выбирается из его измерений, значение - из ресурсов. Опции строятся
- * по сохранённому графику; после смены графика и сохранения модель
- * перечитывается, и списки обновляются под новый регистр.
- */
-async function withScheduleFieldOptions(
+/** Файл расписания по описанию регламентного задания. */
+export function jobScheduleFile(file: string): string {
+	const directory = objectDirectoryOf(file);
+	return formatOfFile(file) === 'edt' ? path.join(directory, 'Schedule.schedule') : path.join(directory, 'Ext', 'Schedule.xml');
+}
+
+async function withScheduleCandidates(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	params: OpenMetadataObjectPropertiesParams,
 	schema: string,
 	props: MdObjectPropertiesDto | null,
 	candidates: MetadataEditCandidates
 ): Promise<MetadataEditCandidates> {
+	if (props?.kind === 'scheduledJob') {
+		return { ...candidates, hasJobSchedule: await fileExists(jobScheduleFile(params.objectXmlFsPath)) };
+	}
+
+	// У регистра расчёта дата выбирается из измерений регистра-графика, значение из его ресурсов.
 	const schedule = props?.kind === 'calculationRegister' ? props.scalars?.Schedule : undefined;
 	const match = typeof schedule === 'string' ? /^InformationRegister\.([\wА-ЯЁа-яё]+)$/.exec(schedule) : null;
 	if (!match || !params.cfgPath) {
@@ -3041,7 +3048,7 @@ async function openMetadataObjectPropertiesEditorInner(
 	}
 
 	const subsystems = buildSubsystemsModel(subsystemNodes, params, propsDto, structureDto);
-	const scheduleAware = await withScheduleFieldOptions(runtime, params, schema, propsDto, candidates);
+	const scheduleAware = await withScheduleCandidates(runtime, params, schema, propsDto, candidates);
 	const refContent = await loadRefContentModel(runtime, params, schema, propsDto);
 	const commandInterface = await loadCommandInterfaceModel(runtime, params, schema, propsDto);
 	const rights: PanelRightsState = {};
@@ -4285,7 +4292,7 @@ function registerEditableSaveHandler(
 			subsystemsModel.nodes = subsystems.nodes;
 		}
 		// После смены графика поля даты и значения выбираются из нового регистра
-		const scheduleAware = await withScheduleFieldOptions(runtime, params, schema, propsResult.value, candidates);
+		const scheduleAware = await withScheduleCandidates(runtime, params, schema, propsResult.value, candidates);
 		const refContent = await loadRefContentModel(runtime, params, schema, propsResult.value);
 		const commandInterface = await loadCommandInterfaceModel(runtime, params, schema, propsResult.value);
 		rights.object = undefined;
@@ -4775,6 +4782,19 @@ function registerEditableSaveHandler(
 				} catch (e) {
 					const errMsg = e instanceof Error ? e.message : String(e);
 					void vscode.window.showErrorMessage(`Не удалось открыть модуль: ${errMsg}`.slice(0, ERR_PREVIEW));
+				}
+				return;
+			}
+			if (msg.type === 'openJobSchedule' && editable.props.kind === 'scheduledJob') {
+				try {
+					await openJobSchedule(context, runtime, {
+						file: jobScheduleFile(params.objectXmlFsPath),
+						name: editable.props.internalName,
+						schemaVersion: schema,
+						cwd: params.cwd,
+					});
+				} catch {
+					void vscode.window.showErrorMessage('Не удалось открыть расписание.');
 				}
 				return;
 			}
