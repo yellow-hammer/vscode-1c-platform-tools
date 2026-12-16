@@ -7,8 +7,8 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { PROJECT_FILE } from './projectLayout';
-import { appendPackageMember, packageMembers, parsePackagedef } from './packagedef';
+import { directoryKey, PROJECT_FILE } from './projectLayout';
+import { appendPackageMember, packageMembers, parsePackagedef, removePackageMember, type PackageMember } from './packagedef';
 
 const NAME = /^[\p{L}_][\p{L}\p{N}_]*$/u;
 
@@ -22,6 +22,31 @@ const CONVENTION: readonly { dir: string; kind: 'class' | 'module' }[] = [
 	{ dir: path.join('src', 'Классы'), kind: 'class' },
 	{ dir: path.join('src', 'Модули'), kind: 'module' },
 ];
+
+/**
+ * Исходник удаляется вместе с последним объявлением файла в `packagedef`.
+ *
+ * @param root - Корень проекта
+ * @param member - Выбранное объявление
+ * @returns Промис, который разрешается в false, если объявления уже нет
+ */
+export async function deleteOneScriptMember(root: string, member: PackageMember): Promise<boolean> {
+	const packagedef = path.join(root, PROJECT_FILE);
+	const source = await fs.readFile(packagedef, 'utf8');
+	const next = removePackageMember(source, member);
+	if (next === source) {
+		return false;
+	}
+	await fs.writeFile(packagedef, next, 'utf8');
+	const file = path.resolve(root, member.file);
+	const key = directoryKey(file);
+	const remaining = parsePackagedef(next);
+	const declarations = [...remaining.executables, ...remaining.classes, ...remaining.modules];
+	if (!declarations.some((item) => item.file && directoryKey(path.resolve(root, item.file)) === key)) {
+		await fs.rm(file, { force: true });
+	}
+	return true;
+}
 
 /**
  * Вписывает в `packagedef` классы, модули и `src/main.os`, если файлы уже есть.

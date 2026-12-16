@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { adoptExistingOneScriptMembers } from '../../shared/oneScriptMembers';
+import { adoptExistingOneScriptMembers, deleteOneScriptMember } from '../../shared/oneScriptMembers';
 import {
 	appendPackageMember,
 	autumnPropertiesOf,
@@ -86,11 +86,14 @@ describe('packagedef настоящих пакетов', () => {
 		assert.deepEqual(testrunner.executables, [{ file: 'src/main.os', name: '1testrunner' }]);
 		assert.deepEqual(testrunner.dependencies.find((item) => item.name === 'fs'), { name: 'fs', version: '1.0.0', dev: false });
 
-		const oneunit = parsePackagedef(read('oneunit'));
+		const source = read('oneunit');
+		const oneunit = parsePackagedef(source);
 		assert.equal(oneunit.name, undefined);
 		assert.equal(oneunit.version, undefined);
 		assert.equal(oneunit.engineVersion, '2.2.0');
 		assert.deepEqual(oneunit.executables, [{ file: 'src/cli/main.os', name: undefined }]);
+		const next = removePackageMember(source, { kind: 'executable', name: 'main.os', file: 'src/cli/main.os' });
+		assert.deepEqual(parsePackagedef(next).executables, []);
 	});
 
 	test('gitsync: ВерсияСреды из переменной неизвестна, одноимённая переменная не метод', () => {
@@ -189,7 +192,7 @@ describe('состав пакета из packagedef', () => {
 
 	test('объявление класса убирается, остальная цепочка остаётся', () => {
 		const source = 'Описание.Имя("autumn").ОпределяетКласс("Поделка", "src/Классы/Поделка.os").Версия("1.0.0");\n';
-		const next = removePackageMember(source, 'class', 'Поделка');
+		const next = removePackageMember(source, packageMembers(parsePackagedef(source))[0]);
 		assert.equal(next.includes('Поделка'), false);
 		assert.equal(parsePackagedef(next).name, 'autumn');
 		assert.equal(parsePackagedef(next).version, '1.0.0');
@@ -206,10 +209,11 @@ describe('состав пакета из packagedef', () => {
 		assert.equal(next.includes('.ИсполняемыйФайл("src/main.os")'), true);
 		assert.equal(parsePackagedef(next).executables[0]?.file, 'src/main.os');
 		assert.equal(parsePackagedef(next).executables[0]?.name, undefined);
-		const removed = removePackageMember(next, 'executable', 'src/main.os');
+		const program = { kind: 'executable', name: 'app', file: 'src/main.os' } as const;
+		const removed = removePackageMember(next, program);
 		assert.equal(parsePackagedef(removed).executables.length, 0);
 		const named = appendPackageMember(source, 'executable', 'app', 'src/main.os');
-		assert.equal(parsePackagedef(removePackageMember(named, 'executable', 'src/main.os')).executables.length, 0);
+		assert.equal(parsePackagedef(removePackageMember(named, program)).executables.length, 0);
 	});
 
 	test('перезаписанный packagedef снова видит лежащие файлы', async () => {
@@ -253,16 +257,31 @@ describe('состав пакета из packagedef', () => {
 			'Описание.Имя("app").ОпределяетКласс("Поделка", "src/Классы/Поделка.os").Версия("1.0.0");',
 			'',
 		].join('\n');
-		const next = removePackageMember(source, 'class', 'Поделка');
+		const next = removePackageMember(source, packageMembers(parsePackagedef(source))[0]);
 		assert.equal(next.includes('// .ОпределяетКласс("Поделка"'), true);
 		assert.equal(parsePackagedef(next).classes.length, 0);
 		assert.equal(parsePackagedef(next).version, '1.0.0');
 		assert.equal(next.includes('.Версия("1.0.0")'), true);
 	});
 
-	test('из двух программ убирается одна, вторая остаётся', () => {
-		const source = 'Описание.Имя("app").ИсполняемыйФайл("src/main.os").ИсполняемыйФайл("src/cli.os", "cli");\n';
-		const files = parsePackagedef(removePackageMember(source, 'executable', 'src/main.os')).executables.map((item) => item.file);
-		assert.deepEqual(files, ['src/cli.os']);
+	test('vanessa-runner: общий исходник удаляется вместе с последней командой', async (t) => {
+		const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'os-members-'));
+		t.after(() => fs.promises.rm(root, { recursive: true, force: true }));
+		const source = read('vanessa-runner');
+		const packagedef = path.join(root, 'packagedef');
+		const main = path.join(root, 'src', 'main.os');
+		await fs.promises.mkdir(path.dirname(main));
+		await fs.promises.writeFile(main, '');
+		await fs.promises.writeFile(packagedef, source);
+		const [short, full, mcp] = packageMembers(parsePackagedef(source));
+		const members = () => packageMembers(parsePackagedef(fs.readFileSync(packagedef, 'utf8')));
+
+		await deleteOneScriptMember(root, short);
+		assert.deepEqual(members(), [full, mcp]);
+		assert.ok(fs.existsSync(main));
+
+		await deleteOneScriptMember(root, full);
+		assert.deepEqual(members(), [mcp]);
+		assert.ok(!fs.existsSync(main));
 	});
 });
