@@ -1,5 +1,5 @@
 import { CONVENTIONAL_PATHS, projectPaths } from '../../shared/projectPaths';
-import { directoryKey, invalidateProjectLayout, PROJECT_FILE, resolveProjectLayout, sameOrUnder } from '../../shared/projectLayout';
+import { directoryKey, invalidateProjectLayout, resolveProjectLayout, sameOrUnder } from '../../shared/projectLayout';
 import {
 	currentRoot,
 	onDidChangeCurrentProject,
@@ -15,7 +15,7 @@ import * as fs from 'node:fs';
 import { connectEdtExtension, createEdtProject, unregisterEdtExtension, validateEdtProject } from '../edt/edtCommands';
 import { createOneScriptTask } from '../../commands/oscriptTasksCommands';
 import { OneScriptGroupTreeItem, OneScriptMemberTreeItem, OneScriptTaskTreeItem, OneScriptTasksGroupTreeItem } from './oneScriptPackageTree';
-import { removePackageMember } from '../../shared/packagedef';
+import { deleteOneScriptMember } from '../../shared/oneScriptMembers';
 import { createOneScriptPackageMember } from './oneScriptPackageCreate';
 import { newEdtExtensionDir, NO_PLACE_FOR_EDT_EXTENSION } from '../extensions/extensionRoots';
 import * as path from 'node:path';
@@ -1542,22 +1542,19 @@ export function registerMetadataFeature(
 			if (!root) {
 				return;
 			}
-			if (target.resourceUri) {
-				await fs.promises.unlink(target.resourceUri.fsPath).catch(() => undefined);
-			}
 			if (member && member.kind !== 'controller') {
-				const packagedefPath = path.join(root, PROJECT_FILE);
 				try {
-					const source = await fs.promises.readFile(packagedefPath, 'utf8');
-					const key = member.kind === 'executable' ? member.file : target.label;
-					const next = removePackageMember(source, member.kind, key);
-					if (next !== source) {
-						await fs.promises.writeFile(packagedefPath, next, 'utf8');
+					const deleted = await deleteOneScriptMember(root, { kind: member.kind, name: target.label, file: member.file });
+					if (!deleted) {
+						return;
 					}
-				} catch {
-					void vscode.window.showErrorMessage('Нет файла packagedef.');
+				} catch (error) {
+					logger.error(String(error));
+					void vscode.window.showErrorMessage(`Не удалось удалить «${target.label}».`);
 					return;
 				}
+			} else if (task?.resourceUri) {
+				await fs.promises.unlink(task.resourceUri.fsPath).catch(() => undefined);
 			}
 			await metadataTreeProvider.refresh();
 			if (task) {

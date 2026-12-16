@@ -346,21 +346,29 @@ function insertLineBefore(source: string, dot: number, indent: string, invocatio
 }
 
 /**
- * Убирает из `packagedef` объявление.
- *
- * Класс и модуль узнаются по имени, программа — по пути файла. Вызов вырезается
- * по тем же лексемам, что читает разбор манифеста.
+ * Убирает выбранное объявление из `packagedef`. У одного файла может быть несколько команд.
  *
  * @param source - Текст `packagedef`
- * @param kind - Класс, модуль или программа
- * @param key - Имя класса или модуля либо путь программы
+ * @param member - Объявление из дерева пакета
+ * @returns Текст без выбранного объявления
  */
-export function removePackageMember(source: string, kind: PackageMemberKind, key: string): string {
-	const wanted = kind === 'executable' ? packagePath(key) : key;
-	if (wanted === undefined) {
+export function removePackageMember(source: string, member: PackageMember): string {
+	const calls = chainCalls(source);
+	const packageName = calls.filter((call) => call.field === 'name').at(-1)?.args[0];
+	const matches = calls.filter((call) => {
+		if (call.field !== member.kind) {
+			return false;
+		}
+		const [first, second] = call.args;
+		if (call.field === 'executable') {
+			const name = second || packageName || member.file.split('/').at(-1);
+			return name === member.name && packagePath(first) === member.file;
+		}
+		return first === member.name && packagePath(second) === member.file;
+	});
+	if (matches.length === 0) {
 		return source;
 	}
-	const matches = chainCalls(source).filter((call) => call.field === kind && memberKey(call) === wanted);
 	let next = source;
 	for (const call of [...matches].sort((left, right) => right.dot - left.dot)) {
 		next = cutCall(next, call.dot, call.end);
@@ -370,17 +378,6 @@ export function removePackageMember(source: string, kind: PackageMemberKind, key
 		.split(/\r?\n/)
 		.filter((line) => !/^\s*Описание\s*;\s*$/.test(line))
 		.join(newline);
-}
-
-/** Имя класса и модуля или путь программы. */
-function memberKey(call: ChainCall): string | undefined {
-	if (call.field === 'class' || call.field === 'module') {
-		return call.args[0];
-	}
-	if (call.field === 'executable') {
-		return packagePath(call.args[0]);
-	}
-	return undefined;
 }
 
 /** Вырезает вызов. Строка, на которой кроме него ничего нет, уходит целиком. */
