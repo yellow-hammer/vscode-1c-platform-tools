@@ -9,7 +9,7 @@ import { notifyQuiet } from '../../shared/notify';
 import { DEFAULT_TESTING } from '../../shared/pathDefaults';
 import { oneScriptTestsPath } from '../../shared/oneScriptLayout';
 import type { StructuredCommandResult } from '../../shared/commandExecutionTypes';
-import { configurationWriteTarget } from '../../shared/configurationWriteTarget';
+import { configurationWriteTarget, showWorkspaceRequired } from '../../shared/configurationWriteTarget';
 import { projectConfiguration } from '../../shared/projectConfiguration';
 
 const log = logger.scope('testing');
@@ -69,6 +69,14 @@ export function registerConfigureTestingCommand(vrunner: VRunnerManager): vscode
 		const opts: ConfigureTestingOptions | undefined =
 			typeof arg === 'object' && arg !== null ? (arg as ConfigureTestingOptions) : undefined;
 		const wait = opts?.wait === true;
+
+		if (vscode.workspace.workspaceFolders === undefined) {
+			if (wait) {
+				return configureResult(false, 'Рабочая область не открыта');
+			}
+			showWorkspaceRequired();
+			return;
+		}
 
 		const workspaceRoot = vrunner.getWorkspaceRoot();
 		const config = projectConfiguration(workspaceRoot);
