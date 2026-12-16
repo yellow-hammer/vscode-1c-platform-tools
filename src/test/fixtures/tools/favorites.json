@@ -1,0 +1,38 @@
+[
+	{
+		"command": "1c-platform-tools.infobase.create",
+		"title": "Создать пустую ИБ",
+		"groupLabel": "Информационная база",
+		"sectionType": "infobase"
+	},
+	{
+		"command": "1c-platform-tools.tasks.runOscript",
+		"title": "hello",
+		"groupLabel": "Задачи (oscript)",
+		"sectionType": "oscriptTasks",
+		"arguments": [
+			"hello"
+		]
+	},
+	{
+		"command": "1c-platform-tools.epf.setVersionProcessor",
+		"title": "Установить версию обработок",
+		"groupLabel": "Установить версию",
+		"sectionType": "setVersion"
+	},
+	{
+		"command": "1c-platform-tools.epf.setVersionProcessor",
+		"title": "_ДемоВводНаОснованииОприходованийТоваров",
+		"groupLabel": "Установить версию",
+		"sectionType": "setVersion",
+		"arguments": [
+			"_ДемоВводНаОснованииОприходованийТоваров"
+		]
+	},
+	{
+		"command": "1c-platform-tools.tasks.addOscript",
+		"title": "Добавить задачу",
+		"groupLabel": "Задачи (oscript)",
+		"sectionType": "oscriptTasks"
+	}
+]

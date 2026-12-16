@@ -5197,7 +5197,7 @@
               "build",
               "src"
             ],
-            "description": "Имена каталогов или фрагменты пути для исключения из сканирования (например: node_modules, .git)."
+            "description": "Имена вложенных каталогов, которые нужно пропускать при поиске проектов, например oscript_modules или .worktrees. В масках можно использовать символы * и ?."
           },
           "1c-platform-tools.projects.cacheBetweenSessions": {
             "type": "boolean",

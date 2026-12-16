@@ -15,7 +15,7 @@ import { currentProjectStatus } from '../../features/projects/statusBar';
 import { ProjectStorage } from '../../features/projects/storage';
 import { workspaceProjectItems } from '../../features/projects/workspaceProjectPicker';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
-import { at, detectedProjects, NOT_PROJECT, PROJECT, resetLayout, TWO_CONFIGURATIONS, type ProjectsFixture } from './workspaceProjectsFixture';
+import { at, copyFixtures, detectedProjects, NOT_PROJECT, PROJECT, resetLayout, TWO_CONFIGURATIONS, type ProjectsFixture } from './workspaceProjectsFixture';
 
 const RETAIL = at('розница');
 const PACKAGE_MANAGER = at('розница', 'src', 'cfe', 'менеджер-пакетов');
@@ -44,6 +44,29 @@ async function recordingCommands(run: (calls: unknown[][]) => Promise<void>): Pr
 		}
 	}
 }
+
+suite('избранные проекты', () => {
+	test('после удаления последнего проекта во втором окне список пуст', () => {
+		const fixture = copyFixtures('розница');
+		try {
+			const [root] = fixture.roots;
+			const file = path.join(path.dirname(root), 'projects.json');
+			const first = new ProjectStorage(file);
+			const second = new ProjectStorage(file);
+			first.add('Розница', root);
+			first.save();
+			second.load();
+			assert.strictEqual(second.count(), 1);
+
+			first.remove('Розница');
+			first.save();
+			second.load();
+			assert.strictEqual(second.count(), 0);
+		} finally {
+			fixture.dispose();
+		}
+	});
+});
 
 suite('проекты: строка состояния и список проектов', () => {
 	let fixture: ProjectsFixture;

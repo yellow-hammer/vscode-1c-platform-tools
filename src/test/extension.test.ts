@@ -3,12 +3,14 @@ import * as vscode from 'vscode';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { registerSettingsSync } from '../app/registerSettingsSync';
+import { getFavorites, setFavorites, type FavoriteEntry } from '../features/tools/favorites';
+import { fixturePath } from './fixtures/helpers/fixturePath';
 import { createTestContext } from './fixtures/helpers/testContext';
 import { readFixtureFile } from './fixtures/helpers/testWorkspace';
 import { createMockExtensionContext, InputBoxMock, MessageMock } from './fixtures/mocks/vscodeMocks';
 
 suite('Синхронизация VS Code', () => {
-	test('скрытые группы синхронизируются вместе с подключениями и привязками кластеров', () => {
+	test('ключи кластеров, скрытых групп и общих избранных команд регистрируются вместе', () => {
 		const context = createMockExtensionContext();
 		let synced: readonly string[] = [];
 		context.globalState.setKeysForSync = (keys) => { synced = keys; };
@@ -22,7 +24,32 @@ suite('Синхронизация VS Code', () => {
 			'1c-platform-tools.clusters.connectionBindings',
 			'1c-platform-tools.clusters.clusterAdminBindings',
 			'1c-platform-tools.hiddenToolGroups',
+			'1c-platform-tools.favoriteCommands',
 		]));
+	});
+
+	test('синхронизация общих команд сохраняет локальные задачи, обработки и порядок избранного', async () => {
+		const entries: FavoriteEntry[] = JSON.parse(await fs.readFile(fixturePath('tools', 'favorites.json'), 'utf8'));
+		const [create, task, processors, processor, addTask] = entries;
+		assert.strictEqual(processors.command, processor.command);
+		assert.ok(processor.arguments?.length);
+
+		const context = createMockExtensionContext();
+		const state = new Map<string, unknown>();
+		context.globalState.get = <T>(key: string) => state.get(key) as T;
+		context.globalState.update = async (key, value) => { state.set(key, value); };
+
+		await setFavorites(context, entries);
+		const synced = '1c-platform-tools.favoriteCommands';
+		assert.deepStrictEqual(state.get(synced), [create.command, processors.command, addTask.command]);
+		assert.deepStrictEqual(getFavorites(context), entries);
+
+		state.set(synced, []);
+		assert.deepStrictEqual(getFavorites(context), [task, processor]);
+
+		state.clear();
+		state.set(synced, [processors.command, addTask.command]);
+		assert.deepStrictEqual(getFavorites(context), [processors, addTask]);
 	});
 });
 
