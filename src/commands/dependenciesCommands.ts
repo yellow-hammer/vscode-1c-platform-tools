@@ -320,7 +320,6 @@ export class DependenciesCommands extends BaseCommand {
 
 	/**
 	 * Настраивает Git: user.name, user.email, алиасы и общие параметры.
-	 * Запросы (имя, email, проект/глобально) показываются в верхней части окна VS Code.
 	 * В Windows предлагает команды для настроек с правами администратора (core.longpaths true, LC_ALL C.UTF-8).
 	 *
 	 * @returns Промис, который разрешается по завершении
@@ -356,15 +355,15 @@ export class DependenciesCommands extends BaseCommand {
 		const scopeChoice = await vscode.window.showQuickPick(
 			[
 				{
-					label: 'Текущий проект',
-					detail: 'VS Code как merge/diff tool всё равно настраивается глобально',
+					label: 'Текущий репозиторий',
+					detail: 'VS Code для сравнения и слияния настраивается глобально',
 					value: 'project' as const
 				},
 				{ label: 'Глобально', value: 'global' as const }
 			],
 			{
 				title: 'Настройка Git',
-				placeHolder: 'Установить настройки для текущего проекта или глобально?',
+				placeHolder: 'Где применить настройки Git?',
 				ignoreFocusOut: true
 			}
 		);
@@ -404,7 +403,6 @@ export class DependenciesCommands extends BaseCommand {
 			return true;
 		};
 
-		// Настройки пользователя и репозитория — в область видимости, выбранную пользователем (проект или глобально)
 		const scopedConfigs: [string, string][] = [
 			['user.name', userName.trim()],
 			['user.email', userEmail.trim()],
@@ -435,7 +433,7 @@ export class DependenciesCommands extends BaseCommand {
 			return;
 		}
 
-		notifyQuiet(isGlobal ? 'Настройки Git применены глобально' : 'Настройки Git применены для текущего проекта');
+		notifyQuiet(isGlobal ? 'Настройки Git применены глобально' : 'Настройки Git применены для текущего репозитория');
 
 		if (process.platform !== 'win32') {
 			return;

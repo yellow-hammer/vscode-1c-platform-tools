@@ -16,6 +16,7 @@
 
 import * as vscode from 'vscode';
 import type { CommandExecutionOptions } from '../../shared/commandExecutionTypes';
+import { projectConfiguration } from '../../shared/projectConfiguration';
 
 /** Значение настройки поведения после загрузки. */
 export type UpdateDbAfterLoad = 'ask' | 'always' | 'never';
@@ -54,7 +55,7 @@ export function resolveUpdateDb(
 
 /** Значение настройки; неизвестное значение считается вопросом. */
 export function updateDbSetting(): UpdateDbAfterLoad {
-	const value = vscode.workspace.getConfiguration('1c-platform-tools').get<string>(SETTING_KEY, 'ask');
+	const value = projectConfiguration().get<string>(SETTING_KEY, 'ask');
 	return value === 'always' || value === 'never' ? value : 'ask';
 }
 

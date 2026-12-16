@@ -5055,6 +5055,7 @@
           },
           "1c-platform-tools.cf.load.updateDb": {
             "type": "string",
+            "scope": "resource",
             "enum": [
               "ask",
               "always",
@@ -5292,11 +5293,13 @@
         "properties": {
           "1c-platform-tools.metadata.er.path.export": {
             "type": "string",
+            "scope": "resource",
             "default": "docs/schemas",
             "description": "Каталог проекта для сохранения экспорта ER-диаграмм (mermaid/svg/png)."
           },
           "1c-platform-tools.metadata.er.defaultExportFormat": {
             "type": "string",
+            "scope": "resource",
             "enum": [
               "mermaid",
               "svg",
