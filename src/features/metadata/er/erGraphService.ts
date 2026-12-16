@@ -95,7 +95,12 @@ export async function loadErGraph(
 	const cacheFile = cacheFilePath(context, 'er-graph', workspaceRoot);
 	const runtime = await ensureMdSparrowRuntime(context);
 	const graphDirs = await detectedSourceDirs(workspaceRoot);
-	const salt = async () => ['cf-md-graph', await runtimeSalt(runtime), `поддержка:${supportEnabled()}`, JSON.stringify(graphDirs)];
+	const salt = async () => [
+		'cf-md-graph',
+		await runtimeSalt(runtime),
+		`поддержка:${supportEnabled(workspaceRoot)}`,
+		JSON.stringify(graphDirs),
+	];
 	const entry = await readCachedEntry(cacheFile, isErGraph);
 	if (entry) {
 		options.progress?.report({ message: 'ER: вычисление отпечатка проекта' });

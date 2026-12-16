@@ -2643,7 +2643,7 @@ async function loadOriginModel(
 	props: MdObjectPropertiesDto | null
 ): Promise<MetadataPanelOriginModel | undefined> {
 	const adopted = propsIsAdopted(props);
-	if (!supportEnabled()) {
+	if (!supportEnabled(params.cwd)) {
 		return adopted ? { adopted: true } : undefined;
 	}
 	const objectState = await runMdSparrowJson<{

@@ -2825,7 +2825,8 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	 */
 	private async loadChildSupportStates(leaf: MetadataLeafTreeItem): Promise<Map<string, string>> {
 		const out = new Map<string, string>();
-		if (!supportEnabled() || !leaf.resourceUri || (leaf.support !== 'locked' && leaf.support !== 'editable')) {
+		if (!leaf.resourceUri || (leaf.support !== 'locked' && leaf.support !== 'editable')
+			|| !supportEnabled(leaf.resourceUri.fsPath)) {
 			return out;
 		}
 		try {

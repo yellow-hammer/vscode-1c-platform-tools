@@ -7,6 +7,7 @@ import { ZipFile } from 'yazl';
 import { ensureOnecDebugAdapter } from '../../features/debug/onecDebugAdapterBootstrap';
 import { edtWorkspaceDir, readEdtSettings } from '../../features/edt/edtRunner';
 import { ensureMdSparrowRuntime } from '../../features/metadata/mdSparrowBootstrap';
+import { supportEnabled } from '../../features/metadata/mdSparrowParams';
 import { projectPlatformRoots } from '../../shared/platformSettings';
 import { runWithProject, sameProjectRoot } from '../../shared/workspaceProjects';
 
@@ -143,6 +144,14 @@ suite('настройки компонентов и EDT читаются для 
 		assert.deepStrictEqual([b.jarPath, b.java], [secondJar, 'java-второго']);
 		assert.deepStrictEqual([current.jarPath, current.java], [secondJar, 'java-второго']);
 		assertScopes(first, second);
+	});
+
+	test('поддержка поставщика определяется проектом объекта при смене текущего проекта', () => {
+		values.set(first, { 'metadata.supportEnabled': true });
+		values.set(second, { 'metadata.supportEnabled': false });
+
+		assert.strictEqual(runWithProject(second, () => supportEnabled(first)), true);
+		assert.strictEqual(runWithProject(first, () => supportEnabled(second)), false);
 	});
 
 	test('адаптер отладки берётся из настроек проекта', async () => {

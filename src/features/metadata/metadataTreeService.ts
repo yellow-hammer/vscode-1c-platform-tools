@@ -131,7 +131,7 @@ export async function loadProjectMetadataTree(
 	const cacheFile = cacheFilePath(context, 'project-metadata-tree', abs, params.cfDir);
 	const salt = async () => [
 		await runtimeSalt(runtime),
-		`поддержка:${supportEnabled()}`,
+		`поддержка:${supportEnabled(abs)}`,
 		JSON.stringify(params),
 	];
 	const entry = await readCachedEntry(cacheFile, isProjectMetadataTreeDto);
