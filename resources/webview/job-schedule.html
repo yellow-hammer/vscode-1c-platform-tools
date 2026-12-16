@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src {{CSP_SOURCE}};">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Расписание</title>
+	<link rel="stylesheet" href="{{CSS_URI}}">
+	<link rel="stylesheet" href="{{SCHEDULE_CSS_URI}}">
+</head>
+<body>
+	<main class="page">
+		<header class="page-header">
+			<div class="header-main">
+				<div class="badges">
+					<span class="kind-badge">Расписание</span>
+					<span id="locked" class="origin-badge origin-badge-locked" hidden>На поддержке: изменение запрещено</span>
+				</div>
+				<h1 class="title" id="name"></h1>
+			</div>
+		</header>
+		<section class="warnings warning-text" id="warnings" hidden>
+			<strong></strong><span class="warning-next"></span>
+		</section>
+		<section class="external-change hidden" id="external" role="alert">
+			<span class="external-change-text">Файл расписания изменился.</span>
+			<button type="button" class="primary-btn" id="reload">Перечитать</button>
+		</section>
+		<form id="schedule">
+			<fieldset class="content">
+				<div>
+					<section class="edit-group">
+						<h2 class="section-title">Общее</h2>
+						<div class="edit-fields" id="general"></div>
+					</section>
+					<section>
+						<h2 class="section-title">Дневное</h2>
+						<div class="edit-fields" id="daily"></div>
+					</section>
+				</div>
+				<div>
+					<section class="edit-group">
+						<h2 class="section-title">Недельное</h2>
+						<div class="choices" id="weekDays"></div>
+						<div class="edit-fields" id="weekly"></div>
+					</section>
+					<section>
+						<h2 class="section-title">Месячное</h2>
+						<div class="choices" id="months"></div>
+						<div class="edit-fields" id="monthly"></div>
+					</section>
+				</div>
+				<section class="details">
+					<h2 class="section-title">Детальное расписание дня</h2>
+					<div id="intervals"></div>
+					<button class="ghost-btn" type="button" id="add">Добавить</button>
+				</section>
+			</fieldset>
+			<footer class="save-bar hidden" id="saveBar">
+				<span class="save-status" role="status" id="status"></span>
+				<button class="ghost-btn" type="button" id="reset">Отменить</button>
+				<button class="primary-btn" type="submit" id="save">Сохранить</button>
+			</footer>
+		</form>
+	</main>
+	<template id="field">
+		<div class="edit-row">
+			<label class="edit-label"></label>
+			<input class="edit-input">
+		</div>
+	</template>
+	<script type="application/json" id="initial">{{INITIAL_JSON}}</script>
+	<script src="{{JS_URI}}"></script>
+</body>
+</html>

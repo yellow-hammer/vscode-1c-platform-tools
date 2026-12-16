@@ -301,12 +301,21 @@ suite('metadataObjectEditSpec: виды без состава', () => {
 		['параметр сеанса', buildSessionParameterEditTabs(), 'sessionParameter.type'],
 		['нумератор документов', buildDocumentNumeratorEditTabs(), 'documentNumerator.numberType'],
 		['подписка на событие', buildEventSubscriptionEditTabs(), 'eventSubscription.handler'],
-		['регламентное задание', buildScheduledJobEditTabs(), 'scheduledJob.schedule'],
+		['регламентное задание', buildScheduledJobEditTabs(), 'scheduledJob.methodName'],
 		['общая команда', buildCommonCommandEditTabs(), 'commonCommand.parameterUseMode'],
 		['общий реквизит', buildCommonAttributeEditTabs(), 'commonAttribute.dataSeparation'],
 		['общая картинка', buildCommonPictureEditTabs(), 'commonPicture.availabilityForChoice'],
 		['внешний источник данных', buildExternalDataSourceEditTabs(), 'externalDataSource.dataLockControlMode'],
 	];
+
+	test('расписание доступно только по ссылке на отдельный файл', () => {
+		const schedule = (exists: boolean) => buildScheduledJobEditTabs(exists)
+			.flatMap((tab) => tab.groups.flatMap((group) => group.fields))
+			.find((field) => field.path === 'scheduledJob.schedule');
+		assert.strictEqual(schedule(false), undefined);
+		assert.strictEqual(schedule(true)?.control, 'scheduleLink');
+		assert.strictEqual(schedule(true)?.readonly, true);
+	});
 
 	test('раскладка по канону: имя, синоним и свойства вида', () => {
 		for (const [kind, tabs, keyPath] of cases) {

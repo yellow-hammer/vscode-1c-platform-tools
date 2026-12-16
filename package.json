@@ -4750,7 +4750,7 @@
         "command": "1c-platform-tools.editors.save",
         "key": "ctrl+s",
         "mac": "cmd+s",
-        "when": "1c-platform-tools.propertiesPaletteFocused || focusedView == '1c-platform-tools-properties-palette' || activeCustomEditorId == '1c-platform-tools.formEditor' || activeCustomEditorId == '1c-platform-tools.pipelineEditor' || activeCustomEditorId == '1c-platform-tools.hooksEditor' || activeWebviewPanelId == '1cMetadataObjectProperties' || activeWebviewPanelId == '1cMetadataSourceProperties' || activeWebviewPanelId == '1cClusterObjectProperties' || activeWebviewPanelId == '1cClusterAdminProperties' || activeWebviewPanelId == '1cClusterConnections'"
+        "when": "1c-platform-tools.propertiesPaletteFocused || focusedView == '1c-platform-tools-properties-palette' || activeCustomEditorId == '1c-platform-tools.formEditor' || activeCustomEditorId == '1c-platform-tools.pipelineEditor' || activeCustomEditorId == '1c-platform-tools.hooksEditor' || activeWebviewPanelId == '1cMetadataObjectProperties' || activeWebviewPanelId == '1cJobSchedule' || activeWebviewPanelId == '1cMetadataSourceProperties' || activeWebviewPanelId == '1cClusterObjectProperties' || activeWebviewPanelId == '1cClusterAdminProperties' || activeWebviewPanelId == '1cClusterConnections'"
       },
       {
         "command": "1c-platform-tools.metadata.revealInTree",

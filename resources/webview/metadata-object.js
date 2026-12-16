@@ -2517,6 +2517,8 @@
 				const optionsHtml = selectOptionsHtml(options, current);
 				return `<select id="${id}" class="edit-input" data-path="${escapeHtml(field.path)}" data-control="select"${disabled}>${optionsHtml}</select>`;
 			}
+			case 'scheduleLink':
+				return '<button type="button" class="edit-module-link" data-job-schedule>Открыть</button>';
 			case 'moduleLink':
 				return `<button type="button" class="edit-module-link" data-module-kind="${escapeHtml(field.path)}">Открыть</button>`;
 			case 'type':
@@ -2949,6 +2951,9 @@
 				renderSaveBar();
 			});
 		}
+		contentRoot.querySelector('[data-job-schedule]')?.addEventListener('click', () => {
+			vscodeApi?.postMessage({ type: 'openJobSchedule' });
+		});
 		for (const btn of contentRoot.querySelectorAll('[data-module-kind]')) {
 			btn.addEventListener('click', function () {
 				if (vscodeApi) {

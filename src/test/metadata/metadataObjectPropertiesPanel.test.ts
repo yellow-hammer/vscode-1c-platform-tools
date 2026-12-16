@@ -10,6 +10,7 @@ import {
 	buildRefContentSectionsForTest,
 	buildMetadataObjectPropertiesTabsForTest,
 	buildStructureListsForTest,
+	jobScheduleFile,
 	objectPropsNeedWrite,
 	objectRightsChanged,
 	roleRightsFile,
@@ -38,6 +39,12 @@ suite('metadataObjectPropertiesPanel: права', () => {
 });
 
 suite('metadataObjectPropertiesPanel tabs', () => {
+	test('расписание задания находится рядом с описанием в EDT и в Ext у конфигуратора', () => {
+		const job = 'ЗагрузкаКурсовВалют';
+		assert.strictEqual(jobScheduleFile(`ScheduledJobs/${job}.xml`), path.join('ScheduledJobs', job, 'Ext', 'Schedule.xml'));
+		assert.strictEqual(jobScheduleFile(`ScheduledJobs/${job}/${job}.mdo`), path.join('ScheduledJobs', job, 'Schedule.schedule'));
+	});
+
 	test('подчинённые формы и макеты показывают свои свойства без вкладок объекта конфигурации', () => {
 		const fixtures = JSON.parse(readFileSync(fixturePath('metadata', 'file-child-properties.json'), 'utf8'));
 		for (const [type, props, folder, property] of [
