@@ -1,0 +1,4 @@
+Описание.Имя("vanessa-runner")
+		.ИсполняемыйФайл("src/main.os", "vrunner")
+		.ИсполняемыйФайл("src/main.os", "vanessa-runner")
+		.ИсполняемыйФайл("src/mcp.os", "vrunner-mcp")

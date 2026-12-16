@@ -6,6 +6,7 @@ import { scanArtifacts, scanProjectArtifacts, type Artifact } from '../features/
 import { isOutsideScanRoot, projectRelativePath } from '../features/artifacts/projectScan';
 import { invalidateProjectLayout, setLayoutExclusions } from '../shared/projectLayout';
 import { detectWorkspaceProjects, scanRootsOf } from '../shared/workspaceProjects';
+import { fixturePath } from './fixtures/helpers/fixturePath';
 
 /** Рабочие области с исходным кодом в обоих форматах. */
 const FIXTURES = path.resolve(__dirname, '../../src/test/fixtures/projectLayout');
@@ -88,21 +89,20 @@ suite('артефакты: скан проектов', () => {
 		assert.deepStrictEqual(names(result.processors), ['binary:Печать.epf']);
 	});
 
-	test('исполняемый файл пакета стоит исходником рядом с собранным пакетом', async () => {
+	test('общий исходник двух команд показывается один раз рядом с собранным пакетом', async () => {
+		const archive = 'vanessa-runner-3.0.2.ospx';
 		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ospx-'));
 		try {
 			fs.mkdirSync(path.join(root, 'src'));
 			fs.writeFileSync(path.join(root, 'src', 'main.os'), '');
-			fs.writeFileSync(
-				path.join(root, 'packagedef'),
-				'Описание.Имя("os").ИсполняемыйФайл("src/main.os", "os");'
-			);
-			fs.writeFileSync(path.join(root, 'os-0.1.0.ospx'), '');
+			fs.writeFileSync(path.join(root, 'src', 'mcp.os'), '');
+			fs.copyFileSync(fixturePath('packagedefs', 'vanessa-runner.packagedef'), path.join(root, 'packagedef'));
+			fs.writeFileSync(path.join(root, archive), '');
 
 			const result = await scanProjectArtifacts({ root, excludeDirs: [] }, undefined, 'onescript');
 
-			assert.deepStrictEqual(names(result.packages), ['binary:os-0.1.0.ospx', 'source:main.os']);
-			assert.strictEqual(result.packages.find((artifact) => artifact.kind === 'source')?.relativePath, 'src/main.os');
+			assert.deepStrictEqual(names(result.packages), [`binary:${archive}`, 'source:main.os', 'source:mcp.os']);
+			assert.deepStrictEqual(paths(result.packages), ['src/main.os', 'src/mcp.os', archive]);
 		} finally {
 			fs.rmSync(root, { recursive: true, force: true });
 		}

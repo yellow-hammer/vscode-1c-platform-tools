@@ -13,6 +13,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { projectConfiguration } from '../../shared/projectConfiguration';
 import {
+	directoryKey,
 	externalDirectory,
 	externalEntry,
 	resolveProjectLayout,
@@ -165,15 +166,18 @@ function packageSources(root: string): Artifact[] {
 		return [];
 	}
 	const found: Artifact[] = [];
+	const seen = new Set<string>();
 	for (const executable of manifest.executables) {
 		if (!executable.file) {
 			continue;
 		}
 		const relative = executable.file.replaceAll('\\', '/');
 		const file = path.join(root, ...relative.split('/'));
-		if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
+		const key = directoryKey(file);
+		if (seen.has(key) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
 			continue;
 		}
+		seen.add(key);
 		const uri = vscode.Uri.file(file);
 		found.push({
 			type: 'package',
