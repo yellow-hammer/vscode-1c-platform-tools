@@ -1,3 +1,4 @@
+import * as assert from 'node:assert';
 import * as vscode from 'vscode';
 import { createMockExtensionContext, createMockWorkspaceFolder } from '../mocks/vscodeMocks';
 import { createTestWorkspace, cleanupTestWorkspace, TestWorkspaceOptions } from './testWorkspace';
@@ -14,10 +15,11 @@ export interface TestContext {
 export async function createTestContext(
 	workspaceOptions?: TestWorkspaceOptions
 ): Promise<TestContext> {
+	const folders = Object.getOwnPropertyDescriptor(vscode.workspace, 'workspaceFolders');
+	assert.ok(folders);
 	const workspacePath = await createTestWorkspace(workspaceOptions);
 	const extensionContext = createMockExtensionContext(workspacePath);
 
-	// Мокаем workspaceFolders через Object.defineProperty, так как это read-only свойство
 	const mockWorkspaceFolder = createMockWorkspaceFolder(workspacePath);
 	Object.defineProperty(vscode.workspace, 'workspaceFolders', {
 		get: () => [mockWorkspaceFolder],
@@ -29,6 +31,7 @@ export async function createTestContext(
 		extensionContext,
 		workspacePath,
 		cleanup: async () => {
+			Object.defineProperty(vscode.workspace, 'workspaceFolders', folders);
 			await cleanupTestWorkspace(workspacePath);
 		}
 	};

@@ -2,9 +2,8 @@ import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { epfTestSourceInfo, XUnitAdapter } from '../../features/testing/adapters/xunitAdapter';
-import { VRunnerManager } from '../../shared/vrunnerManager';
-import { TESTS_SUBDIRS, testsSubPath } from '../../shared/pathDefaults';
-import { invalidateProjectLayout, testsDirectoryName } from '../../shared/projectLayout';
+import type { VRunnerManager } from '../../shared/vrunnerManager';
+import { invalidateProjectLayout } from '../../shared/projectLayout';
 import type { VRunnerIntent } from '../../shared/vrunnerCli/intents';
 
 /** Рабочие области с исходным кодом в обоих форматах. */
@@ -79,18 +78,12 @@ suite('xunitAdapter', () => {
 		assert.strictEqual(info.projectDir, path.join(EDT_WORKSPACE, 'tests', 'epf', 'Тесты_Арифметика'));
 	});
 
-	test('поиск обработок идёт по корню тестов', async () => {
-		const adapter = new XUnitAdapter(VRunnerManager.getInstance());
+	test('поиск обработок идёт по корню тестов проекта Конфигуратора', async () => {
+		const adapter = new XUnitAdapter(vrunnerAt(DESIGNER_WORKSPACE));
 
-		const globs = await adapter.getIncludeGlobs();
-
-		// Панель ищет исходники там же, куда смотрят команды сборки, иначе ветка
-		// xUnit опустеет
-		const expected = testsSubPath(testsDirectoryName(), TESTS_SUBDIRS.epf);
-		assert.strictEqual(expected, 'tests/epf');
-		assert.deepStrictEqual(globs, [
-			`${expected}/**/Ext/ObjectModule.bsl`,
-			`${expected}/**/src/ExternalDataProcessors/*/ObjectModule.bsl`,
+		assert.deepStrictEqual(await adapter.getIncludeGlobs(), [
+			'tests/epf/**/Ext/ObjectModule.bsl',
+			'tests/epf/**/src/ExternalDataProcessors/*/ObjectModule.bsl',
 		]);
 	});
 
@@ -107,17 +100,6 @@ suite('xunitAdapter', () => {
 suite('поиск тестов в раскладке EDT', () => {
 	setup(() => {
 		invalidateProjectLayout();
-	});
-
-	test('xUnit ищет тестовые обработки и в проекте EDT', async () => {
-		const adapter = new XUnitAdapter(VRunnerManager.getInstance());
-
-		const globs = await adapter.getIncludeGlobs();
-
-		assert.ok(
-			globs.some((glob) => glob.endsWith('/src/ExternalDataProcessors/*/ObjectModule.bsl')),
-			`в раскладке EDT обработки лежат иначе: ${globs.join(', ')}`
-		);
 	});
 
 	test('проекты с обработками решения в ветку xUnit не попадают', async () => {

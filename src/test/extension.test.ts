@@ -6,12 +6,19 @@ import { createTestContext } from './fixtures/helpers/testContext';
 import { readFixtureFile } from './fixtures/helpers/testWorkspace';
 import { InputBoxMock, MessageMock } from './fixtures/mocks/vscodeMocks';
 
-suite('Extension Test Suite', () => {
-	vscode.window.showInformationMessage('Start all tests.');
-
-	test('Sample test', () => {
-		assert.strictEqual(-1, [1, 2, 3].indexOf(5));
-		assert.strictEqual(-1, [1, 2, 3].indexOf(0));
+suite('Контекст тестов', () => {
+	test('после очистки возвращаются исходные папки рабочей области', async () => {
+		const folders = vscode.workspace.workspaceFolders;
+		const context = await createTestContext({ template: 'minimal-1c-project' });
+		try {
+			assert.deepStrictEqual(
+				vscode.workspace.workspaceFolders?.map(folder => folder.uri.fsPath),
+				[vscode.Uri.file(context.workspacePath).fsPath]
+			);
+		} finally {
+			await context.cleanup();
+		}
+		assert.deepStrictEqual(vscode.workspace.workspaceFolders, folders);
 	});
 });
 
