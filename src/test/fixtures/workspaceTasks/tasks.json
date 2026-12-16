@@ -1,0 +1,6 @@
+[
+	{"name": "Full testing", "folder": "opm", "definition": {"type": "shell"}},
+	{"name": "Full testing", "folder": "1bdd", "definition": {"type": "shell"}},
+	{"name": "Testing project", "folder": "1bdd", "definition": {"type": "shell"}},
+	{"name": "Собрать проект", "definition": {"type": "shell"}}
+]

@@ -1,0 +1,3 @@
+Откройте [opm](https://github.com/oscript-library/opm/blob/56defbe78d84406f030009f5c91e2bcf2e069bb5/.vscode/tasks.json) и [1bdd](https://github.com/oscript-library/1bdd/blob/c6415db5c067f7eed83a37741c429903a59ca3d8/.vscode/tasks.json) в одном окне VS Code.
+В `tasks` файла `.code-workspace` добавьте «Собрать проект» из [md-sparrow](https://github.com/yellow-hammer/md-sparrow/blob/8b35f524167a6946a699ad420b507f6b0ad1915a/.vscode/tasks.json).
+Из `await vscode.tasks.fetchTasks()` сохраните обе `Full testing`, `Testing project` и общую задачу. Оставьте имя, тип и имя папки из `scope.name`. У общей задачи папки нет.

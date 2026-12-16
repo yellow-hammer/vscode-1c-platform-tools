@@ -5,17 +5,9 @@ import { BaseCommand } from './baseCommand';
 import { logger } from '../shared/logger';
 import { showWorkspaceRequired } from '../shared/configurationWriteTarget';
 import { readLaunchConfigurations } from '../shared/launchConfigurations';
-import { currentRoot, workspaceFolderOf } from '../shared/workspaceProjects';
+import { currentRoot, sameProjectRoot, workspaceFolderOf } from '../shared/workspaceProjects';
 
 const log = logger.scope('tasks');
-
-interface Task {
-	label: string;
-	type: string;
-	command?: string;
-	problemMatcher?: string[];
-	[key: string]: any;
-}
 
 interface LaunchConfiguration {
 	name: string;
@@ -25,11 +17,16 @@ interface LaunchConfiguration {
 }
 
 /**
- * Команды для работы с задачами и конфигурациями запуска VS Code.
- *
- * tasks.json и launch.json лежат в папке рабочей области, в которой находится
- * текущий проект.
+ * @param tasks - Задачи, полученные от VS Code
+ * @param folder - Папка текущего проекта
+ * @returns Задачи этой папки и общие задачи файла .code-workspace
  */
+export function tasksForFolder(tasks: readonly vscode.Task[], folder: vscode.WorkspaceFolder): vscode.Task[] {
+	return tasks.filter(({ scope }) => scope === vscode.TaskScope.Workspace
+		|| (typeof scope === 'object' && sameProjectRoot(scope.uri.fsPath, folder.uri.fsPath)));
+}
+
+/** Задачи и конфигурации запуска VS Code для текущего проекта. */
 export class WorkspaceTasksCommands extends BaseCommand {
 	/** Папка рабочей области текущего проекта. */
 	private workspaceFolder(): vscode.WorkspaceFolder | undefined {
@@ -38,35 +35,15 @@ export class WorkspaceTasksCommands extends BaseCommand {
 	}
 
 	/**
-	 * Получает задачи из tasks.json
-	 *
-	 * Загружает все задачи workspace из VS Code API и фильтрует их,
-	 * оставляя только задачи workspace (исключая глобальные задачи).
-	 *
-	 * @returns Промис, который разрешается массивом задач workspace.
-	 *          Возвращает пустой массив, если workspace не открыт или произошла ошибка
+	 * @returns Промис, который разрешается списком задач текущего проекта
 	 */
-	async getTasks(): Promise<Task[]> {
-		if (!this.workspaceFolder()) {
+	async getTasks(): Promise<vscode.Task[]> {
+		const folder = this.workspaceFolder();
+		if (!folder) {
 			return [];
 		}
-
 		try {
-			const vscodeTasks = await vscode.tasks.fetchTasks();
-			const tasks: Task[] = [];
-			for (const vscodeTask of vscodeTasks) {
-				const isWorkspaceTask = vscodeTask.scope !== vscode.TaskScope.Global;
-
-				if (isWorkspaceTask) {
-					const definition = vscodeTask.definition;
-					tasks.push({
-						label: vscodeTask.name,
-						...definition
-					});
-				}
-			}
-
-			return tasks;
+			return tasksForFolder(await vscode.tasks.fetchTasks(), folder);
 		} catch {
 			return [];
 		}
@@ -94,7 +71,7 @@ export class WorkspaceTasksCommands extends BaseCommand {
 	/**
 	 * Запускает задачу
 	 *
-	 * Ищет задачу с указанным именем в workspace и запускает её.
+	 * Ищет задачу по имени среди задач текущего проекта.
 	 * Если задача не найдена, пытается запустить конфигурацию отладки с таким же именем.
 	 *
 	 * @param taskLabel - Имя задачи для запуска
@@ -102,17 +79,16 @@ export class WorkspaceTasksCommands extends BaseCommand {
 	 * @throws {Error} Если произошла ошибка при запуске задачи или конфигурации
 	 */
 	async runTask(taskLabel: string): Promise<void> {
-		if (!this.workspaceFolder()) {
+		const folder = this.workspaceFolder();
+		if (!folder) {
 			log.warn('Команда runTask вызвана без открытой рабочей области');
 			showWorkspaceRequired();
 			return;
 		}
 
 		try {
-			const vscodeTasks = await vscode.tasks.fetchTasks();
-			const vscodeTask = vscodeTasks.find(t =>
-				t.name === taskLabel && t.scope !== vscode.TaskScope.Global
-			);
+			const tasks = tasksForFolder(await vscode.tasks.fetchTasks(), folder);
+			const vscodeTask = tasks.find(task => task.name === taskLabel);
 
 			if (vscodeTask) {
 				log.debug(`Запуск задачи: ${taskLabel}`);
