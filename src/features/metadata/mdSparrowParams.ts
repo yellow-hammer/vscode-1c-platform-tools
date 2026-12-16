@@ -22,6 +22,7 @@ import { runMdSparrow, type MdSparrowRunResult } from './mdSparrowRunner';
 import { cachedByFiles, forgetCachedReads } from './mdSparrowCache';
 import { notifyMetadataFileMoved, notifyMetadataFilesChanged, type MetadataFileMove } from './metadataFileChanges';
 import type { MdSparrowRuntime } from './mdSparrowBootstrap';
+import { projectConfiguration } from '../../shared/projectConfiguration';
 import { formDescriptorFileOf, objectDirectoryOf, renamedObjectFileOf, templateDescriptorFileOf } from '../../shared/objectPaths';
 
 /** Операция; значения совпадают с именами одиночных подкоманд md-sparrow. */
@@ -316,9 +317,15 @@ export interface MdSparrowParams {
  *
  * Когда её выключают, выгрузка правится так, будто поставки нет: библиотека не отказывает в
  * правке запрещённых объектов, а дерево не показывает признаков поддержки.
+ *
+ * @param cwd - Рабочий каталог операции с метаданными
  */
-export function supportEnabled(): boolean {
-	return vscode.workspace.getConfiguration('1c-platform-tools').get<boolean>('metadata.supportEnabled') !== false;
+export function supportEnabled(cwd: string | undefined): boolean {
+	return projectConfiguration(cwd).get<boolean>('metadata.supportEnabled') !== false;
+}
+
+function withSupportSetting(params: MdSparrowParams, cwd: string | undefined): MdSparrowParams {
+	return supportEnabled(cwd) ? params : { ...params, ignoreSupport: true };
 }
 
 /**
@@ -336,7 +343,7 @@ export async function supportReadonlyReason(
 	cwd: string,
 	fallback: string
 ): Promise<string | undefined> {
-	if (!supportEnabled()) {
+	if (!supportEnabled(cwd)) {
 		return undefined;
 	}
 	const result = await runMdSparrowParamsRead(runtime, { op: 'cf-support-object-get', objectXml }, { cwd });
@@ -361,9 +368,7 @@ async function writeParamsAndRun(
 ): Promise<MdSparrowRunResult> {
 	paramsFileSeq += 1;
 	const tmpPath = path.join(os.tmpdir(), `md-sparrow-${command}-${Date.now()}-${process.pid}-${paramsFileSeq}.json`);
-	// Работа с поддержкой выключена: библиотека не смотрит на правила поставки
-	const payload = supportEnabled() ? params : { ...params, ignoreSupport: true };
-	await fs.writeFile(tmpPath, JSON.stringify(payload), 'utf8');
+	await fs.writeFile(tmpPath, JSON.stringify(params), 'utf8');
 	try {
 		return await runMdSparrow(runtime, [command, '--params', tmpPath], { ...options, label: `${command} ${params.op}` });
 	} finally {
@@ -411,7 +416,8 @@ export async function runMdSparrowParamsMutation(
 	}
 	// Правка меняет файлы: прочитанное в этом сеансе больше не годится
 	forgetCachedReads();
-	const result = await writeParamsAndRun(runtime, 'apply-mutation', params, options);
+	const payload = withSupportSetting(params, options?.cwd);
+	const result = await writeParamsAndRun(runtime, 'apply-mutation', payload, options);
 	if (result.exitCode === 0) {
 		const files = changedFilesOf(params);
 		for (const move of moves) {
@@ -479,14 +485,15 @@ export async function runMdSparrowParamsRead(
 		token?: vscode.CancellationToken;
 	}
 ): Promise<MdSparrowRunResult> {
-	const read = () => writeParamsAndRun(runtime, 'read-json', params, options);
+	const payload = withSupportSetting(params, options?.cwd);
+	const read = () => writeParamsAndRun(runtime, 'read-json', payload, options);
 	if (!CACHED_READS.has(params.op)) {
 		return read();
 	}
 	return cachedByFiles(
 		`${params.op}|${params.objectXml ?? params.configurationXml ?? params.formXml ?? ''}`,
 		dependenciesOf(params),
-		[runtime.releaseTag ?? runtime.jarPath, `поддержка:${supportEnabled()}`, JSON.stringify(params)],
+		[runtime.releaseTag ?? runtime.jarPath, JSON.stringify(payload)],
 		read,
 		(result) => result.exitCode === 0 && result.stdout.length <= CACHED_ANSWER_LIMIT,
 		directoriesOf(params)

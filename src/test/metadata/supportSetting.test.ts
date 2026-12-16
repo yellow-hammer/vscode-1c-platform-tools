@@ -7,7 +7,7 @@ const SUPPORT_KEY = '1c-platform-tools.metadata.supportEnabled';
 
 interface ConfigurationSection {
 	title?: string;
-	properties?: Record<string, { type?: string; default?: unknown; description?: string }>;
+	properties?: Record<string, { type?: string; scope?: string; default?: unknown; description?: string }>;
 }
 
 function configurationSections(): ConfigurationSection[] {
@@ -22,13 +22,13 @@ function configurationSections(): ConfigurationSection[] {
 }
 
 suite('Настройка работы с поддержкой', () => {
-	test('лежит в разделе метаданных и по умолчанию включена', () => {
-		// Выключают её, чтобы править выгрузку так, будто поставки нет
+	test('задаётся для папки проекта и по умолчанию включена', () => {
 		const section = configurationSections().find((item) => item.properties?.[SUPPORT_KEY]);
 		assert.ok(section, `настройки ${SUPPORT_KEY} нет в package.json`);
 		assert.strictEqual(section.title, 'Метаданные');
 		const setting = section.properties?.[SUPPORT_KEY];
 		assert.strictEqual(setting?.type, 'boolean');
+		assert.strictEqual(setting?.scope, 'resource');
 		assert.strictEqual(setting?.default, true);
 		assert.ok((setting?.description ?? '').length > 0, 'у настройки нет описания');
 	});

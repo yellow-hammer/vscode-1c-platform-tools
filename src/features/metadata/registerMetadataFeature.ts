@@ -842,7 +842,7 @@ export function registerMetadataFeature(
 		cfgPath: string,
 		cfRoot: string
 	): Promise<SourceSupportState | undefined> {
-		if (!supportEnabled()) {
+		if (!supportEnabled(cfRoot)) {
 			return undefined;
 		}
 		try {
