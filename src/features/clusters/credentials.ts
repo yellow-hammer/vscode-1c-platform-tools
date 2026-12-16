@@ -11,14 +11,12 @@
  */
 
 import type { RacCredentials } from './racArgs';
-import type { SyncedMemento } from './connectionStore';
 import type * as vscode from 'vscode';
 import {
 	CLUSTER_BINDINGS_STATE_KEY,
 	CONNECTION_BINDINGS_STATE_KEY,
 	CREDENTIAL_SETS_STATE_KEY,
 	INFOBASE_BINDINGS_STATE_KEY,
-	SYNCED_STATE_KEYS,
 } from './constants';
 
 /** Роль набора: она же его вид. */
@@ -207,10 +205,9 @@ export class ClusterCredentialStore {
 	private clusterAdminBindings: ClusterBinding[] = [];
 
 	constructor(
-		private readonly state: SyncedMemento,
+		private readonly state: vscode.Memento,
 		private readonly secrets: vscode.SecretStorage
 	) {
-		this.state.setKeysForSync(SYNCED_STATE_KEYS);
 		this.load();
 	}
 

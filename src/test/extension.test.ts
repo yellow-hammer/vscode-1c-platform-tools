@@ -2,9 +2,29 @@ import * as assert from 'node:assert';
 import * as vscode from 'vscode';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { registerSettingsSync } from '../app/registerSettingsSync';
 import { createTestContext } from './fixtures/helpers/testContext';
 import { readFixtureFile } from './fixtures/helpers/testWorkspace';
-import { InputBoxMock, MessageMock } from './fixtures/mocks/vscodeMocks';
+import { createMockExtensionContext, InputBoxMock, MessageMock } from './fixtures/mocks/vscodeMocks';
+
+suite('Синхронизация VS Code', () => {
+	test('скрытые группы синхронизируются вместе с подключениями и привязками кластеров', () => {
+		const context = createMockExtensionContext();
+		let synced: readonly string[] = [];
+		context.globalState.setKeysForSync = (keys) => { synced = keys; };
+
+		registerSettingsSync(context);
+
+		assert.deepStrictEqual(new Set(synced), new Set([
+			'1c-platform-tools.clusters.connections',
+			'1c-platform-tools.clusters.credentialSets',
+			'1c-platform-tools.clusters.infobaseBindings',
+			'1c-platform-tools.clusters.connectionBindings',
+			'1c-platform-tools.clusters.clusterAdminBindings',
+			'1c-platform-tools.hiddenToolGroups',
+		]));
+	});
+});
 
 suite('Контекст тестов', () => {
 	test('после очистки возвращаются исходные папки рабочей области', async () => {

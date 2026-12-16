@@ -11,8 +11,6 @@ import { grantInfobaseCredentials } from '../../features/clusters/infobaseCreden
 class FakeMemento {
 	private data = new Map<string, unknown>();
 
-	setKeysForSync(): void {}
-
 	get<T>(key: string, fallback: T): T {
 		return (this.data.get(key) as T) ?? fallback;
 	}

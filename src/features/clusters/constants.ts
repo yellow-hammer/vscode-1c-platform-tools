@@ -38,13 +38,8 @@ export const CONNECTION_BINDINGS_STATE_KEY = '1c-platform-tools.clusters.connect
 /** Ключ привязок наборов к кластерам. */
 export const CLUSTER_BINDINGS_STATE_KEY = '1c-platform-tools.clusters.clusterAdminBindings';
 
-/**
- * Ключи состояния, которые едут между машинами синхронизацией параметров.
- *
- * VS Code принимает список целиком, и каждый вызов заменяет прежний, поэтому
- * список один на всю консоль: подключения и наборы регистрируют его вместе.
- */
-export const SYNCED_STATE_KEYS: readonly string[] = [
+/** Подключения и наборы учётных данных для синхронизации VS Code. */
+export const CLUSTER_SYNC_KEYS: readonly string[] = [
 	CONNECTIONS_STATE_KEY,
 	CREDENTIAL_SETS_STATE_KEY,
 	INFOBASE_BINDINGS_STATE_KEY,

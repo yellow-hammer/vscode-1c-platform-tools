@@ -10,13 +10,8 @@
  */
 
 import type * as vscode from 'vscode';
-import { CONNECTIONS_STATE_KEY, DEFAULT_RAS_PORT, SYNCED_STATE_KEYS } from './constants';
+import { CONNECTIONS_STATE_KEY, DEFAULT_RAS_PORT } from './constants';
 import type { ClusterConnection } from './model';
-
-/** Глобальное состояние: у него, в отличие от рабочего, есть синхронизация. */
-export type SyncedMemento = vscode.Memento & {
-	setKeysForSync(keys: readonly string[]): void;
-};
 
 /** Данные подключения, вводимые пользователем. */
 export interface ConnectionInput {
@@ -108,9 +103,7 @@ export function normalizeStoredConnection(
 export class ConnectionStore {
 	private items: ClusterConnection[] = [];
 
-	constructor(private readonly state: SyncedMemento) {
-		// Список едет между машинами штатной синхронизацией параметров.
-		this.state.setKeysForSync(SYNCED_STATE_KEYS);
+	constructor(private readonly state: vscode.Memento) {
 		this.load();
 	}
 

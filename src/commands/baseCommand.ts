@@ -433,6 +433,14 @@ export abstract class BaseCommand {
 		return this.vrunner.getWorkspaceRoot();
 	}
 
+	/** Сообщает об отсутствии проекта в окне или возвращает ошибку вызывающей команде. */
+	protected missingWorkspace(opts?: CommandExecutionOptions): StructuredCommandResult | void {
+		if (opts?.wait === true) {
+			return this.executionError('Укажите projectPath или откройте рабочую область с проектом 1С');
+		}
+		showWorkspaceRequired();
+	}
+
 	/**
 	 * При wait: true возвращает ошибку вместо интерактивного шага; иначе undefined — продолжать.
 	 */
@@ -1207,13 +1215,7 @@ export abstract class BaseCommand {
 	): Promise<StructuredCommandResult | void> {
 		const cwd = this.getExecutionCwd(opts);
 		if (!cwd) {
-			if (opts?.wait === true) {
-				return this.executionError(
-					'Укажите projectPath или откройте рабочую область с проектом 1С'
-				);
-			}
-			this.ensureWorkspace();
-			return;
+			return this.missingWorkspace(opts);
 		}
 		if (!(await this.ensureOscriptForExecution(opts))) {
 			if (opts?.wait === true) {
@@ -1287,13 +1289,7 @@ export abstract class BaseCommand {
 	): Promise<StructuredCommandResult | void> {
 		const cwd = this.getExecutionCwd(opts);
 		if (!cwd) {
-			if (opts?.wait === true) {
-				return this.executionError(
-					'Укажите projectPath или откройте рабочую область с проектом 1С'
-				);
-			}
-			this.ensureWorkspace();
-			return;
+			return this.missingWorkspace(opts);
 		}
 		if (!(await this.ensureOscriptForExecution(opts))) {
 			if (opts?.wait === true) {

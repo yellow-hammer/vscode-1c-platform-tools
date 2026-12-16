@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { TREE_GROUPS, groupVisibleFor, type TreeProjectTrait } from './treeStructure';
 
 /** Ключ хранения скрытых групп дерева команд в globalState */
-const HIDDEN_GROUPS_STORAGE_KEY = '1c-platform-tools.hiddenToolGroups';
+export const HIDDEN_GROUPS_STORAGE_KEY = '1c-platform-tools.hiddenToolGroups';
 
 /** Контекст-ключ: есть ли скрытые группы (управляет иконкой кнопки в тулбаре) */
 const HIDDEN_GROUPS_CONTEXT_KEY = '1c-platform-tools.hasHiddenToolGroups';

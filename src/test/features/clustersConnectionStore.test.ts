@@ -5,7 +5,7 @@ import {
 	parseRasAddress,
 	parseRasPort,
 } from '../../features/clusters/connectionStore';
-import { CONNECTIONS_STATE_KEY, SYNCED_STATE_KEYS } from '../../features/clusters/constants';
+import { CONNECTIONS_STATE_KEY } from '../../features/clusters/constants';
 
 suite('подключения к кластерам: разбор ввода', () => {
 	test('адрес без порта получает порт платформы', () => {
@@ -67,12 +67,7 @@ suite('подключения к кластерам: записи файла', (
 
 /** Память вместо глобального состояния VS Code: тому нужен живой воркбенч. */
 class FakeMemento {
-	readonly synced: string[] = [];
 	private data = new Map<string, unknown>();
-
-	setKeysForSync(keys: readonly string[]): void {
-		this.synced.push(...keys);
-	}
 
 	get<T>(key: string, fallback: T): T {
 		return (this.data.get(key) as T) ?? fallback;
@@ -96,14 +91,6 @@ function storeOn(state: FakeMemento): ConnectionStore {
 suite('подключения к кластерам: хранилище', () => {
 	test('пустое состояние — не ошибка: подключений просто нет', () => {
 		assert.strictEqual(storeOn(new FakeMemento()).isEmpty(), true);
-	});
-
-	test('список помечен для синхронизации вместе с наборами: VS Code берёт ключи одним списком', () => {
-		const state = new FakeMemento();
-		storeOn(state);
-
-		assert.deepStrictEqual(state.synced, [...SYNCED_STATE_KEYS]);
-		assert.ok(state.synced.includes(CONNECTIONS_STATE_KEY));
 	});
 
 	test('добавленное подключение читается новым хранилищем', async () => {

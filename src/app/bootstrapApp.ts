@@ -18,6 +18,7 @@ import { registerCoreCommands } from './registerCoreCommands';
 import { createShowNot1CProjectMessage } from './projectUi';
 import { registerWelcomeFlow } from './registerWelcomeFlow';
 import { registerInfrastructure } from './registerInfrastructure';
+import { registerSettingsSync } from './registerSettingsSync';
 import { createExtensionApi, type PlatformToolsApi } from './extensionApi';
 import { registerProjectsFlow } from './registerProjectsFlow';
 import { registerMetadataFlow } from './registerMetadataFlow';
@@ -52,6 +53,7 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Pl
 	// До первой загрузки компонентов: иначе первые запросы уйдут анонимными
 	await initGithubToken(context);
 	initTerminalEnv(context.environmentVariableCollection);
+	registerSettingsSync(context);
 
 	// Раньше всего, что читает корень проекта или раскладку
 	registerProjectLayoutWatch(context);
