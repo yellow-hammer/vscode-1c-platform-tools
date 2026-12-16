@@ -456,6 +456,11 @@ export class PlatformServerManager {
 		}
 		this.publicationConfigPath = configPath;
 
+		if (!(await isPortFree(params.host, params.port))) {
+			this.fail(`Порт ${params.port} занят. Освободите его или измените порт в publication.yaml.`);
+			return;
+		}
+
 		const args = buildServerArgs(dataDir, configPath, settings);
 		this.output.appendLine(`Аргументы: ${args.join(' ')}`);
 
