@@ -818,6 +818,9 @@ export class ExtensionsCommands extends BaseCommand {
 	 * @returns Промис, который разрешается после запуска команд
 	 */
 	async loadFromSrc(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		if (!this.getExecutionCwd(opts)) {
+			return this.missingWorkspace(opts);
+		}
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
 		const commandName = getLoadExtensionFromSrcCommandName();
 

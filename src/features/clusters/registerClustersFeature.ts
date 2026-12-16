@@ -16,7 +16,7 @@ import { ClustersProvider } from './clustersProvider';
 import { ClusterConnectionsEditor } from './connectionsEditor';
 import { ClusterService } from './clusterService';
 import { CLUSTERS_HELP_VIEW_ID, CLUSTERS_VIEW_ID } from './constants';
-import { ConnectionStore, type SyncedMemento } from './connectionStore';
+import { ConnectionStore } from './connectionStore';
 import { ClusterCredentialStore } from './credentials';
 import { createCredentialsNotifier, type MissingCredentialsEvent } from './credentialsNotify';
 import { HelpAndSupportProvider } from '../projects/helpAndSupportProvider';
@@ -34,10 +34,10 @@ const log = logger.scope('clusters');
  */
 export function registerClustersFeature(context: vscode.ExtensionContext): vscode.Disposable[] {
 	initClusterIcons(context.extensionUri);
-	const store = new ConnectionStore(context.globalState as SyncedMemento);
+	const store = new ConnectionStore(context.globalState);
 
 	const client = new RacClient();
-	const credentials = new ClusterCredentialStore(context.globalState as SyncedMemento, context.secrets);
+	const credentials = new ClusterCredentialStore(context.globalState, context.secrets);
 	// Форма создаётся после сервиса, поэтому уведомление получает ссылку позже.
 	let openCredentialsForm: (event?: MissingCredentialsEvent) => Thenable<void> = () =>
 		Promise.resolve();

@@ -9,6 +9,7 @@ import {
 	projectOf,
 	runWithProject,
 } from '../../shared/workspaceProjects';
+import { showWorkspaceRequired } from '../../shared/configurationWriteTarget';
 import { onDidChangeProjectLayout } from '../../shared/projectLayoutWatch';
 import { logger } from '../../shared/logger';
 import * as fs from 'node:fs';
@@ -2959,7 +2960,11 @@ export function registerMetadataFeature(
 			}
 		),
 		registerMetadataCommand('1c-platform-tools.metadata.initEmptyCf', async () => {
-			// Формат спрашивается первым: у проекта EDT свой путь создания и свой каталог
+			const workspaceRoot = currentRoot();
+			if (!workspaceRoot) {
+				showWorkspaceRequired();
+				return;
+			}
 			const format = await vscode.window.showQuickPick(
 				sourceFormatPicks('configuration'),
 				{ title: 'Формат конфигурации' }
@@ -2976,11 +2981,6 @@ export function registerMetadataFeature(
 				return;
 			}
 			await runMdSparrowMutation(async () => {
-				const workspaceRoot = currentRoot();
-				if (!workspaceRoot) {
-					void vscode.window.showInformationMessage('Нет открытой папки проекта.');
-					return;
-				}
 				const main = metadataTreeProvider.configurationXml;
 				// Есть выгрузка - её и пересоздаём; новую кладут, куда скажут: src проекта EDT выгрузкой не является
 				let cfRoot: string;

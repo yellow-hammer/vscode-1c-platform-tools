@@ -103,6 +103,9 @@ export class ConfigurationCommands extends BaseCommand {
 		mode: 'init' | 'load' = 'load',
 		opts?: CommandExecutionOptions
 	): Promise<StructuredCommandResult | void> {
+		if (!this.getExecutionCwd(opts)) {
+			return this.missingWorkspace(opts);
+		}
 		const srcPath = await this.requireCfPath(opts);
 		if (typeof srcPath !== 'string') {
 			return srcPath;
@@ -126,6 +129,9 @@ export class ConfigurationCommands extends BaseCommand {
 	}
 
 	async loadFromCf(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		if (!this.getExecutionCwd(opts)) {
+			return this.missingWorkspace(opts);
+		}
 		const buildPath = this.vrunner.getOutPath();
 		const cfFilePath = path.join(buildPath, '1Cv8.cf');
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();

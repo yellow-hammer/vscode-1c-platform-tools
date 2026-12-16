@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { CREDENTIAL_SETS_STATE_KEY, SYNCED_STATE_KEYS } from '../../features/clusters/constants';
+import { CREDENTIAL_SETS_STATE_KEY } from '../../features/clusters/constants';
 import {
 	ClusterCredentialStore,
 	normalizeStoredBinding,
@@ -115,12 +115,7 @@ suite('наборы учётных данных: уведомления', () => 
 
 /** Память вместо глобального состояния VS Code. */
 class FakeMemento {
-	readonly synced: string[] = [];
 	private data = new Map<string, unknown>();
-
-	setKeysForSync(keys: readonly string[]): void {
-		this.synced.push(...keys);
-	}
 
 	get<T>(key: string, fallback: T): T {
 		return (this.data.get(key) as T) ?? fallback;
@@ -163,13 +158,11 @@ function storeOn(state = new FakeMemento(), secrets = new FakeSecrets()): Cluste
 }
 
 suite('наборы учётных данных: хранилище', () => {
-	test('списки помечены для синхронизации, пароли — нет', async () => {
+	test('пароли не попадают в глобальное состояние', async () => {
 		const state = new FakeMemento();
 		const store = storeOn(state);
 		await store.add({ name: 'Тест', user: 'Тест', kind: 'infobase' }, '123');
 
-		assert.deepStrictEqual(state.synced, [...SYNCED_STATE_KEYS]);
-		assert.ok(state.synced.includes(CREDENTIAL_SETS_STATE_KEY));
 		const raw = JSON.stringify(state.get(CREDENTIAL_SETS_STATE_KEY, []));
 		assert.ok(!raw.includes('123'));
 		assert.ok(!raw.toLowerCase().includes('password'));
