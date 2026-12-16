@@ -8,7 +8,7 @@ import { SetVersionCommands } from '../../commands/setVersionCommands';
 import { WorkspaceTasksCommands } from '../../commands/workspaceTasksCommands';
 import { PlatformTreeDataProvider } from './treeViewProvider';
 import { favoriteKey, favoritesFromElsewhere, mergeFavorites, type TreeGroup, type TreeProjectTrait } from './treeStructure';
-import { getPickableCommandsByGroup, getFavorites, setFavorites, type FavoriteEntry } from './favorites';
+import { ADD_OSCRIPT_TASK, getPickableCommandsByGroup, getFavorites, setFavorites, type FavoriteEntry } from './favorites';
 import {
 	getHideableToolGroups,
 	getHiddenToolGroups,
@@ -137,15 +137,12 @@ async function pushOscriptTasksItems(
 	oscriptTasksCommands: OscriptTasksCommands
 ): Promise<void> {
 	items.push(
-		{ label: 'Задачи (oscript)', kind: vscode.QuickPickItemKind.Separator },
+		{ label: ADD_OSCRIPT_TASK.groupLabel, kind: vscode.QuickPickItemKind.Separator },
 		{
-			label: '➕ Добавить задачу',
-			description: '1c-platform-tools.tasks.addOscript',
-			picked: favoriteKeys.has('1c-platform-tools.tasks.addOscript|[]'),
-			command: '1c-platform-tools.tasks.addOscript',
-			title: 'Добавить задачу',
-			groupLabel: 'Задачи (oscript)',
-			sectionType: 'oscriptTasks',
+			...ADD_OSCRIPT_TASK,
+			label: `➕ ${ADD_OSCRIPT_TASK.title}`,
+			description: ADD_OSCRIPT_TASK.command,
+			picked: favoriteKeys.has(favoriteKey(ADD_OSCRIPT_TASK)),
 		} as FavoritesSelectableItem
 	);
 	const tasks = await oscriptTasksCommands.getOscriptTasks();

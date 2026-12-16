@@ -97,7 +97,7 @@ export class ProjectStorage {
 		try {
 			const raw = fs.readFileSync(this.filePath, 'utf8');
 			const data = JSON.parse(raw) as unknown[];
-			if (!Array.isArray(data) || data.length === 0) {return '';}
+			if (!Array.isArray(data)) {return '';}
 			const first = data[0];
 			if (first && typeof first === 'object' && 'label' in (first as object)) {
 				for (const el of data as Array<{ label: string; description: string }>) {
