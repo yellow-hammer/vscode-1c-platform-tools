@@ -556,13 +556,13 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 			for (const task of tasks) {
 				items.push(
 					this.createTreeItem(
-						`▶️ ${task.label}`,
+						`▶️ ${task.name}`,
 						TreeItemType.Launch,
 						vscode.TreeItemCollapsibleState.None,
 						{
 							command: '1c-platform-tools.tasks.run',
 							title: 'Запустить задачу workspace',
-							arguments: [task.label],
+							arguments: [task.name],
 						}
 					)
 				);
