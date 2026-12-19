@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -7,6 +8,7 @@ import { mock } from 'node:test';
 import * as vscode from 'vscode';
 import { ZipFile } from 'yazl';
 import { SkillsCommands } from '../../commands/skillsCommands';
+import { runWithProject } from '../../shared/workspaceProjects';
 import { readCatalog } from '../../features/skills/catalog';
 import { apply, location, status } from '../../features/skills/store';
 
@@ -51,6 +53,81 @@ suite('Выбор навыков и агентов', () => {
 		choose('Выбрать навыки', ['codex']);
 		await run();
 		assert.deepEqual((await status(loc())).sources['1cpt']?.names, [debug, tests]);
+	});
+
+	test('стандарты из менеджера и палитры устанавливаются из проверенного архива выпуска', async function () {
+		this.timeout(15000);
+		const fixture = path.join(extensionPath, 'src/test/fixtures/standards');
+		const zip = new ZipFile();
+		const name = '1c-standards';
+		const reference = 'references/metadata/documents.md';
+		for (const file of ['LICENSE', 'skills/' + name + '/SKILL.md', 'skills/' + name + '/' + reference]) {
+			zip.addFile(path.join(fixture, file), file);
+		}
+		for (const extra of ['scripts/install.sh', 'references/extra.js', 'references/.secret.md', 'hooks/hooks.json']) {
+			zip.addFile(path.join(fixture, 'LICENSE'), 'skills/' + name + '/' + extra);
+		}
+		zip.addFile(path.join(fixture, 'LICENSE'), 'skills/other/SKILL.md');
+		zip.end();
+		const archive = await arrayBuffer(zip.outputStream);
+		const hash = createHash('sha256').update(Buffer.from(archive)).digest('hex');
+		const api = 'https://api.github.com/repos/yellow-hammer/dev-rules/releases/latest';
+		const base = 'https://github.com/yellow-hammer/dev-rules/releases/download/';
+		const calls: string[] = [];
+		const release = JSON.parse(await fs.readFile(path.join(fixture, 'release.json'), 'utf8'));
+		release.assets[0].digest = 'sha256:' + hash;
+		mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+			// При активации расширение может параллельно проверять версии других инструментов.
+			if (!url.includes('/yellow-hammer/dev-rules/')) {
+				return new Response('', { status: 404 });
+			}
+			calls.push(url);
+			assert.equal(new Headers(init?.headers).has('Authorization'), false);
+			return url === api ? Response.json(release) : new Response(archive);
+		});
+		let changeAgents = false;
+		mock.method(vscode.window, 'showQuickPick', async (items: (string | { id?: string; source?: string })[]) => {
+			if (typeof items[0] === 'string') {
+				assert.ok(!items.includes('Выбрать навыки'));
+				return changeAgents && items.includes('Выбрать агентов') ? 'Выбрать агентов' : items[0];
+			}
+			return items.find(i => typeof i !== 'string' && i.source === 'standards')
+				?? items.filter(i => typeof i !== 'string' && (i.id === 'claude' || (!changeAgents && i.id === 'codex')));
+		});
+		await vscode.commands.executeCommand('1c-platform-tools.skills.manage');
+		const installed = (await status(loc())).sources.standards!;
+		assert.equal(installed.version, release.tag_name + '@' + hash);
+		assert.deepEqual(installed.names, [name]);
+		const dir = '.agents/skills/' + name + '/';
+		const entry = '.claude/skills/' + name + '/SKILL.md';
+		const plugin = '.claude/skills/1cpt-standards/.claude-plugin/plugin.json';
+		assert.deepEqual(Object.keys(installed.files).sort(), [dir + 'LICENSE', dir + 'SKILL.md', dir + reference, plugin]);
+		const manifest = JSON.parse(await fs.readFile(path.join(root, plugin), 'utf8'));
+		const command = manifest.commands[name].content;
+		assert.ok(command.includes('@"${CLAUDE_PLUGIN_ROOT}/../../../' + dir + 'SKILL.md"'));
+		assert.ok(command.includes('Ресурсы этого навыка лежат в каталоге ${CLAUDE_PLUGIN_ROOT}/../../../' + dir));
+		assert.doesNotMatch(command, /documents\.md/);
+		await assert.rejects(fs.access(path.join(root, entry)), { code: 'ENOENT' });
+		const document = await fs.readFile(path.join(root, dir, reference));
+		assert.deepEqual(calls, [api, base + release.tag_name + '/1c-standards.zip']);
+		release.tag_name = 'v1.2.4';
+		changeAgents = true;
+		await vscode.commands.executeCommand('1c-platform-tools.skills.addDevRules');
+		assert.deepEqual(await fs.readFile(path.join(root, '.claude/skills', name, reference)), document);
+		await assert.rejects(fs.access(path.join(root, dir, reference)), { code: 'ENOENT' });
+		await assert.rejects(fs.access(path.join(root, plugin)), { code: 'ENOENT' });
+		assert.match(await fs.readFile(path.join(root, entry), 'utf8'), /documents\.md/);
+		assert.deepEqual(calls.slice(2), [base + 'v1.2.3/1c-standards.zip']);
+		changeAgents = false;
+		await vscode.commands.executeCommand('1c-platform-tools.skills.addDevRules');
+		assert.deepEqual(calls.slice(3), [api, base + release.tag_name + '/1c-standards.zip']);
+		assert.equal((await status(loc())).sources.standards?.version, release.tag_name + '@' + hash);
+		// У прямого вызова корень берётся из текущего проекта, а не из диалога VS Code.
+		release.tag_name = 'v1.2.5';
+		await runWithProject(root, () => new SkillsCommands().manage(context, 'standards', 'agents'));
+		const updated = (await status(loc())).sources.standards!;
+		assert.equal(updated.version, release.tag_name + '@' + hash);
+		assert.deepEqual(updated.agents, ['claude']);
 	});
 
 	const ccFixture = path.join(extensionPath, 'src/test/fixtures/skills');

@@ -11,6 +11,10 @@ suite('mcpCommandPolicy: проекты окна', () => {
 		assert.strictEqual(isCommandExposedToMcp('1c-platform-tools.skills.addDataConversion'), false);
 	});
 
+	test('команда установки стандартов 1С недоступна через MCP', () => {
+		assert.strictEqual(isCommandExposedToMcp('1c-platform-tools.skills.addDevRules'), false);
+	});
+
 	test('список проектов и выбор текущего доступны агенту и возвращают исход', () => {
 		for (const id of ['1c-platform-tools.project.list', '1c-platform-tools.project.select']) {
 			assert.strictEqual(isCommandExposedToMcp(id), true, id);

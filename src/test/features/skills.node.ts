@@ -707,6 +707,64 @@ describe('менеджер навыков', () => {
 		assert.ok(catalog.license);
 	});
 
+	test('стандарты требуют стабильный выпуск с архивом и SHA-256 без отката на main', async t => {
+		const release = JSON.parse(await fs.readFile(path.join(extension, 'src/test/fixtures/standards/release.json'), 'utf8'));
+		const asset = release.assets[0];
+		const responses = [
+			new Response('', { status: 404 }),
+			...[{ assets: [] }, { tag_name: '../main' }, { draft: true }, { prerelease: true },
+				{ assets: [{ ...asset, digest: null }] }, { assets: [{ ...asset, digest: 'sha256:abcd' }] },
+				{ assets: [{ ...asset, name: 'other.zip' }] }
+			].map(change => Response.json({ ...release, ...change }))
+		];
+		const fetch = t.mock.method(globalThis, 'fetch', async () => responses.shift());
+		const count = responses.length;
+		for (let i = 0; i < count; i++) {
+			await assert.rejects(latest('standards', '1.0.0'), /dev-rules/);
+		}
+		assert.equal(fetch.mock.callCount(), count);
+	});
+
+	test('неверная версия стандартов отклоняется до запроса, подмена архива — до распаковки', async t => {
+		const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('подменено'));
+		const unzip = async () => assert.fail('нельзя извлекать непроверенный архив');
+		const digest = 'a'.repeat(64);
+		for (const version of ['main', '../v1.0.0@' + digest, 'v1.0.0', 'v1.0.0@abc', 'a'.repeat(40)]) {
+			await assert.rejects(loadSource('standards', version, extension, unzip), /версию/);
+		}
+		assert.equal(fetch.mock.callCount(), 0);
+		await assert.rejects(loadSource('standards', 'v1.0.0@' + digest, extension, unzip), /SHA-256/);
+		assert.equal(fetch.mock.callCount(), 1);
+	});
+
+	test('неполный выпуск стандартов оставляет прежний общий справочник доступным обоим агентам', async () => {
+		const version = 'v1.2.3@' + 'b'.repeat(64);
+		const dir = fixtureFile('archive');
+		await fs.cp(path.join(extension, 'src/test/fixtures/standards'), dir, { recursive: true });
+		const catalog = await readCatalog(dir, 'standards', version);
+		const name = '1c-standards';
+		const reference = 'references/metadata/documents.md';
+		await apply(loc(), catalog, [name], ['codex', 'claude']);
+		const original = await read(common + '/' + name + '/' + reference);
+		await fs.rename(path.join(dir, 'skills', name, reference), path.join(dir, 'skills', name, 'references/other.md'));
+		await assert.rejects(readCatalog(dir, 'standards', 'v1.2.4@' + 'c'.repeat(64)), /documents\.md/);
+		assert.equal(await read(common + '/' + name + '/' + reference), original);
+		assert.equal((await status(loc())).sources.standards?.version, version);
+		assert.deepEqual(await verify(loc(), 'standards'), []);
+	});
+
+	test('навык стандартов без материалов или с пустым текстом не устанавливается', async () => {
+		const version = 'v1.2.3@' + 'b'.repeat(64);
+		await fs.cp(path.join(extension, 'src/test/fixtures/standards'), root, { recursive: true });
+		const file = fixtureFile('skills/1c-standards/references/metadata/documents.md');
+		await fs.writeFile(file, '  \n');
+		await assert.rejects(readCatalog(root, 'standards', version), /стандартов/);
+		await fs.unlink(file);
+		await assert.rejects(readCatalog(root, 'standards', version), /стандартов/);
+		await fs.copyFile(fixtureFile('LICENSE'), file + '.js');
+		await assert.rejects(readCatalog(root, 'standards', version), /стандартов/);
+	});
+
 	test('ошибка сети не мешает работе со встроенными навыками и удалению', async t => {
 		const catalog = await one();
 		await apply(loc(), catalog, ['demo']);

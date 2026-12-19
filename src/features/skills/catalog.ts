@@ -13,6 +13,7 @@ export const sources = {
 	'yaxunit': { title: 'YAxUnit', repo: 'yellow-hammer/skills-yaxunit', dir: 'skills' },
 	'xunit': { title: 'xUnit', repo: 'yellow-hammer/skills-xunit', dir: 'skills' },
 	'conversion': { title: '1С:Конвертация данных', repo: 'yellow-hammer/skills-data-conversion', dir: 'skills' },
+	'standards': { title: 'Стандарты разработки 1С', repo: 'yellow-hammer/dev-rules', dir: 'skills' },
 	'cc': { title: 'cc-1c-skills · PowerShell', repo: 'Nikolay-Shirokov/cc-1c-skills', dir: common },
 } as const;
 
@@ -45,6 +46,10 @@ export function validName(name: string): boolean {
 }
 
 export function validVersion(source: Source, version: string): boolean {
+	if (source === 'standards') {
+		// Тег можно перенести. Для повтора установки нужен также SHA-256 архива.
+		return typeof version === 'string' && /^v\d+\.\d+\.\d+@[a-f0-9]{64}$/.test(version);
+	}
 	return typeof version === 'string' && (source === '1cpt'
 		? /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(version)
 		: /^[a-f0-9]{40}$/.test(version));
@@ -105,6 +110,11 @@ async function checkCcManifest(folder: string, skills: Map<string, Files>): Prom
 	}
 }
 
+/** Архив стандартов содержит один навык, только с текстовыми материалами. */
+export function standardsDocument(file: string): boolean {
+	return file === 'SKILL.md' || /^references\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.md$/.test(file);
+}
+
 /** Читает только поставляемые каталоги и файлы лицензии. */
 export async function readCatalog(root: string, source: Source, version: string): Promise<Catalog> {
 	if (!validVersion(source, version)) {
@@ -123,7 +133,19 @@ export async function readCatalog(root: string, source: Source, version: string)
 		}
 		const files: Files = new Map();
 		await collect(path.join(folder, item.name), files);
-		skillInfo(files, item.name);
+		const info = skillInfo(files, item.name);
+		if (source === 'standards') {
+			if (item.name !== '1c-standards' || info.manual || files.size < 2
+				|| [...files].some(([file, content]) => !standardsDocument(file) || !content.toString().trim())) {
+				throw new Error('Проверьте состав и содержание архива стандартов 1С');
+			}
+			// До замены локальной справки проверяем ссылки из точки входа опубликованного навыка.
+			for (const [, file] of files.get('SKILL.md')!.toString().matchAll(/\]\((references\/[^)#\s]+)(?:#[^)]*)?\)/g)) {
+				if (!files.has(file)) {
+					throw new Error('В архиве стандартов 1С отсутствует ' + file);
+				}
+			}
+		}
 		skills.set(item.name, files);
 	}
 	if (!skills.size) {
@@ -154,6 +176,9 @@ export async function readCatalog(root: string, source: Source, version: string)
 		}
 	}
 	const license = source === '1cpt' ? undefined : await fs.readFile(path.join(root, 'LICENSE'));
+	if (source === 'standards' && !license?.toString().trim()) {
+		throw new Error('В архиве стандартов 1С нет текста лицензии');
+	}
 	return { source, version, skills, rules, license };
 }
 

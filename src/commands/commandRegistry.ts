@@ -177,6 +177,7 @@ export function registerCommands(
 		registerMcpConfigCommand('1c-platform-tools.mcp.configureCursor', 'mcp-1c-platform-tools.configureCursor'),
 		registerProjectCommand('1c-platform-tools.skills.addDevSkills', installSkills('cc')),
 		registerProjectCommand('1c-platform-tools.skills.addDataConversion', installSkills('conversion')),
+		registerProjectCommand('1c-platform-tools.skills.addDevRules', installSkills('standards')),
 		registerProjectCommand('1c-platform-tools.skills.add1cpt', installSkills('1cpt')),
 		registerProjectCommand('1c-platform-tools.skills.addOnescript', installSkills('onescript')),
 		registerProjectCommand('1c-platform-tools.skills.addVanessaAutomation', installSkills('vanessa')),
