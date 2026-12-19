@@ -223,6 +223,14 @@ export function getConfigureCursorMcpCommandName(): CommandNameAndTitle {
 	};
 }
 
+export function getManageSkillsCommandName(): CommandNameAndTitle {
+	return {
+		id: '1c-platform-tools.skills.manage',
+		name: 'Управление навыками',
+		title: 'Управление навыками'
+	};
+}
+
 /**
  * Получить название и заголовок для команды добавления навыков разработки 1С (cc-1c-skills)
  */

@@ -7,6 +7,10 @@ import {
 } from '../../shared/mcpCommandPolicy';
 
 suite('mcpCommandPolicy: проекты окна', () => {
+	test('установка навыков конвертации данных недоступна через MCP', () => {
+		assert.strictEqual(isCommandExposedToMcp('1c-platform-tools.skills.addDataConversion'), false);
+	});
+
 	test('список проектов и выбор текущего доступны агенту и возвращают исход', () => {
 		for (const id of ['1c-platform-tools.project.list', '1c-platform-tools.project.select']) {
 			assert.strictEqual(isCommandExposedToMcp(id), true, id);
