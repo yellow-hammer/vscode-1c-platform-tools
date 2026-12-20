@@ -5,7 +5,8 @@ import { BaseCommand } from './baseCommand';
 import { logger } from '../shared/logger';
 import { showWorkspaceRequired } from '../shared/configurationWriteTarget';
 import { readLaunchConfigurations } from '../shared/launchConfigurations';
-import { currentRoot, sameProjectRoot, workspaceFolderOf } from '../shared/workspaceProjects';
+import { currentRoot, isOneScriptProject, sameProjectRoot, workspaceFolderOf } from '../shared/workspaceProjects';
+import { OnecDebugConfigurationProvoider } from '../features/debug/debugConfigurations';
 
 const log = logger.scope('tasks');
 
@@ -157,14 +158,14 @@ export class WorkspaceTasksCommands extends BaseCommand {
 			return;
 		}
 
-		await this.openOrCreate(folder.uri.fsPath, 'tasks.json', { version: '2.0.0', tasks: [] });
+		await this.openOrCreate(folder.uri.fsPath, 'tasks.json', () => ({ version: '2.0.0', tasks: [] }));
 	}
 
 	/**
 	 * Открывает launch.json для редактирования
 	 *
 	 * Открывает файл `.vscode/launch.json` в редакторе VS Code.
-	 * Если файл не существует, создает его с базовой структурой (version: '0.2.0', configurations: []).
+	 * Для нового файла проекта 1С использует тот же провайдер, что и панель отладки VS Code.
 	 *
 	 * @returns Промис, который разрешается после открытия файла
 	 * @throws {Error} Если не удалось создать директорию .vscode или записать файл
@@ -177,7 +178,12 @@ export class WorkspaceTasksCommands extends BaseCommand {
 			return;
 		}
 
-		await this.openOrCreate(folder.uri.fsPath, 'launch.json', { version: '0.2.0', configurations: [] });
+		await this.openOrCreate(folder.uri.fsPath, 'launch.json', async () => ({
+			version: '0.2.0',
+			configurations: isOneScriptProject()
+				? []
+				: await new OnecDebugConfigurationProvoider(this.vrunner).provideDebugConfigurations(folder),
+		}));
 	}
 
 	/**
@@ -185,19 +191,27 @@ export class WorkspaceTasksCommands extends BaseCommand {
 	 *
 	 * @param folderRoot - Корень папки рабочей области
 	 * @param fileName - Имя файла в `.vscode`
-	 * @param initial - Содержимое нового файла
+	 * @param initial - Формирует содержимое только при создании файла
 	 */
-	private async openOrCreate(folderRoot: string, fileName: string, initial: object): Promise<void> {
+	private async openOrCreate(folderRoot: string, fileName: string, initial: () => object | Promise<object>): Promise<void> {
 		const filePath = path.join(folderRoot, '.vscode', fileName);
 		const uri = vscode.Uri.file(filePath);
 		try {
-			const doc = await vscode.workspace.openTextDocument(uri);
-			await vscode.window.showTextDocument(doc);
-		} catch {
+			await fs.access(filePath);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+				throw error;
+			}
+			const content = JSON.stringify(await initial(), null, '\t');
 			await fs.mkdir(path.dirname(filePath), { recursive: true });
-			await fs.writeFile(filePath, JSON.stringify(initial, null, '\t'), 'utf8');
-			const doc = await vscode.workspace.openTextDocument(uri);
-			await vscode.window.showTextDocument(doc);
+			// Пока искали исходники, файл мог создать мастер отладки VS Code.
+			await fs.writeFile(filePath, content, { flag: 'wx' }).catch((writeError: NodeJS.ErrnoException) => {
+				if (writeError.code !== 'EEXIST') {
+					throw writeError;
+				}
+			});
 		}
+		const doc = await vscode.workspace.openTextDocument(uri);
+		await vscode.window.showTextDocument(doc);
 	}
 }

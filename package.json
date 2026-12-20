@@ -608,6 +608,23 @@
                 "\\${workspaceFolder}/build/out/erf"
               ]
             }
+          },
+          {
+            "label": "1С: Отладка (подключение)",
+            "description": "Подключиться к работающему серверу отладки 1С",
+            "body": {
+              "name": "Отладка 1С (подключение)",
+              "type": "1c-platform-tools",
+              "request": "attach",
+              "rootProject": "\\${workspaceFolder}/src/cf",
+              "debugServerHost": "127.0.0.1",
+              "debugServerPort": 1550,
+              "autoAttachTypes": [
+                "ManagedClient",
+                "ServerEmulation",
+                "Server"
+              ]
+            }
           }
         ]
       }
