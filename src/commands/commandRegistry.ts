@@ -26,6 +26,8 @@ import { askGithubToken, forgetGithubToken } from '../shared/githubToken';
 import { showWorkspaceRequired } from '../shared/configurationWriteTarget';
 import { withWorkspaceTrust } from '../shared/workspaceTrust';
 import { inCurrentProject, inProjectOf, inProjectRoot } from './projectScope';
+import { currentRoot } from '../shared/workspaceProjects';
+import { enableBslMcp, enableDebugMcp } from '../features/serviceFiles/bslMcp';
 
 const log = logger.scope('commands');
 
@@ -167,6 +169,22 @@ export function registerCommands(
 	// Команды навыков для AI
 	const skillsCommands = [
 		registerMcpConfigCommand('1c-platform-tools.mcp.configureCursor', 'mcp-1c-platform-tools.configureCursor'),
+		registerProjectCommand('1c-platform-tools.mcp.configureBslLanguageServer', async () => {
+			const root = currentRoot();
+			if (!root) {
+				showWorkspaceRequired();
+				return;
+			}
+			await enableBslMcp(root);
+		}),
+		registerProjectCommand('1c-platform-tools.mcp.configureDebugMcp', async () => {
+			const root = currentRoot();
+			if (!root) {
+				showWorkspaceRequired();
+				return;
+			}
+			await enableDebugMcp(root);
+		}),
 		registerProjectCommand('1c-platform-tools.skills.addDevSkills', (destination?: unknown) => {
 			if (isAgentOptions(destination)) {
 				return agentInteractiveError('Передайте назначение строкой: claude, cursor, copilot или путь к папке.');
@@ -231,8 +249,8 @@ export function registerCommands(
 		registerProjectCommand('1c-platform-tools.serviceFiles.createEnvJson', () =>
 			commands.serviceFiles.createEnvJson()
 		),
-		registerProjectCommand('1c-platform-tools.serviceFiles.createRecommendedSet', () =>
-			commands.serviceFiles.createRecommendedSet()
+		registerProjectCommand('1c-platform-tools.serviceFiles.createRecommendedSet', (target?: unknown) =>
+			commands.serviceFiles.createRecommendedSet(agentOptionsOf(target))
 		),
 		registerProjectCommand('1c-platform-tools.serviceFiles.baseSetReady', () =>
 			commands.serviceFiles.createRecommendedSet()

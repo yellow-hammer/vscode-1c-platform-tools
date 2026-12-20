@@ -89,14 +89,7 @@ import {
 	getCreateTemplateListFileCommandName,
 	getCreateDeliveryDescriptionFileCommandName,
 	getCreateDistributivePackageCommandName,
-	getCreateDistributionFilesCommandName,
-	getConfigureCursorMcpCommandName,
-	getAddDevSkillsCommandName,
-	getAdd1cptSkillsCommandName,
-	getAddOnescriptSkillsCommandName,
-	getAddVanessaAutomationSkillsCommandName,
-	getAddYaxunitSkillsCommandName,
-	getAddXunitSkillsCommandName
+	getCreateDistributionFilesCommandName
 } from './commandNames';
 import type { ProjectKind } from '../../shared/projectKind';
 
@@ -351,21 +344,6 @@ export const TREE_GROUPS: TreeGroup[] = [
 			{ command: '1c-platform-tools.cfe.setVersion', title: getSetVersionExtensionCommandName().title, treeLabel: '🏷️ Расширения…' },
 			{ command: '1c-platform-tools.epf.setVersionReport', title: getSetVersionReportCommandName().title, treeLabel: '🏷️ Внешние отчёты…' },
 			{ command: '1c-platform-tools.epf.setVersionProcessor', title: getSetVersionProcessorCommandName().title, treeLabel: '🏷️ Внешние обработки…' },
-		],
-	},
-	{
-		groupLabel: 'Навыки для AI',
-		sectionType: 'skills',
-		defaultCollapsibleState: 'collapsed',
-		projects: ANY,
-		commands: [
-			{ command: '1c-platform-tools.mcp.configureCursor', title: getConfigureCursorMcpCommandName().title, treeLabel: '🔌 Настроить MCP для Cursor' },
-			{ command: '1c-platform-tools.skills.add1cpt', title: getAdd1cptSkillsCommandName().title, treeLabel: '🤖 Добавить навыки расширения (команды и MCP)' },
-			{ command: '1c-platform-tools.skills.addDevSkills', title: getAddDevSkillsCommandName().title, treeLabel: '📐 Добавить навыки разработки 1С (cc-1c-skills)', projects: ONEC },
-			{ command: '1c-platform-tools.skills.addOnescript', title: getAddOnescriptSkillsCommandName().title, treeLabel: '🤖 Добавить навыки OneScript' },
-			{ command: '1c-platform-tools.skills.addVanessaAutomation', title: getAddVanessaAutomationSkillsCommandName().title, treeLabel: '🤖 Добавить навыки Vanessa Automation', projects: ONEC },
-			{ command: '1c-platform-tools.skills.addYaxunit', title: getAddYaxunitSkillsCommandName().title, treeLabel: '🤖 Добавить навыки YAxUnit', projects: ONEC },
-			{ command: '1c-platform-tools.skills.addXunit', title: getAddXunitSkillsCommandName().title, treeLabel: '🤖 Добавить навыки xUnit', projects: ONEC },
 		],
 	},
 	{

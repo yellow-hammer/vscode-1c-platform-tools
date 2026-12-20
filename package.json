@@ -1920,37 +1920,47 @@
       {
         "command": "1c-platform-tools.mcp.configureCursor",
         "title": "Настроить MCP для Cursor",
-        "category": "1С: Навыки для AI"
+        "category": "1С: Навыки и AI"
+      },
+      {
+        "command": "1c-platform-tools.mcp.configureBslLanguageServer",
+        "title": "Настроить MCP для BSL Language Server",
+        "category": "1С: Навыки и AI"
+      },
+      {
+        "command": "1c-platform-tools.mcp.configureDebugMcp",
+        "title": "Настроить MCP для DebugMCP",
+        "category": "1С: Навыки и AI"
       },
       {
         "command": "1c-platform-tools.skills.addDevSkills",
         "title": "Добавить навыки разработки 1С (cc-1c-skills)",
-        "category": "1С: Навыки для AI"
+        "category": "1С: Навыки и AI"
       },
       {
         "command": "1c-platform-tools.skills.add1cpt",
-        "title": "Добавить навыки расширения (команды и MCP)",
-        "category": "1С: Навыки для AI"
+        "title": "Добавить навыки 1Cpt",
+        "category": "1С: Навыки и AI"
       },
       {
         "command": "1c-platform-tools.skills.addOnescript",
         "title": "Добавить навыки OneScript",
-        "category": "1С: Навыки для AI"
+        "category": "1С: Навыки и AI"
       },
       {
         "command": "1c-platform-tools.skills.addVanessaAutomation",
         "title": "Добавить навыки Vanessa Automation",
-        "category": "1С: Навыки для AI"
+        "category": "1С: Навыки и AI"
       },
       {
         "command": "1c-platform-tools.skills.addYaxunit",
         "title": "Добавить навыки YAxUnit",
-        "category": "1С: Навыки для AI"
+        "category": "1С: Навыки и AI"
       },
       {
         "command": "1c-platform-tools.skills.addXunit",
         "title": "Добавить навыки xUnit",
-        "category": "1С: Навыки для AI"
+        "category": "1С: Навыки и AI"
       },
       {
         "command": "1c-platform-tools.run.enterprise",
@@ -4989,8 +4999,8 @@
           },
           {
             "id": "step16-ai",
-            "title": "AI-агенты",
-            "description": "Навыки подсказывают агенту команды. MCP запускает их из чата.\n\n[Добавить навыки разработки 1С (cc-1c-skills)](command:1c-platform-tools.skills.addDevSkills)\n[Добавить навыки расширения (команды и MCP)](command:1c-platform-tools.skills.add1cpt)",
+            "title": "Навыки и AI",
+            "description": "Навыки помогают агенту выбрать команду 1Cpt. Через MCP-серверы он может найти код, запустить тест и проверить переменные.\n\n[Открыть панель «1С: Служебные файлы»](command:workbench.view.extension.1c-platform-tools-service-files)\n[Добавить навыки 1Cpt](command:1c-platform-tools.skills.add1cpt)",
             "media": {
               "markdown": "walkthrough/step16-ai.md"
             }
@@ -5747,6 +5757,7 @@
     "vite": "^6.4.5"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.1",
     "@vscode/debugadapter": "^1.68.0",
     "cross-spawn": "^7.1.2",
     "cytoscape": "^3.35.1",

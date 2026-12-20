@@ -224,6 +224,28 @@ export function getConfigureCursorMcpCommandName(): CommandNameAndTitle {
 }
 
 /**
+ * Получить название и заголовок для команды настройки MCP для BSL Language Server
+ */
+export function getConfigureBslMcpCommandName(): CommandNameAndTitle {
+	return {
+		id: '1c-platform-tools.mcp.configureBslLanguageServer',
+		name: 'Настроить MCP для BSL Language Server',
+		title: 'Настроить MCP для BSL Language Server'
+	};
+}
+
+/**
+ * Получить название и заголовок для команды настройки MCP для DebugMCP
+ */
+export function getConfigureDebugMcpCommandName(): CommandNameAndTitle {
+	return {
+		id: '1c-platform-tools.mcp.configureDebugMcp',
+		name: 'Настроить MCP для DebugMCP',
+		title: 'Настроить MCP для DebugMCP'
+	};
+}
+
+/**
  * Получить название и заголовок для команды добавления навыков разработки 1С (cc-1c-skills)
  */
 export function getAddDevSkillsCommandName(): CommandNameAndTitle {
@@ -235,13 +257,13 @@ export function getAddDevSkillsCommandName(): CommandNameAndTitle {
 }
 
 /**
- * Получить название и заголовок для команды добавления навыков расширения (команды и MCP)
+ * Название команды установки навыков 1Cpt.
  */
 export function getAdd1cptSkillsCommandName(): CommandNameAndTitle {
 	return {
 		id: '1c-platform-tools.skills.add1cpt',
-		name: 'Добавить навыки расширения (команды и MCP)',
-		title: 'Добавить навыки расширения (команды и MCP)'
+		name: 'Добавить навыки 1Cpt',
+		title: 'Добавить навыки 1Cpt'
 	};
 }
 

@@ -102,8 +102,8 @@ suite('дерево команд под вид проекта', () => {
 	const visibleGroups = (traits: ReturnType<typeof treeTraitsOf>) =>
 		TREE_GROUPS.filter((item) => item.sectionType !== 'helpAndSupport' && groupVisibleFor(item, traits)).map((item) => item.sectionType);
 
-	test('у проекта OneScript зависимости, пакет, тесты и навыки, групп платформы нет', () => {
-		assert.deepStrictEqual(visibleGroups(oneScript), ['package', 'dependency', 'test', 'skills']);
+	test('у проекта OneScript зависимости, пакет и тесты, групп платформы нет', () => {
+		assert.deepStrictEqual(visibleGroups(oneScript), ['package', 'dependency', 'test']);
 	});
 
 	test('у проекта 1С группы платформы, пакет только у пакета OneScript', () => {
@@ -133,11 +133,6 @@ suite('дерево команд под вид проекта', () => {
 		assert.ok(designerDeps.includes('1c-platform-tools.dependencies.upgrade'));
 		assert.ok(designerDeps.includes('1c-platform-tools.dependencies.doctor'));
 		assert.ok(!commands('dependency').includes('1c-platform-tools.dependencies.selectOscript'));
-		assert.deepStrictEqual(commands('skills').sort(), [
-			'1c-platform-tools.mcp.configureCursor',
-			'1c-platform-tools.skills.add1cpt',
-			'1c-platform-tools.skills.addOnescript',
-		]);
 	});
 
 	test('избранное: команды платформы у проекта OneScript не видны, цепочки и задачи видны', () => {

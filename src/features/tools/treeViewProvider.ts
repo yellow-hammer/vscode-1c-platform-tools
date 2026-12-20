@@ -55,7 +55,6 @@ export enum TreeItemType {
 	Favorites = 'favorites',
 	FavoritesConfigure = 'favoritesConfigure',
 	Lightbulb = 'lightbulb',
-	Skills = 'skills',
 	Edt = 'edt',
 }
 
@@ -147,8 +146,6 @@ export class PlatformTreeItem extends vscode.TreeItem {
 				return new vscode.ThemeIcon('gear');
 			case TreeItemType.Lightbulb:
 				return new vscode.ThemeIcon('lightbulb');
-			case TreeItemType.Skills:
-				return new vscode.ThemeIcon('sparkle');
 			case TreeItemType.Edt:
 				return new vscode.ThemeIcon('code');
 			case TreeItemType.Pipelines:
@@ -321,7 +318,6 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 			helpAndSupport: TreeItemType.Lightbulb,
 			oscriptTasks: TreeItemType.OscriptTasks,
 			pipelines: TreeItemType.Pipelines,
-			skills: TreeItemType.Skills,
 			edt: TreeItemType.Edt,
 		};
 		return map[sectionType];

@@ -10,6 +10,10 @@ suite('служебные файлы: поиск по имени', () => {
 		assert.strictEqual(classifyServiceFile('oscript_modules/x/vrunner.json'), undefined);
 		assert.strictEqual(classifyServiceFile('build/vrunner.json'), undefined);
 		assert.strictEqual(classifyServiceFile('.git/vrunner.json'), undefined);
+		assert.strictEqual(classifyServiceFile('.bsl-language-server.json'), 'bsl');
+		assert.strictEqual(classifyServiceFile('tools/.bsl-language-server.json'), undefined);
+		assert.deepStrictEqual(rowsOf('bsl', discoverServiceFiles([])).map((row) => row.relPath), ['.bsl-language-server.json']);
+		assert.strictEqual(pathIsNotable('bsl', '.bsl-language-server.json'), false);
 	});
 
 	test('packagedef только в корне, строка есть и без файла', () => {
