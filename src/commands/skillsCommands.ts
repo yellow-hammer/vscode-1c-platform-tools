@@ -333,6 +333,27 @@ function splitRule(content: string): { globs: string; alwaysApply: boolean; body
 	return { globs, alwaysApply, body: match[2].replace(/^\r?\n/, '') };
 }
 
+/** Правила из каталога расширения в каталог того же агента, что и навыки. */
+async function copyBundledRules(rulesDir: string, skillsTarget: string): Promise<number> {
+	let names: string[];
+	try {
+		names = await fs.readdir(rulesDir);
+	} catch {
+		return 0;
+	}
+	const placement = rulePlacement(skillsTarget);
+	let copied = 0;
+	await fs.mkdir(placement.dir, { recursive: true });
+	for (const fileName of names) {
+		if (!fileName.toLowerCase().endsWith('.mdc')) {
+			continue;
+		}
+		await writeAgentRule(path.join(rulesDir, fileName), placement.dir, placement.layout);
+		copied++;
+	}
+	return copied;
+}
+
 /** Пишет правило в формате выбранного агента. Исходник в каталоге — .mdc для Cursor. */
 async function writeAgentRule(sourcePath: string, rulesDir: string, layout: RuleLayout): Promise<void> {
 	const raw = await fs.readFile(sourcePath, 'utf8');
@@ -460,7 +481,11 @@ export class SkillsCommands {
 			if (rewrittenFiles > 0) {
 				log.info(`В навыках расширения обновлены префиксы путей для агента: ${rewrittenFiles}`);
 			}
-			notifyQuiet(`Установлено навыков расширения в ${displayDestination(targetBaseDir, workspaceRoot)}: ${copied}`);
+			const rulesCopied = await copyBundledRules(path.join(skillsSourceDir, 'rules'), targetBaseDir);
+			const where = displayDestination(targetBaseDir, workspaceRoot);
+			notifyQuiet(rulesCopied > 0
+				? `Установлено навыков расширения в ${where}: ${copied}, правила в ${displayDestination(rulePlacement(targetBaseDir).dir, workspaceRoot)}`
+				: `Установлено навыков расширения в ${where}: ${copied}`);
 		} else {
 			vscode.window.showWarningMessage(
 				'Не найдено ни одного шаблона навыка в расширении. Обратитесь к разработчикам.'

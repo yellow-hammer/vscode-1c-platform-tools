@@ -117,19 +117,19 @@ export function serviceFileClauses(links: readonly ProfileLink[], ids: readonly 
 		.filter((clause) => clause !== '');
 }
 
-/** Фраза заголовка: служебный файл и, если настройки не хватает, жёлтый текст проблемы. */
+/** Значения в выводе прогона начинаются с одной колонки, включая «Настройки YAxUnit». */
+export function launchLine(label: string, value: string): string {
+	return label.padEnd('Настройки YAxUnit'.length + 2) + value;
+}
+
+/** Служебный файл и предупреждение о незаданной настройке. */
 function frameworkClause(link: ProfileLink): string {
 	const problem = link.gap?.text;
-	if (link.file && problem) {
-		return `${link.title}: ${link.file}, ${yellow(problem)}`;
-	}
-	if (link.file) {
-		return `${link.title}: ${link.file}`;
-	}
-	if (problem) {
-		return `${link.title}: ${yellow(problem)}`;
-	}
-	return '';
+	const value = [link.file, problem && yellow(problem)].filter(Boolean).join(', ');
+	const label = link.short === 'синтаксис'
+		? (link.file ? 'Исключения' : 'Синтаксис')
+		: `Настройки ${link.short}`;
+	return value ? launchLine(label, value) : '';
 }
 
 /** Имя опции так, как она записана в файле профиля. */

@@ -1,0 +1,59 @@
+[
+	{
+		"uri": "Справочник Валюты",
+		"keyword": "Feature",
+		"id": "C:\\project\\features\\Spravochniki\\Valyuti.feature",
+		"name": "Справочник Валюты",
+		"description": "",
+		"tags": [
+			{
+				"name": "@tree",
+				"line": 2
+			},
+			{
+				"name": "@справочники",
+				"line": 3
+			}
+		],
+		"elements": [
+			{
+				"keyword": "Scenario",
+				"id": "Spravochnik Valyuti-Otkritie spiska valyut povtorno1",
+				"name": "Открытие списка валют повторно",
+				"line": 22,
+				"description": "",
+				"tags": [],
+				"type": "scenario",
+				"steps": [
+					{
+						"keyword": "Дано",
+						"name": "я копирую текущий профиль TestClient с установкой параметров:",
+						"line": 22,
+						"result": {
+							"status": "passed",
+							"duration": 64000000
+						}
+					},
+					{
+						"keyword": "И",
+						"name": "в таблице клиентов тестирования я активизирую строку \"БСП\"",
+						"line": 22,
+						"result": {
+							"status": "passed",
+							"duration": 22000000
+						}
+					},
+					{
+						"keyword": "И",
+						"name": "Я запускаю сценарий открытия TestClient или подключаю уже существующий",
+						"line": 22,
+						"result": {
+							"status": "passed",
+							"duration": 326000000
+						}
+					}
+				]
+			}
+		]
+	}
+]

@@ -4,6 +4,7 @@ import { SettingsSchema } from './envProfiles';
 const V3_SECTION_PATH: Record<string, string[]> = {
 	default: [],
 	vanessa: ['test', 'vanessa'],
+	'vanessa-mcp-start': ['test', 'vanessa-mcp', 'start'],
 	xunit: ['test', 'xunit'],
 	yaxunit: ['test', 'yaxunit'],
 	'syntax-check': ['validate', 'syntax-check'],

@@ -8,6 +8,7 @@ import { SupportCommands } from '../commands/supportCommands';
 import { DependenciesCommands } from '../commands/dependenciesCommands';
 import { RunCommands } from '../commands/runCommands';
 import { TestCommands } from '../commands/testCommands';
+import type { TestingController } from '../features/testing/testController';
 import { SessionCommands } from '../commands/sessionCommands';
 import { PipelineCommands } from '../commands/pipelineCommands';
 import { HooksCommands } from '../commands/hooksCommands';
@@ -36,7 +37,8 @@ export interface CoreCommandsRegistration {
  * Создаёт основные объекты команд и регистрирует команды расширения.
  */
 export function registerCoreCommands(
-	context: vscode.ExtensionContext
+	context: vscode.ExtensionContext,
+	testing: TestingController
 ): CoreCommandsRegistration {
 	const commandObjects = {
 		infobase: new InfobaseCommands(),
@@ -47,7 +49,7 @@ export function registerCoreCommands(
 		support: new SupportCommands(),
 		dependencies: new DependenciesCommands(context),
 		run: new RunCommands(),
-		test: new TestCommands(context),
+		test: new TestCommands(context, testing),
 		session: new SessionCommands(),
 		pipelines: new PipelineCommands(),
 		hooks: new HooksCommands(),

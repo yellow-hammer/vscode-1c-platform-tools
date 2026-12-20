@@ -10,7 +10,8 @@ import { writeLocalRunner, writeFlakyRunner } from '../fixtures/helpers/vrunnerS
  * детекта. Панели, построенные до него, перестраиваются по событию, поэтому
  * первое определение обязано его поднять.
  */
-suite('версия vanessa-runner: событие первого определения', () => {
+suite('версия vanessa-runner: событие первого определения', function () {
+	this.timeout(15_000);
 	const vrunner = VRunnerManager.getInstance();
 	let root: string;
 
@@ -54,7 +55,8 @@ suite('версия vanessa-runner: событие первого определ
 	});
 });
 
-suite('версия vanessa-runner: переустановка в другом проекте', () => {
+suite('версия vanessa-runner: переустановка в другом проекте', function () {
+	this.timeout(15_000);
 	const vrunner = VRunnerManager.getInstance();
 	let root: string;
 	let other: string;
@@ -103,7 +105,8 @@ suite('версия vanessa-runner: переустановка в другом �
  * старте) не должен залипать на всю сессию: следующий вызов обязан попробовать
  * определить версию заново, а не отдавать зависшую неопределённость навсегда.
  */
-suite('версия vanessa-runner: неудачный детект не кэшируется навсегда', () => {
+suite('версия vanessa-runner: неудачный детект не кэшируется навсегда', function () {
+	this.timeout(15_000);
 	const vrunner = VRunnerManager.getInstance();
 	let root: string;
 

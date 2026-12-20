@@ -2,6 +2,7 @@ import type { SettingsSchema } from '../../shared/envProfiles';
 import { environmentLabel } from '../../shared/environments';
 import {
 	formatMissingProfileFile,
+	launchLine,
 	profileFileMissing,
 	profileLinks,
 	serviceFileClauses,
@@ -10,10 +11,10 @@ import {
 
 const REPORT_FRAMEWORKS = ['vanessa', 'xunit', 'yaxunit', 'syntax-check'] as const;
 
-/** Откуда брать профиль, окружение и файл настроек для первой строки прогона. */
+/** Источник настроек для вывода перед прогоном. */
 export interface LaunchPrefaceSource {
 	launchSummary(): {
-		profile: { label: string; settingsFiles: string[] };
+		profile: { label: string };
 		environment: { id?: string; files: string[]; variables: Record<string, string> };
 	};
 	readActiveSettings(): Promise<{ settings: Record<string, unknown>; schema: SettingsSchema }>;
@@ -21,13 +22,12 @@ export interface LaunchPrefaceSource {
 }
 
 /**
- * Первая строка прогона: профиль, служебный файл фреймворка и окружение.
- * Нет файла профиля: красная пометка. Незаданная настройка: жёлтым, в той же строке.
+ * Действующие настройки прогона. Путь к файлу профиля нужен только при ошибке.
  *
  * @param source - Активный профиль и окружение проекта
  * @param root - Корень проекта
  * @param ids - Фреймворки этого запуска
- * @returns Текст без завершающего перевода строки; пусто, если писать нечего
+ * @returns Текст без завершающего перевода строки
  */
 export async function formatLaunchPreface(
 	source: LaunchPrefaceSource,
@@ -36,26 +36,24 @@ export async function formatLaunchPreface(
 ): Promise<string> {
 	const watched = ids.filter((id) => (REPORT_FRAMEWORKS as readonly string[]).includes(id));
 	const { profile, environment } = source.launchSummary();
-	const file = source.getActiveEnvFile();
-	const missing = watched.length > 0 && await profileFileMissing(root, file);
+	const file = watched.length ? source.getActiveEnvFile() : undefined;
 	let links: ProfileLink[] = [];
-	if (watched.length > 0 && !missing) {
+	const lines: string[] = [];
+	if (file && await profileFileMissing(root, file)) {
+		lines.push(launchLine('Профиль запуска', `${profile.label} (${formatMissingProfileFile(file)})`));
+	} else if (file) {
+		lines.push(launchLine('Профиль запуска', profile.label));
 		const { settings, schema } = await source.readActiveSettings();
 		links = await profileLinks(root, settings, schema);
 	}
-	const parts: string[] = [];
-	if (missing) {
-		parts.push(`Профиль запуска: ${profile.label} (${formatMissingProfileFile(file)})`);
-	} else if (profile.settingsFiles.length > 0 && watched.length > 0) {
-		parts.push(`Профиль запуска: ${profile.label} (${profile.settingsFiles.join(', ')})`);
-	}
-	parts.push(...serviceFileClauses(links, watched));
 	if (environment.files.length > 0) {
 		const names = Object.keys(environment.variables);
 		const label = environmentLabel(environment.id, environment.files);
-		const listed = environment.files.join(', ');
-		parts.push(`окружение: ${label} (${listed}${names.length > 0 ? `: ${names.join(', ')}` : ''})`);
+		lines.push(launchLine('Окружение', `${label} (${environment.files.join(', ')})`));
+		if (names.length > 0) {
+			lines.push(launchLine('Переменные', names.join(', ')));
+		}
 	}
-	const text = parts.join('; ');
-	return text === '' ? '' : `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+	lines.push(...serviceFileClauses(links, watched));
+	return lines.join('\n');
 }

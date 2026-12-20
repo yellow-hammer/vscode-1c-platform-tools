@@ -1,10 +1,11 @@
 import * as vscode from 'vscode';
-import { registerTestingFeature } from '../features/testing/registerTestingFeature';
+import { registerTestingFeature, type TestExplorer } from '../features/testing/registerTestingFeature';
 
 /**
  * Результат регистрации потока тестирования
  */
 export interface TestingFlow {
+	testingController: TestExplorer['controller'];
 	testingFeatureDisposables: vscode.Disposable[];
 	/** Пересобрать дерево тестов (например, после создания проекта из палитры) */
 	rebuildTesting: () => void;
@@ -17,6 +18,6 @@ export interface TestingFlow {
  * @returns Disposable'ы фичи и коллбэк пересборки дерева
  */
 export function registerTestingFlow(isProjectRef: { current: boolean }): TestingFlow {
-	const { disposables, rebuild } = registerTestingFeature({ isProjectRef });
-	return { testingFeatureDisposables: disposables, rebuildTesting: rebuild };
+	const { controller, disposables, rebuild } = registerTestingFeature({ isProjectRef });
+	return { testingController: controller, testingFeatureDisposables: disposables, rebuildTesting: rebuild };
 }

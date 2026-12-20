@@ -49,12 +49,35 @@ const TOOL_NAME = /^[a-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+$/;
 /** Инструменты самого сервера: заглушка, пока сервер не нашёл окно. */
 const SERVER_TOOLS = new Set(['onec_platform_tools_status']);
 
+/** Инструменты сервера DebugMCP: шаги отладки агент вызывает у него. */
+const DEBUGMCP_TOOLS = new Set([
+	'start_debugging',
+	'stop_debugging',
+	'restart_debugging',
+	'step_over',
+	'step_into',
+	'step_out',
+	'continue_execution',
+	'pause_execution',
+	'get_debug_status',
+	'get_debug_output',
+	'add_breakpoint',
+	'add_logpoint',
+	'remove_breakpoint',
+	'clear_all_breakpoints',
+	'list_breakpoints',
+	'list_variable_names',
+	'get_variables_values',
+	'evaluate_expression',
+]);
+
 const TEST_EXTENSION_TOOLS = new Set([
 	'test_loadExts',
 	'test_dumpExts',
 	'test_compileExts',
 	'test_decompileExts',
 	'test_addYaxunit',
+	'test_addVanessaMcp',
 ]);
 
 function loadCatalog(): Catalog {
@@ -228,7 +251,7 @@ describe('навыки и имена MCP', () => {
 				if (token.includes('_*')) {
 					wildcards.push(`${rel}: ${token}`);
 				}
-				if (TOOL_NAME.test(token) && !toolSet.has(token) && !SERVER_TOOLS.has(token)) {
+				if (TOOL_NAME.test(token) && !toolSet.has(token) && !SERVER_TOOLS.has(token) && !DEBUGMCP_TOOLS.has(token)) {
 					unknownTools.push(`${rel}: ${token}`);
 				}
 				if (/^1c-platform-tools\.[A-Za-z0-9.]+$/.test(token) && !catalog.knownIds.has(token)) {

@@ -165,7 +165,7 @@ async function runAndReport(
 
 	const command = buildProcessCommand(runner.file, call.args);
 	const preface = await formatLaunchPreface(vrunner, root, []);
-	if (preface !== '') {
+	if (preface) {
 		log.info(preface);
 	}
 	let exitCode: number;

@@ -3,6 +3,10 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { AdapterRunPlan, FileTreeLocation, TestFrameworkAdapter } from '../../features/testing/frameworkAdapter';
 import { registerTestExplorer } from '../../features/testing/registerTestingFeature';
+import { TestingController } from '../../features/testing/testController';
+import { OneScriptAdapter } from '../../features/testing/adapters/onescriptAdapter';
+import { XUnitAdapter } from '../../features/testing/adapters/xunitAdapter';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { testingVRunner } from '../fixtures/helpers/testingVRunner';
 import { sameProjectRoot, type ProjectScanRoot } from '../../shared/workspaceProjects';
 
@@ -104,7 +108,7 @@ suite('тестирование: панель тестов', () => {
 		}
 	});
 
-	test('тег фреймворка на каждом узле OneScript: профиль тегов виден во всём дереве', async function () {
+	test('каждый узел OneScript получает тег фреймворка', async function () {
 		this.timeout(60_000);
 		const explorer = registerTestExplorer({
 			isProjectRef: { current: true },
@@ -118,7 +122,7 @@ suite('тестирование: панель тестов', () => {
 			await explorer.controller.enqueueRebuild();
 			assert.ok(await waitFor(() => fileLabels(tree).length > 0, 30_000), 'дерево не построено');
 
-			// VS Code не наследует теги: без своего тега узел профилю тегов недоступен
+			// VS Code не наследует теги от папки.
 			const untagged: string[] = [];
 			const visit = (item: vscode.TestItem) => {
 				if (!item.tags.some((tag) => tag.id === 'framework:onescript')) {
@@ -132,6 +136,77 @@ suite('тестирование: панель тестов', () => {
 			for (const disposable of explorer.disposables) {
 				disposable.dispose();
 			}
+		}
+	});
+
+	test('у xUnit профили запуска и отладки есть на обработке, повтор метода охватывает все тесты', async function () {
+		this.timeout(60_000);
+		const root = fixturePath('xunit-panel');
+		const runner = testingVRunner({ getWorkspaceRoot: () => root });
+		const testing = new TestingController([new XUnitAdapter(runner)], runner, { current: true }, {
+			id: '1c-platform-tools-tests-xunit-profiles', scanRootOf,
+		});
+		const internals = testing as unknown as ControllerInternals & {
+			collectRunUnits(request: vscode.TestRunRequest): { items: vscode.TestItem[]; caseNames?: string[] }[];
+		};
+		try {
+			testing.setProject(root);
+			await testing.enqueueRebuild();
+			const framework = internals.controller.items.get('framework:xunit')!;
+			const file = [...framework.children][0][1];
+			await internals.controller.resolveHandler?.(file);
+			const methods = [...file.children].map(([, item]) => item);
+			assert.strictEqual(methods.length, 3);
+			assert.ok(file.tags.some(tag => tag.id === '1cpt:run'));
+			assert.ok(file.tags.some(tag => tag.id === '1cpt:debug'));
+			for (const item of methods) {
+				assert.ok(item.uri && item.range);
+				assert.ok(!item.tags.some(tag => tag.id.startsWith('1cpt:')));
+			}
+			const [unit] = internals.collectRunUnits(new vscode.TestRunRequest([methods[0]]));
+			assert.strictEqual(unit.caseNames, undefined);
+			assert.deepStrictEqual(unit.items.map(item => item.id), methods.map(item => item.id));
+		} finally {
+			testing.dispose();
+		}
+	});
+
+	test('смена 1testrunner и OneUnit обновляет профили раскрытого метода без &Тег', async function () {
+		this.timeout(60_000);
+		const root = fixturePath('mutatos', 'panel');
+		const config = vscode.workspace.getConfiguration('1c-platform-tools');
+		const key = 'test.onescriptRunner';
+		const previous = config.inspect<string>(key)?.workspaceValue;
+		const runner = testingVRunner({ getWorkspaceRoot: () => root });
+		const testing = new TestingController([new OneScriptAdapter(runner)], runner, { current: true }, {
+			id: '1c-platform-tools-tests-method-profiles', scanRootOf,
+		});
+		const { controller } = testing as unknown as ControllerInternals;
+		const profiles = (item: vscode.TestItem) => item.tags.map(tag => tag.id).filter(id => id.startsWith('1cpt:'));
+		try {
+			testing.setProject(root);
+			const selectRunner = async (value: string) => {
+				await config.update(key, value, vscode.ConfigurationTarget.Workspace);
+				await testing.enqueueRebuild();
+			};
+			await selectRunner('1testrunner');
+			const framework = controller.items.get('framework:onescript')!;
+			const file = [...framework.children][0][1];
+			await controller.resolveHandler?.(file);
+			const method = [...file.children][0][1];
+			assert.ok(method.uri && method.range);
+			assert.deepStrictEqual(profiles(file), ['1cpt:run']);
+			assert.deepStrictEqual(profiles(method), []);
+			await selectRunner('oneunit');
+			for (const item of [framework, file, method]) {
+				assert.deepStrictEqual(profiles(item), ['1cpt:run', '1cpt:oneunit']);
+			}
+			await selectRunner('1testrunner');
+			assert.deepStrictEqual(profiles(method), []);
+			assert.deepStrictEqual(profiles(file), ['1cpt:run']);
+		} finally {
+			testing.dispose();
+			await config.update(key, previous, vscode.ConfigurationTarget.Workspace);
 		}
 	});
 });

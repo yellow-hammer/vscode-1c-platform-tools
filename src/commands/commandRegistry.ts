@@ -165,6 +165,7 @@ export function registerCommands(
 	commands: Commands
 ): vscode.Disposable[] {
 	const disposables: vscode.Disposable[] = [];
+	const vrunnerManager = VRunnerManager.getInstance();
 
 	// Команды навыков для AI
 	const skillsCommands = [
@@ -544,6 +545,25 @@ export function registerCommands(
 		registerVRunnerCommand('1c-platform-tools.test.vanessa', (opts) =>
 			commands.test.runVanessa('normal', opts)
 		),
+		registerVRunnerCommand('1c-platform-tools.test.addVanessaMcp', (opts) =>
+			commands.extensions.addVanessaMcp(opts)
+		),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStart', (opts) =>
+			vrunnerManager.runOnThisMachine(() => commands.test.startVanessaSession(opts))
+		),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionClose', () =>
+			vrunnerManager.runOnThisMachine(() => commands.test.closeVanessaSession())
+		),
+		vscode.commands.registerCommand('1c-platform-tools.test.vanessaSessionBusy', () => undefined),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionRun', (opts) =>
+			vrunnerManager.runOnThisMachine(() => commands.test.runVanessaSession(opts))
+		),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStatus', (opts) =>
+			vrunnerManager.runOnThisMachine(() => commands.test.vanessaSessionStatus(opts))
+		),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStop', (opts) =>
+			vrunnerManager.runOnThisMachine(() => commands.test.stopVanessaSession(opts))
+		),
 		registerVRunnerCommand('1c-platform-tools.test.yaxunit', (opts) =>
 			commands.test.runYAxUnit(opts)
 		),
@@ -643,7 +663,6 @@ export function registerCommands(
 	];
 
 	// Команда редактирования env.json
-	const vrunnerManager = VRunnerManager.getInstance();
 	const envEditCommand = registerProjectCommand('1c-platform-tools.env.editSettingsFile', async () => {
 		const workspaceRoot = vrunnerManager.getWorkspaceRoot();
 		if (!workspaceRoot) {

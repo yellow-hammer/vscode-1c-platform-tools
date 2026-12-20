@@ -1,0 +1,48 @@
+{
+  "runId": "6fcffdc4-24af-429e-93c7-2c0878555c71",
+  "isRunning": false,
+  "results": {
+    "runId": "6fcffdc4-24af-429e-93c7-2c0878555c71",
+    "ok": true,
+    "isRunning": false,
+    "isComplete": false,
+    "status": "",
+    "scenarioName": "Открытие списка валют повторно",
+    "failedStep": "",
+    "error": {
+      "message": ""
+    },
+    "counters": {
+      "total": 4,
+      "success": 4,
+      "failed": 0,
+      "broken": 0,
+      "pending": 0,
+      "running": 0,
+      "skipped": 0,
+      "other": 0
+    },
+    "steps": [
+      {
+        "lineNumber": 11,
+        "name": "Дано я копирую текущий профиль TestClient с установкой параметров:",
+        "status": "success"
+      },
+      {
+        "lineNumber": 14,
+        "name": "И в таблице клиентов тестирования я активизирую строку \"БСП\"",
+        "status": "success"
+      },
+      {
+        "lineNumber": 15,
+        "name": "И Я запускаю сценарий открытия TestClient или подключаю уже существующий",
+        "status": "success"
+      },
+      {
+        "lineNumber": 23,
+        "name": "Когда я открываю навигационную ссылку \"e1cib/list/Справочник.Валюты\"",
+        "status": "success"
+      }
+    ]
+  }
+}

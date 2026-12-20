@@ -39,7 +39,7 @@ export interface TestExplorer extends TestingFeature {
  */
 export function registerTestingFeature(params: {
 	isProjectRef: { current: boolean };
-}): TestingFeature {
+}): TestExplorer {
 	const vrunner = VRunnerManager.getInstance();
 	const configureCommand = registerConfigureTestingCommand(vrunner);
 	const explorer = registerTestExplorer({
@@ -54,6 +54,7 @@ export function registerTestingFeature(params: {
 		vrunner
 	});
 	return {
+		controller: explorer.controller,
 		disposables: [
 			...explorer.disposables,
 			configureCommand,

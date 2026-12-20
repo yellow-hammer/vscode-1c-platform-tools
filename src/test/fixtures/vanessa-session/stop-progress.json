@@ -1,0 +1,65 @@
+[
+  {
+    "runId": "d80715ad-7126-480f-8dd8-03b92637dd9f",
+    "isRunning": false,
+    "results": {
+      "runId": "d80715ad-7126-480f-8dd8-03b92637dd9f",
+      "ok": true,
+      "isRunning": false,
+      "isComplete": false,
+      "status": "",
+      "scenarioName": "Открытие списка валют повторно",
+      "startedAt": "2026-12-20T19:22:17",
+      "finishedAt": "",
+      "error": {
+        "message": ""
+      },
+      "steps": [
+        {
+          "lineNumber": 11,
+          "name": "Дано я копирую текущий профиль TestClient с установкой параметров:",
+          "status": "success"
+        },
+        {
+          "lineNumber": 14,
+          "name": "И в таблице клиентов тестирования я активизирую строку \"БСП\"",
+          "status": "success"
+        }
+      ]
+    }
+  },
+  {
+    "runId": "d80715ad-7126-480f-8dd8-03b92637dd9f",
+    "isRunning": false,
+    "results": {
+      "runId": "d80715ad-7126-480f-8dd8-03b92637dd9f",
+      "ok": true,
+      "isRunning": false,
+      "isComplete": false,
+      "status": "",
+      "scenarioName": "Открытие списка валют повторно",
+      "startedAt": "2026-12-20T19:22:17",
+      "finishedAt": "2026-12-20T19:22:27",
+      "error": {
+        "message": ""
+      },
+      "steps": [
+        {
+          "lineNumber": 11,
+          "name": "Дано я копирую текущий профиль TestClient с установкой параметров:",
+          "status": "success"
+        },
+        {
+          "lineNumber": 14,
+          "name": "И в таблице клиентов тестирования я активизирую строку \"БСП\"",
+          "status": "success"
+        },
+        {
+          "lineNumber": 15,
+          "name": "И Я запускаю сценарий открытия TestClient или подключаю уже существующий",
+          "status": "success"
+        }
+      ]
+    }
+  }
+]

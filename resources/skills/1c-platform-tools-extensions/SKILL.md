@@ -35,7 +35,7 @@ description: Загрузка и выгрузка расширений конф�
 
 ## Тестовые расширения
 
-YAxUnit и расширение с тестами лежат под каталогом тестов (настройка `1c-platform-tools.test.directoryName`, по умолчанию `tests`), собранные `*.cfe` — в каталоге сборки. Команды таблицы выше их не трогают. Без параметра `extensions` порядок тот же: непустая настройка `1c-platform-tools.test.cfe.selected`, затем сохранённый выбор, иначе все. Параметр есть у четырёх команд с `Exts` в имени.
+YAxUnit, MCP Vanessa Automation и расширение с тестами лежат под каталогом тестов (настройка `1c-platform-tools.test.directoryName`, по умолчанию `tests`), собранные `*.cfe` — в каталоге сборки. Команды таблицы выше их не трогают. Без параметра `extensions` порядок тот же: непустая настройка `1c-platform-tools.test.cfe.selected`, затем сохранённый выбор, иначе все. Параметр есть у четырёх команд с `Exts` в имени.
 
 | Задача | Command ID | MCP | wait: true |
 |---|---|---|---|
@@ -44,6 +44,7 @@ YAxUnit и расширение с тестами лежат под катало
 | Собрать тестовые расширения | `1c-platform-tools.test.compileExtensions` | `test_compileExts` | результат |
 | Разобрать тестовые расширения | `1c-platform-tools.test.decompileExtensions` | `test_decompileExts` | результат |
 | Добавить YAxUnit | `1c-platform-tools.test.addYaxunit` | `test_addYaxunit` | результат |
+| Добавить MCP Vanessa Automation | `1c-platform-tools.test.addVanessaMcp` | `test_addVanessaMcp` | результат |
 
 ## Примеры
 

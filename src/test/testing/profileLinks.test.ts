@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { formatLaunchPreface } from '../../features/testing/launchPreface';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import {
 	formatMissingProfileFile,
 	formatProfileLinks,
@@ -18,8 +19,8 @@ suite('связи профиля', () => {
 			const links = await profileLinks(root, {}, 'v2');
 			assert.deepStrictEqual(links.map((link) => link.ok), [false, false, false, false]);
 			assert.deepStrictEqual(serviceFileClauses(links, ['vanessa', 'xunit']), [
-				`Vanessa: ${yellow('--vanessasettings не задан')}`,
-				`xUnit: ${yellow('--reportsxunit не задан')}`,
+				`Настройки VA       ${yellow('--vanessasettings не задан')}`,
+				`Настройки xUnit    ${yellow('--reportsxunit не задан')}`,
 			]);
 		} finally {
 			await fs.rm(root, { recursive: true, force: true });
@@ -61,10 +62,11 @@ suite('связи профиля', () => {
 				'отчёт  build/syntax.xml',
 			]);
 			assert.deepStrictEqual(links.map((link) => link.ok), [true, true, true, true]);
-			assert.deepStrictEqual(serviceFileClauses(links, ['vanessa', 'xunit', 'yaxunit']), [
-				'Vanessa: VA.json',
-				'xUnit: ./tools/xUnitParams.json',
-				'YAxUnit: yax.json',
+			assert.deepStrictEqual(serviceFileClauses(links, ['vanessa', 'xunit', 'yaxunit', 'syntax-check', 'xunit']), [
+				'Настройки VA       VA.json',
+				'Настройки xUnit    ./tools/xUnitParams.json',
+				'Настройки YAxUnit  yax.json',
+				'Исключения         tools/syntax-check-excludes.txt',
 			]);
 		} finally {
 			await fs.rm(root, { recursive: true, force: true });
@@ -110,8 +112,8 @@ suite('связи профиля', () => {
 			}, 'v2');
 			assert.strictEqual(links[0].ok, false);
 			assert.deepStrictEqual(serviceFileClauses(links, ['vanessa', 'xunit']), [
-				`Vanessa: VA.json, ${yellow('каталог отчёта не задан')}`,
-				`xUnit: ${yellow('--reportsxunit не задан')}`,
+				`Настройки VA       VA.json, ${yellow('каталог отчёта не задан')}`,
+				`Настройки xUnit    ${yellow('--reportsxunit не задан')}`,
 			]);
 		} finally {
 			await fs.rm(root, { recursive: true, force: true });
@@ -176,7 +178,7 @@ suite('связи профиля', () => {
 		}
 	});
 
-	test('заголовок называет служебный файл фреймворка', async () => {
+	test('вывод начинается с настроек, без повтора названия теста', async () => {
 		const root = await fs.mkdtemp(path.join(os.tmpdir(), 'links-'));
 		await fs.writeFile(path.join(root, 'yax.json'), JSON.stringify({ reportPath: 'build/yax.xml' }));
 		await fs.writeFile(path.join(root, 'autumn-properties.json'), '{}');
@@ -194,14 +196,14 @@ suite('связи профиля', () => {
 			}, root, ['yaxunit']);
 			assert.strictEqual(
 				text,
-				'Профиль запуска: По умолчанию (autumn-properties.json); YAxUnit: yax.json; окружение: По умолчанию (.env)',
+				'Профиль запуска    По умолчанию\nОкружение          По умолчанию (.env)\nНастройки YAxUnit  yax.json',
 			);
 		} finally {
 			await fs.rm(root, { recursive: true, force: true });
 		}
 	});
 
-	test('команда из дерева пишет ту же первую строку, что панель', async () => {
+	test('команда из дерева выводит настройки и предупреждение без названия команды', async () => {
 		const root = await fs.mkdtemp(path.join(os.tmpdir(), 'links-'));
 		await fs.writeFile(path.join(root, 'autumn-properties.json'), '{}');
 		try {
@@ -215,7 +217,7 @@ suite('связи профиля', () => {
 			}, root, ['xunit']);
 			assert.strictEqual(
 				text,
-				`Профиль запуска: По умолчанию (autumn-properties.json); xUnit: ${yellow('reportsxunit не задан')}; окружение: По умолчанию (.env)`,
+				`Профиль запуска    По умолчанию\nОкружение          По умолчанию (.env)\nНастройки xUnit    ${yellow('reportsxunit не задан')}`,
 			);
 		} finally {
 			await fs.rm(root, { recursive: true, force: true });
@@ -235,17 +237,60 @@ suite('связи профиля', () => {
 			}, root, ['vanessa', 'xunit', 'yaxunit', 'syntax-check']);
 			assert.strictEqual(
 				text,
-				`Профиль запуска: По умолчанию (${formatMissingProfileFile('autumn-properties.json')}); окружение: По умолчанию (.env)`,
+				`Профиль запуска    По умолчанию (${formatMissingProfileFile('autumn-properties.json')})\nОкружение          По умолчанию (.env)`,
 			);
 		} finally {
 			await fs.rm(root, { recursive: true, force: true });
 		}
 	});
 
+	test('именной профиль не дублирует файлы настроек, у окружения видны имена без значений', async () => {
+		const root = fixturePath('settingsLayers');
+		const file = 'autumn-properties.dev.json';
+		const settings = JSON.parse(await fs.readFile(path.join(root, file), 'utf8'));
+		const text = await formatLaunchPreface({
+			launchSummary: () => ({
+				profile: { label: 'dev', settingsFiles: [file, 'autumn-properties.json'] },
+				environment: { id: 'dev', files: ['.env', '.env.dev'], variables: { HOST: 'localhost', PORT: '1000' } },
+			}),
+			readActiveSettings: async () => ({ settings, schema: 'v3' }),
+			getActiveEnvFile: () => file,
+		}, root, ['syntax-check']);
+		assert.strictEqual(text, [
+			'Профиль запуска    dev',
+			'Окружение          dev (.env, .env.dev)',
+			'Переменные         HOST, PORT',
+		].join('\n'));
+	});
+
+	test('для OneScript остаётся только окружение, без профиля и значений переменных', async () => {
+		const text = await formatLaunchPreface({
+			launchSummary: () => ({
+				profile: { label: 'dev', settingsFiles: ['autumn-properties.dev.json'] },
+				environment: { files: ['.env'], variables: { HOST: 'localhost' } },
+			}),
+			readActiveSettings: async () => assert.fail('настройки 1С не участвуют'),
+			getActiveEnvFile: () => 'autumn-properties.dev.json',
+		}, fixturePath('settingsLayers'), []);
+		assert.strictEqual(text, 'Окружение          По умолчанию (.env)\nПеременные         HOST');
+	});
+
+	test('без профиля и окружения перед выводом нет пустых строк', async () => {
+		const text = await formatLaunchPreface({
+			launchSummary: () => ({
+				profile: { label: 'По умолчанию', settingsFiles: [] },
+				environment: { files: [], variables: {} },
+			}),
+			readActiveSettings: async () => assert.fail('настройки 1С не участвуют'),
+			getActiveEnvFile: () => assert.fail('файл профиля не участвует'),
+		}, fixturePath('settingsLayers'), []);
+		assert.strictEqual(text, '');
+	});
+
 	test('прогон только xUnit не пишет проблему Vanessa', async () => {
 		const links = await profileLinks('.', {}, 'v3');
 		assert.deepStrictEqual(serviceFileClauses(links, ['xunit']), [
-			`xUnit: ${yellow('reportsxunit не задан')}`,
+			`Настройки xUnit    ${yellow('reportsxunit не задан')}`,
 		]);
 	});
 });
