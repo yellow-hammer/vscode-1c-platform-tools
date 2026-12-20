@@ -66,7 +66,7 @@ features:
     details: Поиск TODO-комментариев, фильтры и настройки.
     link: /todo
   - title: Тестирование
-    details: Панель тестирования VS Code — Vanessa, xUnit, YAxUnit, OneScript и 1bdd со статусами и переходом к падению.
+    details: Vanessa Automation, xUnit, YAxUnit, OneScript (OneUnit и 1testrunner) и 1bdd в панели тестирования VS Code. Статусы тестов и переход к месту ошибки.
     link: /testing
   - title: Автономный сервер
     details: Публикация файловой информационной базы.
@@ -83,11 +83,11 @@ features:
   - title: Внешние компоненты
     details: 'Отладчик, дерево метаданных, JRE, OVM и Allure: загрузка, свои сборки, работа без доступа к GitHub.'
     link: /components
-  - title: AI-агенты
-    details: Навыки для агентов. Команды из чата вызывает MCP.
+  - title: Навыки и AI
+    details: Какие навыки и MCP-серверы нужны агенту для работы с кодом, тестами и отладчиком 1С.
     link: /ai-mcp
   - title: MCP-сервер
-    details: Агент вызывает команды расширения через MCP и получает результат — тесты, сборка, загрузка, окружение.
+    details: Как из чата собрать расширение, загрузить его в базу и запустить тесты через Platform Tools MCP.
     link: /mcp/
   - title: Сочетания клавиш
     details: Раскладка панелей и команд, аналоги конфигуратора.
