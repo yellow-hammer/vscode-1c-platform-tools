@@ -177,6 +177,7 @@
                     "1c-platform-tools.syntaxCheck.run",
                     "1c-platform-tools.tasks.edit",
                     "1c-platform-tools.tasks.view",
+                    "1c-platform-tools.test.addVanessaMcp",
                     "1c-platform-tools.test.addYaxunit",
                     "1c-platform-tools.test.allure",
                     "1c-platform-tools.test.compileEpf",
@@ -190,6 +191,10 @@
                     "1c-platform-tools.test.onescript",
                     "1c-platform-tools.test.validateEdt",
                     "1c-platform-tools.test.vanessa",
+                    "1c-platform-tools.test.vanessaSessionRun",
+                    "1c-platform-tools.test.vanessaSessionStart",
+                    "1c-platform-tools.test.vanessaSessionStatus",
+                    "1c-platform-tools.test.vanessaSessionStop",
                     "1c-platform-tools.test.xunit",
                     "1c-platform-tools.test.yaxunit"
                   ]

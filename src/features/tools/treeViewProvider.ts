@@ -24,6 +24,7 @@ import {
 } from './treeStructure';
 import { configurationScope } from '../../shared/activeConfiguration';
 import { onDidChangeProjectLayout } from '../../shared/projectLayoutWatch';
+import { vanessaSessionButton } from '../testing/vanessaSessionControls';
 import { onDidChangeCurrentProject, onDidChangeProjects, projectByRoot } from '../../shared/workspaceProjects';
 
 /** Ключ в globalState для сохранения состояния раскрытия групп дерева */
@@ -55,7 +56,6 @@ export enum TreeItemType {
 	Favorites = 'favorites',
 	FavoritesConfigure = 'favoritesConfigure',
 	Lightbulb = 'lightbulb',
-	Skills = 'skills',
 	Edt = 'edt',
 }
 
@@ -147,8 +147,6 @@ export class PlatformTreeItem extends vscode.TreeItem {
 				return new vscode.ThemeIcon('gear');
 			case TreeItemType.Lightbulb:
 				return new vscode.ThemeIcon('lightbulb');
-			case TreeItemType.Skills:
-				return new vscode.ThemeIcon('sparkle');
 			case TreeItemType.Edt:
 				return new vscode.ThemeIcon('code');
 			case TreeItemType.Pipelines:
@@ -190,6 +188,7 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 	private readonly formatSubscription: vscode.Disposable;
 	private readonly layoutSubscription: vscode.Disposable;
 	private readonly projectsSubscription: vscode.Disposable;
+	private readonly sessionSubscription = vanessaSessionButton.onDidChange(() => this.refresh());
 
 	constructor(
 		extensionUri?: vscode.Uri,
@@ -220,6 +219,7 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 	}
 
 	dispose(): void {
+		this.sessionSubscription.dispose();
 		this.formatSubscription.dispose();
 		this.layoutSubscription.dispose();
 		this.projectsSubscription.dispose();
@@ -281,6 +281,17 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 		groupId?: string,
 		iconCodicon?: string
 	): PlatformTreeItem {
+		if (command?.command === '1c-platform-tools.test.vanessaSessionStart') {
+			const state = vanessaSessionButton.currentState;
+			if (state === 'open') {
+				command = { command: '1c-platform-tools.test.vanessaSessionClose', title: 'Завершить сеанс VA' };
+				label = `■ ${command.title}`;
+			} else if (state === 'busy') {
+				label = 'Изменение состояния сеанса VA…';
+				iconCodicon = 'loading~spin';
+				command = undefined;
+			}
+		}
 		return new PlatformTreeItem(
 			label,
 			type,
@@ -321,7 +332,6 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 			helpAndSupport: TreeItemType.Lightbulb,
 			oscriptTasks: TreeItemType.OscriptTasks,
 			pipelines: TreeItemType.Pipelines,
-			skills: TreeItemType.Skills,
 			edt: TreeItemType.Edt,
 		};
 		return map[sectionType];

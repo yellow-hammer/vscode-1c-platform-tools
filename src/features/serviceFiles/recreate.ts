@@ -43,7 +43,8 @@ type Source =
 	| { kind: 'profile' }
 	| { kind: 'environment' }
 	| { kind: 'json'; value: (schema: SettingsSchema) => object }
-	| { kind: 'template'; template: string };
+	| { kind: 'template'; template: string }
+	| { kind: 'empty' };
 
 const VRUNNER_VARIANT = /^vrunner\.([A-Za-z0-9_.-]+)\.json$/i;
 
@@ -52,8 +53,9 @@ function sourceOf(relPath: string): Source | undefined {
 	const name = path.posix.basename(relPath.replace(/\\/g, '/'));
 	switch (kind) {
 		case undefined:
-		case 'objlist':
 			return undefined;
+		case 'objlist':
+			return { kind: 'empty' };
 		case 'packagedef':
 			return { kind: 'packagedef' };
 		case 'profile':
@@ -79,6 +81,10 @@ function sourceOf(relPath: string): Source | undefined {
 			}
 			const id = VRUNNER_VARIANT.exec(name)?.[1];
 			return id ? { kind: 'json', value: (schema) => vrunnerVariantDocument(schema, id) } : undefined;
+		}
+		case 'bsl': {
+			const template = getServiceFileSpec('bsl')?.templateName;
+			return template ? { kind: 'template', template } : undefined;
 		}
 		case 'vanessa':
 		case 'xunit':
@@ -184,6 +190,8 @@ async function sourceText(
 				throw new Error('Расширение не активировано, шаблоны недоступны');
 			}
 			return readTemplate(options.extensionPath, source.template);
+		case 'empty':
+			return '';
 		default: {
 			const unknown: never = source;
 			return unknown;

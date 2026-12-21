@@ -169,7 +169,9 @@ suite('vrunnerTask: сигнал по завершении задачи', () => 
 	});
 });
 
-suite('vrunnerTask: остановка задачи', () => {
+suite('vrunnerTask: остановка задачи', function () {
+	this.timeout(15_000);
+
 	test('запуск строится на каждое исполнение, остановка вызывает его уборку', async () => {
 		const cancelled: number[] = [];
 		let runs = 0;
@@ -201,22 +203,29 @@ suite('vrunnerTask: остановка задачи', () => {
 
 	test('программа с аргументами: остановка вызывает обе уборки', async () => {
 		const calls: string[] = [];
+		let output = '';
 		const terminal = createVRunnerTaskTerminal({
 			name: 'Долгая программа',
 			cwd: process.cwd(),
 			command: () => ({
-				command: { file: process.execPath, args: ['-e', 'setTimeout(() => {}, 60000)'] },
+				command: { file: process.execPath, args: ['-e', 'process.stdout.write("ready"); setTimeout(() => {}, 10000)'] },
 				onCancel: () => { calls.push('cancel'); },
 				onCancelled: () => calls.push('cancelled'),
 			}),
+			onOutput: (chunk) => {
+				output += chunk;
+				if (output === 'ready') {
+					terminal.close();
+				}
+			},
 		});
 
 		const exitCode = await new Promise<number>((resolve) => {
 			terminal.onDidClose?.((code: number | void) => resolve(typeof code === 'number' ? code : -1));
 			terminal.open(undefined);
-			setTimeout(() => terminal.close(), 300);
 		});
 
+		assert.strictEqual(output, 'ready');
 		assert.deepStrictEqual(calls, ['cancel', 'cancelled']);
 		assert.notStrictEqual(exitCode, 0);
 	});

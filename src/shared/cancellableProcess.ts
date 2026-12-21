@@ -135,34 +135,44 @@ export function runCancellableCommand(
 	command: ProcessCommand,
 	options?: CancellableProcessOptions
 ): Promise<CancellableProcessResult> {
-	return new Promise((settle) => {
+	return executeCommand(command, options).finally(() => {
+		try {
+			options?.onExit?.();
+		} catch (error) {
+			log.warn(`Уборка после запуска не удалась: ${(error as Error).message}`);
+		}
+	});
+}
+
+async function executeCommand(command: ProcessCommand, options?: CancellableProcessOptions): Promise<CancellableProcessResult> {
+	const cancelledBeforeStart = { success: false, stdout: '', stderr: '', exitCode: -1, cancelled: true };
+	if (options?.token?.isCancellationRequested) {
+		return cancelledBeforeStart;
+	}
+	if (untrustedWorkspaceBlocks(typeof command === 'string' ? command : command.file)) {
+		options?.onOutput?.(`${WORKSPACE_TRUST_REQUIRED}\n`, 'stderr');
+		return { success: false, stdout: '', stderr: WORKSPACE_TRUST_REQUIRED, exitCode: -1, cancelled: false };
+	}
+
+	const cleanUpOnCancel = () => Promise.resolve()
+		.then(() => options?.onCancel?.())
+		.catch((error: unknown) => log.warn(`Уборка при отмене не удалась: ${(error as Error).message}`));
+
+	if (options?.token) {
+		// Терминал может закрыться сразу за open(). Не создаём дерево процессов ради его остановки.
+		await Promise.resolve();
+		if (options.token.isCancellationRequested) {
+			await cleanUpOnCancel();
+			options.onCancelled?.();
+			return cancelledBeforeStart;
+		}
+	}
+
+	return new Promise((resolve) => {
 		let stdout = '';
 		let stderr = '';
 		let cancellation: Promise<void> | undefined;
 		let settled = false;
-
-		const resolve = (result: CancellableProcessResult) => {
-			try {
-				options?.onExit?.();
-			} catch (error) {
-				log.warn(`Уборка после запуска не удалась: ${(error as Error).message}`);
-			}
-			settle(result);
-		};
-
-		// Отменённый заранее запуск не стартует: иначе процесс успел бы создать контейнер или базу
-		if (options?.token?.isCancellationRequested) {
-			resolve({ success: false, stdout, stderr, exitCode: -1, cancelled: true });
-			return;
-		}
-
-		// Единственная точка запуска дочерних процессов расширения: терминал задачи,
-		// панель тестирования и синхронные команды приходят сюда
-		if (untrustedWorkspaceBlocks(typeof command === 'string' ? command : command.file)) {
-			options?.onOutput?.(`${WORKSPACE_TRUST_REQUIRED}\n`, 'stderr');
-			resolve({ success: false, stdout, stderr: WORKSPACE_TRUST_REQUIRED, exitCode: -1, cancelled: false });
-			return;
-		}
 
 		const spawnOptions = {
 			cwd: options?.cwd,
@@ -205,10 +215,7 @@ export function runCancellableCommand(
 		};
 
 		const cancellationSubscription = options?.token?.onCancellationRequested(() => {
-			cancellation = Promise.resolve()
-				.then(() => options?.onCancel?.())
-				.catch((error: unknown) => log.warn(`Уборка при отмене не удалась: ${(error as Error).message}`))
-				.then(() => killProcessTree(child));
+			cancellation = cleanUpOnCancel().then(() => killProcessTree(child));
 		});
 
 		// Кодировку выбирает декодер: на Windows консольные программы пишут не в UTF-8

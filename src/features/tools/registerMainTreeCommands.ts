@@ -330,7 +330,7 @@ export function registerMainTreeCommands(
 				showNot1CProjectMessage();
 				return;
 			}
-			workspaceTasksCommands.editLaunchConfigurations();
+			return workspaceTasksCommands.editLaunchConfigurations();
 		})
 	);
 

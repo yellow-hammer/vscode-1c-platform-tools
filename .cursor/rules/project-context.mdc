@@ -24,7 +24,7 @@ alwaysApply: true
 - **Структура проекта 1С**: `src/shared/projectStructure.ts` (`PROJECT_STRUCTURE`, шаблон vanessa-bootstrap)
 - **Контекст после создания проекта**: `src/shared/projectContext.ts` (`setOnProjectCreated`, `notifyProjectCreated`)
 - **Канал окна и file-watcher**: `src/shared/channelServer.ts` (сервер канала окна для MCP-сервера), канал окна `src/shared/windowChannel.ts`, запись окна в реестре окон `src/shared/windowRegistration.ts` и `src/shared/windowRegistry.ts` (формат записи общий с mcp-1c-platform-tools), окно провайдеру MCP-сервера VS Code отдаёт API из `src/app/extensionApi.ts`; `src/shared/runCommandFromFileWatcher.ts`; подключаются через `src/app/registerInfrastructure.ts`
-- **Навыки для AI**: `src/commands/skillsCommands.ts` (установка SKILL.md из cc-1c-skills и `resources/skills`)
+- **Навыки и AI**: команды в панели служебных файлов; установка SKILL.md — `src/commands/skillsCommands.ts` (cc-1c-skills и `resources/skills`)
 - **Логирование**: `src/shared/logger.ts`
 
 ## Настройки проектов (1c-platform-tools.projects)

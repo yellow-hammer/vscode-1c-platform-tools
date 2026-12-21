@@ -12,6 +12,7 @@ import {
 	resolvePlatformVersionInRoots,
 } from '../../shared/platformBinary';
 import { projectPlatformRoots } from '../../shared/platformSettings';
+import { projectConfiguration } from '../../shared/projectConfiguration';
 import { CONVENTIONAL_PATHS, projectPaths, type ProjectPaths } from '../../shared/projectPaths';
 import { BUILD_SUBDIRS } from '../../shared/pathDefaults';
 import { currentRoot, deepestProject, projectOf, runWithProject } from '../../shared/workspaceProjects';
@@ -95,6 +96,7 @@ export function debugSourceFields(
 	const externalSources = [
 		container(paths?.processorsContainer, CONVENTIONAL_PATHS.epf),
 		container(paths?.reportsContainer, CONVENTIONAL_PATHS.erf),
+		container(paths?.testProcessorsContainer, CONVENTIONAL_PATHS.testsEpf),
 		...(paths ? [...paths.processors, ...paths.reports, ...paths.testProcessors] : [])
 			.filter((external) => external.format === 'edt')
 			.map((external) => asPath(external.dir)),
@@ -233,7 +235,19 @@ export class OnecDebugConfigurationProvoider implements vscode.DebugConfiguratio
 			);
 		}
 
-		return [{ ...launchConfig, ...debugSourceFields(paths, this.vrunner.getOutPath(), asTemplate) }];
+		const sources = debugSourceFields(paths, this.vrunner.getOutPath(), asTemplate);
+		return [
+			{ ...launchConfig, ...sources },
+			{
+				name: 'Отладка 1С (подключение)',
+				type: DEBUG_TYPE,
+				request: 'attach',
+				debugServerHost: '127.0.0.1',
+				debugServerPort: projectConfiguration(root).get<number>('server.debugPort', 1550),
+				autoAttachTypes: ['ManagedClient', 'ServerEmulation', 'Server'],
+				...sources,
+			},
+		];
 	}
 
 	async resolveDebugConfiguration(

@@ -1,0 +1,151 @@
+[
+	{
+		"uri": "Справочник Валюты",
+		"keyword": "Feature",
+		"id": "C:\\project\\features\\Spravochniki\\Valyuti.feature",
+		"name": "Справочник Валюты",
+		"description": "",
+		"tags": [
+			{
+				"name": "@tree",
+				"line": 2
+			},
+			{
+				"name": "@справочники",
+				"line": 3
+			}
+		],
+		"elements": [
+			{
+				"keyword": "Scenario",
+				"id": "Spravochnik Valyuti-Otkritie spiska valyut1",
+				"name": "Открытие списка валют",
+				"line": 17,
+				"description": "",
+				"tags": [],
+				"type": "scenario",
+				"steps": [
+					{
+						"keyword": "Дано",
+						"name": "я копирую текущий профиль TestClient с установкой параметров:",
+						"line": 17,
+						"result": {
+							"status": "passed",
+							"duration": 45000000
+						}
+					},
+					{
+						"keyword": "И",
+						"name": "в таблице клиентов тестирования я активизирую строку \"БСП\"",
+						"line": 17,
+						"result": {
+							"status": "passed",
+							"duration": 15000000
+						}
+					},
+					{
+						"keyword": "И",
+						"name": "Я запускаю сценарий открытия TestClient или подключаю уже существующий",
+						"line": 17,
+						"result": {
+							"status": "passed",
+							"duration": 239000000
+						}
+					},
+					{
+						"keyword": "Когда",
+						"name": "я открываю навигационную ссылку \"e1cib/list/Справочник.Валюты\"",
+						"line": 17,
+						"result": {
+							"status": "passed",
+							"duration": 23000000
+						}
+					},
+					{
+						"keyword": "Тогда",
+						"name": "открылось окно 'Валюты'",
+						"line": 17,
+						"result": {
+							"status": "passed",
+							"duration": 2717000000
+						}
+					},
+					{
+						"keyword": "И",
+						"name": "я закрываю окно 'Валюты'",
+						"line": 17,
+						"result": {
+							"status": "passed",
+							"duration": 28000000
+						}
+					}
+				]
+			},
+			{
+				"keyword": "Scenario",
+				"id": "Spravochnik Valyuti-Otkritie spiska valyut povtorno2",
+				"name": "Открытие списка валют повторно",
+				"line": 22,
+				"description": "",
+				"tags": [],
+				"type": "scenario",
+				"steps": [
+					{
+						"keyword": "Дано",
+						"name": "я копирую текущий профиль TestClient с установкой параметров:",
+						"line": 22,
+						"result": {
+							"status": "passed",
+							"duration": 52000000
+						}
+					},
+					{
+						"keyword": "И",
+						"name": "в таблице клиентов тестирования я активизирую строку \"БСП\"",
+						"line": 22,
+						"result": {
+							"status": "passed",
+							"duration": 18000000
+						}
+					},
+					{
+						"keyword": "И",
+						"name": "Я запускаю сценарий открытия TestClient или подключаю уже существующий",
+						"line": 22,
+						"result": {
+							"status": "passed",
+							"duration": 287000000
+						}
+					},
+					{
+						"keyword": "Когда",
+						"name": "я открываю навигационную ссылку \"e1cib/list/Справочник.Валюты\"",
+						"line": 22,
+						"result": {
+							"status": "passed",
+							"duration": 24000000
+						}
+					},
+					{
+						"keyword": "Тогда",
+						"name": "открылось окно 'Валюты'",
+						"line": 22,
+						"result": {
+							"status": "passed",
+							"duration": 209482000000
+						}
+					},
+					{
+						"keyword": "И",
+						"name": "я закрываю текущее окно",
+						"line": 22,
+						"result": {
+							"status": "passed",
+							"duration": 34000000
+						}
+					}
+				]
+			}
+		]
+	}
+]

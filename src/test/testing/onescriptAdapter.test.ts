@@ -32,9 +32,7 @@ suite('onescriptAdapter', () => {
 			{ fileUri, caseNames: ['ТестДолжен_Проверить'] },
 			'C:\\proj\\build\\report'
 		);
-		// 1testrunner сам выбирает имя файла отчёта по набору тестов: при точечном
-		// фильтре оно расходится с <файл>.os.xml и отчёт не находится. Поэтому фильтр
-		// по имени не передаём — гоняем весь файл (отчёт остаётся test_example.os.xml).
+		// Имя метода на месте xddReportPath оставляет панель без JUnit.
 		assert.ok(
 			!plan.args[0].includes('"ТестДолжен_Проверить"'),
 			'Имя теста не передаётся в 1testrunner — запускается весь файл'
@@ -89,6 +87,8 @@ suite('onescriptAdapter', () => {
 			const tagged = await adapter.buildRunPlan({ fileUri, tags: ['Быстрый', 'Сеть'] }, '');
 			assert.ok(tagged.args[0].includes(' execute '));
 			assert.ok(tagged.args[0].includes(' -t "Быстрый,Сеть" '));
+			const methods = await adapter.buildRunPlan({ fileUri, caseNames: ['Первый', 'Второй'], tags: ['Сеть'] }, '');
+			assert.ok(methods.args[0].includes(' -m "Первый,Второй" -t "Сеть" '));
 
 			const other = vscode.Uri.file('C:\\proj\\tests os\\test_other.os');
 			const batch = await adapter.buildBatchRunPlan([{ fileUri, tags: ['Быстрый'] }, { fileUri: other, tags: ['Быстрый'] }], '');

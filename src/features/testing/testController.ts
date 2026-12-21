@@ -17,7 +17,7 @@ import {
 	caseSortKey
 } from './treeLayout';
 import { buildCaseDescriptors } from './caseResolver';
-import { mapResults, KnownCase, MappedResult } from './testResultMapper';
+import { mapResults, KnownCase } from './testResultMapper';
 import { parseJUnitXml, JUnitCase } from './parsers/junitParser';
 import { parseCucumberJson } from './parsers/cucumberParser';
 import { ReportTarget } from './projectTestConfig';
@@ -37,6 +37,13 @@ import { findProjectFiles, isOutsideScanRoot, projectScanRootOf } from '../artif
 import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
 import { environmentLabel } from '../../shared/environments';
 import { resolveOneScriptRunner, type OneScriptRunner } from './adapters/onescriptAdapter';
+import { activeOnecDebugSession, ensureOnecDebugSession } from './debugTestRun';
+import { finishVanessaRun, type VanessaMcpRun } from './vanessaMcpRun';
+import { runPanelSession, startVanessaRun, vanessaCancellationMessage, vanessaRunControl } from './vanessaPanelSession';
+import { vanessaSessionButton } from './vanessaSessionControls';
+import { runsVanessaAutomation, vanessaRunnerPath, type OpenVanessaManager } from './vanessaSession';
+import { isAtLeast, VRUNNER_FEATURES } from '../../shared/vrunnerVersion';
+import type { StructuredCommandResult } from '../../shared/commandExecutionTypes';
 
 const log = logger.scope('testing');
 
@@ -52,14 +59,43 @@ function setOneScriptRunnerContext(runner: OneScriptRunner | undefined): void {
 	void vscode.commands.executeCommand('setContext', ONESCRIPT_RUNNER_CONTEXT, runner);
 }
 
-/**
- * Тег фреймворка узла. VS Code не передаёт теги от родителя детям, поэтому тег
- * стоит на каждом узле: по нему профиль запуска фреймворка есть на всём его дереве.
- *
- * @param adapterId - Фреймворк узла
- */
-function frameworkTag(adapterId: TestFrameworkId): vscode.TestTag {
-	return new vscode.TestTag(frameworkRootId(adapterId));
+const runTag = new vscode.TestTag('1cpt:run');
+const debugTag = new vscode.TestTag('1cpt:debug');
+const oneUnitTag = new vscode.TestTag('1cpt:oneunit');
+
+function fileOnly(id: TestFrameworkId, runner: OneScriptRunner): boolean {
+	return id === 'xunit' || (id === 'onescript' && runner === '1testrunner');
+}
+
+function supportsOnecDebug(id: TestFrameworkId): boolean {
+	return id === 'xunit' || id === 'yaxunit' || id === 'vanessa';
+}
+
+function onecDebugPaused(root: string): boolean {
+	const frame = vscode.debug.activeStackItem;
+	return !!frame && 'frameId' in frame && frame.session.id === activeOnecDebugSession(root)?.id;
+}
+
+/** VS Code определяет доступные действия по тегам самой строки, без наследования от родителя. */
+function profileTags(id: TestFrameworkId, runner: OneScriptRunner, isCase = false): vscode.TestTag[] {
+	const tags = [new vscode.TestTag(frameworkRootId(id))];
+	if (isCase && fileOnly(id, runner)) {
+		return tags;
+	}
+	tags.push(runTag);
+	if (supportsOnecDebug(id)) {
+		tags.push(debugTag);
+	}
+	if (id === 'onescript' && runner === 'oneunit') {
+		tags.push(oneUnitTag);
+	}
+	return tags;
+}
+
+const oneUnitProfileTags = new Set(profileTags('onescript', 'oneunit').map(tag => tag.id));
+
+function sourceTags(item: vscode.TestItem): vscode.TestTag[] {
+	return item.tags.filter(tag => !oneUnitProfileTags.has(tag.id));
 }
 
 /**
@@ -164,10 +200,16 @@ interface FileEntry {
 /** Файл запроса: целиком или подмножество кейсов, с отбором по тегам OneUnit. */
 interface RequestUnit {
 	entry: FileEntry;
+	/** Только выбранные элементы дерева. Имена для раннера могут совпадать у разных наборов параметров. */
+	items: vscode.TestItem[];
 	/** Имена выбранных кейсов; undefined — весь файл */
 	caseNames?: string[];
 	/** Теги OneUnit, которыми отобраны тесты файла */
 	tags?: string[];
+	/** Прогон в открытом сеансе Vanessa Automation */
+	session?: OpenVanessaManager;
+	/** Адрес сервера отладки для клиента этого прогона */
+	debuggerUrl?: string;
 }
 
 /**
@@ -208,6 +250,7 @@ export class TestingController implements vscode.Disposable {
 	private watchers: vscode.FileSystemWatcher[] = [];
 	/** fileItemId → запись */
 	private readonly files = new Map<string, FileEntry>();
+	private oneScriptRunner: OneScriptRunner = '1testrunner';
 	/**
 	 * caseItemId → имя метода для точечного запуска (только когда отличается от label).
 	 *
@@ -272,14 +315,22 @@ export class TestingController implements vscode.Disposable {
 			'Запуск',
 			vscode.TestRunProfileKind.Run,
 			(request, token) => this.runHandler(request, token),
-			true
+			true,
+			runTag
 		);
 		this.controller.createRunProfile(
 			'Запуск по тегам OneUnit',
 			vscode.TestRunProfileKind.Run,
 			(request, token) => this.runHandler(request, token, (units, root) => this.selectByTags(units, root)),
 			false,
-			frameworkTag('onescript')
+			oneUnitTag
+		);
+		this.controller.createRunProfile(
+			'Отладка',
+			vscode.TestRunProfileKind.Debug,
+			(request, token) => this.runHandler(request, token, undefined, true),
+			true,
+			debugTag
 		);
 
 		this.disposables.push(
@@ -321,21 +372,21 @@ export class TestingController implements vscode.Disposable {
 	}
 
 	/**
-	 * Первая строка прогона и тесты, которые не начинаются.
+	 * Настройки прогона и тесты, которые не начинаются.
 	 *
 	 * @param root - Корень проекта прогона
 	 * @param units - Единицы прогона
-	 * @returns Строка вывода (её нет, когда сообщать нечего), единицы к прогону и отказы
+	 * @returns Настройки для вывода, единицы к прогону и отказы
 	 */
-	private launchForRun<T extends { entry: FileEntry }>(
+	private launchForRun(
 		root: string,
-		units: T[]
-	): Promise<{ header?: string; units: T[]; refused: { unit: T; problem: string }[] }> {
+		units: RequestUnit[]
+	): Promise<{ header?: string; units: RequestUnit[]; refused: { unit: RequestUnit; problem: string }[] }> {
 		return runWithProject(root, async () => {
 			const profileProblem = this.vrunner.profileProblem();
 			const environmentProblem = this.vrunner.environmentProblem();
-			const allowed: T[] = [];
-			const refused: { unit: T; problem: string }[] = [];
+			const allowed: RequestUnit[] = [];
+			const refused: { unit: RequestUnit; problem: string }[] = [];
 			for (const unit of units) {
 				const problem = (unit.entry.adapter.usesVanessaRunner ? profileProblem : undefined) ?? environmentProblem;
 				if (problem === undefined) {
@@ -347,9 +398,8 @@ export class TestingController implements vscode.Disposable {
 			const frameworkIds = allowed
 				.filter((unit) => unit.entry.adapter.usesVanessaRunner)
 				.map((unit) => unit.entry.adapter.id);
-			const body = await formatLaunchPreface(this.vrunner, root, frameworkIds);
 			return {
-				header: body === '' ? undefined : `${body}\r\n`,
+				header: allowed.length ? await formatLaunchPreface(this.vrunner, root, frameworkIds) : undefined,
 				units: allowed,
 				refused,
 			};
@@ -359,6 +409,76 @@ export class TestingController implements vscode.Disposable {
 	/** Корень проекта, для которого строится дерево */
 	public get root(): string | undefined {
 		return this.projectRoot;
+	}
+
+	/**
+	 * Показывает запуск агента в том же дереве, не запуская сценарий повторно.
+	 * При wait: false агент сразу получает runId и может работать с отладчиком.
+	 */
+	public async observeVanessaRun(request: VanessaMcpRun): Promise<StructuredCommandResult> {
+		const { root, file, runId, scenario } = request;
+		await this.rebuildChain;
+		if (!this.treeRoot && sameRoot(root, this.projectRoot)) {
+			await this.enqueueRebuild();
+		}
+		const entry = sameRoot(root, this.treeRoot) && sameRoot(root, this.projectRoot)
+			? this.files.get(fileItemId('vanessa', vscode.Uri.file(file).toString()))
+			: undefined;
+		if (entry) {
+			await this.resolveFile(entry);
+		}
+		const selected = scenario && entry ? this.leafItems(entry.item).find(item => item.label === scenario) : undefined;
+		const tracked = entry && this.files.get(entry.item.id) === entry && (!scenario || selected) ? entry : undefined;
+		if (request.wait) {
+			return this.publishVanessaRun(request, tracked, selected);
+		}
+		if (tracked) {
+			void this.publishVanessaRun(request, tracked, selected).catch(error => log.warn(String(error)));
+		}
+		const accepted = { runId, isRunning: true };
+		return { success: true, exitCode: 0, stdout: JSON.stringify(accepted), stderr: '', data: accepted };
+	}
+
+	private async publishVanessaRun(
+		request: VanessaMcpRun, entry?: FileEntry, selected?: vscode.TestItem
+	): Promise<StructuredCommandResult> {
+		const { root, runId } = request;
+		const target = entry && (selected ?? entry.item);
+		const run = target && this.controller.createTestRun(new vscode.TestRunRequest([target]), `VA (MCP) · ${target.label}`);
+		const items = target ? this.leafItems(target) : [];
+		if (run) {
+			this.activeRuns++;
+		}
+		try {
+			if (run) {
+				run.appendOutput(`VA (MCP) · runId ${runId}\r\n`, undefined, items.length === 1 ? items[0] : undefined);
+				for (const item of items) {
+					run.started(item);
+				}
+			}
+			const { result, cases, cancelled } = await finishVanessaRun(request, run?.token, () => onecDebugPaused(root));
+			if (run && entry) {
+				if (cancelled) {
+					this.skipBeforeResult(run, items, await vanessaCancellationMessage(result.stdout, request.file, request.scenario));
+				} else if (cases.length) {
+					this.applyResults(run, { entry, items }, cases);
+				} else {
+					this.markErrored(run, items, 'Нет свежего отчёта VA. Проверьте настройки Cucumber JSON или jUnit.');
+				}
+			}
+			return result;
+		} catch (error) {
+			if (run) {
+				this.markErrored(run, items, error instanceof Error ? error.message : String(error));
+			}
+			throw error;
+		} finally {
+			if (run) {
+				run.end();
+				this.activeRuns--;
+				this.flushPendingRebuild();
+			}
+		}
 	}
 
 	/**
@@ -539,7 +659,21 @@ export class TestingController implements vscode.Disposable {
 			this.controller.items.replace([]);
 			this.treeRoot = root;
 		}
-		setOneScriptRunnerContext(resolveOneScriptRunner(root).kind);
+		const runner = resolveOneScriptRunner(root).kind;
+		if (runner !== this.oneScriptRunner) {
+			// При смене раннера заново определяем действия, в том числе у уже раскрытых методов.
+			this.oneScriptRunner = runner;
+			const refresh = (item: vscode.TestItem) => {
+				const isCase = item.parent !== undefined && this.files.has(item.parent.id);
+				item.tags = [...profileTags('onescript', runner, isCase), ...sourceTags(item)];
+				item.children.forEach(refresh);
+			};
+			const branch = this.controller.items.get(frameworkRootId('onescript'));
+			if (branch) {
+				refresh(branch);
+			}
+		}
+		setOneScriptRunnerContext(runner);
 
 		const nextFileIds = new Set<string>();
 		for (const { adapter, glob, classified } of discovered) {
@@ -668,7 +802,7 @@ export class TestingController implements vscode.Disposable {
 
 		if (!entry) {
 			const item = this.controller.createTestItem(id, label, uri);
-			item.tags = [frameworkTag(adapter.id)];
+			item.tags = profileTags(adapter.id, this.oneScriptRunner);
 			// Дети (кейсы) подгружаются лениво в resolveFile
 			item.canResolveChildren = true;
 			parent.children.add(item);
@@ -740,7 +874,10 @@ export class TestingController implements vscode.Disposable {
 				child.range = new vscode.Range(descriptor.line, 0, descriptor.line, 0);
 				// Префикс ключом файла: кейсы держатся под своим файлом и в плоском списке
 				child.sortText = caseSortKey(fileKey, descriptor.sortText);
-				child.tags = [frameworkTag(entry.adapter.id), ...(descriptor.tags ?? []).map((tag) => new vscode.TestTag(tag))];
+				child.tags = [
+					...profileTags(entry.adapter.id, this.oneScriptRunner, true),
+					...(descriptor.tags ?? []).map(tag => new vscode.TestTag(tag))
+				];
 				// Параметризованный кейс: запоминаем имя процедуры для точечного запуска
 				if (descriptor.methodName && descriptor.methodName !== descriptor.name) {
 					this.caseMethodNames.set(descriptor.id, descriptor.methodName);
@@ -839,7 +976,7 @@ export class TestingController implements vscode.Disposable {
 			if (!dirItem) {
 				const dirFsPath = directoryNodeFsPath(fileUri.fsPath, segments.length, i);
 				dirItem = this.controller.createTestItem(id, segments[i], vscode.Uri.file(dirFsPath));
-				dirItem.tags = [frameworkTag(adapter.id)];
+				dirItem.tags = profileTags(adapter.id, this.oneScriptRunner);
 				// Ключ сортировки по пути: каталог идёт перед файлами того же
 				// родителя, а его поддерево — единым блоком в плоском списке
 				dirItem.sortText = directorySortKey(segments.slice(0, i + 1));
@@ -858,7 +995,7 @@ export class TestingController implements vscode.Disposable {
 		let root = this.controller.items.get(id);
 		if (!root) {
 			root = this.controller.createTestItem(id, adapter.label);
-			root.tags = [frameworkTag(adapter.id)];
+			root.tags = profileTags(adapter.id, this.oneScriptRunner);
 			root.description = this.launchDescription(adapter);
 			this.controller.items.add(root);
 		}
@@ -875,7 +1012,8 @@ export class TestingController implements vscode.Disposable {
 	private async runHandler(
 		request: vscode.TestRunRequest,
 		token: vscode.CancellationToken,
-		select?: (units: RequestUnit[], root: string) => Promise<RequestUnit[] | undefined>
+		select?: (units: RequestUnit[], root: string) => Promise<RequestUnit[] | undefined>,
+		debug = false
 	): Promise<void> {
 		const root = this.treeRoot;
 		if (!root) {
@@ -896,7 +1034,8 @@ export class TestingController implements vscode.Disposable {
 			// детей для всех запрошенных файлов, чтобы прогон видел кейсы
 			await this.resolveForRun(request);
 
-			const collected = this.collectRunUnits(request);
+			// Команда отладки всех тестов может прийти без списка выбранных узлов.
+			const collected = this.collectRunUnits(request).filter(unit => !debug || supportsOnecDebug(unit.entry.adapter.id));
 			const units = select ? await select(collected, root) : collected;
 			if (units === undefined || units.length === 0) {
 				return;
@@ -914,33 +1053,35 @@ export class TestingController implements vscode.Disposable {
 				}
 			});
 			for (const { unit, problem } of launch.refused) {
-				const suite = this.suiteNode(unit.entry.item);
-				this.markAll(run, this.leafItems(unit.entry.item), 'errored', problem, suite ? [suite] : undefined);
+				this.markErrored(run, unit.items, problem);
 			}
 			if (launch.units.length === 0) {
 				run.end();
 				return;
 			}
 			if (launch.header) {
-				run.appendOutput(launch.header);
-				log.info(launch.header.trim());
+				const item = launch.units.length === 1 && launch.units[0].items.length === 1 ? launch.units[0].items[0] : undefined;
+				run.appendOutput(`${launch.header.replace(/\r?\n/g, '\r\n')}\r\n\r\n`, undefined, item);
+				log.info(launch.header);
 			}
 
 			for (const unit of launch.units) {
-				for (const item of this.leafItems(unit.entry.item)) {
+				for (const item of unit.items) {
 					run.enqueued(item);
-				}
-				const suite = this.suiteNode(unit.entry.item);
-				if (suite) {
-					run.enqueued(suite);
 				}
 			}
 
 			await this.queue.enqueue(() =>
 				runWithProject(root, async () => {
-					let passed: boolean;
+					let passed = false;
 					try {
+						if (token.isCancellationRequested || !await this.prepareRun(root, launch.units, run, debug)) {
+							return;
+						}
 						passed = await this.runUnits(run, launch.units, token, root);
+					} catch (error) {
+						const message = error instanceof Error ? error.message : String(error);
+						this.dropUnits(run, launch.units, [...launch.units], message);
 					} finally {
 						run.end();
 					}
@@ -979,7 +1120,7 @@ export class TestingController implements vscode.Disposable {
 
 		for (const unit of units) {
 			const uri = unit.entry.item.uri;
-			if (!unit.caseNames && unit.entry.adapter.buildBatchRunPlan && uri) {
+			if (!unit.caseNames && !unit.session && unit.entry.adapter.buildBatchRunPlan && uri) {
 				const groupKey = unit.entry.adapter.batchGroupKey?.(uri) ?? path.dirname(uri.fsPath);
 				const key = `${unit.entry.adapter.id} ${groupKey}`;
 				const group = batches.get(key);
@@ -1046,25 +1187,22 @@ export class TestingController implements vscode.Disposable {
 	): Promise<TestRunOutcome | 'fallback'> {
 		const adapter = units[0].entry.adapter;
 		const entries = units.map((unit) => unit.entry);
-		const allLeaves = entries.flatMap((entry) => this.leafItems(entry.item));
-		const allSuites = entries
-			.map((entry) => this.suiteNode(entry.item))
-			.filter((suite): suite is vscode.TestItem => suite !== undefined);
+		const allLeaves = units.flatMap(unit => unit.items);
 
 		const runUnits: RunUnit[] = [];
 		for (const unit of units) {
 			if (!unit.entry.item.uri) {
-				this.markAll(run, allLeaves, 'errored', 'У элемента теста нет привязанного файла', allSuites);
+				this.markErrored(run, allLeaves, 'У элемента теста нет привязанного файла');
 				return 'failed';
 			}
-			runUnits.push({ fileUri: unit.entry.item.uri, ...(unit.tags ? { tags: unit.tags } : {}) });
+			runUnits.push(this.toRunUnit(unit));
 		}
 
 		let reportDir = '';
 		if (adapter.usesReportDir !== false) {
 			const created = await this.createReportDir(adapter.id, root);
 			if (!created) {
-				this.markAll(run, allLeaves, 'errored', 'Не удалось создать каталог отчёта прогона', allSuites);
+				this.markErrored(run, allLeaves, 'Не удалось создать каталог отчёта прогона');
 				return 'failed';
 			}
 			reportDir = created;
@@ -1087,13 +1225,9 @@ export class TestingController implements vscode.Disposable {
 
 			// Вывод общий (один процесс на все файлы) — привязываем к прогону, не к узлу
 			const onOutput = (chunk: string) => run.appendOutput(chunk.replaceAll(/(?<!\r)\n/g, '\r\n'));
-			run.appendOutput(`\r\n=== ${adapter.label}: батч-прогон (${entries.length} файлов) ===\r\n`);
 
 			for (const item of allLeaves) {
 				run.started(item);
-			}
-			for (const suite of allSuites) {
-				run.started(suite);
 			}
 
 			for (const step of plan.prepare ?? []) {
@@ -1101,7 +1235,7 @@ export class TestingController implements vscode.Disposable {
 					await this.cleanupReportDir(reportDir);
 					return 'failed';
 				}
-				run.appendOutput(`\r\n--- ${step.title} ---\r\n`);
+				run.appendOutput(`--- ${step.title} ---\r\n`);
 				const stepResult = step.tool === 'action'
 					? await runActionStep(step)
 					: await this.executeStep(step.tool, step.args, plan.env, token, onOutput, root);
@@ -1111,12 +1245,10 @@ export class TestingController implements vscode.Disposable {
 				}
 				if (!stepResult.success) {
 					const tail = (stepResult.stdout + '\n' + stepResult.stderr).slice(-ERROR_OUTPUT_TAIL_LENGTH);
-					this.markAll(
+					this.markErrored(
 						run,
 						allLeaves,
-						'errored',
-						`Шаг «${step.title}» завершился с кодом ${stepResult.exitCode}.\n${tail}`,
-						allSuites
+						`Шаг «${step.title}» завершился с кодом ${stepResult.exitCode}.\n${tail}`
 					);
 					await this.cleanupReportDir(reportDir);
 					return 'failed';
@@ -1125,7 +1257,7 @@ export class TestingController implements vscode.Disposable {
 
 			result = await this.executeStep(plan.tool, plan.args, plan.env, token, onOutput, root);
 		} catch (error) {
-			this.markAll(run, allLeaves, 'errored', `Ошибка запуска: ${(error as Error).message}`, allSuites);
+			this.markErrored(run, allLeaves, `Ошибка запуска: ${(error as Error).message}`);
 			await this.cleanupReportDir(reportDir);
 			return 'failed';
 		}
@@ -1146,13 +1278,11 @@ export class TestingController implements vscode.Disposable {
 			const planHint = plan.noReportHint ? `\n${plan.noReportHint}` : '';
 			// Батч применяется только там, где раннер выполняет набор целиком, —
 			// поштучный прогон упёрся бы в ту же причину
-			this.markAll(
+			this.markErrored(
 				run,
 				allLeaves,
-				'errored',
 				`Прогон завершился без отчёта (код возврата ${result.exitCode}).` +
-					`${planHint}${missingRunnerHint(result)}${missingDependencyHint(result)}\n${tail}`,
-				allSuites
+					`${planHint}${missingRunnerHint(result)}${missingDependencyHint(result)}\n${tail}`
 			);
 			await this.cleanupReportDir(reportDir);
 			return 'failed';
@@ -1166,11 +1296,11 @@ export class TestingController implements vscode.Disposable {
 		}));
 		const { byFile, unrouted } = routeReportCases(junitCases, routable);
 
-		for (const entry of entries) {
+		for (const unit of units) {
 			// Раскладка не дала кейсов файлу (нестандартный формат отчёта) — запасной путь:
 			// сопоставляем по именам то, что не разошлось по файлам. Кейсы других файлов
 			// сюда не попадают, иначе одноимённый тест получил бы чужой результат
-			this.applyResults(run, entry, byFile.get(entry.item.id) ?? unrouted, true);
+			this.applyResults(run, unit, byFile.get(unit.entry.item.id) ?? unrouted, true);
 		}
 
 		// unrouted логируем только если он не «съест» весь отчёт запасным путём выше
@@ -1254,14 +1384,8 @@ export class TestingController implements vscode.Disposable {
 			void vscode.window.showWarningMessage('Теги отбирает OneUnit, а в проекте выбран 1testrunner: настройка test.onescriptRunner.');
 			return undefined;
 		}
-		// Тег фреймворка стоит на каждом узле ради профиля, OneUnit о нём не знает
-		const own = frameworkRootId('onescript');
-		const tagsOf = (unit: RequestUnit) =>
-			this.leafItems(unit.entry.item)
-				.filter((leaf) => unit.caseNames === undefined || unit.caseNames.includes(this.caseMethodNames.get(leaf.id) ?? leaf.label))
-				.flatMap((leaf) => leaf.tags.map((tag) => tag.id))
-				.filter((tag) => tag !== own);
-		const available = [...new Set(oneScript.flatMap(tagsOf))].sort((left, right) => left.localeCompare(right));
+		const available = [...new Set(oneScript.flatMap(unit => unit.items)
+			.flatMap(item => sourceTags(item).map(tag => tag.id)))].sort((left, right) => left.localeCompare(right));
 		if (available.length === 0) {
 			void vscode.window.showInformationMessage('У выбранных тестов нет тегов &Тег.');
 			return undefined;
@@ -1275,8 +1399,8 @@ export class TestingController implements vscode.Disposable {
 		}
 		const tags = picked.map((item) => item.label);
 		return oneScript
-			.filter((unit) => tagsOf(unit).some((tag) => tags.includes(tag)))
-			.map((unit) => ({ entry: unit.entry, tags }));
+			.map(unit => ({ ...unit, tags, items: unit.items.filter(item => sourceTags(item).some(tag => tags.includes(tag.id))) }))
+			.filter(unit => unit.items.length > 0);
 	}
 
 	/**
@@ -1287,22 +1411,18 @@ export class TestingController implements vscode.Disposable {
 		request: vscode.TestRunRequest
 	): RequestUnit[] {
 		const excluded = new Set(request.exclude?.map((item) => item.id) ?? []);
-		const byFile = new Map<string, RequestUnit>();
-
-		const addFile = (entry: FileEntry, caseNames?: string[]) => {
+		const byFile = new Map<FileEntry, Set<string> | undefined>();
+		const addFile = (entry: FileEntry, item?: vscode.TestItem) => {
 			if (excluded.has(entry.item.id)) {
 				return;
 			}
-			const existing = byFile.get(entry.item.id);
-			if (!existing) {
-				byFile.set(entry.item.id, { entry, caseNames });
-				return;
-			}
-			// Файл уже включён целиком — подмножество не сужает
-			if (existing.caseNames && caseNames) {
-				existing.caseNames = [...new Set([...existing.caseNames, ...caseNames])];
+			if (!item) {
+				// Явный выбор файла шире выбора отдельных методов.
+				byFile.set(entry, undefined);
+			} else if (!byFile.has(entry)) {
+				byFile.set(entry, new Set([item.id]));
 			} else {
-				existing.caseNames = undefined;
+				byFile.get(entry)?.add(item.id);
 			}
 		};
 
@@ -1318,12 +1438,10 @@ export class TestingController implements vscode.Disposable {
 				return;
 			}
 
-			// Кейс: родитель — файл. Для параметризованных кейсов раннеру передаём
-			// имя процедуры (label — это отображаемое имя набора значений, напр. «[ibcmd]»)
 			if (item.parent) {
 				const parentEntry = this.files.get(item.parent.id);
 				if (parentEntry) {
-					addFile(parentEntry, [this.caseMethodNames.get(item.id) ?? item.label]);
+					addFile(parentEntry, item);
 					return;
 				}
 			}
@@ -1336,7 +1454,128 @@ export class TestingController implements vscode.Disposable {
 			visit(item);
 		}
 
-		return [...byFile.values()];
+		const units: RequestUnit[] = [];
+		for (const [entry, ids] of byFile) {
+			const leaves = this.leafItems(entry.item);
+			// Повтор из истории или запуск упавших может передать метод. Раннер выполнит весь файл.
+			if (fileOnly(entry.adapter.id, this.oneScriptRunner)) {
+				units.push({ entry, items: leaves });
+				continue;
+			}
+			const items = leaves.filter(item => !excluded.has(item.id) && (!ids || ids.has(item.id)));
+			if (!items.length) {
+				continue;
+			}
+			const caseNames = ids || items.length < leaves.length
+				? [...new Set(items.map(item => this.caseMethodNames.get(item.id) ?? item.label))]
+				: undefined;
+			units.push({ entry, items, caseNames });
+		}
+		return units;
+	}
+
+	/**
+	 * Единица адаптера из единицы запроса.
+	 *
+	 * @param unit - Файл запроса
+	 */
+	private toRunUnit(unit: RequestUnit): RunUnit {
+		const fileUri = unit.entry.item.uri;
+		if (!fileUri) {
+			throw new Error('У элемента теста нет привязанного файла');
+		}
+		return {
+			fileUri,
+			...(unit.caseNames ? { caseNames: unit.caseNames } : {}),
+			...(unit.tags ? { tags: unit.tags } : {}),
+			...(unit.session ? { session: unit.session } : {}),
+			...(unit.debuggerUrl ? { debuggerUrl: unit.debuggerUrl } : {}),
+		};
+	}
+
+	/**
+	 * Подключает прогон к отладке 1С: Vanessa через сеанс, xUnit и YAxUnit своим клиентом.
+	 *
+	 * Тесты, которые к отладке не подключились, из списка прогона убираются.
+	 *
+	 * @param root - Корень проекта
+	 * @param units - Единицы прогона, список меняется
+	 * @param run - Прогон панели
+	 * @returns false, если запускать больше нечего
+	 */
+	private async prepareRun(root: string, units: RequestUnit[], run: vscode.TestRun, debug: boolean): Promise<boolean> {
+		const onec = units.filter(unit => supportsOnecDebug(unit.entry.adapter.id));
+		if (onec.length === 0) {
+			return true;
+		}
+		const connection = debug ? await ensureOnecDebugSession(root) : undefined;
+		if (connection && 'problem' in connection) {
+			this.skipBeforeResult(run, onec.flatMap(unit => unit.items), connection.problem);
+			return false;
+		}
+		const url = connection?.url;
+		for (const unit of onec) {
+			if (unit.entry.adapter.id === 'vanessa') {
+				continue;
+			}
+			unit.debuggerUrl = url;
+		}
+		const vanessa = onec.filter((unit) => unit.entry.adapter.id === 'vanessa');
+		if (vanessa.length === 0) {
+			return true;
+		}
+		if (!debug) {
+			const { settings, schema } = await this.vrunner.readActiveSettings();
+			const version = await this.vrunner.getVRunnerVersion();
+			if (!version || !isAtLeast(version, VRUNNER_FEATURES.vanessaSession)
+				|| !runsVanessaAutomation(vanessaRunnerPath(settings, schema, this.vrunner.launchEnv()))) {
+				this.dropUnits(run, units, vanessa.filter((unit) => unit.caseNames?.length),
+					'Для запуска одного сценария выберите Vanessa Automation и vanessa-runner 3.1 или новее. Целиком файл можно запустить с его строки.');
+				return units.length > 0;
+			}
+			if (!await this.vrunner.shouldUseDocker()) {
+				const manager = await vanessaSessionButton.forTestRun(this.vrunner);
+				for (const unit of vanessa) {
+					unit.session = manager;
+				}
+			}
+			return true;
+		}
+		const started = await vscode.commands.executeCommand<StructuredCommandResult | void>(
+			'1c-platform-tools.test.vanessaSessionStart',
+			{ wait: true, testDebuggerUrl: url }
+		);
+		const stdout = started && typeof started === 'object' ? started.stdout : '';
+		const stderr = started && typeof started === 'object' ? started.stderr : '';
+		const data = started?.success ? started.data as { endpoint?: string; vanessaSettings?: string; debuggerUrl?: string } | undefined : undefined;
+		if (!data?.endpoint || !data.vanessaSettings || (url && data.debuggerUrl !== url)) {
+			this.dropUnits(run, units, vanessa, (stderr || stdout || 'Сеанс VA не готов к запуску.').trim());
+			return units.length > 0;
+		}
+		for (const unit of vanessa) {
+			unit.session = { endpoint: data.endpoint, settingsFile: data.vanessaSettings };
+		}
+		if (stdout.trim() !== '') {
+			run.appendOutput(`${stdout.replaceAll(/(?<!\r)\n/g, '\r\n')}\r\n`);
+		}
+		return true;
+	}
+
+	/**
+	 * Помечает единицы ошибкой и убирает их из прогона.
+	 *
+	 * @param run - Прогон панели
+	 * @param units - Весь список прогона
+	 * @param failed - Единицы, которые не запускаются
+	 * @param message - Текст ошибки
+	 */
+	private dropUnits(run: vscode.TestRun, units: RequestUnit[], failed: RequestUnit[], message: string): void {
+		const failedIds = new Set(failed.map((unit) => unit.entry.item.id));
+		for (const unit of failed) {
+			this.markErrored(run, unit.items, message);
+		}
+		const kept = units.filter((unit) => !failedIds.has(unit.entry.item.id));
+		units.splice(0, units.length, ...kept);
 	}
 
 	/**
@@ -1348,21 +1587,18 @@ export class TestingController implements vscode.Disposable {
 		token: vscode.CancellationToken,
 		root: string
 	): Promise<TestRunOutcome> {
-		const { entry, caseNames, tags } = unit;
+		const { entry } = unit;
 		const adapter = entry.adapter;
-		const leaves = this.leafItems(entry.item);
-		const suite = this.suiteNode(entry.item);
+		const leaves = unit.items;
+		const outputItem = leaves.length === 1 ? leaves[0] : undefined;
 
 		for (const item of leaves) {
 			run.started(item);
 		}
-		if (suite) {
-			run.started(suite);
-		}
 
 		const fileUri = entry.item.uri;
 		if (!fileUri) {
-			this.markAll(run, leaves, 'errored', 'У элемента теста нет привязанного файла', suite ? [suite] : undefined);
+			this.markErrored(run, leaves, 'У элемента теста нет привязанного файла');
 			return 'failed';
 		}
 
@@ -1372,95 +1608,101 @@ export class TestingController implements vscode.Disposable {
 		if (adapter.usesReportDir !== false) {
 			const created = await this.createReportDir(adapter.id, root);
 			if (!created) {
-				this.markAll(run, leaves, 'errored', 'Не удалось создать каталог отчёта прогона', suite ? [suite] : undefined);
+				this.markErrored(run, leaves, 'Не удалось создать каталог отчёта прогона');
 				return 'failed';
 			}
 			reportDir = created;
 		}
 
-		let result: CancellableProcessResult;
-		let plan: AdapterRunPlan;
 		try {
-			const runUnit: RunUnit = { fileUri, caseNames, ...(tags ? { tags } : {}) };
-			plan = await adapter.buildRunPlan(runUnit, reportDir);
+			const runUnit = this.toRunUnit(unit);
+			const plan = await adapter.buildRunPlan(runUnit, reportDir);
 
-			// Чистим прошлые отчёты в настроенной цели, чтобы не прочитать устаревшие
-			if (plan.reportTarget) {
-				await this.ensureConfiguredReportDir(plan.reportTarget, adapter.id);
-				await this.clearReportTarget(plan.reportTarget);
-			}
-
-			// Привязываем вывод к узлу файла: в Test Explorer работает «Перейти к выводу теста»
+			// Вывод одиночного запуска доступен прямо из строки теста.
 			const onOutput = (chunk: string) =>
-				run.appendOutput(chunk.replaceAll(/(?<!\r)\n/g, '\r\n'), undefined, entry.item);
-
-			run.appendOutput(`\r\n=== ${adapter.label}: ${entry.item.label} ===\r\n`, undefined, entry.item);
+				run.appendOutput(chunk.replaceAll(/(?<!\r)\n/g, '\r\n'), undefined, outputItem);
 
 			// Подготовительные шаги (например, сборка тестовой обработки)
 			for (const step of plan.prepare ?? []) {
 				if (token.isCancellationRequested) {
-					await this.cleanupReportDir(reportDir);
 					return 'failed';
 				}
-				run.appendOutput(`\r\n--- ${step.title} ---\r\n`, undefined, entry.item);
+				run.appendOutput(`--- ${step.title} ---\r\n`, undefined, outputItem);
 				const stepResult = step.tool === 'action'
 					? await runActionStep(step)
 					: await this.executeStep(step.tool, step.args, plan.env, token, onOutput, root);
 				if (stepResult.cancelled) {
-					await this.cleanupReportDir(reportDir);
 					return 'failed';
 				}
 				if (!stepResult.success) {
 					const tail = (stepResult.stdout + '\n' + stepResult.stderr).slice(-ERROR_OUTPUT_TAIL_LENGTH);
-					this.markAll(
+					this.markErrored(
 						run,
 						leaves,
-						'errored',
-						`Шаг «${step.title}» завершился с кодом ${stepResult.exitCode}.\n${tail}`,
-						suite ? [suite] : undefined
+						`Шаг «${step.title}» завершился с кодом ${stepResult.exitCode}.\n${tail}`
 					);
-					await this.cleanupReportDir(reportDir);
 					return 'failed';
 				}
 			}
 
-			result = await this.executeStep(plan.tool, plan.args, plan.env, token, onOutput, root);
+			const target: ReportTarget = plan.reportTarget ?? { format: 'junit', path: reportDir };
+			const cases: JUnitCase[] = [];
+			const outcomes: TestRunOutcome[] = [];
+			if (plan.reportTarget) {
+				await this.ensureConfiguredReportDir(plan.reportTarget, adapter.id);
+			}
+			const session = plan.sessionControl;
+			for (const scenario of session?.scenarios ?? [undefined]) {
+				if (token.isCancellationRequested) {
+					return 'failed';
+				}
+				if (plan.reportTarget) {
+					await this.clearReportTarget(plan.reportTarget);
+				}
+				const result = session
+					? await runPanelSession(() => startVanessaRun(session.manager, runUnit.fileUri.fsPath, scenario),
+						vanessaRunControl(session.manager), token, () => onecDebugPaused(root))
+					: await this.executeStep(plan.tool, plan.args, plan.env, token, onOutput, root, plan.onThisMachine);
+				if (result.cancelled) {
+					if (adapter.id === 'vanessa') {
+						const message = await vanessaCancellationMessage(result.stdout, fileUri.fsPath, scenario);
+						run.appendOutput(`${message}\r\n`, undefined, outputItem);
+						// Оставляем результаты уже выполненных сценариев, остальные будут пропущены.
+						this.applyResults(run, unit, cases);
+						return 'skipped';
+					}
+					return 'failed';
+				}
+				let report = await this.readReports(target);
+				if (report && adapter.transformReportCases) {
+					report = adapter.transformReportCases(report);
+				}
+				if (!report?.length) {
+					const tail = (result.stdout + '\n' + result.stderr).slice(-ERROR_OUTPUT_TAIL_LENGTH);
+					const planHint = plan.noReportHint ? `\n${plan.noReportHint}` : '';
+					this.markErrored(
+						run,
+						leaves,
+						`Прогон завершился без отчёта (код возврата ${result.exitCode}).` +
+							`${planHint}${missingRunnerHint(result)}${missingDependencyHint(result)}\n${tail}`
+					);
+					return 'failed';
+				}
+				if (session && !result.success && !report.some(item => item.status === 'failed' || item.status === 'error')) {
+					throw new Error('VA не подтвердила успешный прогон. Проверьте результат в менеджере VA.');
+				}
+				cases.push(...report);
+				outcomes.push(testRunOutcome(result, report));
+			}
+
+			this.applyResults(run, unit, cases);
+			return outcomes.includes('failed') ? 'failed' : outcomes.includes('passed') ? 'passed' : 'skipped';
 		} catch (error) {
-			this.markAll(run, leaves, 'errored', `Ошибка запуска: ${(error as Error).message}`, suite ? [suite] : undefined);
-			await this.cleanupReportDir(reportDir);
+			this.markErrored(run, leaves, `Ошибка запуска: ${(error as Error).message}`);
 			return 'failed';
-		}
-
-		if (result.cancelled) {
+		} finally {
 			await this.cleanupReportDir(reportDir);
-			return 'failed';
 		}
-
-		const target: ReportTarget = plan.reportTarget ?? { format: 'junit', path: reportDir };
-		let junitCases = await this.readReports(target);
-		if (junitCases && adapter.transformReportCases) {
-			junitCases = adapter.transformReportCases(junitCases);
-		}
-
-		// Ненулевой код возврата при наличии отчёта — это упавшие тесты, не ошибка запуска
-		if (junitCases === undefined || junitCases.length === 0) {
-			const tail = (result.stdout + '\n' + result.stderr).slice(-ERROR_OUTPUT_TAIL_LENGTH);
-			const planHint = plan.noReportHint ? `\n${plan.noReportHint}` : '';
-			this.markAll(
-				run,
-				leaves,
-				'errored',
-				`Прогон завершился без jUnit-отчёта (код возврата ${result.exitCode}).` +
-					`${planHint}${missingRunnerHint(result)}${missingDependencyHint(result)}\n${tail}`,
-				suite ? [suite] : undefined
-			);
-			await this.cleanupReportDir(reportDir);
-			return 'failed';
-		}
-
-		this.applyResults(run, entry, junitCases);
-		await this.cleanupReportDir(reportDir);
-		return testRunOutcome(result, junitCases);
 	}
 
 	/**
@@ -1470,15 +1712,15 @@ export class TestingController implements vscode.Disposable {
 		tool: 'vrunner' | 'shell',
 		args: string[],
 		env: NodeJS.ProcessEnv | undefined,
-		token: vscode.CancellationToken,
-		onOutput: (chunk: string) => void,
-		root: string
+		token: vscode.CancellationToken | undefined,
+		onOutput: ((chunk: string) => void) | undefined,
+		root: string,
+		onThisMachine = false
 	): Promise<CancellableProcessResult> {
 		if (tool === 'vrunner') {
 			// Планы адаптеров тестирования финальные (параметры профиля уже в них)
-			return runWithProject(root, () =>
-				this.vrunner.executeVRunnerCancellable(args, { env, token, onOutput, appendOverrides: false })
-			);
+			const execute = () => this.vrunner.executeVRunnerCancellable(args, { env, token, onOutput, appendOverrides: false });
+			return runWithProject(root, () => (onThisMachine ? this.vrunner.runOnThisMachine(execute) : execute()));
 		}
 		// Обёртки раннеров запускают oscript по имени: движок задаёт PATH
 		const processEnv = await runWithProject(root, () => this.vrunner.oneScriptEnv(env));
@@ -1495,10 +1737,12 @@ export class TestingController implements vscode.Disposable {
 	 */
 	private applyResults(
 		run: vscode.TestRun,
-		entry: FileEntry,
+		{ entry, items }: Pick<RequestUnit, 'entry' | 'items'>,
 		junitCases: JUnitCase[],
 		quietUnmatched = false
 	): void {
+		// В отчёте может быть весь набор. Сопоставляем по полному дереву,
+		// чтобы похожее имя соседнего теста не дало выбранному чужой результат.
 		const leaves = this.leafItems(entry.item);
 		const known: KnownCase[] = leaves.map((item) => ({
 			id: item.id,
@@ -1507,10 +1751,10 @@ export class TestingController implements vscode.Disposable {
 		}));
 		const { results, unmatched } = mapResults(junitCases, known);
 
-		for (const item of leaves) {
+		for (const item of items) {
 			const mapped = results.get(item.id);
 			if (!mapped) {
-				// Кейс не попал в отчёт (например, запускали подмножество) — пропущен
+				// Отсутствует результат запрошенного теста, например после отмены VA.
 				run.skipped(item);
 				continue;
 			}
@@ -1546,7 +1790,27 @@ export class TestingController implements vscode.Disposable {
 			}
 		}
 
-		this.markSuiteAggregate(run, entry.item, results);
+		const outputItem = items.length === 1 ? items[0] : undefined;
+		if (items.length < leaves.length) {
+			// 1bdd включает в XML пропуски от фильтра. Учитываем только выполненные тесты.
+			const selected = new Set(items.map(item => item.id));
+			let extra = 0;
+			const failures: string[] = [];
+			for (const item of leaves) {
+				const status = results.get(item.id)?.status;
+				if (selected.has(item.id) || !status || status === 'skipped') {
+					continue;
+				}
+				extra++;
+				if (status === 'failed' || status === 'error') {
+					failures.push(item.label);
+				}
+			}
+			if (extra) {
+				const details = failures.length ? ` Ошибки: ${failures.join(', ')}.` : '';
+				run.appendOutput(`\r\n${entry.adapter.label}: выполнено тестов вне выбора: ${extra}.${details}\r\n`, undefined, outputItem);
+			}
+		}
 
 		// В батч-прогоне отчёт общий на набор: кейсы соседних файлов к этому узлу
 		// не относятся и в консоль результатов не выводятся
@@ -1561,55 +1825,8 @@ export class TestingController implements vscode.Disposable {
 			run.appendOutput(
 				`\r\n[предупреждение] testcase «${orphan.name}» (${orphan.status}) не сопоставлен с деревом тестов\r\n`,
 				undefined,
-				entry.item
+				outputItem
 			);
-		}
-	}
-
-	/**
-	 * Проставляет узлу-файлу (сьюту) агрегированный статус прогона
-	 *
-	 * В TEST RESULTS сьют показывается отдельной строкой; без явного статуса он
-	 * висит «Ожидали…» вровень с тестом. Итог сворачиваем из результатов кейсов:
-	 * error > failed > passed, и skipped, если ни один кейс не отработал.
-	 * Длительность — сумма длительностей кейсов. Узлы без детей пропускаем: там
-	 * файл сам лист и статус ему уже проставлен как кейсу.
-	 */
-	private markSuiteAggregate(
-		run: vscode.TestRun,
-		fileItem: vscode.TestItem,
-		results: Map<string, MappedResult>
-	): void {
-		const suite = this.suiteNode(fileItem);
-		if (!suite) {
-			return;
-		}
-
-		let anyError = false;
-		let anyFailed = false;
-		let anyPassed = false;
-		let duration: number | undefined;
-		for (const mapped of results.values()) {
-			if (mapped.status === 'error') {
-				anyError = true;
-			} else if (mapped.status === 'failed') {
-				anyFailed = true;
-			} else if (mapped.status === 'passed') {
-				anyPassed = true;
-			}
-			if (mapped.durationMs !== undefined) {
-				duration = (duration ?? 0) + mapped.durationMs;
-			}
-		}
-
-		if (anyError) {
-			run.errored(suite, [], duration);
-		} else if (anyFailed) {
-			run.failed(suite, [], duration);
-		} else if (anyPassed) {
-			run.passed(suite, duration);
-		} else {
-			run.skipped(suite);
 		}
 	}
 
@@ -1622,34 +1839,18 @@ export class TestingController implements vscode.Disposable {
 		return leaves.length > 0 ? leaves : [fileItem];
 	}
 
-	private markAll(
-		run: vscode.TestRun,
-		items: vscode.TestItem[],
-		status: 'errored',
-		message: string,
-		suites?: vscode.TestItem[]
-	): void {
+	private skipBeforeResult(run: vscode.TestRun, items: vscode.TestItem[], message: string): void {
+		run.appendOutput(`${message}\r\n`, undefined, items.length === 1 ? items[0] : undefined);
+		for (const item of items) {
+			run.skipped(item);
+		}
+	}
+
+	private markErrored(run: vscode.TestRun, items: vscode.TestItem[], message: string): void {
 		log.warn(message);
 		for (const item of items) {
 			run.errored(item, new vscode.TestMessage(message));
 		}
-		// Сьюты помечаем тем же статусом, чтобы в TEST RESULTS у узла-файла тоже
-		// стоял индекс, а не «Ожидали…» (иначе он висит нераскрытым)
-		for (const suite of suites ?? []) {
-			run.errored(suite, new vscode.TestMessage(message));
-		}
-	}
-
-	/**
-	 * Узел-сьют файла для разметки в панели результатов
-	 *
-	 * Возвращает сам узел-файл, только если у него есть дочерние кейсы: тогда в
-	 * TEST RESULTS сьют показывается отдельной строкой с индексом выполнения. Если
-	 * кейсов нет, файл сам выступает листом (его размечает leafItems) — отдельная
-	 * разметка сьюта не нужна, иначе один и тот же узел размечался бы дважды.
-	 */
-	private suiteNode(fileItem: vscode.TestItem): vscode.TestItem | undefined {
-		return fileItem.children.size > 0 ? fileItem : undefined;
 	}
 
 	/**

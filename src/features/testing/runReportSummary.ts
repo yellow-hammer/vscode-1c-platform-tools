@@ -1,5 +1,5 @@
 /**
- * Сводка прогона тестов по jUnit-отчёту для синхронного режима (wait: true).
+ * Результаты и сводка прогона тестов по jUnit или Cucumber JSON.
  *
  * Код возврата процесса vrunner не отражает результат тестов: упавшие тесты
  * и несозданный отчёт выглядят как «успех». Модуль читает jUnit-отчёт прогона
@@ -56,6 +56,15 @@ export async function readRunSummary(
 	notBeforeMs: number,
 	format: RunReportFormat = 'junit'
 ): Promise<TestRunStats | undefined> {
+	return (await readRunReport(reportPath, notBeforeMs, format))?.stats;
+}
+
+/** Читает свежие результаты один раз для сводки агента и панели тестирования. */
+export async function readRunReport(
+	reportPath: string,
+	notBeforeMs: number,
+	format: RunReportFormat
+): Promise<{ cases: JUnitCase[]; stats: TestRunStats } | undefined> {
 	const files = await collectReportFiles(reportPath, format === 'cucumber' ? '.json' : '.xml');
 	const cases: JUnitCase[] = [];
 	let freshFiles = 0;
@@ -88,7 +97,7 @@ export async function readRunSummary(
 			.slice(0, MAX_FAILED_IN_SUMMARY)
 			.map((c) => (c.suiteName && c.suiteName !== c.name ? `${c.suiteName}: ${c.name}` : c.name)),
 	};
-	return stats;
+	return { cases, stats };
 }
 
 /**

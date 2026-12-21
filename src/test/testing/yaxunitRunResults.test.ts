@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { AdapterRunPlan } from '../../features/testing/frameworkAdapter';
+import type { AdapterRunPlan, RunUnit } from '../../features/testing/frameworkAdapter';
 import { YaxunitAdapter } from '../../features/testing/adapters/yaxunitAdapter';
 import { TestingController } from '../../features/testing/testController';
 import { invalidateProjectLayout } from '../../shared/projectLayout';
@@ -20,6 +20,7 @@ const REPORTS = fixturePath('yaxunit', 'reports');
 class ReplayedYaxunitAdapter extends YaxunitAdapter {
 	public readonly usesReportDir = false;
 	public report = '';
+	public batchSizes: number[] = [];
 
 	constructor(vrunner: VRunnerManager, private readonly target: string) {
 		super(vrunner);
@@ -29,7 +30,8 @@ class ReplayedYaxunitAdapter extends YaxunitAdapter {
 		return this.replay();
 	}
 
-	public override async buildBatchRunPlan(): Promise<AdapterRunPlan> {
+	public override async buildBatchRunPlan(units: RunUnit[]): Promise<AdapterRunPlan> {
+		this.batchSizes.push(units.length);
 		return this.replay();
 	}
 
@@ -50,8 +52,10 @@ class RecordingRun {
 	public readonly statuses = new Map<string, Status>();
 	public output = '';
 
-	public enqueued(): void {}
-	public started(): void {}
+	public readonly queued: string[] = [];
+	public readonly running: string[] = [];
+	public enqueued(item: vscode.TestItem): void { this.queued.push(item.id); }
+	public started(item: vscode.TestItem): void { this.running.push(item.id); }
 	public passed(item: vscode.TestItem): void {
 		this.statuses.set(item.id, 'passed');
 	}
@@ -121,22 +125,24 @@ suite('YAxUnit: результаты прогона в дереве', () => {
 		invalidateProjectLayout();
 	});
 
-	/**
-	 * Прогоняет модули с готовым отчётом.
-	 *
-	 * @returns Записанный прогон и итоги по узлам «Расширение.Модуль» и «Расширение.Модуль.Процедура»
-	 */
-	async function runWith(report: string, keys: string[]) {
+	async function record(report: string, request: vscode.TestRunRequest) {
 		adapter.report = path.join(REPORTS, report);
+		adapter.batchSizes = [];
 		const run = new RecordingRun();
 		internals.controller.createTestRun = () => run as unknown as vscode.TestRun;
-		const items = keys.map((key) => modules.get(key)!);
 		const cancellation = new vscode.CancellationTokenSource();
 		try {
-			await internals.runHandler(new vscode.TestRunRequest(items), cancellation.token);
+			await internals.runHandler(request, cancellation.token);
+			return run;
 		} finally {
 			cancellation.dispose();
 		}
+	}
+
+	/** Итоги по узлам «Расширение.Модуль» и «Расширение.Модуль.Процедура». */
+	async function runWith(report: string, keys: string[]) {
+		const items = keys.map((key) => modules.get(key)!);
+		const run = await record(report, new vscode.TestRunRequest(items));
 		const statuses: Record<string, Status | undefined> = {};
 		items.forEach((module, index) => {
 			statuses[keys[index]] = run.statuses.get(module.id);
@@ -157,12 +163,43 @@ suite('YAxUnit: результаты прогона в дереве', () => {
 		]);
 	});
 
+	test('один метод получает один статус даже при полном отчёте модуля', async function () {
+		this.timeout(60_000);
+		const key = 'Тесты.ОМ_Тест_Арифметика';
+		await runWith('ssl31.xml', [key]);
+		const module = modules.get(key)!;
+		const selected = [...module.children].map(([, item]) => item).find(item => item.label === 'СложениеЧисел')!;
+		const run = await record('ssl31.xml', new vscode.TestRunRequest([selected]));
+		assert.deepStrictEqual(run.queued, [selected.id]);
+		assert.deepStrictEqual(run.running, [selected.id]);
+		assert.deepStrictEqual([...run.statuses], [[selected.id, 'passed']]);
+		assert.match(run.output, /вне выбора: 2/);
+	});
+
+	test('исключённые из запуска ошибки видны в выводе, но не попадают в счётчик', async function () {
+		this.timeout(60_000);
+		const module = modules.get('Тесты.ОМ_Тест_ПримерыПадений')!;
+		await internals.controller.resolveHandler?.(module);
+		const tests = [...module.children].map(([, item]) => item);
+		const selected = tests.find(item => item.label === 'Пройти_ДляКонтраста')!;
+		const excluded = tests.filter(item => item !== selected);
+		const run = await record('ssl31.xml', new vscode.TestRunRequest([module], excluded));
+		assert.deepStrictEqual(run.queued, [selected.id]);
+		assert.deepStrictEqual(run.running, [selected.id]);
+		assert.deepStrictEqual([...run.statuses], [[selected.id, 'passed']]);
+		assert.match(run.output, /Ошибки: .*Упасть_НеверноеОжидание/);
+		assert.match(run.output, /Ошибки: .*Упасть_Исключение/);
+	});
+
 	test('тест с описанием и тегом получает статус своей процедуры', async function () {
 		this.timeout(60_000);
 		const { run, statuses } = await runWith('test-presentation.xml', ['YAXUNIT.Док_АктыВыполненныхРабот']);
 
+		assert.ok(run.output.startsWith('Профиль запуска    '), run.output);
+		assert.ok(!run.output.includes('==='), run.output);
+		assert.ok(!/(?<!\r)\n/.test(run.output), run.output);
 		assert.deepStrictEqual(statuses, {
-			'YAXUNIT.Док_АктыВыполненныхРабот': 'passed',
+			'YAXUNIT.Док_АктыВыполненныхРабот': undefined,
 			'YAXUNIT.Док_АктыВыполненныхРабот.АктВыполненныхРабот_Корректный': 'passed',
 			'YAXUNIT.Док_АктыВыполненныхРабот.АктВыполненныхРабот_ОшибкаПроведения': 'passed',
 		});
@@ -178,21 +215,23 @@ suite('YAxUnit: результаты прогона в дереве', () => {
 			'_ДемоПустоеРасширение.ОМ_Тест_Арифметика',
 		]);
 
-		assert.ok(run.output.includes('батч-прогон (4 файлов)'), run.output);
+		assert.deepStrictEqual(adapter.batchSizes, [4]);
+		assert.strictEqual(run.output.match(/^Профиль запуска /gm)?.length, 1, run.output);
+		assert.ok(!run.output.includes('==='), run.output);
 		assert.deepStrictEqual(statuses, {
-			'Тесты.ОМ_Тест_Арифметика': 'passed',
+			'Тесты.ОМ_Тест_Арифметика': undefined,
 			'Тесты.ОМ_Тест_Арифметика.СложениеЧисел': 'passed',
 			'Тесты.ОМ_Тест_Арифметика.УмножениеЧисел': 'passed',
 			'Тесты.ОМ_Тест_Арифметика.ОкруглениеЧисел': 'passed',
-			'Тесты.ОМ_Тест_ПримерыПадений': 'errored',
+			'Тесты.ОМ_Тест_ПримерыПадений': undefined,
 			'Тесты.ОМ_Тест_ПримерыПадений.Упасть_НеверноеОжидание': 'failed',
 			'Тесты.ОМ_Тест_ПримерыПадений.Упасть_Исключение': 'errored',
 			'Тесты.ОМ_Тест_ПримерыПадений.Пройти_ДляКонтраста': 'passed',
-			'Тесты.ОМ_Тест_РаботаСоСтроками': 'passed',
+			'Тесты.ОМ_Тест_РаботаСоСтроками': undefined,
 			'Тесты.ОМ_Тест_РаботаСоСтроками.СокращениеПробелов': 'passed',
 			'Тесты.ОМ_Тест_РаботаСоСтроками.ПреобразованиеРегистра': 'passed',
 			'Тесты.ОМ_Тест_РаботаСоСтроками.РазделениеСтроки': 'passed',
-			'_ДемоПустоеРасширение.ОМ_Тест_Арифметика': 'skipped',
+			'_ДемоПустоеРасширение.ОМ_Тест_Арифметика': undefined,
 			'_ДемоПустоеРасширение.ОМ_Тест_Арифметика.СложениеЧисел': 'skipped',
 			'_ДемоПустоеРасширение.ОМ_Тест_Арифметика.УмножениеЧисел': 'skipped',
 			'_ДемоПустоеРасширение.ОМ_Тест_Арифметика.ОкруглениеЧисел': 'skipped',

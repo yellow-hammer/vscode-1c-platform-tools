@@ -97,7 +97,7 @@ export interface VRunnerTaskParams {
 	onOutput?: CommandGroupIO['onOutput'];
 	/** Корень проекта: папка рабочей области задачи, её определение и ссылки в выводе; по умолчанию текущий проект. */
 	root?: string;
-	/** Текст перед эхом команды: профиль, окружение и незаданные настройки. */
+	/** Настройки перед эхом команды. Пустая строка отключает вводный текст. */
 	preface?: string;
 }
 
@@ -173,9 +173,10 @@ class VRunnerPseudoterminal implements vscode.Pseudoterminal {
 		if (this.onDidClose !== undefined && this.params.root !== undefined) {
 			rememberTaskProject({ name: this.params.name, source: VRUNNER_TASK_SOURCE }, this.params.root);
 		}
-		this.writeEmitter.fire(executingTaskLine(this.params.name));
 		if (this.params.preface) {
 			this.writeEmitter.fire(`${this.params.preface.replace(/\r?\n/g, '\r\n')}\r\n\r\n`);
+		} else if (this.params.preface === undefined) {
+			this.writeEmitter.fire(executingTaskLine(this.params.name));
 		}
 		void this.runCommands(startedAt);
 	}

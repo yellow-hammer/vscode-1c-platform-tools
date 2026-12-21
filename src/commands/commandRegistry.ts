@@ -26,6 +26,8 @@ import { askGithubToken, forgetGithubToken } from '../shared/githubToken';
 import { showWorkspaceRequired } from '../shared/configurationWriteTarget';
 import { withWorkspaceTrust } from '../shared/workspaceTrust';
 import { inCurrentProject, inProjectOf, inProjectRoot } from './projectScope';
+import { currentRoot } from '../shared/workspaceProjects';
+import { enableBslMcp, enableDebugMcp } from '../features/serviceFiles/bslMcp';
 
 const log = logger.scope('commands');
 
@@ -163,10 +165,27 @@ export function registerCommands(
 	commands: Commands
 ): vscode.Disposable[] {
 	const disposables: vscode.Disposable[] = [];
+	const vrunnerManager = VRunnerManager.getInstance();
 
 	// Команды навыков для AI
 	const skillsCommands = [
 		registerMcpConfigCommand('1c-platform-tools.mcp.configureCursor', 'mcp-1c-platform-tools.configureCursor'),
+		registerProjectCommand('1c-platform-tools.mcp.configureBslLanguageServer', async () => {
+			const root = currentRoot();
+			if (!root) {
+				showWorkspaceRequired();
+				return;
+			}
+			await enableBslMcp(root);
+		}),
+		registerProjectCommand('1c-platform-tools.mcp.configureDebugMcp', async () => {
+			const root = currentRoot();
+			if (!root) {
+				showWorkspaceRequired();
+				return;
+			}
+			await enableDebugMcp(root);
+		}),
 		registerProjectCommand('1c-platform-tools.skills.addDevSkills', (destination?: unknown) => {
 			if (isAgentOptions(destination)) {
 				return agentInteractiveError('Передайте назначение строкой: claude, cursor, copilot или путь к папке.');
@@ -231,8 +250,8 @@ export function registerCommands(
 		registerProjectCommand('1c-platform-tools.serviceFiles.createEnvJson', () =>
 			commands.serviceFiles.createEnvJson()
 		),
-		registerProjectCommand('1c-platform-tools.serviceFiles.createRecommendedSet', () =>
-			commands.serviceFiles.createRecommendedSet()
+		registerProjectCommand('1c-platform-tools.serviceFiles.createRecommendedSet', (target?: unknown) =>
+			commands.serviceFiles.createRecommendedSet(agentOptionsOf(target))
 		),
 		registerProjectCommand('1c-platform-tools.serviceFiles.baseSetReady', () =>
 			commands.serviceFiles.createRecommendedSet()
@@ -526,6 +545,25 @@ export function registerCommands(
 		registerVRunnerCommand('1c-platform-tools.test.vanessa', (opts) =>
 			commands.test.runVanessa('normal', opts)
 		),
+		registerVRunnerCommand('1c-platform-tools.test.addVanessaMcp', (opts) =>
+			commands.extensions.addVanessaMcp(opts)
+		),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStart', (opts) =>
+			vrunnerManager.runOnThisMachine(() => commands.test.startVanessaSession(opts))
+		),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionClose', () =>
+			vrunnerManager.runOnThisMachine(() => commands.test.closeVanessaSession())
+		),
+		vscode.commands.registerCommand('1c-platform-tools.test.vanessaSessionBusy', () => undefined),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionRun', (opts) =>
+			vrunnerManager.runOnThisMachine(() => commands.test.runVanessaSession(opts))
+		),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStatus', (opts) =>
+			vrunnerManager.runOnThisMachine(() => commands.test.vanessaSessionStatus(opts))
+		),
+		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStop', (opts) =>
+			vrunnerManager.runOnThisMachine(() => commands.test.stopVanessaSession(opts))
+		),
 		registerVRunnerCommand('1c-platform-tools.test.yaxunit', (opts) =>
 			commands.test.runYAxUnit(opts)
 		),
@@ -625,7 +663,6 @@ export function registerCommands(
 	];
 
 	// Команда редактирования env.json
-	const vrunnerManager = VRunnerManager.getInstance();
 	const envEditCommand = registerProjectCommand('1c-platform-tools.env.editSettingsFile', async () => {
 		const workspaceRoot = vrunnerManager.getWorkspaceRoot();
 		if (!workspaceRoot) {

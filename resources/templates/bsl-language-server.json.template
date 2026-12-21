@@ -1,0 +1,11 @@
+{
+    "$schema": "https://1c-syntax.github.io/bsl-language-server/configuration/schema.json",
+    "language": "ru",
+    "diagnostics": {
+        "ordinaryAppSupport": false
+    },
+    "excludePaths": [
+        "oscript_modules",
+        "build"
+    ]
+}

@@ -60,6 +60,26 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		title: 'Запустить сценарии Vanessa Automation; результат берётся из отчёта прогона',
 		category: TESTING,
 	},
+	'1c-platform-tools.test.addVanessaMcp': {
+		title: 'Добавить MCP Vanessa Automation в тестовые расширения: скачать релиз с GitHub и разобрать его в исходный код. В базу загружает «Загрузить тестовые расширения»',
+		category: TESTING,
+	},
+	'1c-platform-tools.test.vanessaSessionStart': {
+		title: 'Открыть сеанс Vanessa Automation с сервером MCP: 1С запускается один раз, дальше сценарии выполняет test_vanessaSessionRun; в базе нужно расширение MCP Vanessa Automation',
+		category: TESTING,
+	},
+	'1c-platform-tools.test.vanessaSessionRun': {
+		title: 'Выполнить файл .feature (featurePath) или один сценарий (scenario) в открытом сеансе Vanessa Automation выбранного профиля. При wait: false сохранить runId из data',
+		category: TESTING,
+	},
+	'1c-platform-tools.test.vanessaSessionStatus': {
+		title: 'Состояние открытого сеанса Vanessa Automation и результаты последнего прогона (runId)',
+		category: TESTING,
+	},
+	'1c-platform-tools.test.vanessaSessionStop': {
+		title: 'Остановить прогон в открытом сеансе Vanessa Automation. Передайте runId из test_vanessaSessionRun для проверки перед остановкой. Сеанс остаётся открытым',
+		category: TESTING,
+	},
 	'1c-platform-tools.test.yaxunit': {
 		title: 'Запустить тесты YAxUnit; результат берётся из jUnit-отчёта прогона',
 		category: TESTING,

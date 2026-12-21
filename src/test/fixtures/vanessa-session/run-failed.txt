@@ -1,0 +1,166 @@
+{
+	"runId": "ee44af55-f5ee-42ad-9553-72f453b03f4a",
+	"isRunning": false,
+	"state": {
+		"schemaVersion": "1.1",
+		"mcpVersion": "1.97",
+		"vaVersion": "ver 1.2.043.52",
+		"runId": "ee44af55-f5ee-42ad-9553-72f453b03f4a",
+		"isRunning": false,
+		"ok": true,
+		"stateAvailable": true,
+		"stateReason": "",
+		"testClientConnected": false,
+		"testClientProfile": "",
+		"featureDirectory": "C:\\project\\features\\Справочники\\Валюты.feature",
+		"projectDirectory": "C:\\project",
+		"currentFeature": {
+			"name": "Справочник Валюты",
+			"fullPath": "C:\\project\\features\\Справочники\\Валюты.feature",
+			"language": "ru",
+			"tags": [
+				"tree",
+				"Справочники"
+			]
+		},
+		"currentScenario": {
+			"name": "Открытие списка валют",
+			"index": 0,
+			"retryNumber": 1,
+			"tags": [],
+			"scenarioId": 5,
+			"treeRowId": 5,
+			"scenarioName": "Открытие списка валют",
+			"featureName": "Справочник Валюты",
+			"featurePath": "C:\\project\\features\\Справочники\\Валюты.feature",
+			"status": "failed",
+			"statusRaw": "Failed",
+			"resultKind": "scenario",
+			"isComplete": true,
+			"startedAt": "2026-12-01T18:49:05",
+			"finishedAt": "2026-12-01T18:49:09",
+			"durationMs": 3545,
+			"error": {
+				"message": "{ВнешняяОбработка.VanessaAutomationsingle.Форма.КлиентТестирования.Форма(1090)}: Клиент тестирования не подключен."
+			},
+			"failedStep": {
+				"name": "Когда я открываю навигационную ссылку \"e1cib/list/Справочник.Валюты\"",
+				"lineNumber": 15,
+				"id": 6,
+				"stepFile": "",
+				"isSubScenarioStep": false,
+				"subScenarioCallLine": "",
+				"callId": "",
+				"status": "failed",
+				"error": {
+					"message": "{ВнешняяОбработка.VanessaAutomationsingle.Форма.КлиентТестирования.Форма(1090)}: Клиент тестирования не подключен."
+				},
+				"statusRaw": "Failed"
+			},
+			"counters": {
+				"total": 3,
+				"success": 0,
+				"failed": 1,
+				"broken": 0,
+				"pending": 0,
+				"running": 0,
+				"skipped": 2,
+				"other": 0
+			}
+		},
+		"currentStep": {
+			"name": "Когда я открываю навигационную ссылку \"e1cib/list/Справочник.Валюты\"",
+			"lineNumber": 15,
+			"id": 6,
+			"status": "failed",
+			"statusRaw": "Failed"
+		}
+	},
+	"results": {
+		"schemaVersion": "1.1",
+		"mcpVersion": "1.97",
+		"vaVersion": "ver 1.2.043.52",
+		"runId": "ee44af55-f5ee-42ad-9553-72f453b03f4a",
+		"isRunning": false,
+		"ok": true,
+		"requestedScenarioId": "",
+		"scenarioId": 5,
+		"treeRowId": 5,
+		"scenarioName": "Открытие списка валют",
+		"featureName": "Справочник Валюты",
+		"featurePath": "C:\\project\\features\\Справочники\\Валюты.feature",
+		"status": "failed",
+		"statusRaw": "Failed",
+		"resultKind": "scenario",
+		"isComplete": true,
+		"startedAt": "2026-12-01T18:49:05",
+		"finishedAt": "2026-12-01T18:49:09",
+		"durationMs": 3545,
+		"error": {
+			"message": "{ВнешняяОбработка.VanessaAutomationsingle.Форма.КлиентТестирования.Форма(1090)}: Клиент тестирования не подключен."
+		},
+		"failedStep": {
+			"name": "Когда я открываю навигационную ссылку \"e1cib/list/Справочник.Валюты\"",
+			"lineNumber": 15,
+			"id": 6,
+			"stepFile": "",
+			"isSubScenarioStep": false,
+			"subScenarioCallLine": "",
+			"callId": "",
+			"status": "failed",
+			"error": {
+				"message": "{ВнешняяОбработка.VanessaAutomationsingle.Форма.КлиентТестирования.Форма(1090)}: Клиент тестирования не подключен."
+			},
+			"statusRaw": "Failed"
+		},
+		"steps": [
+			{
+				"index": 1,
+				"id": 6,
+				"lineNumber": 15,
+				"name": "Когда я открываю навигационную ссылку \"e1cib/list/Справочник.Валюты\"",
+				"status": "failed",
+				"statusRaw": "Failed",
+				"durationMs": 3525,
+				"error": {
+					"message": "{ВнешняяОбработка.VanessaAutomationsingle.Форма.КлиентТестирования.Форма(1090)}: Клиент тестирования не подключен."
+				}
+			},
+			{
+				"index": 2,
+				"id": 7,
+				"lineNumber": "",
+				"name": "Тогда открылось окно 'Валюты'",
+				"status": "skipped",
+				"statusRaw": "Skipped",
+				"durationMs": 0,
+				"error": {
+					"message": "Пропущен"
+				}
+			},
+			{
+				"index": 3,
+				"id": 8,
+				"lineNumber": "",
+				"name": "И я закрываю окно 'Валюты'",
+				"status": "skipped",
+				"statusRaw": "Skipped",
+				"durationMs": 0,
+				"error": {
+					"message": "Пропущен"
+				}
+			}
+		],
+		"counters": {
+			"total": 3,
+			"success": 0,
+			"failed": 1,
+			"broken": 0,
+			"pending": 0,
+			"running": 0,
+			"skipped": 2,
+			"other": 0
+		}
+	}
+}
+ОШИБКА - {Модуль C:\project\oscript_modules\vanessa-runner\src\cli\Test_Подкоманды\VanessaMcp_Подкоманды\ПодкомандаTestVanessaMcpRun.os / Ошибка в строке: 63 / Прогон ee44af55-f5ee-42ad-9553-72f453b03f4a завершён с ошибками}

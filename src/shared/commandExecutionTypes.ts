@@ -37,6 +37,14 @@ export interface CommandExecutionOptions {
 	execute?: string;
 	/** Строка параметров запуска /C (vrunner run --command). */
 	command?: string;
+	/** Файл .feature для прогона в открытом сеансе Vanessa Automation. */
+	featurePath?: string;
+	/** Имя сценария файла; без него выполняется весь файл. */
+	scenario?: string;
+	/** Идентификатор прогона сеанса Vanessa Automation. */
+	runId?: string;
+	/** Адрес отладчика, выбранного для прогона из панели тестирования. */
+	testDebuggerUrl?: string;
 	/** Сообщение при попытке начать сеанс в заблокированной базе. */
 	lockMessage?: string;
 	/** Код допуска в заблокированную базу. */

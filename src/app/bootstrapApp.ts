@@ -92,8 +92,6 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Pl
 		})
 	);
 
-	const { commands, commandDisposables } = registerCoreCommands(context);
-
 	// Признак читается при каждом обращении: проект появляется и пропадает без перезагрузки окна
 	const isProjectRef = {
 		get current(): boolean {
@@ -101,6 +99,8 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Pl
 		},
 	};
 
+	const { testingController, testingFeatureDisposables, rebuildTesting } = registerTestingFlow(isProjectRef);
+	const { commands, commandDisposables } = registerCoreCommands(context, testingController);
 	const showNot1CProjectMessage = createShowNot1CProjectMessage();
 	const {
 		artifactsProvider,
@@ -117,7 +117,6 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Pl
 		workspaceTasksCommands: commands.workspaceTasks,
 	});
 
-	const { testingFeatureDisposables, rebuildTesting } = registerTestingFlow(isProjectRef);
 	const edtDisposables = registerEdtFeature();
 	const launchFeatureDisposables = registerLaunchFeature(context, isProjectRef);
 	const platformServerDisposables = registerPlatformServerFeature(context);
