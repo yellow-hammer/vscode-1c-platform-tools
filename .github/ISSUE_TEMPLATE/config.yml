@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
-  - name: 💬 Обсуждения
-    url: https://github.com/yellow-hammer/vscode-1c-platform-tools/discussions
-    about: Задайте вопрос или поделитесь идеями в обсуждениях
+  - name: 💬 Задать вопрос
+    url: https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/new
+    about: Задайте вопрос в GitHub Issues
   - name: 📚 Документация
     url: https://github.com/yellow-hammer/vscode-1c-platform-tools#readme
     about: Прочитайте документацию проекта

@@ -110,7 +110,6 @@ docs(readme): обновили описание панелей
 
 ## Вопросы и помощь
 
-- [Discussions](https://github.com/yellow-hammer/vscode-1c-platform-tools/discussions)
 - [Issues](https://github.com/yellow-hammer/vscode-1c-platform-tools/issues)
 - Email: [i.karlo@outlook.com](mailto:i.karlo@outlook.com)
 
