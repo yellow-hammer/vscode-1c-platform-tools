@@ -5416,7 +5416,7 @@
             "type": "string",
             "scope": "resource",
             "default": "docs/schemas",
-            "description": "Каталог проекта для сохранения экспорта ER-диаграмм (mermaid/svg/png)."
+            "description": "Каталог проекта для сохранения экспорта ER-диаграмм (Mermaid, Draw.io, SVG, PNG)."
           },
           "1c-platform-tools.metadata.er.defaultExportFormat": {
             "type": "string",
