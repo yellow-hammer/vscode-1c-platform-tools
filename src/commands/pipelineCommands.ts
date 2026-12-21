@@ -487,13 +487,6 @@ export class PipelineCommands extends BaseCommand {
 	}
 
 	/**
-	 * Выполняет команду расширения.
-	 *
-	 * @param node - Узел графа
-	 * @param opts - Опции выполнения, общие для узлов
-	 * @returns Исход узла
-	 */
-	/**
 	 * Пишет вывод шага в панель «Вывод».
 	 *
 	 * Шаги пайплайна идут захваченными, без терминала, поэтому без этого вывод
@@ -512,6 +505,13 @@ export class PipelineCommands extends BaseCommand {
 ${tail}`);
 	}
 
+	/**
+	 * Выполняет команду расширения.
+	 *
+	 * @param node - Узел графа
+	 * @param opts - Опции выполнения, общие для узлов
+	 * @returns Исход узла
+	 */
 	private async runExtensionCommand(
 		node: PipelineNode,
 		opts?: CommandExecutionOptions

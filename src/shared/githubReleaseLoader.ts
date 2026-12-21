@@ -81,10 +81,6 @@ interface StampInfo extends EnsuredComponent {
 }
 
 /**
- * Строго ли тег {@code candidate} новее {@code current} (теги стабильных релизов вида `v1.2.3`/`1.2.3`).
- * Сравнение посегментно по числам; нечисловые теги — по строковому неравенству (консервативно).
- */
-/**
  * Как часто спрашиваем GitHub о новой версии компонента: между проверками отдаём кэш.
  * Столько же ждёт vsc-language-1c-bsl, на который мы ориентируемся.
  */
@@ -102,6 +98,10 @@ export function updateCheckDue(lastCheckMs: number | undefined, nowMs: number = 
 	return nowMs - lastCheckMs >= UPDATE_CHECK_TTL_MS;
 }
 
+/**
+ * Строго ли тег {@code candidate} новее {@code current} (теги стабильных релизов вида `v1.2.3`/`1.2.3`).
+ * Сравнение посегментно по числам; нечисловые теги — по строковому неравенству (консервативно).
+ */
 export function isNewerTag(candidate: string, current: string): boolean {
 	const parts = (t: string): number[] =>
 		t

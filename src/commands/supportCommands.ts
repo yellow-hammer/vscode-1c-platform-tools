@@ -213,10 +213,6 @@ export class SupportCommands extends BaseCommand {
 	}
 
 	/**
-	 * Создать файл описания комплекта поставки (edf) по шаблону, заполняя его из Configuration.xml.
-	 * Версия и каталог: каталог поставки/&lt;версия&gt;/; имя файла по умолчанию: Комплект.edf.
-	 */
-	/**
 	 * Описание активной конфигурации: `Configuration.xml` выгрузки либо `Configuration.mdo` проекта EDT.
 	 *
 	 * Версия и поставщик читаются из него, какой бы формат ни был у исходного кода.
@@ -226,6 +222,10 @@ export class SupportCommands extends BaseCommand {
 		return scope.configuration ? configurationDescriptorFile(scope.configuration) : undefined;
 	}
 
+	/**
+	 * Создать файл описания комплекта поставки (edf) по шаблону, заполняя его из Configuration.xml.
+	 * Версия и каталог: каталог поставки/&lt;версия&gt;/; имя файла по умолчанию: Комплект.edf.
+	 */
 	async createDeliveryDescriptionFile(): Promise<void> {
 		const workspaceRoot = this.ensureWorkspace();
 		if (!workspaceRoot) {
