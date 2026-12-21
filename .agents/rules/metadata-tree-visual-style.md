@@ -1,9 +1,3 @@
----
-description: Визуальный эталон дерева метаданных
-globs: src/features/metadata/metadataTreeView.ts,resources/metadata-tree-icons/**/*.svg,resources/1c-icon.svg,package.json
-alwaysApply: false
----
-
 # Визуальный стиль дерева метаданных
 
 ## Базовый эталон
@@ -12,7 +6,7 @@ alwaysApply: false
 - Корневой узел `Конфигурация` должен иметь иконку в стиле 1С, без generic `ThemeIcon`.
 - Узлы категорий (`Общее`, `Подсистемы`) должны иметь стабильные категорийные иконки без случайных подмен.
 - Листовой узел `Подсистема1` должен иметь объектную иконку подсистемы, не иконку папки.
-- Визуальный акцент — на тексте и иконке; без лишних `description`, `badge`, суффиксов.
+- Сохраняй акцент на тексте и иконке. Избегай лишних `description`, `badge` и суффиксов.
 - Дерево должно оставаться компактным и визуально чистым.
 
 ## Обязательные требования к реализации в коде
@@ -27,29 +21,13 @@ alwaysApply: false
 - Перед любыми решениями по `objectType` (раскрытие, иконка, резолв XML-пути, проверка поддерживаемости в `md-sparrow`) обязательно прогонять единый слой нормализации типа (`alias -> canonical`).
 - Не добавлять точечные алиасы в несколько мест сразу; добавлять alias только в один централизованный маппинг нормализации.
 
-## Матрица раскрытия узлов
+## Раскрытие узлов
 
-- Подсистемы без вложенных подсистем показывать без значка раскрытия.
-- Не раскрывать: `CommonModule`, `SessionParameter`, `Role`, `CommonAttribute`, `EventSubscription`, `ScheduledJob`, `Bot`, `FunctionalOption`, `FunctionalOptionsParameter`, `DefinedType`, `CommonCommand`, `CommandGroup`, `CommonForm`, `CommonPicture`, `XDTOPackage`, `WebSocketClient`, `StyleItem`, `Style`, `Language`, `Constant`, `DocumentNumerator`, `Sequence`.
-- `ExchangePlan` раскрывать на: `Реквизиты`, `Табличные части`, `Формы`, `Команды`, `Макеты`.
-- `FilterCriterion` раскрывать на: `Формы`, `Команды`.
-- `SettingsStorage` раскрывать на: `Формы`, `Макеты`.
-- `WebService` раскрывать на: `Операции`.
-- `HTTPService` раскрывать на: `Шаблоны URL`.
-- `IntegrationService` раскрывать на: `Каналы`.
-- `Enum` раскрывать на: `Значения`.
-- Для `Enum` секция `Значения` не может быть пустой в типовых данных.
-- `DocumentJournal` раскрывать на: `Графы`, `Формы`, `Команды`, `Макеты`.
-- `Catalog`, `Document`, `Report`, `DataProcessor`, `ChartOfCharacteristicTypes`, `ChartOfCalculationTypes`, `BusinessProcess` раскрывать на: `Реквизиты`, `Табличные части`, `Формы`, `Команды`, `Макеты`.
-- `ChartOfAccounts` раскрывать на: `Реквизиты`, `Признаки учета`, `Признаки учета субконто`, `Табличные части`, `Формы`, `Команды`, `Макеты`.
-- `InformationRegister`, `AccumulationRegister`, `AccountingRegister` раскрывать на: `Измерения`, `Ресурсы`, `Реквизиты`, `Формы`, `Команды`, `Макеты`.
-- `CalculationRegister` раскрывать на: `Измерения`, `Ресурсы`, `Реквизиты`, `Перерасчеты`, `Формы`, `Команды`, `Макеты`.
-- `Task` раскрывать на: `Реквизиты адресации`, `Реквизиты`, `Табличные части`, `Формы`, `Команды`, `Макеты`.
-- `ExternalDataSource` раскрывать на: `Таблицы`, `Кубы`, `Функции`.
-- `ExternalReport`, `ExternalDataProcessor` раскрывать на: `Реквизиты`, `Табличные части`, `Формы`, `Макеты` (без секции `Команды`).
-- Реализацию раскрытия выполнять только через `md-sparrow` (`cf-md-object-structure-get` и связанные команды).
-- В `vscode-1c-platform-tools` не выполнять ручное чтение, парсинг и редактирование XML (включая дерево метаданных): все XML-операции делать через `md-sparrow`.
-- Если `md-sparrow` временно не отдает часть структуры, допустимо показать секции по матрице пустыми, но без прямого XML fallback в расширении.
+Состав и порядок секций по типам бери из `METADATA_OBJECT_SECTION_SOURCES_BY_TYPE` в [metadataObjectSectionProfiles.ts](../../src/features/metadata/metadataObjectSectionProfiles.ts). Там же заданы заголовки `METADATA_SECTION_TITLE_BY_SOURCE` и типы без раскрытия `METADATA_OBJECT_NON_EXPANDABLE_TYPES`. Изменения матрицы проверяй и в [дереве](../../src/features/metadata/metadataTreeView.ts), и в [панели свойств](../../src/features/metadata/metadataObjectPropertiesPanel.ts).
+
+- Для объекта с путём к файлу определяй секции через `sectionSpecsForObjectType`. Подсистему раскрывай только при наличии вложенных подсистем. Проверь `hasNestedSubsystemChildren` для `1C:Конфигуратор` и `1C:EDT`.
+- Структуру объекта получай через `cf-md-object-structure-get`, вложенные подсистемы через `cf-md-object-get`. Чтение и изменение XML оставь md-sparrow. Если часть данных недоступна, секции из матрицы могут остаться пустыми.
+- На типовых данных проверь, что у перечисления заполнена секция «Значения» и доступны остальные секции по матрице. У внешних отчётов и обработок секции «Команды» нет.
 
 ## Обязательные требования к SVG-набору
 

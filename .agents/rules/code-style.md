@@ -1,24 +1,18 @@
----
-description: Стиль кода и стандарты TypeScript
-globs: **/*.ts
-alwaysApply: false
----
-
 # Стиль кода
 
 ## TypeScript и проект
 
 - **tsconfig**: strict mode, target ES2022, module Node16 (см. `tsconfig.json`)
-- Импорты Node: с префиксом `node:` (`node:path`, `node:fs/promises`)
+- Импорты размещай в начале файла. Для модулей Node.js используй префикс `node:`, например `node:path` или `node:fs/promises`.
 - ESLint: camelCase/PascalCase, фигурные скобки, строгое равенство
-- Требования: Node.js >=20 (package.json engines), VS Code ^1.103
+- Требования: Node.js >=20 (package.json engines), версию VS Code см. в engines.vscode
 
 ## Логирование и ошибки
 
-- Использовать **logger** из `src/shared/logger.ts`: `logger.info()`, `logger.warn()`, `logger.error()`, `logger.debug()`
-- Не использовать `console.log` / `console.error` в продакшн-коде
-- **Все тексты для пользователя** (диалоги, webview, подписи) — **`.cursor/rules/ui-messages.mdc`** (`alwaysApply: true`)
-- **Webview (HTML/CSS/JS)** — **`.cursor/rules/webview-resources.mdc`** (файлы в `resources/webview/`, не строки в коде)
+- Следуй [общим правилам журналирования](../../AGENTS.md#общие-требования).
+- Отдельный канал Output создавай только для непрерывного вывода внешнего процесса, например `ibsrv`. События расширения записывай в общий журнал один раз.
+- [Тексты интерфейса](../../AGENTS.md#тексты-и-интерфейс) относятся к диалогам, webview и подписям.
+- **Webview (HTML/CSS/JS)** — **`.agents/rules/webview-resources.md`** (файлы в `resources/webview/`, не строки в коде)
 
 ## JSDoc
 
@@ -39,5 +33,3 @@ alwaysApply: false
 - Исключение: короткие комментарии-разделители секций в больших файлах
 - Перед коммитом удалять отладочный вывод и лишние комментарии
 - **Не дублировать название проекта** в JSDoc и комментариях (`расширения 1C: Platform Tools`, `для 1C: Platform Tools` и т.п.). Контекст уже понятен по расположению файла в репозитории.
-
-**Эволюция:** не вводить обратную совместимость без явного запроса — `.cursor/rules/evolution-no-legacy.mdc`.

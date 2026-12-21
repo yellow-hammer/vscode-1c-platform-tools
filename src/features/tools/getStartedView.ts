@@ -7,7 +7,7 @@
  *   отложенный вызов и при ошибке команды тот же сценарий во Webview.
  * Контент шагов читается из `contributes.walkthroughs` и `walkthrough/*.md`.
  *
- * @see {@link https://github.com/yellow-hammer/vscode-1c-platform-tools/blob/main/.cursor/rules/get-started-cursor-fallback.mdc}
+ * @see {@link https://github.com/yellow-hammer/vscode-1c-platform-tools/blob/main/.agents/rules/get-started-cursor-fallback.md}
  */
 
 import * as fs from 'node:fs/promises';

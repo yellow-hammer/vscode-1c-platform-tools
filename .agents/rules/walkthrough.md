@@ -1,9 +1,3 @@
----
-description: Правила описания walkthrough «С чего начать?» при добавлении новой функциональности
-globs: walkthrough/**/*.md,**/package.json
-alwaysApply: false
----
-
 # Walkthrough: правила описания
 
 При появлении новой функциональности добавлять её в walkthrough и следовать этим правилам.
@@ -53,5 +47,3 @@ alwaysApply: false
 
 - **package.json**, `walkthroughs[0].steps[]`: `id`, `title`, `description` (1–2 предложения), `media.markdown`
 - **walkthrough/stepN-*.md**: `![Скриншот](images/stepN.png)` и короткий текст
-
-**Эволюция:** `.cursor/rules/evolution-no-legacy.mdc`, не плодить legacy без явного запроса.
