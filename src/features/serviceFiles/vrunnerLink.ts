@@ -7,7 +7,6 @@
  */
 
 import type { SettingsSchema } from '../../shared/envProfiles';
-import { settingValue } from '../../shared/vrunnerSettings';
 
 /** Ключ ссылки в env.json (2.x). Имя с `$` не является командой vanessa-runner. */
 const V2_KEY = '$vrunnerFile';
@@ -142,38 +141,6 @@ export function referencedBuildFiles(doc: unknown): string[] {
 	const found = new Set<string>();
 	collectPaths(doc, found);
 	return [...found];
-}
-
-/**
- * Путь VAParams из секции vanessa.
- *
- * @param settings - Разобранные настройки
- * @param schema - Схема
- * @returns Путь или undefined
- */
-export function linkedVanessaSettings(settings: Record<string, unknown>, schema: SettingsSchema): string | undefined {
-	const value = settingValue(settings, schema, 'vanessa', 'vanessasettings');
-	return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-}
-
-/**
- * Путь конфига YAxUnit из команды `RunUnitTests=`.
- *
- * @param settings - Разобранные настройки
- * @param schema - Схема
- * @returns Путь или undefined
- */
-export function linkedYaxunitConfig(settings: Record<string, unknown>, schema: SettingsSchema): string | undefined {
-	const command = settingValue(settings, schema, 'yaxunit', 'command');
-	if (typeof command !== 'string') {
-		return undefined;
-	}
-	const separator = command.indexOf('=');
-	if (separator < 0) {
-		return undefined;
-	}
-	const path = command.slice(separator + 1).trim();
-	return path.length > 0 ? path : undefined;
 }
 
 function collectPaths(value: unknown, found: Set<string>): void {

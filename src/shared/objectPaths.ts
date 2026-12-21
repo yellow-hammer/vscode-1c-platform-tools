@@ -162,19 +162,6 @@ export function commonModuleMethod(format: SourceFormat, reference: string): { f
 }
 
 /**
- * Каталог форм объекта относительно каталога исходников.
- *
- * У общей формы форм нет: она сама является формой.
- *
- * @param type - Русское имя типа
- * @param name - Имя объекта
- */
-export function formsDirectory(type: string, name: string): string | undefined {
-	const directory = objectDirectory(type, name);
-	return directory ? `${directory}/Forms` : undefined;
-}
-
-/**
  * Файл модуля формы относительно каталога исходников.
  *
  * Без имени формы путь строится для общей формы, которая сама является формой.
