@@ -1909,6 +1909,12 @@
         "category": "1С: Зависимости"
       },
       {
+        "command": "1c-platform-tools.dependencies.refresh",
+        "title": "Обновить",
+        "icon": "$(refresh)",
+        "category": "1С: Зависимости"
+      },
+      {
         "command": "1c-platform-tools.package.build",
         "title": "Собрать пакет",
         "icon": "$(play)",
@@ -3210,6 +3216,10 @@
           "when": "false"
         },
         {
+          "command": "1c-platform-tools.dependencies.refresh",
+          "when": "false"
+        },
+        {
           "command": "1c-platform-tools.artifacts.viewAsList",
           "when": "false"
         },
@@ -3714,6 +3724,11 @@
           "command": "1c-platform-tools.dependencies.remove",
           "when": "view == 1c-platform-tools-packages",
           "group": "navigation@5"
+        },
+        {
+          "command": "1c-platform-tools.dependencies.refresh",
+          "when": "view == 1c-platform-tools-packages",
+          "group": "navigation@30"
         },
         {
           "command": "1c-platform-tools.todo.filterByScope",
