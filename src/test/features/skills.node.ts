@@ -3,7 +3,8 @@ import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { checkPath, common, readCatalog } from '../../features/skills/catalog';
+import { checkProjectPath } from '../../shared/installProjectFiles';
+import { common, readCatalog } from '../../features/skills/catalog';
 import { loadSource } from '../../features/skills/download';
 import { installSkills } from '../../features/skills/install';
 import { location } from '../../features/skills/target';
@@ -58,7 +59,7 @@ describe('установка навыков', () => {
 			const file = path.join(dir, name);
 			const original = await fs.readFile(file);
 			await fs.writeFile(file, ' ');
-			await assert.rejects(readCatalog(dir, 'standards'), /стандартов/);
+			await assert.rejects(readCatalog(dir, 'standards'), name === 'LICENSE' ? /лицензии/ : /стандартов/);
 			await fs.unlink(file);
 			await assert.rejects(readCatalog(dir, 'standards'));
 			await fs.writeFile(file, original);
@@ -313,6 +314,26 @@ describe('установка навыков', () => {
 		assert.ok((await read('свои навыки/erf-build/SKILL.md')).includes(expected + '/scripts/epf-build.ps1'));
 	});
 
+	test('общая лицензия набора навыков обновляется один раз на проект', async () => {
+		const catalog = await readCatalog(fixture, 'cc');
+		const license = 'vendor/cc-1c-skills/LICENSE';
+		await installSkills(loc(), catalog);
+		assert.deepEqual(await fs.readFile(fixtureFile(license)), catalog.license);
+		await fs.writeFile(fixtureFile(license), 'прежняя версия');
+		await installSkills(location(root, 'claude'), catalog);
+		assert.deepEqual(await fs.readFile(fixtureFile(license)), catalog.license);
+		await assert.rejects(read(common + '/cf-edit/LICENSE'), { code: 'ENOENT' });
+		await assert.rejects(read('.claude/skills/cf-edit/LICENSE'), { code: 'ENOENT' });
+	});
+
+	test('ссылка вместо vendor останавливает установку до записи навыков', async () => {
+		await fs.mkdir(fixtureFile('outside'));
+		await fs.symlink(fixtureFile('outside'), fixtureFile('vendor'), 'junction');
+		await assert.rejects(installSkills(loc(), await readCatalog(fixture, 'cc')), /ссылку/);
+		assert.deepEqual(await fs.readdir(fixtureFile('outside')), []);
+		await assert.rejects(fs.access(fixtureFile(common)), { code: 'ENOENT' });
+	});
+
 	test('из архива извлекаются навыки, лицензия и разрешённые правила', async t => {
 		const version = 'a'.repeat(40);
 		t.mock.method(globalThis, 'fetch', async (url: string) => new Response(url.endsWith('.zip') ? 'archive' : version));
@@ -350,7 +371,7 @@ describe('установка навыков', () => {
 
 	test('проверяет все пути до записи и не выходит за пределы проекта', async () => {
 		for (const bad of ['../x', 'C:/x', 'x/../y', 'x\\y', '.git/HEAD', 'nul.txt', 'x./y']) {
-			assert.throws(() => checkPath(bad));
+			assert.throws(() => checkProjectPath(bad));
 		}
 		const catalog = await conversion();
 		catalog.skills.get('1c-kd3')!.files.set('../../../../secret', Buffer.from('текст'));

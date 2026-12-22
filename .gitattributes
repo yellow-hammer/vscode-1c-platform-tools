@@ -10,3 +10,5 @@ src/test/fixtures/dcs/Template-variants.xml -text
 src/test/fixtures/dcs/Template-legacy-lists.xml -text
 # Тесты редактора СКД разбирают исходники webview как текст с LF
 resources/webview/dcs-editor* text eol=lf
+# Сохраняем исходный текст GNU при копировании в проект
+resources/licenses/GPL-3.0.txt text eol=lf

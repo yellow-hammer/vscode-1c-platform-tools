@@ -33,6 +33,8 @@ suite('Выбор навыков и агентов', () => {
 		root = await fs.mkdtemp(path.join(os.tmpdir(), '1cpt-choice-'));
 		details = [];
 		errors = [];
+		// Панель проверяет версию vrunner для соседних команд. Установка навыков от неё не зависит.
+		mock.method(VRunnerManager.getInstance(), 'getVRunnerVersion', async () => undefined);
 		mock.getter(vscode.workspace, 'workspaceFolders', () => [{ uri: vscode.Uri.file(root), name: path.basename(root), index: 0 }]);
 		mock.method(vscode.window, 'showInformationMessage', async () => undefined);
 		mock.method(vscode.window, 'showErrorMessage', async (text: string) => { errors.push(text); });
@@ -71,7 +73,6 @@ suite('Выбор навыков и агентов', () => {
 	test('команды установки навыков зависят от типа проекта', async () => {
 		const project = { root, name: 'Проект', folder: root, subProject: false, kind: 'designer' as 'designer' | 'onescript' };
 		mock.method(WorkspaceProjects.prototype, 'projectByRoot', (dir: string) => sameProjectRoot(dir, root) ? project : undefined);
-		mock.method(VRunnerManager.getInstance(), 'getVRunnerVersion', async () => undefined);
 		const prefix = '1c-platform-tools.skills.';
 		const manifest = JSON.parse(await fs.readFile(path.join(extensionPath, 'package.json'), 'utf8'));
 		const commands: { command: string }[] = manifest.contributes.commands;
@@ -133,7 +134,8 @@ suite('Выбор навыков и агентов', () => {
 			assert.equal(details.length, 0);
 			const catalog = await readCatalog(extensionPath, '1cpt');
 			assert.deepEqual((await fs.readdir(path.join(root, '.agents/skills'))).sort(), [...catalog.skills.keys()].sort());
-			assert.deepEqual((await fs.readdir(root)).sort(), ['.agents', 'AGENTS.md']);
+			assert.deepEqual((await fs.readdir(root)).sort(), ['.agents', 'AGENTS.md', 'vendor']);
+			assert.deepEqual(await fs.readFile(path.join(root, 'vendor/vscode-1c-platform-tools/LICENSE')), catalog.license);
 			await fs.access(path.join(root, 'AGENTS.md'));
 			assert.equal(((await panel())[0].iconPath as vscode.ThemeIcon).id, 'check');
 			root = sibling;
@@ -220,7 +222,8 @@ suite('Выбор навыков и агентов', () => {
 		assert.equal(prompts.mock.callCount(), 1);
 		await checkStandards();
 		const dir = '.agents/skills/' + name + '/';
-		assert.deepEqual((await fs.readdir(path.join(root, dir))).sort(), ['LICENSE', 'SKILL.md', 'references']);
+		assert.deepEqual((await fs.readdir(path.join(root, dir))).sort(), ['SKILL.md', 'references']);
+		assert.deepEqual(await fs.readFile(path.join(root, 'vendor/dev-rules/LICENSE')), await fs.readFile(path.join(fixture, 'LICENSE')));
 		assert.deepEqual(await fs.readdir(path.join(root, '.agents/skills')), [name]);
 		await assert.rejects(fs.access(path.join(root, '.1cpt')), { code: 'ENOENT' });
 		const document = await fs.readFile(path.join(root, dir, reference));
@@ -341,12 +344,13 @@ suite('Выбор навыков и агентов', () => {
 		});
 		choose('codex');
 		await run('conversion');
+		assert.deepEqual(await fs.readFile(path.join(root, 'vendor/skills-data-conversion/LICENSE')), await fs.readFile(path.join(dir, 'LICENSE')));
 		await fs.access(path.join(root, '.agents/skills/1c-kd2/SKILL.md'));
 		await fs.access(path.join(root, '.agents/rules/kd2-exchange.md'));
 		assert.deepEqual((await fs.readdir(path.join(root, '.agents/skills'))).sort(), ['1c-exchange-registration', '1c-kd2', '1c-kd3']);
 		assert.deepEqual((await fs.readdir(path.join(root, '.agents/rules'))).sort(), ['exchange-registration.md', 'kd2-exchange.md', 'kd3-manager.md']);
 		assert.match(await fs.readFile(path.join(root, 'AGENTS.md'), 'utf8'), /kd2-exchange/);
-		assert.deepEqual((await fs.readdir(root)).sort(), ['.agents', 'AGENTS.md']);
+		assert.deepEqual((await fs.readdir(root)).sort(), ['.agents', 'AGENTS.md', 'vendor']);
 	});
 
 	test('cc устанавливается целиком и при обновлении получает новые навыки из GitHub', async () => {
@@ -373,7 +377,9 @@ suite('Выбор навыков и агентов', () => {
 		assert.match(await read('.agents/skills/form-remove/SKILL.md'), /Применяй только по явному запросу пользователя/);
 		assert.match(await read('.agents/skills/form-remove/agents/openai.yaml'), /allow_implicit_invocation: false/);
 		assert.deepEqual((await fs.readdir(path.join(root, '.agents/skills'))).sort(), ['cf-edit', 'epf-build', 'erf-build', 'form-remove']);
-		assert.deepEqual((await fs.readdir(root)).sort(), ['.agents']);
+		assert.deepEqual(await read('vendor/cc-1c-skills/LICENSE'), await fs.readFile(path.join(ccFixture, 'LICENSE'), 'utf8'));
+		await assert.rejects(read('.agents/skills/cf-edit/LICENSE'), { code: 'ENOENT' });
+		assert.deepEqual((await fs.readdir(root)).sort(), ['.agents', 'vendor']);
 	});
 
 	test('в одном проекте каждый набор устанавливается для агента, выбранного при нажатии', async () => {
@@ -399,7 +405,7 @@ suite('Выбор навыков и агентов', () => {
 		const original = await read('.agents/skills/' + debug + '/SKILL.md');
 		await run();
 		assert.equal(prompts.mock.callCount(), 2);
-		assert.deepEqual((await fs.readdir(root)).sort(), ['.agents', 'AGENTS.md']);
+		assert.deepEqual((await fs.readdir(root)).sort(), ['.agents', 'AGENTS.md', 'vendor']);
 		await run();
 		assert.equal(prompts.mock.callCount(), 3);
 		assert.equal(await read('AGENTS.md'), instructions);
@@ -512,6 +518,7 @@ suite('Установка навыков из панели', () => {
 		const workspace = await fs.mkdtemp(path.join(os.tmpdir(), '1cpt-skills-switch-'));
 		const designer = path.join(workspace, 'Розница');
 		const oneScript = path.join(workspace, 'Autumn');
+		const version = mock.method(VRunnerManager.getInstance(), 'getVRunnerVersion', async () => undefined);
 		const lookup = mock.method(WorkspaceProjects.prototype, 'projectByRoot', (root: string) => ({
 			root, kind: sameProjectRoot(root, oneScript) ? 'onescript' : 'designer'
 		}));
@@ -543,6 +550,7 @@ suite('Установка навыков из панели', () => {
 		} finally {
 			provider.dispose();
 			lookup.mock.restore();
+			version.mock.restore();
 			await fs.rm(workspace, { recursive: true, force: true });
 		}
 	});

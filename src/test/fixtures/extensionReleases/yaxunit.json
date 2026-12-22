@@ -1,0 +1,17 @@
+[
+  {
+    "assets": [
+      {
+        "browser_download_url": "https://github.com/bia-technologies/yaxunit/releases/download/25.12/Smoke-25.12.cfe",
+        "name": "Smoke-25.12.cfe"
+      },
+      {
+        "browser_download_url": "https://github.com/bia-technologies/yaxunit/releases/download/25.12/YAxUnit-25.12.cfe",
+        "name": "YAxUnit-25.12.cfe"
+      }
+    ],
+    "draft": false,
+    "prerelease": false,
+    "tag_name": "25.12"
+  }
+]

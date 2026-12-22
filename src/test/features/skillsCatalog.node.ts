@@ -29,7 +29,19 @@ test('правило отладки входит в поставку для ка
 		const [file, header] = formats[agent];
 		const files = render(catalog, destinations[agent], '', agent);
 		assert.equal(files.get(file)?.toString(), header + body);
+		assert.deepEqual(files.get('vendor/vscode-1c-platform-tools/LICENSE'), catalog.license);
 	}
+});
+
+test('встроенный набор из VSIX использует LICENSE.txt', async t => {
+	const root = await fs.mkdtemp(path.join(os.tmpdir(), '1cpt-vsix-'));
+	t.after(() => fs.rm(root, { recursive: true, force: true }));
+	await fs.cp(path.join(bundled, 'resources/skills'), path.join(root, 'resources/skills'), { recursive: true });
+	const license = await fs.readFile(path.join(bundled, 'LICENSE'));
+	await fs.writeFile(path.join(root, 'LICENSE.txt'), license);
+	const files = render(await readCatalog(root, '1cpt'), common, root, 'codex');
+	assert.deepEqual(files.get('vendor/vscode-1c-platform-tools/LICENSE'), license);
+	assert.equal(files.has(common + '/1c-platform-tools/LICENSE'), false);
 });
 
 test('без обязательного правила отладки поставка неполна', async t => {
@@ -47,7 +59,7 @@ test('общая лицензия и ресурсы устанавливаютс
 	for (const agent of agentIds) {
 		const base = destinations[agent];
 		const files = render(catalog, base, '', agent);
-		assert.deepEqual([...files.keys()].filter(file => file.endsWith('/LICENSE')), [base + '/1c-kd2/LICENSE']);
+		assert.deepEqual([...files.keys()].filter(file => file.endsWith('/LICENSE')), ['vendor/skills-data-conversion/LICENSE']);
 		const file = 'references/manager.md';
 		assert.ok(files.get(base + '/1c-kd3/SKILL.md')!.toString().includes('(' + file + ')'));
 		assert.deepEqual(files.get(base + '/1c-kd3/' + file), catalog.skills.get('1c-kd3')!.files.get(file));
@@ -62,7 +74,7 @@ test('навыки cc используют локальные скрипты и 
 		const files = render(catalog, destinations[agent], '', agent);
 		const base = destinations[agent];
 		const body = files.get(base + '/form-remove/SKILL.md')!.toString();
-		assert.deepEqual([...files.keys()].filter(file => file.endsWith('/LICENSE')), [base + '/cf-edit/LICENSE']);
+		assert.deepEqual(files.get('vendor/cc-1c-skills/LICENSE'), catalog.license);
 		assert.equal(/^argument-hint: "<ObjectName> <FormName>"$/m.test(body), agent === 'claude');
 		assert.ok(files.get(base + '/erf-build/SKILL.md')!.toString().includes(base + '/epf-build/scripts/epf-build.ps1'));
 		assert.ok(files.has(base + '/epf-build/scripts/epf-build.ps1'));
@@ -72,7 +84,8 @@ test('навыки cc используют локальные скрипты и 
 		const policy = files.get(base + '/form-remove/agents/openai.yaml')?.toString();
 		assert.equal(policy, agent === 'codex' ? 'policy:\n  allow_implicit_invocation: false\n' : undefined);
 		assert.equal(files.has(base + '/epf-build/agents/openai.yaml'), false);
-		assert.ok([...files.keys()].every(file => file.startsWith(base + '/')));
+		assert.ok([...files.keys()].every(file => file === 'vendor/cc-1c-skills/LICENSE' || file.startsWith(base + '/')));
+		assert.equal(files.has(base + '/cf-edit/LICENSE'), false);
 	}
 });
 

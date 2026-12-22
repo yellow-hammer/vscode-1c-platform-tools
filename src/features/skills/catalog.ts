@@ -1,5 +1,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { checkProjectPath } from '../../shared/installProjectFiles';
+import { vendorFile } from '../../shared/pathDefaults';
 import { bindings, parseRule, Rule, ruleBytes, rulePath } from './rules';
 
 export const common = '.agents/skills';
@@ -39,27 +41,17 @@ export interface Catalog {
 	source: Source;
 	skills: Map<string, Skill>;
 	rules: Map<string, Rule>;
-	license?: Buffer;
+	license: Buffer;
 }
 
 function validName(name: string): boolean {
 	return typeof name === 'string' && name.length <= 64 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name);
 }
 
-/** Пути внутри набора относительны, включая Windows. */
-export function checkPath(file: string): void {
-	for (const part of file.split('/')) {
-		if (!part || /[\\:\x00-\x1f?*"<>|]|[ .]$/.test(part)
-			|| /^(?:\.git|\.1cpt|con|nul|aux|prn|com\d|lpt\d)(?:\.|$)/i.test(part)) {
-			throw new Error('Недопустимый путь ' + file);
-		}
-	}
-}
-
 async function collect(dir: string, files: Files, prefix = ''): Promise<void> {
 	for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
 		const key = prefix + entry.name;
-		checkPath(key);
+		checkProjectPath(key);
 		const file = path.join(dir, entry.name);
 		if (entry.isDirectory()) {
 			await collect(file, files, key + '/');
@@ -155,9 +147,15 @@ export async function readCatalog(root: string, source: Source): Promise<Catalog
 			}
 		}
 	}
-	const license = source === '1cpt' ? undefined : await fs.readFile(path.join(root, 'LICENSE'));
-	if (source === 'standards' && !license?.toString().trim()) {
-		throw new Error('В архиве стандартов 1С нет текста лицензии');
+	// При упаковке расширения vsce переименовывает LICENSE в LICENSE.txt.
+	const license = await fs.readFile(path.join(root, 'LICENSE')).catch(error => {
+		if (source === '1cpt' && error.code === 'ENOENT') {
+			return fs.readFile(path.join(root, 'LICENSE.txt'));
+		}
+		throw error;
+	});
+	if (!license.toString().trim()) {
+		throw new Error(`В наборе «${sources[source].title}» нет текста лицензии. Проверьте поставку навыков.`);
 	}
 	return { source, skills, rules, license };
 }
@@ -203,8 +201,7 @@ export function render(catalog: Catalog, folder: string, customFolder: string, a
 			}
 			files.set(target, content);
 		}
-		// Весь набор ставится вместе. Общую лицензию кладём один раз, рядом с основным навыком.
-		if (catalog.license && name === sources[catalog.source].marker && !source.has('LICENSE')) {
+		if (!agent && catalog.source !== '1cpt' && name === sources[catalog.source].marker && !source.has('LICENSE')) {
 			files.set(dir + '/LICENSE', catalog.license);
 		}
 		if (manual && codexPolicy) {
@@ -215,6 +212,10 @@ export function render(catalog: Catalog, folder: string, customFolder: string, a
 			}
 			files.set(dir + '/agents/openai.yaml', policy);
 		}
+	}
+	if (agent) {
+		const [, repo] = sources[catalog.source].repo.split('/');
+		files.set(vendorFile(repo, 'LICENSE'), catalog.license);
 	}
 	for (const [id, rule] of catalog.rules) {
 		files.set(rulePath(client, id), ruleBytes(rule, client));
