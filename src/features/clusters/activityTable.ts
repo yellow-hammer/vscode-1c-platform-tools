@@ -177,13 +177,14 @@ export function formatMillis(value: string): string {
 	if (millis < 1000) {
 		return `${millis} мс`;
 	}
-	const seconds = millis / 1000;
+	// Округляем до деления на минуты, иначе остаток округлится до 60 секунд
+	const seconds = millis < 10_000 ? millis / 1000 : Math.round(millis / 1000);
 	if (seconds < 60) {
 		return `${seconds.toFixed(seconds < 10 ? 1 : 0)} с`;
 	}
 	const minutes = Math.floor(seconds / 60);
 	if (minutes < 60) {
-		return `${minutes} мин ${Math.round(seconds % 60)} с`;
+		return `${minutes} мин ${seconds % 60} с`;
 	}
 	return `${Math.floor(minutes / 60)} ч ${minutes % 60} мин`;
 }
