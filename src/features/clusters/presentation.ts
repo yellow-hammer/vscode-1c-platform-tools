@@ -107,7 +107,8 @@ export function formatBytes(value: string): string {
 	const units = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'];
 	let size = Math.abs(bytes);
 	let unit = 0;
-	while (size >= 1024 && unit < units.length - 1) {
+	// Сравниваем округлённое: иначе почти целый мегабайт показался бы как «1024 КБ»
+	while (Math.round(size) >= 1024 && unit < units.length - 1) {
 		size /= 1024;
 		unit += 1;
 	}
