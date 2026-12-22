@@ -79,7 +79,8 @@ export function parseDotEnv(text: string, lookup: (name: string) => string | und
 		if (!KEY.test(key)) {
 			continue;
 		}
-		const rest = line.slice(equals + 1).replace(/^[ \t]+/, '');
+		const source = line.slice(equals + 1);
+		const rest = source.replace(/^[ \t]+/, '');
 		const quote = rest[0];
 		if (quote === '"' || quote === "'" || quote === '`') {
 			let body = rest.slice(1);
@@ -93,8 +94,9 @@ export function parseDotEnv(text: string, lookup: (name: string) => string | und
 			result.set(key, quote === '"' ? expand(raw.replace(/\\([nrt\\"])/g, (_, char: string) => ESCAPES[char]), resolve) : raw);
 			continue;
 		}
-		const comment = rest.search(/\s#/);
-		result.set(key, expand((comment < 0 ? rest : rest.slice(0, comment)).trim(), resolve));
+		// Ищем вместе с пробелом после `=`: у пустого значения комментарий начинается сразу за ним
+		const comment = source.search(/\s#/);
+		result.set(key, expand((comment < 0 ? source : source.slice(0, comment)).trim(), resolve));
 	}
 	return result;
 }

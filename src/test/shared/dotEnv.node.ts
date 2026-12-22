@@ -20,7 +20,9 @@ describe('parseDotEnv', () => {
 				'SPACED   =   значение',
 				'EQUALS=a=b',
 				'EMPTY=',
+				'EMPTY_COMMENT= # значение не задано',
 				'HASH=a#b',
+				'HASH_FIRST=#fff',
 			].join('\n')),
 			{
 				RUN_INTEGRATION: 'true',
@@ -28,7 +30,9 @@ describe('parseDotEnv', () => {
 				SPACED: 'значение',
 				EQUALS: 'a=b',
 				EMPTY: '',
+				EMPTY_COMMENT: '',
 				HASH: 'a#b',
+				HASH_FIRST: '#fff',
 			}
 		);
 	});
