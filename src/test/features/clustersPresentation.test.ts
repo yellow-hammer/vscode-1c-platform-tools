@@ -58,6 +58,12 @@ suite('подписи кластера: значения', () => {
 		assert.strictEqual(formatBytes('2852656'), '2.7 МБ');
 	});
 
+	test('почти целая единица показывается следующей единицей', () => {
+		assert.strictEqual(formatBytes('1048063'), '1023 КБ');
+		assert.strictEqual(formatBytes('1048064'), '1.0 МБ');
+		assert.strictEqual(formatBytes('1073741823'), '1.0 ГБ');
+	});
+
 	test('нечисловое значение объёма остаётся неизменным', () => {
 		assert.strictEqual(formatBytes(''), '');
 		assert.strictEqual(formatBytes('нет данных'), 'нет данных');
