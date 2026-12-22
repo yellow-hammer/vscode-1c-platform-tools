@@ -70,17 +70,6 @@ export function getLoadConfigurationFromCfCommandName(): CommandNameAndTitle {
 }
 
 /**
- * Получить название и заголовок для команды загрузки расширений
- */
-export function getLoadExtensionsCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-platform-tools.cfe.load',
-		name: 'Загрузить расширения из исходного кода',
-		title: 'Загрузить расширения из исходного кода'
-	};
-}
-
-/**
  * Получить название и заголовок для команды обновления базы данных
  */
 export function getUpdateDatabaseCommandName(): CommandNameAndTitle {
@@ -209,28 +198,6 @@ export function getInitializeProjectStructureCommandName(): CommandNameAndTitle 
 		id: '1c-platform-tools.dependencies.initializeProjectStructure',
 		name: 'Инициализировать структуру проекта',
 		title: 'Инициализировать структуру проекта'
-	};
-}
-
-/**
- * Получить название и заголовок для команды настройки MCP для Cursor
- */
-export function getConfigureCursorMcpCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-platform-tools.mcp.configureCursor',
-		name: 'Настроить MCP для Cursor',
-		title: 'Настроить MCP для Cursor'
-	};
-}
-
-/**
- * Получить название и заголовок для команды настройки MCP для BSL Language Server
- */
-export function getConfigureBslMcpCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-platform-tools.mcp.configureBslLanguageServer',
-		name: 'Настроить MCP для BSL Language Server',
-		title: 'Настроить MCP для BSL Language Server'
 	};
 }
 
@@ -596,39 +563,6 @@ export function getAddVanessaMcpCommandName(): CommandNameAndTitle {
 		id: '1c-platform-tools.test.addVanessaMcp',
 		name: 'Добавить MCP Vanessa Automation',
 		title: 'Добавить MCP Vanessa Automation'
-	};
-}
-
-/**
- * Получить название и заголовок для команды прогона в сеансе Vanessa Automation
- */
-export function getVanessaSessionRunCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-platform-tools.test.vanessaSessionRun',
-		name: 'Прогон в сеансе Vanessa Automation',
-		title: 'Выполнить фичу в сеансе Vanessa Automation'
-	};
-}
-
-/**
- * Получить название и заголовок для команды состояния сеанса Vanessa Automation
- */
-export function getVanessaSessionStatusCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-platform-tools.test.vanessaSessionStatus',
-		name: 'Состояние сеанса Vanessa Automation',
-		title: 'Состояние сеанса Vanessa Automation'
-	};
-}
-
-/**
- * Получить название и заголовок для команды остановки сценариев в сеансе Vanessa Automation
- */
-export function getVanessaSessionStopCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-platform-tools.test.vanessaSessionStop',
-		name: 'Остановка сценариев сеанса Vanessa Automation',
-		title: 'Остановить сценарии в сеансе Vanessa Automation'
 	};
 }
 
