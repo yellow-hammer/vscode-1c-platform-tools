@@ -25,7 +25,6 @@
       "supported": "limited",
       "description": "В режиме ограниченной функциональности расширение не запускает программы по проекту: команды 1С и vrunner, прогон тестов, 1С:EDT, запуск баз из списка, консоль кластера, автономный сервер, отладку, цепочки и хуки, установку OneScript и зависимостей. Канал для агентов не открывается. Панели, дерево команд и просмотр метаданных работают.",
       "restrictedConfigurations": [
-        "1c-platform-tools.vrunner.path.executable",
         "1c-platform-tools.execution.useTasks",
         "1c-platform-tools.components.path.adapter",
         "1c-platform-tools.components.path.metadataJar",
@@ -5119,12 +5118,6 @@
         "id": "1c-platform-tools.tools",
         "order": 0,
         "properties": {
-          "1c-platform-tools.vrunner.path.executable": {
-            "type": "string",
-            "default": "vrunner",
-            "scope": "resource",
-            "description": "Путь к vrunner (vanessa-runner)"
-          },
           "1c-platform-tools.execution.useTasks": {
             "type": "boolean",
             "default": true,
