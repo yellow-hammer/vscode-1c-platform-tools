@@ -147,15 +147,11 @@ export class PackagesViewProvider implements vscode.TreeDataProvider<PackagesTre
 		this.refresh();
 	}
 
-	/**
-	 * Перечитать пакеты проектов окна: кнопка «Обновить» в шапке.
-	 * Отчёты проверки и диагностики всех проектов сбрасываются: они могли устареть.
-	 */
-	reload(): void {
-		for (const root of this.source.roots()) {
-			forgetDependencyInsight(root);
-		}
-		this.refresh();
+	/** Перечитать пакеты проектов окна: кнопка «Обновить» в шапке. */
+	refresh(): void {
+		this.syncWatchers();
+		this.updateMessage();
+		this._onDidChangeTreeData.fire();
 	}
 
 	getTreeItem(element: PackagesTreeElement): vscode.TreeItem {
@@ -199,12 +195,6 @@ export class PackagesViewProvider implements vscode.TreeDataProvider<PackagesTre
 
 	private rowsOf(root: string): PackageTreeItem[] {
 		return this.source.rows(root).map((row) => new PackageTreeItem(row, root));
-	}
-
-	private refresh(): void {
-		this.syncWatchers();
-		this.updateMessage();
-		this._onDidChangeTreeData.fire();
 	}
 
 	private updateMessage(): void {
@@ -280,7 +270,7 @@ export function registerPackagesView(context: vscode.ExtensionContext): vscode.D
 	});
 	provider.bind(view);
 	const refreshCommand = vscode.commands.registerCommand('1c-platform-tools.dependencies.refresh', () => {
-		provider.reload();
+		provider.refresh();
 		notifyQuiet('Список пакетов обновлён');
 	});
 	context.subscriptions.push(view, provider, refreshCommand);

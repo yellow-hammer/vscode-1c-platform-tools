@@ -77,11 +77,10 @@ suite('пакеты: панель', () => {
 		}
 	});
 
-	test('кнопка «Обновить» сбрасывает отчёты всех проектов до перерисовки сводки', () => {
-		let summary = '1 пакет';
+	test('кнопка «Обновить» перечитывает список и сохраняет отчёты', () => {
 		const provider = new PackagesViewProvider({
 			...source([LEFT, RIGHT], LEFT),
-			message: (root) => (dependencyInsight(root) === undefined ? summary : 'с отчётом'),
+			message: (root) => (dependencyInsight(root) === undefined ? '1 пакет' : 'с отчётом'),
 		});
 		const view = { message: '' };
 		provider.bind(view);
@@ -94,14 +93,13 @@ suite('пакеты: панель', () => {
 			rememberDependencyDoctor(RIGHT, new Map());
 			assert.ok(dependencyInsight(LEFT)?.checked);
 			assert.ok(dependencyInsight(RIGHT)?.diagnosed);
-			summary = '2 пакета';
 			// Запись отчётов уже перерисовала дерево, считаем только кнопку
 			changes = 0;
-			provider.reload();
+			provider.refresh();
 			assert.strictEqual(changes, 1);
-			assert.strictEqual(view.message, 'pkg-left: 2 пакета');
-			assert.strictEqual(dependencyInsight(LEFT), undefined);
-			assert.strictEqual(dependencyInsight(RIGHT), undefined);
+			assert.strictEqual(view.message, 'pkg-left: с отчётом');
+			assert.ok(dependencyInsight(LEFT)?.checked);
+			assert.ok(dependencyInsight(RIGHT)?.diagnosed);
 		} finally {
 			subscription.dispose();
 			provider.dispose();
