@@ -114,11 +114,12 @@ function encodeQueryValue(value: string): string {
 
 /**
  * Кодирует путь ресурса: кириллица и пробелы кодируются, `(`, `)`, `'`, `/`, `,` и `=` остаются.
+ * `#` и `?` в ключе кодируются: иначе они обрывают путь.
  *
  * @param resourcePath - Путь ресурса без параметров
  */
 function encodeResourcePath(resourcePath: string): string {
-	return reencode(resourcePath, encodeURI);
+	return reencode(resourcePath, encodeURI).replace(/#/g, '%23').replace(/\?/g, '%3F');
 }
 
 /**
