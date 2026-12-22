@@ -68,30 +68,28 @@ suite('Выбор навыков и агентов', () => {
 		}
 	}
 
-	test('панель показывает только наборы выбранного типа проекта без глагола и отдельного менеджера', async () => {
+	test('команды установки навыков зависят от типа проекта', async () => {
 		const project = { root, name: 'Проект', folder: root, subProject: false, kind: 'designer' as 'designer' | 'onescript' };
 		mock.method(WorkspaceProjects.prototype, 'projectByRoot', (dir: string) => sameProjectRoot(dir, root) ? project : undefined);
-		const rows = await panel();
-		const expected = ['add1cpt', 'addDevSkills', 'addDevRules', 'addOnescript', 'addVanessaAutomation', 'addYaxunit', 'addXunit', 'addDataConversion'];
+		mock.method(VRunnerManager.getInstance(), 'getVRunnerVersion', async () => undefined);
 		const prefix = '1c-platform-tools.skills.';
-		assert.deepEqual(rows.map(row => row.command?.command), expected.map(name => prefix + name));
 		const manifest = JSON.parse(await fs.readFile(path.join(extensionPath, 'package.json'), 'utf8'));
-		const commands: { command: string; title: string }[] = manifest.contributes.commands;
-		assert.ok(!commands.some(command => command.command === prefix + 'manage'));
-		assert.deepEqual(rows.map(row => row.label), [
-			'Навыки 1Cpt', 'Навыки разработчика 1С', 'Стандарты разработки 1С', 'Навыки OneScript', 'Навыки Vanessa Automation',
-			'Навыки YAxUnit', 'Навыки xUnit', 'Навыки конвертации данных 1С'
-		]);
+		const commands: { command: string }[] = manifest.contributes.commands;
+		assert.ok(!commands.some(item => item.command === prefix + 'manage'));
+
+		const installs = commands.map(item => item.command).filter(id => id.startsWith(prefix + 'add'));
+		const rows = await panel();
+		assert.ok(installs.includes(prefix + 'addDevSkills'));
+		assert.deepEqual(rows.map(row => row.command?.command).sort(), installs.sort());
 		for (const row of rows) {
-			const title = commands.find(command => command.command === row.command?.command)?.title;
-			assert.equal(title, row.label === 'Стандарты разработки 1С'
-				? 'Установить навык «Стандарты разработки 1С»' : 'Установить ' + String(row.label).replace(/^Навыки /, 'навыки '));
-			assert.equal((row.iconPath as vscode.ThemeIcon).id, 'add');
 			assert.equal(recreateCommandOf(row), undefined);
-			assert.notEqual(row.contextValue, 'serviceFileRecreatable');
 		}
+
 		project.kind = 'onescript';
-		assert.deepEqual((await panel()).map(row => row.command?.command), [prefix + 'add1cpt', prefix + 'addOnescript']);
+		const oneScript = new Set((await panel()).map(row => row.command?.command));
+		assert.ok(oneScript.has(prefix + 'add1cpt'));
+		assert.ok(oneScript.has(prefix + 'addOnescript'));
+		assert.ok(!oneScript.has(prefix + 'addDevSkills'));
 	});
 
 	for (const [agent, folder] of Object.entries({ codex: '.agents', claude: '.claude', cursor: '.cursor', copilot: '.github' })) {

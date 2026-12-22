@@ -16,16 +16,12 @@ import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { replaceFile } from './replaceFile';
 
 /** Версия формата записи: MCP-сервер не берёт записи другой версии. */
 export const WINDOW_RECORD_VERSION = 1;
 
 const RECORD_EXTENSION = '.json';
-
-/** Коды, с которыми Windows не заменяет файл, пока его читает другой процесс. */
-const BUSY_CODES: ReadonlySet<string> = new Set(['EBUSY', 'EPERM', 'EACCES']);
-const REPLACE_ATTEMPTS = 5;
-const REPLACE_RETRY_MS = 50;
 
 /** Запись окна в реестре. */
 export interface WindowRecord {
@@ -130,21 +126,6 @@ export async function readWindowRecords(dir: string): Promise<WindowRecord[]> {
 		}
 	}
 	return records;
-}
-
-async function replaceFile(source: string, target: string): Promise<void> {
-	for (let attempt = 1; ; attempt++) {
-		try {
-			await fs.promises.rename(source, target);
-			return;
-		} catch (error) {
-			const code = (error as NodeJS.ErrnoException).code ?? '';
-			if (process.platform !== 'win32' || !BUSY_CODES.has(code) || attempt >= REPLACE_ATTEMPTS) {
-				throw error;
-			}
-			await new Promise((resolve) => setTimeout(resolve, REPLACE_RETRY_MS));
-		}
-	}
 }
 
 /**
