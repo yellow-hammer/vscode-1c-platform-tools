@@ -296,7 +296,7 @@ Java для команд EDT задаёт `1c-platform-tools.edt.java`: путь
 - `1c-platform-tools.path.onescriptTasks` — каталог задач OneScript, по умолчанию `tasks`.
 - `1c-platform-tools.cfe.selected` — список расширений (имя каталога, путь от корня проекта или имя расширения, регистр не важен), с которыми работают команды группы «Расширения» и установка версии расширений. Пусто — интерактивный выбор с запоминанием, см. [Выбор расширений для команд](#выбор-расширений-для-команд).
 - `1c-platform-tools.test.cfe.selected` — то же для тестовых расширений.
-- `1c-platform-tools.vrunner.path.initSettings`: файл настроек инициализации базы. Сам vanessa-runner берётся из `oscript_modules/bin` проекта, а если его там нет, запускается по имени через PATH.
+- `1c-platform-tools.vrunner.path.initSettings`: файл настроек инициализации базы.
 - `1c-platform-tools.execution.useTasks` — запускать команды как задачи VS Code (Rerun Last Task, запуск из списка задач); по умолчанию `true`. `false` — обычный интерактивный терминал.
 - `1c-platform-tools.notifications.onCommandFinish`, `1c-platform-tools.notifications.sound` — сигнал по завершении команды, см. [Сигнал о завершении](#сигнал-о-завершении).
 - `1c-platform-tools.docker.*` — выполнение команд в контейнере с платформой, см. [Docker и ibcmd](docker.md).
