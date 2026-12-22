@@ -461,14 +461,14 @@ const STANDARD_ATTRIBUTE_LABELS: Readonly<Record<string, string>> = {
 	Active: 'Активность',
 };
 
-/**
- * Кандидаты в поля блокировки данных: стандартные реквизиты из файла объекта и его реквизиты.
- */
 /** Вид объекта из ссылки `Catalog.Имя`: имя вида нужно для путей стандартных реквизитов. */
 function prefixOf(base: string): string {
 	return base.slice(0, base.indexOf('.'));
 }
 
+/**
+ * Кандидаты в поля блокировки данных: стандартные реквизиты из файла объекта и его реквизиты.
+ */
 function lockFieldOptions(
 	prefix: string,
 	internalName: string,
@@ -3392,9 +3392,6 @@ export function buildDocumentJournalEditTabs(input: DocumentJournalEditSpecInput
 	];
 }
 
-/**
- * Вкладки редактирования общего модуля: контекст исполнения одной группой, как в EDT.
- */
 /** Вкладки параметра сеанса: кроме имени и синонима у него только тип значения. */
 export function buildSessionParameterEditTabs(): MetadataEditTabSpec[] {
 	return [
@@ -3854,6 +3851,9 @@ export function buildExternalDataSourceEditTabs(): MetadataEditTabSpec[] {
 	];
 }
 
+/**
+ * Вкладки редактирования общего модуля: контекст исполнения одной группой, как в EDT.
+ */
 export function buildCommonModuleEditTabs(): MetadataEditTabSpec[] {
 	return [
 		{
@@ -4597,13 +4597,6 @@ export function normalizeTabLayout(tabs: readonly MetadataEditTabSpec[]): Metada
 export type MetadataEnumDictionary = Readonly<Record<string, readonly string[]>>;
 
 /**
- * Приводит варианты выпадающих списков к словарю формата: список значений задаёт модель,
- * спека даёт им подписи и порядок. Значения, которых в формате нет, из списка уходят: иначе
- * их можно было бы выбрать, а запись упала бы. Значения формата без подписи показываются
- * константой - лучше непривычная подпись, чем недоступное свойство.
- * Свойства вне словаря (ссылки на формы, хранилища и прочее) остаются как в спеке.
- */
-/**
  * Подписи значений перечислимых свойств от md-sparrow: общие и у свойств, где значение называется
  * иначе. Своего словаря расширение не держит: он бы разошёлся с форматом.
  */
@@ -4632,18 +4625,6 @@ export function labelOf(labels: EnumValueLabels, property: string, value: string
 /** Ссылочные типы конфигурации: вид объекта -> тексты типов, как их отдаёт md-sparrow. */
 export type MetadataRefTypeDictionary = Readonly<Record<string, readonly string[]>>;
 
-/**
- * Подставляет в поля типа список того, чем реквизит может быть: примитивы платформы
- * и ссылочные типы конфигурации.
- *
- * Список ссылочных типов приходит от md-sparrow: своей карты «вид объекта - суффикс
- * ссылки» расширение не держит, иначе новый вид пришлось бы дописывать руками.
- *
- * @param tabs - Спецификация вкладок
- * @param refTypes - Ссылочные типы конфигурации по видам объектов
- * @param kindLabels - Подписи видов объектов: их тоже отдаёт md-sparrow
- * @returns Спецификация, где у полей типа заполнены кандидаты
- */
 /** Имя объекта из текста ссылочного типа: `cfg:CatalogRef.Валюты` -> `Валюты`. */
 export function refTypeName(type: string): string {
 	const dot = type.indexOf('.');
@@ -4673,6 +4654,18 @@ export function typeDisplayText(type: string, kindLabels: Readonly<Record<string
 	return label ? `${label}: ${match[2]}` : match[2];
 }
 
+/**
+ * Подставляет в поля типа список того, чем реквизит может быть: примитивы платформы
+ * и ссылочные типы конфигурации.
+ *
+ * Список ссылочных типов приходит от md-sparrow: своей карты «вид объекта - суффикс
+ * ссылки» расширение не держит, иначе новый вид пришлось бы дописывать руками.
+ *
+ * @param tabs - Спецификация вкладок
+ * @param refTypes - Ссылочные типы конфигурации по видам объектов
+ * @param kindLabels - Подписи видов объектов: их тоже отдаёт md-sparrow
+ * @returns Спецификация, где у полей типа заполнены кандидаты
+ */
 export function applyTypeOptions(
 	tabs: readonly MetadataEditTabSpec[],
 	refTypes: MetadataRefTypeDictionary,
@@ -4702,6 +4695,13 @@ export function applyTypeOptions(
 	}));
 }
 
+/**
+ * Приводит варианты выпадающих списков к словарю формата: список значений задаёт модель,
+ * спека даёт им подписи и порядок. Значения, которых в формате нет, из списка уходят: иначе
+ * их можно было бы выбрать, а запись упала бы. Значения формата без подписи показываются
+ * константой - лучше непривычная подпись, чем недоступное свойство.
+ * Свойства вне словаря (ссылки на формы, хранилища и прочее) остаются как в спеке.
+ */
 export function applyEnumDictionary(
 	tabs: readonly MetadataEditTabSpec[],
 	dictionary: MetadataEnumDictionary,
@@ -4734,27 +4734,9 @@ export function applyEnumDictionary(
 	}));
 }
 
-/**
- * Добавляет вкладку макетов: список в общем стиле панели, а не отдельная таблица поверх остального.
- * Вкладка есть и у объекта без макетов - место состава не должно появляться и исчезать.
- *
- * @param tabs Вкладки вида.
- * @param templateNames Имена макетов объекта.
- */
 /** Списки состава по имени раздела: у общего построителя источник - структура объекта. */
 export type GenericSectionLists = Partial<Record<MetadataObjectSectionSource, readonly string[]>>;
 
-/**
- * Вкладки для вида без своей спеки.
- *
- * Форма у всех одна: «Основные» с именем, синонимом и комментарием, у видов с
- * формами - вкладка «Формы». Остальной состав вида рисует редактор состава на
- * тех же вкладках, что и у видов со спекой, а вкладку «Макеты» добавляет общая
- * обвязка панели.
- *
- * @param objectType Вид объекта в терминах выгрузки (WebService, CommonForm, …)
- * @param sections Списки имён по разделам из структуры объекта
- */
 /** Описание скалярного свойства от md-sparrow: тип значения и допустимые значения. */
 export interface ScalarPropertyMeta {
 	readonly type: string;
@@ -4816,6 +4798,17 @@ export function buildScalarGroups(
 	return [...byGroup.entries()].map(([title, fields]) => ({ title, fields }));
 }
 
+/**
+ * Вкладки для вида без своей спеки.
+ *
+ * Форма у всех одна: «Основные» с именем, синонимом и комментарием, у видов с
+ * формами - вкладка «Формы». Остальной состав вида рисует редактор состава на
+ * тех же вкладках, что и у видов со спекой, а вкладку «Макеты» добавляет общая
+ * обвязка панели.
+ *
+ * @param objectType Вид объекта в терминах выгрузки (WebService, CommonForm, …)
+ * @param sections Списки имён по разделам из структуры объекта
+ */
 export function buildGenericEditTabs(
 	objectType: string,
 	sections: GenericSectionLists,
@@ -4844,6 +4837,13 @@ export function buildGenericEditTabs(
 	return [{ id: 'edit_main', title: 'Основные', groups }];
 }
 
+/**
+ * Добавляет вкладку макетов: список в общем стиле панели, а не отдельная таблица поверх остального.
+ * Вкладка есть и у объекта без макетов - место состава не должно появляться и исчезать.
+ *
+ * @param tabs Вкладки вида.
+ * @param templateNames Имена макетов объекта.
+ */
 export function withTemplatesTab(
 	tabs: readonly MetadataEditTabSpec[],
 	templateNames: readonly string[]

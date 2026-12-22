@@ -213,13 +213,6 @@ interface RequestUnit {
 }
 
 /**
- * Контроллер панели тестирования VS Code для тестов 1С
- *
- * Владеет vscode.TestController: строит дерево «фреймворк → файл → кейс»,
- * следит за файлами тестов и выполняет прогоны через адаптеры фреймворков.
- */
-
-/**
  * Выполняет шаг плана, который не запускает процесс.
  *
  * Результат приводится к виду процесса, чтобы обработка ошибок в прогоне
@@ -243,6 +236,12 @@ async function runActionStep(step: AdapterRunStep): Promise<CancellableProcessRe
 	}
 }
 
+/**
+ * Контроллер панели тестирования VS Code для тестов 1С
+ *
+ * Владеет vscode.TestController: строит дерево «фреймворк → файл → кейс»,
+ * следит за файлами тестов и выполняет прогоны через адаптеры фреймворков.
+ */
 export class TestingController implements vscode.Disposable {
 	private readonly controller: vscode.TestController;
 	private readonly queue = new RunQueue();

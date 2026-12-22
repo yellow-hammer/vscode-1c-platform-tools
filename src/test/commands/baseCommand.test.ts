@@ -47,10 +47,6 @@ class TestCommand extends BaseCommand {
 	}
 
 	/**
-	 * Публичный метод для тестирования addIbcmdIfNeeded
-	 */
-
-	/**
 	 * Публичный метод для тестирования ensureOscriptForExecution
 	 */
 	public async testEnsureOscriptForExecution(opts?: CommandExecutionOptions): Promise<boolean> {

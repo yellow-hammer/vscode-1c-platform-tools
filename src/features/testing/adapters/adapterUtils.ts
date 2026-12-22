@@ -7,15 +7,6 @@ import { resolveProjectLayout } from '../../../shared/projectLayout';
 import type { VRunnerManager } from '../../../shared/vrunnerManager';
 
 /**
- * Нормализует базовый каталог из настройки для использования в glob-паттерне
- *
- * Убирает ведущие './', завершающие '/' и приводит разделители к '/'.
- * Пустое значение или '.' означают корень workspace — возвращается '**'-совместимая база.
- *
- * @param configured - Значение настройки пути (например './features')
- * @returns База для glob (например 'features')
- */
-/**
  * Каталоги активной конфигурации и её расширений как базы для glob.
  *
  * В формате конфигуратора исходники лежат по настроенным путям, в EDT -
@@ -61,6 +52,15 @@ export async function testProcessorGlobBases(vrunner: VRunnerManager): Promise<s
 		.filter((base, index, all) => all.indexOf(base) === index);
 }
 
+/**
+ * Нормализует базовый каталог из настройки для использования в glob-паттерне
+ *
+ * Убирает ведущие './', завершающие '/' и приводит разделители к '/'.
+ * Пустое значение или '.' означают корень workspace — возвращается '**'-совместимая база.
+ *
+ * @param configured - Значение настройки пути (например './features')
+ * @returns База для glob (например 'features')
+ */
 export function normalizeGlobBase(configured: string): string {
 	let base = configured.trim().replaceAll('\\', '/');
 	while (base.startsWith('./')) {

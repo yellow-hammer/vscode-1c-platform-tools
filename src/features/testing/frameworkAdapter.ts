@@ -29,12 +29,6 @@ export interface RunUnit {
 }
 
 /**
- * План запуска тестов для адаптера
- *
- * Результаты прогона контроллер читает из reportTarget. Если цель не указана,
- * читаются все *.xml из reportDir, переданного в buildRunPlan.
- */
-/**
  * Подготовительный шаг плана запуска (например, сборка тестовой обработки)
  */
 export interface AdapterRunStep {
@@ -53,6 +47,12 @@ export interface AdapterRunStep {
 	title: string;
 }
 
+/**
+ * План запуска тестов для адаптера
+ *
+ * Результаты прогона контроллер читает из reportTarget. Если цель не указана,
+ * читаются все *.xml из reportDir, переданного в buildRunPlan.
+ */
 export interface AdapterRunPlan {
 	/** Исполнитель: vrunner (через VRunnerManager) или произвольная команда оболочки */
 	tool: 'vrunner' | 'shell';

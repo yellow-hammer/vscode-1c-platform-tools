@@ -129,13 +129,13 @@ export interface RegisterMetadataFeatureParams {
 	propertyPaletteProvider: PropertyPaletteViewProvider;
 }
 
-/** Правила поддержки: слова и порядок окна правила поддержки конфигуратора. */
 /** Подчинённые объекты в ответе о строении: вид и файл содержимого приходят вместе с именем. */
 interface ObjectChildrenDto {
 	forms?: { name?: string; formType?: string; contentFile?: string }[];
 	templates?: { name?: string; templateType?: string; contentFile?: string; binaryContent?: boolean }[];
 }
 
+/** Правила поддержки: слова и порядок окна правила поддержки конфигуратора. */
 const SUPPORT_RULE_PICKS: ReadonlyArray<{ readonly label: string; readonly mode: string }> = [
 	{ label: 'Объект поставщика не редактируется', mode: '0' },
 	{ label: 'Объект поставщика редактируется с сохранением поддержки', mode: '1' },
@@ -1135,12 +1135,6 @@ export function registerMetadataFeature(
 	}
 
 	/**
-	 * Правка объекта поставщика без возможности изменения: команда остаётся в
-	 * меню, но объясняет отказ, а не выполняется молча.
-	 *
-	 * @returns true, если правку выполнять нельзя
-	 */
-	/**
 	 * Ставит правило поддержки самой конфигурации.
 	 *
 	 * Окно правила у конфигуратора одно на все субъекты, и корень конфигурации в нём такой же
@@ -1185,6 +1179,12 @@ export function registerMetadataFeature(
 		void vscode.commands.executeCommand('1c-platform-tools.metadata.refresh');
 	}
 
+	/**
+	 * Правка объекта поставщика без возможности изменения: команда остаётся в
+	 * меню, но объясняет отказ, а не выполняется молча.
+	 *
+	 * @returns true, если правку выполнять нельзя
+	 */
 	function refuseLockedBySupport(support: string | undefined, subject = 'Объект'): boolean {
 		if (support !== 'locked') {
 			return false;
@@ -1250,14 +1250,6 @@ export function registerMetadataFeature(
 		return { op, objectXml, ...inside, sourceName: node.name, newName: name };
 	}
 
-	/**
-	 * Выполняет мутацию дочернего узла объекта через md-sparrow и обновляет дерево.
-	 *
-	 * @param node Узел, к которому относится операция.
-	 * @param params Параметры мутации без версии схемы.
-	 * @param successMessage Сообщение после успешного завершения.
-	 * @returns Промис, который разрешается после выполнения операции.
-	 */
 	/**
 	 * Меняет тип узла состава: список типов отмечается галочками, поэтому одним
 	 * окном задаётся и простой, и составной тип.
@@ -1357,6 +1349,14 @@ export function registerMetadataFeature(
 		return Array.isArray(types) ? types.filter((item): item is string => typeof item === 'string') : [];
 	}
 
+	/**
+	 * Выполняет мутацию дочернего узла объекта через md-sparrow и обновляет дерево.
+	 *
+	 * @param node Узел, к которому относится операция.
+	 * @param params Параметры мутации без версии схемы.
+	 * @param successMessage Сообщение после успешного завершения.
+	 * @returns Промис, который разрешается после выполнения операции.
+	 */
 	async function runChildNodeMutation(
 		node: MutatableChildNode,
 		params: MdSparrowParams,

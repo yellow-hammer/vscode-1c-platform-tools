@@ -182,7 +182,6 @@ interface MetadataPanelEditableModel {
 	readonly?: boolean;
 }
 
-/** Списки структуры для вкладки «Данные» (реквизиты и табличные части с операциями). */
 /** Список состава объекта на вкладке «Данные». */
 interface MetadataPanelStructureList {
 	/** Поле DTO, если список редактируемый: `attributes` либо `enumValues`. */
@@ -197,6 +196,7 @@ interface MetadataPanelStructureList {
 	rows: MetadataNamedRow[];
 }
 
+/** Списки структуры для вкладки «Данные» (реквизиты и табличные части с операциями). */
 interface MetadataPanelStructureLists {
 	/** Списки состава сверху вниз: у справочника «Реквизиты», у регистра — измерения, ресурсы, реквизиты. */
 	lists: MetadataPanelStructureList[];
@@ -2221,7 +2221,6 @@ function buildViewModel(
 	};
 }
 
-/** Тестовый хелпер: списки структуры без запуска webview. */
 /** Тестовый хелпер редактируемой модели без запуска webview. */
 export function buildMetadataObjectPropertiesEditableForTest(
 	objectType: string,
@@ -2242,6 +2241,7 @@ export function buildMetadataObjectPropertiesEditableForTest(
 	);
 }
 
+/** Тестовый хелпер: списки структуры без запуска webview. */
 export function buildStructureListsForTest(props: unknown, structure: unknown): MetadataPanelStructureLists {
 	return buildStructureLists(
 		isRecord(props) ? (props as unknown as MdObjectPropertiesDto) : null,
