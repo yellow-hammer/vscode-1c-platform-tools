@@ -42,14 +42,52 @@ export function pipelinesFilePath(workspaceRoot: string): string {
  */
 export async function readPipelines(workspaceRoot: string): Promise<Pipeline[]> {
 	try {
-		const text = await fs.readFile(pipelinesFilePath(workspaceRoot), 'utf8');
-		return normalizePipelines(JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text));
+		return await readPipelinesForUpdate(workspaceRoot);
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-			log.warn(`Не удалось прочитать ${PIPELINES_FILE_REL_PATH}: ${error instanceof Error ? error.message : String(error)}`);
-		}
+		log.warn(`Не удалось прочитать ${PIPELINES_FILE_REL_PATH}: ${error instanceof Error ? error.message : String(error)}`);
 		return [];
 	}
+}
+
+/**
+ * Читает пайплайны, чтобы дополнить их и записать файл заново.
+ *
+ * Ошибка чтения не выдаётся за пустой список: запись поверх такого файла стёрла бы цепочки проекта.
+ *
+ * @param workspaceRoot - Корень проекта
+ * @returns Список пайплайнов; пустой, если файла нет или он пуст
+ * @throws {Error} Если файл есть, но не читается
+ */
+export async function readPipelinesForUpdate(workspaceRoot: string): Promise<Pipeline[]> {
+	let text: string;
+	try {
+		text = await fs.readFile(pipelinesFilePath(workspaceRoot), 'utf8');
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+			return [];
+		}
+		throw error;
+	}
+	return parsePipelines(text);
+}
+
+/**
+ * Разбирает текст файла пайплайнов.
+ *
+ * @param text - Содержимое файла
+ * @returns Список пайплайнов; пустой, если файл пуст
+ * @throws {Error} Если это не JSON или в нём нет списка пайплайнов
+ */
+export function parsePipelines(text: string): Pipeline[] {
+	const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+	if (source.trim() === '') {
+		return [];
+	}
+	const raw = JSON.parse(source) as { pipelines?: unknown } | null;
+	if (!Array.isArray(raw?.pipelines)) {
+		throw new Error('в файле нет списка pipelines');
+	}
+	return normalizePipelines(raw);
 }
 
 /**

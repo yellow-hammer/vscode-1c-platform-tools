@@ -19,7 +19,7 @@ import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTe
 import { runWithProject } from '../../shared/workspaceProjects';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { readCommandCatalog, CommandCatalogEntry } from '../../shared/commandCatalog';
-import { serializePipelines } from '../../shared/pipelines/pipelineFile';
+import { parsePipelines, serializePipelines } from '../../shared/pipelines/pipelineFile';
 import { normalizePipelines, Pipeline } from '../../shared/pipelines/pipelineTypes';
 import { onPipelineRunEvent } from '../../shared/pipelines/pipelineEvents';
 import { chromeScript, chromeStyles, saveBarHtml, CHROME_LABELS } from '../editors/webviewChrome';
@@ -49,6 +49,18 @@ interface EditorModel {
 /** Корень проекта файла `<корень>/.1cpt/pipelines.json` */
 function projectRootOf(document: vscode.TextDocument): string {
 	return path.dirname(path.dirname(document.uri.fsPath));
+}
+
+/** Цепочки документа или причина, по которой их не прочитать */
+function readDocument(document: vscode.TextDocument): { pipelines: Pipeline[]; error?: string } {
+	try {
+		return { pipelines: parsePipelines(document.getText()) };
+	} catch (error) {
+		return {
+			pipelines: [],
+			error: `Файл не читается: ${error instanceof Error ? error.message : String(error)}`,
+		};
+	}
 }
 
 export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
@@ -137,6 +149,11 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 
 		webviewPanel.webview.onDidReceiveMessage(async (message: WebviewMessage) => {
 			if (message.type === 'save') {
+				if (readDocument(document).error !== undefined) {
+					// Запись идёт целиком и стёрла бы цепочки, которых форма не видит
+					void webviewPanel.webview.postMessage({ type: 'saveFailed' });
+					return;
+				}
 				await this.save(document, message.data);
 				void webviewPanel.webview.postMessage({ type: 'saved' });
 				post();
@@ -183,19 +200,7 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 			profiles: vrunner.discoverEnvProfiles().map(({ id, label }) => ({ id, label })),
 			environments: vrunner.discoverEnvironments().map(({ id }) => id),
 		}));
-		const text = document.getText().trim();
-		if (text === '') {
-			return { ...base, pipelines: [] };
-		}
-		try {
-			return { ...base, pipelines: normalizePipelines(JSON.parse(text)) };
-		} catch (error) {
-			return {
-				...base,
-				pipelines: [],
-				error: `Файл не разбирается как JSON: ${error instanceof Error ? error.message : String(error)}`,
-			};
-		}
+		return { ...base, ...readDocument(document) };
 	}
 
 	/**

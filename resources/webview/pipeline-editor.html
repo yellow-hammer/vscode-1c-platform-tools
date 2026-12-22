@@ -152,7 +152,7 @@
 		<div class="side right">
 			<div class="inspector" id="inspector"></div>
 			<div class="pipelines">
-				<h2>Пайплайны <button class="round" id="addPipeline" title="Добавить пайплайн">{{ADD_LABEL}}</button></h2>
+				<h2>Пайплайны <button class="round" id="addPipeline" title="Добавить пайплайн" disabled>{{ADD_LABEL}}</button></h2>
 				<div id="list"></div>
 			</div>
 		</div>
@@ -245,6 +245,10 @@ window.addEventListener('message', (event) => {
 		const dirty = isDirty();
 		baseline = data.model.pipelines;
 		if (!dirty) { draft = JSON.parse(JSON.stringify(baseline)); }
+		if (!modelError && saveStatusKind === 'error') {
+			saveStatus = '';
+			saveStatusKind = '';
+		}
 		renderAll();
 		return;
 	}
@@ -257,6 +261,13 @@ window.addEventListener('message', (event) => {
 			post({ type: 'run', pipelineId: pendingRun });
 			pendingRun = undefined;
 		}
+		return;
+	}
+	if (data.type === 'saveFailed') {
+		pendingRun = undefined;
+		saveStatus = 'Не сохранено: сначала исправьте файл';
+		saveStatusKind = 'error';
+		renderAll();
 		return;
 	}
 	if (data.type === 'select') {
@@ -321,6 +332,8 @@ function renderAll() {
 	const pipeline = current();
 	const hasPipeline = pipeline !== undefined;
 	document.getElementById('title').textContent = hasPipeline ? pipeline.name : 'Пайплайны';
+	// Файл с ошибкой: сохранение новой цепочки стёрло бы остальные
+	document.getElementById('addPipeline').disabled = Boolean(modelError);
 	// Без выбранной цепочки палитра и действия полотна бесполезны
 	document.getElementById('paletteBlock').style.display = hasPipeline ? '' : 'none';
 	for (const id of ['runButton', 'layoutButton', 'reportButton']) {
@@ -353,7 +366,7 @@ function renderPipelineList() {
 	const host = document.getElementById('list');
 	host.textContent = '';
 	if (draft.length === 0) {
-		host.appendChild(hint('Пайплайнов нет. Создайте первый кнопкой ＋'));
+		host.appendChild(hint(modelError ? 'Файл не читается' : 'Пайплайнов нет. Создайте первый кнопкой ＋'));
 		return;
 	}
 	for (const pipeline of draft) {
