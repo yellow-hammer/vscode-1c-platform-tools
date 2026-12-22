@@ -414,7 +414,6 @@ export class MetadataMdSubgroupTreeItem extends vscode.TreeItem {
 	}
 }
 
-/** Лист: объект метаданных или внешний отчёт/обработка. */
 /**
  * Файл принадлежит объекту метаданных: это сам XML объекта либо файл из каталога рядом с ним.
  * Выгрузка кладёт модули, формы и макеты объекта в каталог с тем же именем, что у XML.
@@ -470,6 +469,7 @@ function templateMenuToken(kind: string | undefined): 'mdDcs' | 'mdSpreadsheet' 
 	return kind === 'spreadsheet' ? 'mdSpreadsheet' : undefined;
 }
 
+/** Лист: объект метаданных или внешний отчёт/обработка. */
 export class MetadataLeafTreeItem extends vscode.TreeItem {
 	constructor(
 		public readonly sourceId: string,

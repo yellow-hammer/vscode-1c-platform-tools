@@ -127,11 +127,6 @@ export function ensureExecutable(file: string, platform: NodeJS.Platform = proce
 }
 
 /**
- * Есть ли рядом со сборкой рантайм .NET. Нативный хост лежит и в обычной сборке, но там он
- * собран под систему сборщика и требует установленного .NET, поэтому смотрим на состав:
- * includedFrameworks в runtimeconfig.json бывает только у самостоятельной сборки.
- */
-/**
  * Распакованный релиз собран под эту ОС: чужие native-библиотеки рантайма .NET
  * (linux zip на Windows и наоборот) означают, что кэш нужно скачать заново.
  */
@@ -159,6 +154,11 @@ export function adapterCacheMatchesPlatform(
 	return true;
 }
 
+/**
+ * Есть ли рядом со сборкой рантайм .NET. Нативный хост лежит и в обычной сборке, но там он
+ * собран под систему сборщика и требует установленного .NET, поэтому смотрим на состав:
+ * includedFrameworks в runtimeconfig.json бывает только у самостоятельной сборки.
+ */
 function isSelfContained(dir: string): boolean {
 	try {
 		const raw = fssync.readFileSync(path.join(dir, 'OnecDebugAdapter.runtimeconfig.json'), 'utf8');

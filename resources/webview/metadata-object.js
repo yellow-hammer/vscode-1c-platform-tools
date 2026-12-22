@@ -648,7 +648,6 @@
 		HierarchyFoldersAndItems: 'Иерархия групп и элементов',
 	};
 
-	/** Бейджи происхождения: заимствование и поддержка поставщика. */
 	/** Плашка запрета: овсянка, суть и что делать дальше. */
 	function readonlyNotice(lead, next) {
 		const item = document.createElement('div');
@@ -668,6 +667,7 @@
 		return item;
 	}
 
+	/** Бейджи происхождения: заимствование и поддержка поставщика. */
 	function renderOriginBadges() {
 		const host = document.getElementById('originBadges');
 		if (!host) {
