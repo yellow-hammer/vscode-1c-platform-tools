@@ -322,6 +322,24 @@ suite('параметры и повтор', () => {
 		assert.deepStrictEqual(seen[2].options, { settingsFile: 'env.test.json', wait: true });
 	});
 
+	test('имя параметра может быть на русском и с пробелом внутри', async () => {
+		const seen: string[] = [];
+		await runPipeline(
+			{
+				id: 'p',
+				name: 'Ц',
+				params: { stand: 'prod', 'стенд': 'тест', 'имя базы': 'demo' },
+				nodes: [{ id: 'n', type: 'shell', script: 'echo {{stand}} {{стенд}} {{ имя базы }} {{стнд}}' }],
+				edges: [],
+			},
+			async (node) => {
+				seen.push(node.script ?? '');
+				return { success: true };
+			}
+		);
+		assert.deepStrictEqual(seen, ['echo prod тест demo {{стнд}}']);
+	});
+
 	test('неизвестный параметр остаётся в тексте: опечатку видно', async () => {
 		const seen: string[] = [];
 		await runPipeline(
