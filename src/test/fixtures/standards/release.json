@@ -1,0 +1,11 @@
+{
+  "assets": [
+    {
+      "digest": "sha256:4db959285a811eabc076f0dc6e76f54927cbd6307857b63bf211530f7bb20e0c",
+      "name": "1c-standards.zip"
+    }
+  ],
+  "draft": false,
+  "prerelease": false,
+  "tag_name": "v0.5.0"
+}

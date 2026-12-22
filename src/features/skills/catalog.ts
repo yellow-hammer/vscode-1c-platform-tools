@@ -13,6 +13,7 @@ export const sources = {
 	'yaxunit': { marker: 'yaxunit', title: 'YAxUnit', repo: 'yellow-hammer/skills-yaxunit', dir: 'skills' },
 	'xunit': { marker: 'xunit', title: 'xUnit', repo: 'yellow-hammer/skills-xunit', dir: 'skills' },
 	'conversion': { marker: '1c-kd2', title: 'Конвертация данных 1С', repo: 'yellow-hammer/skills-data-conversion', dir: 'skills' },
+	'standards': { marker: '1c-standards', title: 'Стандарты разработки 1С', repo: 'yellow-hammer/dev-rules', dir: 'skills' },
 	'cc': { marker: 'cf-edit', title: 'Навыки разработчика 1С', repo: 'Nikolay-Shirokov/cc-1c-skills', dir: common },
 } as const;
 
@@ -129,6 +130,13 @@ export async function readCatalog(root: string, source: Source): Promise<Catalog
 	if (!skills.has(marker)) {
 		throw new Error('В наборе отсутствует навык ' + marker);
 	}
+	if (source === 'standards') {
+		const skill = skills.get(marker)!;
+		if (skills.size !== 1 || skill.manual || !skill.files.has('references/contents.md')
+			|| skill.files.size < 3 || [...skill.files.values()].some(bytes => !bytes.toString().trim())) {
+			throw new Error('В архиве стандартов 1С нет указателя или материалов');
+		}
+	}
 	const rules = new Map<string, Rule>();
 	const required = bindings[source];
 	if (required) {
@@ -148,6 +156,9 @@ export async function readCatalog(root: string, source: Source): Promise<Catalog
 		}
 	}
 	const license = source === '1cpt' ? undefined : await fs.readFile(path.join(root, 'LICENSE'));
+	if (source === 'standards' && !license?.toString().trim()) {
+		throw new Error('В архиве стандартов 1С нет текста лицензии');
+	}
 	return { source, skills, rules, license };
 }
 

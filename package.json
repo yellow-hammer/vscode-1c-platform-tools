@@ -1972,6 +1972,11 @@
         "category": "1С: Навыки и AI"
       },
       {
+        "command": "1c-platform-tools.skills.addDevRules",
+        "title": "Установить навык «Стандарты разработки 1С»",
+        "category": "1С: Навыки и AI"
+      },
+      {
         "command": "1c-platform-tools.skills.addDataConversion",
         "title": "Установить навыки конвертации данных 1С",
         "category": "1С: Навыки и AI"
