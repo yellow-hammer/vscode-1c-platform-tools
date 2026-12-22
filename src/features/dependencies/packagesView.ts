@@ -237,8 +237,9 @@ export class PackagesViewProvider implements vscode.TreeDataProvider<PackagesTre
 	}
 
 	private watchRoot(root: string): vscode.Disposable {
+		// Удалённый каталог приходит одним событием без файлов под ним, поэтому каталоги тоже в шаблоне
 		const watcher = vscode.workspace.createFileSystemWatcher(
-			new vscode.RelativePattern(root, '{packagedef,oscript_modules/*/opm-metadata.xml}')
+			new vscode.RelativePattern(root, '{packagedef,oscript_modules,oscript_modules/*,oscript_modules/*/opm-metadata.xml}')
 		);
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const schedule = (uri: vscode.Uri): void => {
