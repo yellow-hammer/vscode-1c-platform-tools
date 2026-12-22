@@ -6,6 +6,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { OneCLocator } from './oneCLocator';
+import { reloadBeforeEdit } from './reloadBeforeEdit';
 import type { ProjectStorage } from './storage';
 import { sortProjects } from './sorter';
 import type { ProjectsStack } from './stack';
@@ -119,7 +120,7 @@ function validatePath(item: ProjectListItem, store: ProjectStorage | undefined):
 			.then((ch) => {
 				if (ch?.title === 'Обновить путь') {
 					void vscode.commands.executeCommand('1c-platform-tools.projects.editProjects');
-				} else if (ch?.title === 'Удалить' && item.label) {
+				} else if (ch?.title === 'Удалить' && item.label && reloadBeforeEdit(store)) {
 					store.remove(item.label);
 					store.save();
 				}
@@ -272,6 +273,7 @@ export async function pickFavoritesToConfigure(
 	recent: ProjectsStack,
 	kinds?: Pick<ProjectKinds, 'kindOf'>
 ): Promise<boolean> {
+	if (!reloadBeforeEdit(store)) {return false;}
 	const favorites = store.entries();
 	const sortedFav = sortProjects(favorites);
 
@@ -305,6 +307,9 @@ export async function pickFavoritesToConfigure(
 	const toAdd = selected.filter((it) => it.path && !favoritePaths.has(path.normalize(it.path)));
 	const toRemove = sortedFav.filter((f) => !selectedPaths.has(path.normalize(f.description)));
 
+	if (toAdd.length === 0 && toRemove.length === 0) {return false;}
+	// Пока список был открыт, файл могли изменить
+	if (!reloadBeforeEdit(store)) {return false;}
 	for (const it of toAdd) {
 		if (fs.existsSync(it.path)) {
 			store.add(it.label, it.path);
@@ -313,10 +318,8 @@ export async function pickFavoritesToConfigure(
 	for (const f of toRemove) {
 		store.remove(f.label);
 	}
-	if (toAdd.length > 0 || toRemove.length > 0) {
-		store.save();
-	}
-	return toAdd.length > 0 || toRemove.length > 0;
+	store.save();
+	return true;
 }
 
 export async function openPickedProject(
