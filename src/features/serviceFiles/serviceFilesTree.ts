@@ -483,9 +483,9 @@ async function skillsNodes(root: string): Promise<ServiceNode[]> {
 		return node;
 	}));
 	return [
-		mcpSetupNode('Настроить MCP для Cursor', '1c-platform-tools.mcp.configureCursor', cursorMcpReady(root), cursorMcpPath(root)),
-		mcpSetupNode('Настроить MCP для BSL Language Server', '1c-platform-tools.mcp.configureBslLanguageServer', bsl.enabled, bsl.configPath, bsl.enabled ? bsl.url : undefined),
-		mcpSetupNode('Настроить MCP для DebugMCP', '1c-platform-tools.mcp.configureDebugMcp', debugMcp.enabled, debugMcp.configPath, debugMcp.enabled ? debugMcp.url : undefined),
+		mcpSetupNode('MCP для Cursor', '1c-platform-tools.mcp.configureCursor', cursorMcpReady(root), cursorMcpPath(root)),
+		mcpSetupNode('MCP для BSL Language Server', '1c-platform-tools.mcp.configureBslLanguageServer', bsl.enabled, bsl.configPath, bsl.enabled ? bsl.url : undefined),
+		mcpSetupNode('MCP для DebugMCP', '1c-platform-tools.mcp.configureDebugMcp', debugMcp.enabled, debugMcp.configPath, debugMcp.enabled ? debugMcp.url : undefined),
 		...installs,
 	];
 }
