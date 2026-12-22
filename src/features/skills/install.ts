@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { isWindowsFileBusy, replaceFile } from '../../shared/replaceFile';
 import { Catalog, checkPath, render, sources } from './catalog';
 import { editInstructions } from './codexRules';
 import type { Location } from './target';
 
 /** Проверяем весь путь до записи, чтобы не выйти из проекта по ссылке. */
-async function destination(root: string, file: string): Promise<string> {
+async function destination(root: string, file: string): Promise<{ file: string; size?: number }> {
 	checkPath(file);
 	const full = path.join(root, file);
 	let current = root;
@@ -17,6 +18,9 @@ async function destination(root: string, file: string): Promise<string> {
 			if (current === full ? !stat.isFile() : !stat.isDirectory()) {
 				throw new Error('Проверьте ссылку или тип файла ' + current);
 			}
+			if (current === full) {
+				return { file: full, size: stat.size };
+			}
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
 				throw error;
@@ -24,15 +28,15 @@ async function destination(root: string, file: string): Promise<string> {
 			break;
 		}
 	}
-	return full;
+	return { file: full };
 }
 
 async function readInstructions(root: string): Promise<Buffer> {
 	const override = await destination(root, 'AGENTS.override.md');
-	if (await fs.stat(override).then(() => true, () => false)) {
+	if (override.size !== undefined) {
 		throw new Error('Codex пропустит AGENTS.md. Перенесите инструкции из AGENTS.override.md в AGENTS.md.');
 	}
-	const file = await destination(root, 'AGENTS.md');
+	const { file } = await destination(root, 'AGENTS.md');
 	return fs.readFile(file).catch(error => {
 		if (error.code !== 'ENOENT') {
 			throw error;
@@ -53,11 +57,12 @@ async function write(loc: Location, file: string, bytes: Buffer, original?: Buff
 				await fs.chmod(temp, stat.mode & 0o777);
 			}
 		}
-		if (original && !original.equals(await readInstructions(loc.root))) {
-			throw new Error('AGENTS.md изменился во время установки. Проверьте файл и повторите установку.');
-		}
-		loc.assertSaved?.([file]);
-		await fs.rename(temp, file);
+		await replaceFile(temp, file, async () => {
+			if (original && !original.equals(await readInstructions(loc.root))) {
+				throw new Error('AGENTS.md изменился во время установки. Проверьте файл и повторите установку.');
+			}
+			loc.assertSaved?.([file]);
+		});
 	} finally {
 		await fs.rm(temp, { force: true });
 	}
@@ -81,10 +86,22 @@ async function install(loc: Location, catalog: Catalog, withInstructions: boolea
 		files.set(marker, main);
 	}
 	const targets = await Promise.all([...files].map(async ([file, bytes]) => ({
-		file: await destination(root, file), bytes, original: file === 'AGENTS.md' ? original : undefined
+		...await destination(root, file), bytes, original: file === 'AGENTS.md' ? original : undefined
 	})));
 	loc.assertSaved?.(targets.map(target => target.file));
 	for (const target of targets) {
+		if (!target.original && target.size === target.bytes.length) {
+			// Если чтение заблокировано, остаётся обычная замена с повторами на Windows.
+			const current = await fs.readFile(target.file).catch(error => {
+				if (error.code !== 'ENOENT' && !isWindowsFileBusy(error)) {
+					throw error;
+				}
+				return undefined;
+			});
+			if (current?.equals(target.bytes)) {
+				continue;
+			}
+		}
 		await write(loc, target.file, target.bytes, target.original);
 	}
 }

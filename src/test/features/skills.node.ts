@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import * as fs from 'node:fs/promises';
+import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
@@ -161,7 +161,7 @@ describe('установка навыков', () => {
 		assert.deepEqual([...(await get()).skills.keys()].sort(), data.skills);
 	});
 
-	test('cc-1c-skills устанавливает весь набор и оставляет личные файлы при повторной установке', async () => {
+	test('повторная установка cc-1c-skills не перезаписывает совпадающие файлы и сохраняет личные', async t => {
 		const catalog = await readCatalog(fixture, 'cc');
 		const target = location(root, 'cursor');
 		await installSkills(target, catalog);
@@ -169,9 +169,66 @@ describe('установка навыков', () => {
 		await fs.access(fixtureFile('.cursor/skills/erf-build/SKILL.md'));
 		const personal = '.cursor/skills/erf-build/personal.md';
 		await fs.writeFile(fixtureFile(personal), 'моё');
+		const write = t.mock.method(fs, 'writeFile');
+		const rename = t.mock.method(fs, 'rename');
 		await installSkills(target, catalog);
+		assert.equal(write.mock.callCount(), 0);
+		assert.equal(rename.mock.callCount(), 0);
 		assert.equal(await read(personal), 'моё');
 	});
+
+	test('ошибка чтения при сравнении файлов прерывает установку до замены', async t => {
+		const catalog = await readCatalog(fixture, 'cc');
+		const target = location(root, 'cursor');
+		await installSkills(target, catalog);
+		const failure = Object.assign(new Error('Ошибка чтения'), { code: 'EIO' });
+		t.mock.method(fs, 'readFile', async () => { throw failure; });
+		const rename = t.mock.method(fs, 'rename');
+		await assert.rejects(installSkills(target, catalog), error => error === failure);
+		assert.equal(rename.mock.callCount(), 0);
+	});
+
+	for (const transient of [true, false]) {
+		const scenario = transient ? 'завершает замену после снятия блокировки' : 'сохраняет оригинал при постоянной блокировке';
+		test('Windows: установка ' + scenario, { skip: process.platform !== 'win32' }, async t => {
+			const catalog = await readCatalog(fixture, 'cc');
+			const target = location(root, 'cursor');
+			const file = fixtureFile('.cursor/skills/erf-build/SKILL.md');
+			await installSkills(target, catalog);
+			const expected = await fs.readFile(file, 'utf8');
+			const previous = expected.replace('ERF', 'erf');
+			assert.notEqual(previous, expected);
+			await fs.writeFile(file, previous);
+
+			// Закрываем файл по фактическому отказу Windows, чтобы не зависеть от скорости машины.
+			const handle = await fs.open(file, 'r');
+			const rename = fs.rename;
+			const attempts = t.mock.method(fs, 'rename', async (...args: Parameters<typeof rename>) => {
+				assert.equal(args[1], file);
+				try {
+					await rename(...args);
+				} catch (error) {
+					assert.match((error as NodeJS.ErrnoException).code ?? '', /^(EPERM|EBUSY|EACCES)$/);
+					if (transient) {
+						await handle.close();
+					}
+					throw error;
+				}
+			});
+			try {
+				if (transient) {
+					await installSkills(target, catalog);
+				} else {
+					await assert.rejects(installSkills(target, catalog), { syscall: 'rename', dest: file });
+				}
+			} finally {
+				await handle.close();
+			}
+			assert.ok(attempts.mock.callCount() > 1);
+			assert.equal(await fs.readFile(file, 'utf8'), transient ? expected : previous);
+			assert.deepEqual(await fs.readdir(path.dirname(file)), ['SKILL.md']);
+		});
+	}
 
 	test('cc-1c-skills сохраняет ручной вызов и доступ к соседнему скрипту у Codex и Claude Code', async t => {
 		const version = 'b'.repeat(40);
