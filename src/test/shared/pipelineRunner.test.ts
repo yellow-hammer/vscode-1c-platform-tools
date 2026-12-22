@@ -6,7 +6,7 @@ import {
 	validatePipeline,
 	NodeExecutionResult,
 } from '../../shared/pipelines/pipelineRunner';
-import { nodeLabel, Pipeline, PipelineEdge, PipelineNode } from '../../shared/pipelines/pipelineTypes';
+import { applyParams, nodeLabel, Pipeline, PipelineEdge, PipelineNode } from '../../shared/pipelines/pipelineTypes';
 
 /** Узел-команда с идентификатором вместо подписи. */
 function node(id: string, extra: Partial<PipelineNode> = {}): PipelineNode {
@@ -322,22 +322,12 @@ suite('параметры и повтор', () => {
 		assert.deepStrictEqual(seen[2].options, { settingsFile: 'env.test.json', wait: true });
 	});
 
-	test('имя параметра может быть на русском и с пробелом внутри', async () => {
-		const seen: string[] = [];
-		await runPipeline(
-			{
-				id: 'p',
-				name: 'Ц',
-				params: { stand: 'prod', 'стенд': 'тест', 'имя базы': 'demo' },
-				nodes: [{ id: 'n', type: 'shell', script: 'echo {{stand}} {{стенд}} {{ имя базы }} {{стнд}}' }],
-				edges: [],
-			},
-			async (node) => {
-				seen.push(node.script ?? '');
-				return { success: true };
-			}
+	test('имя параметра может быть на русском и с пробелом внутри', () => {
+		const params = { stand: 'prod', 'стенд': 'тест', 'имя базы': 'demo' };
+		assert.strictEqual(
+			applyParams('echo {{stand}} {{стенд}} {{ имя базы }} {{стнд}}', params),
+			'echo prod тест demo {{стнд}}'
 		);
-		assert.deepStrictEqual(seen, ['echo prod тест demo {{стнд}}']);
 	});
 
 	test('неизвестный параметр остаётся в тексте: опечатку видно', async () => {
