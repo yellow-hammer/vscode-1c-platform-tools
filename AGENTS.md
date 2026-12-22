@@ -22,6 +22,7 @@
 
 ## Проверка интерфейса
 
+- Не фиксируй оформление интерфейса автотестами. Изменения подписей, значков и расположения элементов проверяй визуально. В тестах проверяй [доступность действий и результат их выполнения](.agents/rules/ui-testing.md).
 - Проверь, где доступно действие до и после выполнения. Если состояние меняется вне VS Code, проверь и обратный переход.
 - В редакторе проверь отмену, повтор, сохранение и повторное открытие. Если поддержка запрещает запись, используй общую жёлтую плашку. Убедись, что правка недоступна и в редакторе, и в палитре свойств, а файлы не изменились.
 
@@ -55,6 +56,7 @@
 - [metadata-tree-visual-style](.agents/rules/metadata-tree-visual-style.md) · `src/features/metadata/metadataTreeView.ts`, `src/features/metadata/metadataObjectSectionProfiles.ts`, `resources/metadata-tree-icons/**/*.svg`, `resources/1c-icon.svg`, `package.json`
 - [skills-style](.agents/rules/skills-style.md) · `resources/skills/**/SKILL.md`
 - [test-fixtures-from-real-data](.agents/rules/test-fixtures-from-real-data.md) · `src/test/**/*.ts`
+- [ui-testing](.agents/rules/ui-testing.md) · `src/test/**/*.ts`
 - [view-containers-design](.agents/rules/view-containers-design.md) · `package.json`, `src/app/**/*.ts`, `src/features/**/*.ts`
 - [walkthrough](.agents/rules/walkthrough.md) · `walkthrough/**/*.md`, `**/package.json`
 - [webview-resources](.agents/rules/webview-resources.md) · `resources/webview/**`, `src/webviews/**/*.ts`, `src/shared/webviewTemplate.ts`, `src/features/editors/**/*.ts`, `src/features/**/*Panel.ts`, `src/features/**/*EditorProvider.ts`, `src/features/artifacts/artifactPreviewProvider.ts`, `src/features/clusters/connectionsEditor.ts`, `src/features/holiday/holidayGreeting.ts`, `src/features/metadata/metadataFilterView.ts`, `src/features/metadata/metadataSearchView.ts`, `src/features/properties/propertyPaletteView.ts`, `src/features/tools/getStartedView.ts`, `src/test/shared/editorWebviews.test.ts`
