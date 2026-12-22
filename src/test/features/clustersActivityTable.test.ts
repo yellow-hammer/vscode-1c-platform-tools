@@ -49,6 +49,14 @@ suite('таблица активности: значения', () => {
 		assert.strictEqual(formatMillis('7200000'), '2 ч 0 мин');
 	});
 
+	test('округление секунд переносится в минуты и часы', () => {
+		assert.strictEqual(formatMillis('59499'), '59 с');
+		assert.strictEqual(formatMillis('59500'), '1 мин 0 с');
+		assert.strictEqual(formatMillis('119500'), '2 мин 0 с');
+		assert.strictEqual(formatMillis('3599500'), '1 ч 0 мин');
+		assert.strictEqual(formatMillis('7199500'), '2 ч 0 мин');
+	});
+
 	test('нечисловое значение длительности остаётся как есть', () => {
 		assert.strictEqual(formatMillis(''), '');
 		assert.strictEqual(formatMillis('нет данных'), 'нет данных');
