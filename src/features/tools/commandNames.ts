@@ -203,17 +203,6 @@ export function getInitializeProjectStructureCommandName(): CommandNameAndTitle 
 	};
 }
 
-/**
- * Получить название и заголовок для команды настройки MCP для DebugMCP
- */
-export function getConfigureDebugMcpCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-platform-tools.mcp.configureDebugMcp',
-		name: 'Настроить MCP для DebugMCP',
-		title: 'Настроить MCP для DebugMCP'
-	};
-}
-
 function skillCommand(id: string, label: string): CommandNameAndTitle {
 	return { id, name: 'Навыки ' + label, title: 'Установить навыки ' + label };
 }
