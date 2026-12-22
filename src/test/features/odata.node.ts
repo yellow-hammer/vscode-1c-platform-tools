@@ -109,6 +109,11 @@ describe('odataRequest: запрос', () => {
 		assert.equal(buildODataUrl(ROOT, 'Catalog_%D0%A5'), `${ROOT}Catalog_%D0%A5?$format=json`);
 	});
 
+	test('знаки # и ? в ключе не обрывают путь', () => {
+		assert.equal(buildODataUrl(ROOT, "Catalog_X(Code='A#1')"), `${ROOT}Catalog_X(Code='A%231')?$format=json`);
+		assert.equal(buildODataUrl(ROOT, "Catalog_X(Code='A%231%3F')?$top=1"), `${ROOT}Catalog_X(Code='A%231%3F')?$top=1&$format=json`);
+	});
+
 	test('$metadata запрашивается без $format', () => {
 		assert.equal(buildODataUrl(ROOT, '/$metadata'), `${ROOT}$metadata`);
 	});
