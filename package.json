@@ -5856,21 +5856,16 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
-    "@vscode/debugadapter": "^1.68.0",
     "cross-spawn": "^7.1.2",
     "cytoscape": "^3.35.1",
     "cytoscape-elk": "^2.4.0",
-    "elkjs": "^0.12.2",
     "fast-xml-parser": "^5.12.1",
     "glob": "^15.0.9",
     "jsonc-parser": "^3.3.1",
-    "minimatch": "^11.0.10",
     "yauzl": "^3.4.0"
   },
   "devDependencies": {
     "@types/cross-spawn": "^6.0.6",
-    "@types/cytoscape": "^3.31.0",
-    "@types/minimatch": "^6.0.0",
     "@types/node": "26.x",
     "@types/vscode": "^1.125.0",
     "@types/yauzl": "^3.4.0",
