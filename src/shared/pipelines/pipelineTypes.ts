@@ -426,9 +426,10 @@ export function applyParams(text: string, params?: Record<string, string>): stri
 	if (!params || text === '') {
 		return text;
 	}
-	return text.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (match, name: string) =>
-		Object.prototype.hasOwnProperty.call(params, name) ? params[name] : match
-	);
+	return text.replace(/\{\{([^{}]+)\}\}/g, (match, inner: string) => {
+		const name = inner.trim();
+		return Object.prototype.hasOwnProperty.call(params, name) ? params[name] : match;
+	});
 }
 
 /**
