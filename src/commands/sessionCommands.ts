@@ -25,13 +25,6 @@ import {
  */
 export class SessionCommands extends BaseCommand {
 	/**
-	 * Сообщает, что действие недоступно: агенту структурой, пользователю окном.
-	 *
-	 * @param message - Причина
-	 * @param opts - Опции выполнения
-	 * @returns Результат для синхронного вызова
-	 */
-	/**
 	 * Запрещает начало сеансов.
 	 *
 	 * @param opts - Опции выполнения: lockMessage, accessCode, lockStart, lockEnd

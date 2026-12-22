@@ -205,9 +205,6 @@ async function showGitAdminCommands(): Promise<void> {
 }
 
 /**
- * Команды для управления зависимостями проекта
- */
-/**
  * Аргументы вызова `git config`.
  *
  * Флаг области идёт после подкоманды: перед ней git считает его своей опцией и падает с
@@ -232,6 +229,9 @@ async function createStructureFile(file: string, content: string): Promise<boole
 	}
 }
 
+/**
+ * Команды для управления зависимостями проекта
+ */
 export class DependenciesCommands extends BaseCommand {
 	/** Контекст нужен для кэша компонентов: OVM берём оттуда. */
 	constructor(private readonly context: vscode.ExtensionContext) {

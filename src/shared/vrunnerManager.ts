@@ -381,16 +381,6 @@ export class VRunnerManager {
 	}
 
 	/**
-	 * Получает путь к vrunner
-	 *
-	 * Ищет локальный бинарь в oscript_modules/bin/ в workspace: на Windows —
-	 * `vrunner.bat`, на остальных ОС — `vrunner`. Если не найден, возвращает
-	 * 'vrunner' для поиска в PATH.
-	 *
-	 * @returns Относительный путь к локальному бинарю vrunner
-	 *          или 'vrunner' для поиска в PATH
-	 */
-	/**
 	 * Выполняет fn с корнем проекта: бинарь vrunner, версия, схема настроек и
 	 * файлы профилей резолвятся от root.
 	 *
@@ -456,6 +446,16 @@ export class VRunnerManager {
 		return `${projectRootKey(root)}|docker|${image}`;
 	}
 
+	/**
+	 * Получает путь к vrunner
+	 *
+	 * Ищет локальный бинарь в oscript_modules/bin/ в workspace: на Windows —
+	 * `vrunner.bat`, на остальных ОС — `vrunner`. Если не найден, возвращает
+	 * 'vrunner' для поиска в PATH.
+	 *
+	 * @returns Относительный путь к локальному бинарю vrunner
+	 *          или 'vrunner' для поиска в PATH
+	 */
 	public getVRunnerPath(): string {
 		// Имя локального бинаря зависит от ОС: на Windows — vrunner.bat, иначе vrunner.
 		const binaryName = process.platform === 'win32' ? 'vrunner.bat' : 'vrunner';
@@ -2792,17 +2792,6 @@ export class VRunnerManager {
 	}
 
 	/**
-	 * Читает и парсит env-файл из корня workspace
-	 *
-	 * Файл env.json используется для хранения параметров подключения к ИБ
-	 * и других настроек проекта. Для чтения активного профиля запуска
-	 * (env.<id>.json) передайте его имя из {@link getActiveEnvFile}.
-	 *
-	 * @param fileName - Имя env-файла относительно корня (по умолчанию env.json)
-	 * @returns Промис, который разрешается содержимым файла или пустым объектом при ошибке
-	 * @throws {Error} Если рабочая область не открыта
-	 */
-	/**
 	 * Настройки активного профиля вместе со схемой.
 	 *
 	 * Схема определяется по установленной версии vrunner: env.json (2.x) или
@@ -2816,6 +2805,17 @@ export class VRunnerManager {
 		return this.readSettingsLayers(this.getActiveEnvFile(), this.activeSettingsSchema());
 	}
 
+	/**
+	 * Читает и парсит env-файл из корня workspace
+	 *
+	 * Файл env.json используется для хранения параметров подключения к ИБ
+	 * и других настроек проекта. Для чтения активного профиля запуска
+	 * (env.<id>.json) передайте его имя из {@link getActiveEnvFile}.
+	 *
+	 * @param fileName - Имя env-файла относительно корня (по умолчанию env.json)
+	 * @returns Промис, который разрешается содержимым файла или пустым объектом при ошибке
+	 * @throws {Error} Если рабочая область не открыта
+	 */
 	public async readEnvJson(fileName: string = BASE_ENV_FILE): Promise<any> {
 		const root = this.getEffectiveRoot();
 		if (!root) {
