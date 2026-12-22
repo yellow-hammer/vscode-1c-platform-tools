@@ -52,7 +52,8 @@ function matchKeyword(trimmed: string, keywords: string[]): string | undefined {
  * Разбирает содержимое feature-файла
  *
  * Сценарии без названия пропускаются (их невозможно сопоставить с отчётом).
- * Теги `@...`, стоящие на строках выше сценария, относятся к нему.
+ * Теги `@...`, стоящие на строках выше сценария, относятся к нему, теги над
+ * функционалом ко всем его сценариям.
  *
  * @param content - Содержимое файла (BOM допустим)
  * @returns Структура файла или undefined, если в файле нет ни функционала, ни сценариев
@@ -66,6 +67,7 @@ export function parseFeatureFile(content: string): DiscoveredFile | undefined {
 	let labelLine: number | undefined;
 	const cases: DiscoveredCase[] = [];
 	let pendingTags: string[] = [];
+	let featureTags: string[] = [];
 
 	for (let i = 0; i < lines.length; i++) {
 		const trimmed = lines[i].trim();
@@ -74,7 +76,7 @@ export function parseFeatureFile(content: string): DiscoveredFile | undefined {
 			continue;
 		}
 
-		// Строка тегов: @smoke @tree — копим для следующего сценария
+		// Строка тегов: @smoke @tree. Копим для следующего сценария или функционала
 		if (trimmed.startsWith('@')) {
 			const tags = trimmed
 				.split(/\s+/)
@@ -93,10 +95,11 @@ export function parseFeatureFile(content: string): DiscoveredFile | undefined {
 		const scenarioName = matchKeyword(trimmed, SCENARIO_KEYWORDS);
 		if (scenarioName !== undefined) {
 			if (scenarioName.length > 0) {
+				const tags = [...new Set([...pendingTags, ...featureTags])];
 				cases.push({
 					name: scenarioName,
 					line: i,
-					tags: pendingTags.length > 0 ? pendingTags : undefined
+					tags: tags.length > 0 ? tags : undefined
 				});
 			}
 			pendingTags = [];
@@ -108,6 +111,7 @@ export function parseFeatureFile(content: string): DiscoveredFile | undefined {
 			if (featureName !== undefined && featureName.length > 0) {
 				label = featureName;
 				labelLine = i;
+				featureTags = pendingTags;
 				pendingTags = [];
 				continue;
 			}
