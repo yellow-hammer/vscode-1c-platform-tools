@@ -2,6 +2,12 @@ import * as assert from 'node:assert';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import {
+	dependencyInsight,
+	forgetDependencyInsight,
+	rememberDependencyCheck,
+	rememberDependencyDoctor,
+} from '../../features/dependencies/dependencyInsight';
 import type { DependencyTreeRow } from '../../features/dependencies/dependencyTree';
 import { PackagesViewProvider, type PackagesTreeSource } from '../../features/dependencies/packagesView';
 
@@ -68,6 +74,37 @@ suite('пакеты: панель', () => {
 			assert.strictEqual(view.message, 'pkg-right: 2 пакета');
 		} finally {
 			provider.dispose();
+		}
+	});
+
+	test('кнопка «Обновить» перечитывает список и сохраняет отчёты', () => {
+		const provider = new PackagesViewProvider({
+			...source([LEFT, RIGHT], LEFT),
+			message: (root) => (dependencyInsight(root) === undefined ? '1 пакет' : 'с отчётом'),
+		});
+		const view = { message: '' };
+		provider.bind(view);
+		let changes = 0;
+		const subscription = provider.onDidChangeTreeData(() => {
+			changes++;
+		});
+		try {
+			rememberDependencyCheck(LEFT, new Map());
+			rememberDependencyDoctor(RIGHT, new Map());
+			assert.ok(dependencyInsight(LEFT)?.checked);
+			assert.ok(dependencyInsight(RIGHT)?.diagnosed);
+			// Запись отчётов уже перерисовала дерево, считаем только кнопку
+			changes = 0;
+			provider.refresh();
+			assert.strictEqual(changes, 1);
+			assert.strictEqual(view.message, 'pkg-left: с отчётом');
+			assert.ok(dependencyInsight(LEFT)?.checked);
+			assert.ok(dependencyInsight(RIGHT)?.diagnosed);
+		} finally {
+			subscription.dispose();
+			provider.dispose();
+			forgetDependencyInsight(LEFT);
+			forgetDependencyInsight(RIGHT);
 		}
 	});
 

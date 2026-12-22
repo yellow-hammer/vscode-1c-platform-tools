@@ -8,6 +8,7 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { notifyQuiet } from '../../shared/notify';
 import { PROJECT_FILE } from '../../shared/projectLayout';
 import {
 	onDidChangeCurrentProject,
@@ -146,6 +147,13 @@ export class PackagesViewProvider implements vscode.TreeDataProvider<PackagesTre
 		this.refresh();
 	}
 
+	/** Перечитать пакеты проектов окна: кнопка «Обновить» в шапке. */
+	refresh(): void {
+		this.syncWatchers();
+		this.updateMessage();
+		this._onDidChangeTreeData.fire();
+	}
+
 	getTreeItem(element: PackagesTreeElement): vscode.TreeItem {
 		return element;
 	}
@@ -187,12 +195,6 @@ export class PackagesViewProvider implements vscode.TreeDataProvider<PackagesTre
 
 	private rowsOf(root: string): PackageTreeItem[] {
 		return this.source.rows(root).map((row) => new PackageTreeItem(row, root));
-	}
-
-	private refresh(): void {
-		this.syncWatchers();
-		this.updateMessage();
-		this._onDidChangeTreeData.fire();
 	}
 
 	private updateMessage(): void {
@@ -267,6 +269,10 @@ export function registerPackagesView(context: vscode.ExtensionContext): vscode.D
 		showCollapseAll: true,
 	});
 	provider.bind(view);
-	context.subscriptions.push(view, provider);
+	const refreshCommand = vscode.commands.registerCommand('1c-platform-tools.dependencies.refresh', () => {
+		provider.refresh();
+		notifyQuiet('Список пакетов обновлён');
+	});
+	context.subscriptions.push(view, provider, refreshCommand);
 	return view;
 }
