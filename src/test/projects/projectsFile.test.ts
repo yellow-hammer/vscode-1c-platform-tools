@@ -94,6 +94,55 @@ suite('избранные проекты: запись projects.json', () => {
 		assert.strictEqual(errors.length, 1);
 	});
 
+	test('настройка избранного возвращает скрытый проект с прежними именем и тегами', async () => {
+		const labels: string[] = [];
+		mock.method(vscode.window, 'showQuickPick', async (items: { label: string; path?: string }[]) => {
+			labels.push(...items.map((item) => item.label));
+			return items.filter((item) => item.path);
+		});
+		const hidden = { name: 'Мой проект', rootPath: dir, paths: [], tags: ['ut'], enabled: false };
+
+		await run('configureFavorites', JSON.stringify([hidden]), '', '');
+
+		assert.deepStrictEqual(labels, ['Избранное', 'Скрытые', 'Мой проект', 'Все проекты']);
+		assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [{ ...hidden, enabled: true }]);
+	});
+
+	for (const hiddenFirst of [true, false]) {
+		test(`настройка избранного различает проекты с одним именем, скрытый ${hiddenFirst ? 'первый' : 'второй'}`, async () => {
+			const hidden = { name: 'ut', rootPath: dir, paths: [], tags: ['скрытый'], enabled: false };
+			const visible = { name: 'ut', rootPath: path.join(dir, 'other'), paths: [], tags: ['видимый'], enabled: true };
+			mock.method(vscode.window, 'showQuickPick', async (items: { path?: string }[]) => items.filter((item) => item.path === dir));
+
+			await run('configureFavorites', JSON.stringify(hiddenFirst ? [hidden, visible] : [visible, hidden]), '', '');
+
+			assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [{ ...hidden, enabled: true }]);
+		});
+	}
+
+	test('настройка избранного убирает из двух записей одного каталога ту, с которой сняли отметку', async () => {
+		const kept = { name: 'Мой проект', rootPath: dir.toLowerCase(), paths: [], tags: ['свой'], enabled: true };
+		const removed = { name: 'ut', rootPath: dir.toUpperCase(), paths: [], tags: [], enabled: true };
+		mock.method(vscode.window, 'showQuickPick', async (items: { label: string }[]) =>
+			items.filter((item) => item.label === kept.name));
+
+		await run('configureFavorites', JSON.stringify([kept, removed]), '', '');
+
+		assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [kept]);
+	});
+
+	test('настройка избранного оставляет отмеченный проект, когда с того же каталога в другом регистре отметку сняли', async () => {
+		const other = { name: 'Мой проект', rootPath: dir.toUpperCase(), paths: [], tags: [], enabled: true };
+		mock.method(vscode.window, 'showQuickPick', async (items: { path?: string }[]) => items.filter((item) => item.path === dir));
+
+		await run('configureFavorites', JSON.stringify([other]), '', '');
+
+		assert.deepStrictEqual(
+			(JSON.parse(fs.readFileSync(file, 'utf8')) as { rootPath: string }[]).map((item) => item.rootPath),
+			[dir]
+		);
+	});
+
 	test('файл с BOM читается, свои проекты остаются', async () => {
 		await run('addToFavorites', `\uFEFF[${OWN}]`, '/work/new', 'Новый');
 

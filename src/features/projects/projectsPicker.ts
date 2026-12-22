@@ -276,18 +276,26 @@ export async function pickFavoritesToConfigure(
 	if (!reloadBeforeEdit(store)) {return false;}
 	const favorites = store.entries();
 	const sortedFav = sortProjects(favorites);
+	const favoritePaths = new Set(sortedFav.map((f) => path.normalize(f.description)));
+	const sortedHidden = sortProjects(
+		store.hidden().map((p) => ({ label: p.name, description: expandHomePath(p.rootPath) }))
+	).filter((h) => !favoritePaths.has(path.normalize(h.description)));
 
 	const detectedPaths = await locator.locateProjects();
 	const detected = detectedPaths
-		.filter((p) => !sortedFav.some((f) => path.normalize(f.description) === path.normalize(p)))
+		.filter((p) => ![...sortedFav, ...sortedHidden].some((f) => path.normalize(f.description) === path.normalize(p)))
 		.map((p) => ({ label: path.basename(p) || p, description: p }));
 	const sortedDet = sortProjects(detected);
 
 	const kindOf = (root: string) => kinds?.kindOf(expandHomePath(root));
-	const favoritePaths = new Set(sortedFav.map((f) => path.normalize(f.description)));
+	const hiddenItems: ProjectListItem[] = sortedHidden.length === 0 ? [] : [
+		{ label: 'Скрытые', kind: vscode.QuickPickItemKind.Separator, path: '' },
+		...sortedHidden.map((h) => ({ ...outsideProjectItem(h, kindOf), picked: false })),
+	];
 	const pickItems: ProjectListItem[] = [
 		{ label: 'Избранное', kind: vscode.QuickPickItemKind.Separator, path: '' },
 		...sortedFav.map((f) => ({ ...outsideProjectItem(f, kindOf), picked: true })),
+		...hiddenItems,
 		{ label: 'Все проекты', kind: vscode.QuickPickItemKind.Separator, path: '' },
 		...sortedDet.map((d) => ({ ...outsideProjectItem(d, kindOf), picked: false })),
 	];
@@ -310,13 +318,17 @@ export async function pickFavoritesToConfigure(
 	if (toAdd.length === 0 && toRemove.length === 0) {return false;}
 	// Пока список был открыт, файл могли изменить
 	if (!reloadBeforeEdit(store)) {return false;}
+	// Сначала удаление: иначе оно убрало бы запись, которую только что отметили
+	for (const f of toRemove) {
+		store.removeVisible(f.label, f.description);
+	}
 	for (const it of toAdd) {
-		if (fs.existsSync(it.path)) {
+		const known = store.existsWithRootPath(it.path);
+		if (known) {
+			known.enabled = true;
+		} else if (fs.existsSync(it.path)) {
 			store.add(it.label, it.path);
 		}
-	}
-	for (const f of toRemove) {
-		store.remove(f.label);
 	}
 	store.save();
 	return true;

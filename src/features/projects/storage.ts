@@ -32,6 +32,13 @@ export class ProjectStorage {
 		return i >= 0 ? this.items.splice(i, 1)[0] : undefined;
 	}
 
+	/** Убирает видимый проект по имени и пути: и то и другое по отдельности может повторяться. */
+	removeVisible(name: string, rootPath: string): void {
+		const key = pathKey(rootPath);
+		const i = this.items.findIndex((p) => p.enabled && p.name === name && pathKey(expandHomePath(p.rootPath)) === key);
+		if (i >= 0) {this.items.splice(i, 1);}
+	}
+
 	rename(before: string, after: string): void {
 		const p = this.find(before);
 		if (p) {p.name = after;}
