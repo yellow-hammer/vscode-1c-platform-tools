@@ -46,6 +46,32 @@ suite('хуки команд', () => {
 		assert.strictEqual(result.exitCode, 7);
 	});
 
+	test('проверка из редактора передаёт шагам те же переменные, что запуск команды', async () => {
+		const commandId = '1c-platform-tools.cfe.compile';
+		const names = ['COMMAND_ID', 'CWD', 'ARGS', 'PHASE', 'EXIT_CODE'].map((name) => `VRUNNER_${name}`);
+		const step = buildProcessCommand('node', [
+			'-e',
+			`require('fs').writeFileSync('env', JSON.stringify('${names.join(' ')}'.split(' ').map((name) => process.env[name] ?? null)))`,
+		]);
+		const env = (): (string | null)[] => JSON.parse(fs.readFileSync(path.join(root, 'env'), 'utf8')) as (string | null)[];
+		fs.mkdirSync(path.join(root, '.1cpt'));
+
+		for (const phase of ['pre', 'post', 'onError'] as const) {
+			fs.writeFileSync(path.join(root, '.1cpt', 'hooks.json'), JSON.stringify({ hooks: { [commandId]: { [phase]: step } } }));
+			const success = phase !== 'onError';
+			await runWithHooks({
+				commandId, cwd: root, workspaceRoot: root, args: [],
+				run: async () => ({ success, exitCode: success ? 0 : 1, stdout: '', stderr: '' }),
+			});
+			const expected = env();
+			fs.rmSync(path.join(root, 'env'));
+
+			assert.ok((await runHookPhaseDry(root, commandId, phase)).success);
+			assert.deepStrictEqual(env(), expected);
+			assert.strictEqual(expected[3], phase);
+		}
+	});
+
 	test('правка hooks.json мимо редактора хуков действует со следующего вызова', async () => {
 		const file = path.join(root, '.1cpt', 'hooks.json');
 		fs.mkdirSync(path.dirname(file), { recursive: true });

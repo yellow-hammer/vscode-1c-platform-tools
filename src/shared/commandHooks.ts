@@ -314,7 +314,9 @@ export async function runHookPhaseDry(
 	}
 
 	const lines: string[] = [];
-	const env = { ...process.env, ONEC_PROJECT_PATH: workspaceRoot, ONEC_COMMAND_ID: commandId };
+	// Команда не запускалась, поэтому код её завершения подставляем сами
+	const commandExitCode = { pre: undefined, post: 0, onError: 1 }[phase];
+	const env = buildEnv(commandId, workspaceRoot, [], phase, commandExitCode);
 	for (const step of steps) {
 		if (step.command.trim() === '') {
 			continue;
