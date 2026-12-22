@@ -50,9 +50,9 @@ const WORD_BOUNDARY = `(?:(?<=${WORD_CHAR})(?!${WORD_CHAR})|(?<!${WORD_CHAR})(?=
 function buildTagRegex(tags: string[]): RegExp {
 	const escaped = tags.filter((t) => t !== '').map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 	if (escaped.length === 0) {
-		return /(?!)/;
+		return /(?!)/g;
 	}
-	return new RegExp(String.raw`${WORD_BOUNDARY}(${escaped.join('|')})${WORD_BOUNDARY}\s*:?\s*(.*)`, 'iu');
+	return new RegExp(`${WORD_BOUNDARY}(?:${escaped.join('|')})${WORD_BOUNDARY}`, 'giu');
 }
 
 /**
@@ -76,13 +76,17 @@ function scanFile(uri: vscode.Uri, content: string, regex: RegExp, root: string)
 	const lines = content.split(/\r?\n/);
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i];
-		const match = regex.exec(line);
-		if (match && isCommentLine(uri, line, match.index)) {
+		regex.lastIndex = 0;
+		let match = regex.exec(line);
+		while (match && !isCommentLine(uri, line, match.index)) {
+			match = regex.exec(line);
+		}
+		if (match) {
 			entries.push({
 				uri,
 				line: i + 1,
-				tag: match[1].toUpperCase(),
-				message: (match[2] ?? '').trim(),
+				tag: match[0].toUpperCase(),
+				message: line.slice(regex.lastIndex).trim().replace(/^:\s*/, ''),
 				lineContent: line.trimEnd(),
 				root,
 			});

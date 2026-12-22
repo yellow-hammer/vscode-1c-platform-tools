@@ -1,5 +1,6 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
+import { mock } from 'node:test';
 import * as vscode from 'vscode';
 import { projectRelativePath } from '../features/artifacts/projectScan';
 import {
@@ -8,9 +9,10 @@ import {
 	scanWorkspaceForTodos,
 	type TodoEntry,
 } from '../features/todo/todoScanner';
+import { fixturePath } from './fixtures/helpers/fixturePath';
 
 /** Проект с подпроектом и зависимостями. */
-const PROJECT = path.resolve(__dirname, '../../src/test/fixtures/workspaceScan/проект');
+const PROJECT = fixturePath('workspaceScan', 'проект');
 const SUB_PROJECT = path.join(PROJECT, 'подпроект');
 
 const describe = (entries: TodoEntry[], root: string) =>
@@ -19,10 +21,23 @@ const describe = (entries: TodoEntry[], root: string) =>
 		.map((entry) => `${entry.tag} ${projectRelativePath(root, entry.uri.fsPath)}:${entry.line}`);
 
 suite('список дел: скан проектов', () => {
-	teardown(async () => {
-		await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.include', undefined, vscode.ConfigurationTarget.Workspace);
-		await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.tags', undefined, vscode.ConfigurationTarget.Workspace);
+	let settings: Record<string, string[]>;
+	let restoreConfiguration: () => void;
+
+	setup(() => {
+		settings = {};
+		const original = vscode.workspace.getConfiguration;
+		const config = mock.method(vscode.workspace, 'getConfiguration', (section?: string, scope?: vscode.ConfigurationScope | null) => {
+			const actual = original(section, scope);
+			if (section !== '1c-platform-tools') {
+				return actual;
+			}
+			return { ...actual, get: (key: string, fallback: unknown) => key.startsWith('todo.') ? settings[key] : actual.get(key, fallback) };
+		});
+		restoreConfiguration = () => config.mock.restore();
 	});
+
+	teardown(() => restoreConfiguration());
 
 	/** Дела модуля с заданным текстом: тег, строка и сообщение. */
 	const scanText = (lines: string[]) => {
@@ -33,9 +48,8 @@ suite('список дел: скан проектов', () => {
 		);
 	};
 
-	test('тег на русском из настройки находится без учёта регистра, как и латинский', async function () {
-		this.timeout(60_000);
-		await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.tags', ['TODO', 'СДЕЛАТЬ'], vscode.ConfigurationTarget.Workspace);
+	test('тег на русском из настройки находится без учёта регистра, как и латинский', () => {
+		settings['todo.tags'] = ['TODO', 'СДЕЛАТЬ'];
 
 		assert.deepStrictEqual(scanText([
 			'// TODO: первое',
@@ -52,9 +66,18 @@ suite('список дел: скан проектов', () => {
 		]);
 	});
 
-	test('тег внутри слова не считается делом ни в латинице, ни в кириллице', async function () {
-		this.timeout(60_000);
-		await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.tags', ['BUG', 'СДЕЛАТЬ'], vscode.ConfigurationTarget.Workspace);
+	test('совпадение в коде не скрывает первый тег комментария', () => {
+		settings['todo.tags'] = ['TODO', 'СДЕЛАТЬ'];
+		assert.deepStrictEqual(scanText([
+			'Сделать(); // TODO: проверить',
+			'Сообщить("Сделать"); // Сделать: исправить TODO',
+			'Сделать();',
+			'// TODO: следующее',
+		]), ['TODO:1 проверить', 'СДЕЛАТЬ:2 исправить TODO', 'TODO:4 следующее']);
+	});
+
+	test('тег внутри слова не считается делом ни в латинице, ни в кириллице', () => {
+		settings['todo.tags'] = ['BUG', 'СДЕЛАТЬ'];
 
 		assert.deepStrictEqual(
 			scanText(['// ОтладкаBUG текст', '// BUGи текст', '// DEBUG текст', '// BUG_1 текст', '// НЕСДЕЛАТЬ текст', '// (BUG) текст']),
@@ -62,13 +85,12 @@ suite('список дел: скан проектов', () => {
 		);
 	});
 
-	test('пустой тег ничего не находит, тег с двоеточием находится перед словом', async function () {
-		this.timeout(60_000);
+	test('пустой тег ничего не находит, тег с двоеточием находится перед словом', () => {
 		const lines = ['// TODO:первое', '// просто текст'];
-		await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.tags', ['', 'TODO:'], vscode.ConfigurationTarget.Workspace);
+		settings['todo.tags'] = ['', 'TODO:'];
 		assert.deepStrictEqual(scanText(lines), ['TODO::1 первое']);
 
-		await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.tags', [], vscode.ConfigurationTarget.Workspace);
+		settings['todo.tags'] = [];
 		assert.deepStrictEqual(scanText(lines), []);
 	});
 
@@ -78,7 +100,7 @@ suite('список дел: скан проектов', () => {
 		const file = vscode.Uri.file(path.join(PROJECT, 'tests', 'Проверка.os'));
 		const saved = { uri: file, getText: () => '// FIXME: сохранённое\n' } as unknown as vscode.TextDocument;
 		for (const mask of ['./tests/**/*.os', String.raw`.\tests\**\*.os`]) {
-			await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.include', [mask], vscode.ConfigurationTarget.Workspace);
+			settings['todo.include'] = [mask];
 
 			const { entries } = await scanWorkspaceForTodos([scanRoot]);
 			assert.deepStrictEqual(describe(entries, PROJECT), ['TODO tests/Проверка.os:1'], mask);
