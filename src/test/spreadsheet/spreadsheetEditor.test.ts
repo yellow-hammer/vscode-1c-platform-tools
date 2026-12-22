@@ -36,7 +36,10 @@ suite('Редактор табличного документа', () => {
 						reject(new Error(message.error));
 					}
 				});
-				panel.webview.html = html.replace('</script>', () => '\n' + scenario + '</script>');
+				// До load окно страницы может на миг потерять фокус, и открытое поле начнёт запись.
+				// setTimeout ждёт, пока отработает обработчик load самого VS Code.
+				panel.webview.html = html.replace('</script>', () =>
+					`\nwindow.addEventListener('load', () => setTimeout(() => {\n${scenario}}));</script>`);
 			});
 			assert.deepEqual(selections, [[8, 1], [8, 5], [8, 1], [22, 1]]);
 			assert.equal(result, 'Получатель\nтовара:');
