@@ -116,29 +116,12 @@ export function groupRelationKinds(available: readonly string[]): GroupedRelatio
 
 /**
  * Приоритетный порядок видов связей в фильтре — производный от {@link RELATION_GROUPS}.
- * Незнакомые виды при сортировке добавляются в конец в алфавитном порядке.
  */
 export const RELATION_SORT_ORDER: readonly string[] = RELATION_GROUPS.flatMap((g) => g.kinds);
 
 /** Возвращает читаемое русское название вида связи, либо исходный идентификатор. */
 export function relationLabel(kind: string): string {
 	return RELATION_LABELS[kind] ?? kind;
-}
-
-/**
- * Сортирует виды связей по логическому порядку {@link RELATION_SORT_ORDER}.
- * Незнакомые виды добавляются в конец в алфавитном порядке.
- */
-export function sortRelationKinds(kinds: string[]): string[] {
-	const orderIndex = new Map(RELATION_SORT_ORDER.map((k, i) => [k, i]));
-	return [...kinds].sort((a, b) => {
-		const ia = orderIndex.get(a) ?? Number.MAX_SAFE_INTEGER;
-		const ib = orderIndex.get(b) ?? Number.MAX_SAFE_INTEGER;
-		if (ia !== ib) {
-			return ia - ib;
-		}
-		return a.localeCompare(b, 'ru');
-	});
 }
 
 /**

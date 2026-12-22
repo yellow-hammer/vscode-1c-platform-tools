@@ -102,11 +102,6 @@ export type TodoNode =
 	| { kind: 'file'; path: string; entries: TodoEntry[] }
 	| { kind: 'entry'; entry: TodoEntry; tableMode?: boolean };
 
-/** Проверяет, что узел — элемент списка (одна запись дела). */
-export function isTodoEntryNode(node: TodoNode | undefined): node is { kind: 'entry'; entry: TodoEntry } {
-	return node?.kind === 'entry';
-}
-
 /**
  * Провайдер дерева панели «1С: Список дел».
  * Хранит кэш отсканированных записей, применяет фильтры по тегам и области, строит узлы с группировкой по файлу или плоский список.
