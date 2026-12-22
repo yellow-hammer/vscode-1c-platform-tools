@@ -33,7 +33,8 @@ test('каждый агент получает все четыре правил�
 	for (const agent of agentIds) {
 		const [file, expected] = formats[agent];
 		const files = render(catalog, destinations[agent], '', agent);
-		assert.equal([...files.keys()].filter(f => !f.includes('/skills/')).length, 4);
+		assert.equal([...files.keys()].filter(f => path.posix.dirname(f) === path.posix.dirname(file)).length, 4);
+		assert.deepEqual(files.get('vendor/skills-onescript/LICENSE'), catalog.license);
 		assert.equal(files.get(file)?.toString(), expected);
 	}
 	assert.deepEqual(render(catalog, 'custom', '').get('rules/os-tests.mdc'), catalog.rules.get('os-tests')!.raw);

@@ -22,6 +22,11 @@ export const DEFAULT_PATHS = {
 	out: 'build/out'
 } as const;
 
+/** Путь к файлу поставщика в проекте по имени репозитория без владельца. */
+export function vendorFile(repo: string, file: string): string {
+	return `vendor/${repo}/${file}`;
+}
+
 /** Список объектов для частичной загрузки из исходного кода. */
 export const OBJLIST_REL_PATH = '.1cpt/objlist.txt';
 

@@ -1,5 +1,6 @@
 import * as path from 'node:path';
-import { Agent, agentIds, agentRoots, checkPath, destinations } from './catalog';
+import { checkProjectPath } from '../../shared/installProjectFiles';
+import { Agent, agentIds, agentRoots, destinations } from './catalog';
 
 export interface Location {
 	root: string;
@@ -31,7 +32,7 @@ export function location(root: string | undefined, destination: string): Locatio
 	const index = Math.max(...agentRoots.map(folder => (normalized + '/').lastIndexOf('/' + folder + '/')));
 	const base = index < 0 ? path.basename(dir) : original.slice(index + 1);
 	if (base) {
-		checkPath(base);
+		checkProjectPath(base);
 	}
 	const target = base ? path.resolve(dir, ...base.split('/').map(() => '..')) : dir;
 	if (index < 0) {
