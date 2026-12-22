@@ -51,13 +51,9 @@ function severityFromCase(testCase: JUnitCase): SyntaxCheckSeverity {
 /**
  * Разбивает message элемента failure на отдельные ошибки
  *
- * vrunner разделяет ошибки переводом строки, но в атрибуте он закодирован
- * числовой сущностью (&#xA;), а fast-xml-parser числовые сущности в атрибутах
- * НЕ раскрывает (именованные — &quot; и т.п. — раскрывает). Поэтому делим как по
- * сырым переводам строки, так и по литеральным сущностям LF/CR (hex и dec, с
- * возможными ведущими нулями). Пустые строки отбрасываются.
+ * vrunner разделяет ошибки переводом строки. Пустые строки отбрасываются.
  */
-const LINE_BREAK = /&#x0*a;|&#0*10;|&#x0*d;|&#0*13;|\r\n|\r|\n/gi;
+const LINE_BREAK = /\r\n|\r|\n/g;
 
 function splitMessages(message: string | undefined): string[] {
 	if (!message) {

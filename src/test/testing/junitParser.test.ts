@@ -51,6 +51,18 @@ suite('junitParser', () => {
 		assert.strictEqual(cases[1].status, 'skipped');
 	});
 
+	test('раскрывает переносы строк, записанные числовыми сущностями', () => {
+		const [first, second] = parseJUnitXml(`<testsuite name="S">
+	<testcase name="Hex"><failure message="Ожидали: 5&#xA;Получили: 6"/></testcase>
+	<testcase name="Dec"><failure message="Ожидали: 5&#10;Получили: 6">Код &amp;#10;</failure></testcase>
+</testsuite>`);
+
+		assert.strictEqual(first.message, 'Ожидали: 5\nПолучили: 6');
+		assert.strictEqual(first.expected, '5');
+		assert.strictEqual(second.message, 'Ожидали: 5\nПолучили: 6');
+		assert.strictEqual(second.details, 'Код &#10;');
+	});
+
 	test('поддерживает CDATA и спецсимволы в сообщениях', () => {
 		const xml = `<testsuite name="S">
 	<testcase name="Кавычки">
