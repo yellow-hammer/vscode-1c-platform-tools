@@ -34,6 +34,18 @@ suite('хуки команд', () => {
 		assert.strictEqual(fs.readFileSync(path.join(root, 'errors'), 'utf8'), '7');
 	});
 
+	test('хуки из файла с BOM выполняются', async () => {
+		fs.mkdirSync(path.join(root, '.1cpt'));
+		fs.writeFileSync(path.join(root, '.1cpt', 'hooks.json'), '\uFEFF' + JSON.stringify({ hooks: { '*': { pre: 'exit 7' } } }));
+
+		const result = await runWithHooks({
+			commandId: '1c-platform-tools.cfe.compile', cwd: root, workspaceRoot: root, args: [],
+			run: async () => assert.fail('pre не остановил команду'),
+		});
+
+		assert.strictEqual(result.exitCode, 7);
+	});
+
 	test('правка hooks.json мимо редактора хуков действует со следующего вызова', async () => {
 		const file = path.join(root, '.1cpt', 'hooks.json');
 		fs.mkdirSync(path.dirname(file), { recursive: true });
