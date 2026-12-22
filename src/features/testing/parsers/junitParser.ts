@@ -176,7 +176,9 @@ export function parseJUnitXml(xml: string): JUnitCase[] {
 		attributeNamePrefix: '@_',
 		parseAttributeValue: false,
 		parseTagValue: false,
-		trimValues: false
+		trimValues: false,
+		// Без этого переносы строк в message остаются текстом `&#xA;`
+		htmlEntities: true
 	});
 
 	let parsed: Record<string, unknown>;
