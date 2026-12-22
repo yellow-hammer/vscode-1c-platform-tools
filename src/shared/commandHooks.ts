@@ -60,8 +60,10 @@ async function loadConfig(workspaceRoot: string): Promise<HooksConfig | undefine
 	}
 	let config: HooksConfig | undefined;
 	try {
-		config = JSON.parse(await fs.readFile(file, 'utf-8')) as HooksConfig;
-	} catch {
+		const text = await fs.readFile(file, 'utf-8');
+		config = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text) as HooksConfig;
+	} catch (error) {
+		log.warn(`Хуки не выполняются, файл ${file} не прочитан: ${error instanceof Error ? error.message : String(error)}`);
 		config = undefined;
 	}
 	configCache.set(key, { stamp, config });
