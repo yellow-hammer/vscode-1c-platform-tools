@@ -1,4 +1,5 @@
 import * as assert from 'node:assert';
+import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
@@ -35,6 +36,20 @@ function source(roots: readonly string[], selected?: string): PackagesTreeSource
 function projectRootOf(item: vscode.TreeItem): string | undefined {
 	const root = (item as { projectRoot?: unknown }).projectRoot;
 	return typeof root === 'string' ? root : undefined;
+}
+
+async function pause(ms: number): Promise<void> {
+	await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitFor(condition: () => boolean, what: string, limitMs = 10_000): Promise<void> {
+	const deadline = Date.now() + limitMs;
+	while (!condition()) {
+		if (Date.now() > deadline) {
+			throw new Error(`не дождались: ${what}`);
+		}
+		await pause(50);
+	}
 }
 
 suite('пакеты: панель', () => {
@@ -105,6 +120,56 @@ suite('пакеты: панель', () => {
 			provider.dispose();
 			forgetDependencyInsight(LEFT);
 			forgetDependencyInsight(RIGHT);
+		}
+	});
+
+	test('панель замечает удаление каталогов с пакетами', async function () {
+		this.timeout(60_000);
+		// Временный каталог получает своего наблюдателя, когда дерево уже создано
+		const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'packages-watch-')));
+		const modules = path.join(root, 'oscript_modules');
+		const metadata = path.join(modules, 'logos', 'opm-metadata.xml');
+		for (const name of ['logos', 'fs']) {
+			fs.mkdirSync(path.join(modules, name), { recursive: true });
+			fs.writeFileSync(path.join(modules, name, 'opm-metadata.xml'), '');
+		}
+		const provider = new PackagesViewProvider(source([root], root));
+		let changes = 0;
+		const subscription = provider.onDidChangeTreeData(() => {
+			changes++;
+		});
+		// Панель перечитывает список через 400 мс после последнего события
+		const settle = async (): Promise<void> => {
+			let seen: number;
+			do {
+				seen = changes;
+				await pause(1000);
+			} while (changes !== seen);
+			rememberDependencyCheck(root, new Map());
+			changes = 0;
+		};
+		try {
+			// Наблюдатель включается не сразу: правим файл, пока панель не отзовётся
+			for (let attempt = 0; attempt < 20 && changes === 0; attempt++) {
+				fs.writeFileSync(metadata, `<!-- ${attempt} -->`);
+				await pause(1000);
+			}
+			assert.ok(changes > 0, 'наблюдатель не включился');
+			await settle();
+
+			fs.rmSync(path.join(modules, 'fs'), { recursive: true });
+			await waitFor(() => changes > 0, 'обновление после удаления одного пакета');
+			assert.strictEqual(dependencyInsight(root), undefined);
+			await settle();
+
+			fs.rmSync(modules, { recursive: true });
+			await waitFor(() => changes > 0, 'обновление после удаления oscript_modules');
+			assert.strictEqual(dependencyInsight(root), undefined);
+		} finally {
+			subscription.dispose();
+			provider.dispose();
+			forgetDependencyInsight(root);
+			fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 		}
 	});
 
