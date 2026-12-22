@@ -5,7 +5,9 @@ import {
 	LOCAL_AUTUMN_FILE,
 	LOCAL_OVERRIDES_FILE,
 	NO_SETTINGS_LABEL,
+	isProfileId,
 	parseEnvFileName,
+	profileFileName,
 	buildEnvProfiles,
 	resolveActiveEnvFileName,
 	activeProfileLabel,
@@ -81,6 +83,18 @@ suite('envProfiles', () => {
 			buildEnvProfiles(['env.json', LOCAL_OVERRIDES_FILE, 'env.dev.json']).map((p) => p.id),
 			[DEFAULT_PROFILE_ID, 'dev']
 		);
+	});
+
+	test('isProfileId: принимает только имена, по которым созданный профиль найдётся', () => {
+		for (const schema of ['v2', 'v3'] as const) {
+			for (const id of ['dev', 'prod.local', 'local-1']) {
+				assert.strictEqual(isProfileId(id, schema), true, `${schema} ${id}`);
+				assert.ok(buildEnvProfiles([profileFileName(id, schema)], schema).some((profile) => profile.id === id));
+			}
+			for (const id of ['local', 'Local', 'default']) {
+				assert.strictEqual(isProfileId(id, schema), false, `${schema} ${id}`);
+			}
+		}
 	});
 
 	test('parseEnvFileName: не env-файлы отбрасываются', () => {

@@ -122,6 +122,30 @@ export function parseEnvFileName(fileName: string, schema: SettingsSchema = 'v2'
 }
 
 /**
+ * Имя файла именованного профиля.
+ *
+ * @param id - Идентификатор профиля
+ * @param schema - Схема настроек
+ * @returns Имя файла в корне проекта
+ */
+export function profileFileName(id: string, schema: SettingsSchema): string {
+	return schema === 'v3' ? `autumn-properties.${id}.json` : `env.${id}.json`;
+}
+
+/**
+ * Годится ли имя для нового профиля: его файл должен читаться как именованный
+ * профиль, а не как личный файл настроек или базовый профиль.
+ *
+ * @param id - Идентификатор профиля
+ * @param schema - Схема настроек
+ */
+export function isProfileId(id: string, schema: SettingsSchema): boolean {
+	// Windows не различает регистр: env.Local.json там тот же файл, что env.local.json
+	const profile = parseEnvFileName(profileFileName(id.toLowerCase(), schema), schema);
+	return profile !== undefined && profile.id !== DEFAULT_PROFILE_ID;
+}
+
+/**
  * Строит список профилей из имён файлов корня проекта
  *
  * Возвращаются только профили для реально существующих файлов (env.json → «По
