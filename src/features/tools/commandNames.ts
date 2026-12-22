@@ -1,3 +1,5 @@
+import type { Source } from '../skills/catalog';
+
 /**
  * Утилиты для получения названий и заголовков команд
  * Используется для единообразного отображения команд в интерфейсе
@@ -212,59 +214,20 @@ export function getConfigureDebugMcpCommandName(): CommandNameAndTitle {
 	};
 }
 
-/**
- * Получить название и заголовок для команды добавления навыков разработки 1С (cc-1c-skills)
- */
-export function getAddDevSkillsCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-platform-tools.skills.addDevSkills',
-		name: 'Добавить навыки разработки 1С (cc-1c-skills)',
-		title: 'Добавить навыки разработки 1С (cc-1c-skills)'
-	};
+function skillCommand(id: string, label: string): CommandNameAndTitle {
+	return { id, name: 'Навыки ' + label, title: 'Установить навыки ' + label };
 }
 
-/**
- * Название команды установки навыков 1Cpt.
- */
-export function getAdd1cptSkillsCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-platform-tools.skills.add1cpt',
-		name: 'Добавить навыки 1Cpt',
-		title: 'Добавить навыки 1Cpt'
-	};
-}
-
-export function getAddOnescriptSkillsCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-platform-tools.skills.addOnescript',
-		name: 'Добавить навыки OneScript',
-		title: 'Добавить навыки OneScript'
-	};
-}
-
-export function getAddVanessaAutomationSkillsCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-platform-tools.skills.addVanessaAutomation',
-		name: 'Добавить навыки Vanessa Automation',
-		title: 'Добавить навыки Vanessa Automation'
-	};
-}
-
-export function getAddYaxunitSkillsCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-platform-tools.skills.addYaxunit',
-		name: 'Добавить навыки YAxUnit',
-		title: 'Добавить навыки YAxUnit'
-	};
-}
-
-export function getAddXunitSkillsCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-platform-tools.skills.addXunit',
-		name: 'Добавить навыки xUnit',
-		title: 'Добавить навыки xUnit'
-	};
-}
+/** Команды группы «Навыки и AI» в порядке отображения. */
+export const skillInstallCommands: Record<Source, CommandNameAndTitle> = {
+	'1cpt': skillCommand('1c-platform-tools.skills.add1cpt', '1Cpt'),
+	cc: skillCommand('1c-platform-tools.skills.addDevSkills', 'разработчика 1С'),
+	onescript: skillCommand('1c-platform-tools.skills.addOnescript', 'OneScript'),
+	vanessa: skillCommand('1c-platform-tools.skills.addVanessaAutomation', 'Vanessa Automation'),
+	yaxunit: skillCommand('1c-platform-tools.skills.addYaxunit', 'YAxUnit'),
+	xunit: skillCommand('1c-platform-tools.skills.addXunit', 'xUnit'),
+	conversion: skillCommand('1c-platform-tools.skills.addDataConversion', 'конвертации данных 1С')
+};
 
 /**
  * Получить название и заголовок для команды установки OPM

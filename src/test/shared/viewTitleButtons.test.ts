@@ -93,12 +93,18 @@ suite('кнопки в заголовках панелей', () => {
 		assert.deepStrictEqual(without, [], `кнопки без значка: ${without.join(', ')}`);
 	});
 
-	test('«Выбрать проект» стоит сразу слева от настроек', () => {
+	test('«Выбрать проект» доступна при нескольких проектах слева от настроек или проверки связей', () => {
 		const entries = manifest().contributes.menus['view/title'] ?? [];
 		const orderOf = (group: string | undefined) => Number(/^navigation@(\d+)$/.exec(group ?? '')?.[1] ?? NaN);
 		const viewOf = (when: string | undefined) => /view == ([\w.-]+)/.exec(when ?? '')?.[1];
-		const views = entries.filter((entry) => entry.command === '1c-platform-tools.project.select').map((entry) => viewOf(entry.when));
-		assert.deepStrictEqual(views, ['1c-platform-tools-tools-commands', '1c-platform-tools-metadata-tree']);
+		const selectors = entries.filter((entry) => entry.command === '1c-platform-tools.project.select');
+		const views = selectors.map((entry) => viewOf(entry.when));
+		const serviceFiles = '1c-platform-tools-service-files-tree';
+		assert.deepStrictEqual(views, ['1c-platform-tools-tools-commands', '1c-platform-tools-metadata-tree', serviceFiles]);
+		for (const entry of selectors) {
+			assert.equal(entry.when, 'view == ' + viewOf(entry.when) + ' && 1c-platform-tools.project.multiple');
+			assert.equal(entry.group, 'navigation@19');
+		}
 
 		for (const view of views) {
 			const buttons = entries
@@ -107,7 +113,7 @@ suite('кнопки в заголовках панелей', () => {
 				.sort((left, right) => left.order - right.order);
 			const select = buttons.findIndex((button) => button.id === '1c-platform-tools.project.select');
 			const next = buttons[select + 1];
-			assert.ok(next?.id.endsWith('.openSettings'), `${view}: справа от «Выбрать проект» ${next?.id}`);
+			assert.ok(view === serviceFiles ? next?.id === '1c-platform-tools.serviceFiles.checkLinks' : next?.id.endsWith('.openSettings'), `${view}: справа от «Выбрать проект» ${next?.id}`);
 			assert.ok(buttons[select].order < next.order, `${view}: порядок совпадает с настройками`);
 			assert.ok(select === 0 || buttons[select - 1].order < buttons[select].order, `${view}: порядок совпадает с соседней кнопкой`);
 		}

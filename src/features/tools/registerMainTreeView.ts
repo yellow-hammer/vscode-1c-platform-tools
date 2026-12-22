@@ -141,6 +141,7 @@ export function registerMainTreeView(context: vscode.ExtensionContext): MainTree
 		serviceFilesOpen,
 		serviceFilesReveal,
 		serviceFilesView,
+		bindProjectDescription(serviceFilesView),
 		serviceFilesHelp,
 		vrunner.onDidChangeVRunnerVersion(() => {
 			treeDataProvider.refresh();

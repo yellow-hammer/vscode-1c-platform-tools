@@ -1,0 +1,13 @@
+{
+  "source": "https://github.com/Nikolay-Shirokov/cc-1c-skills",
+  "commit": "69a6715f99f09f06aa7d29c17f184c806a408d79",
+  "platform": "agents",
+  "runtime": "powershell",
+  "mode": "copy",
+  "skills": [
+    "cf-edit",
+    "epf-build",
+    "erf-build",
+    "form-remove"
+  ]
+}

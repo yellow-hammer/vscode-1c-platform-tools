@@ -42,7 +42,8 @@ import {
 	type ServiceFileRow,
 } from './catalog';
 import { CURSOR_MCP, VSCODE_MCP, bslMcpState, debugMcpState } from './bslMcp';
-import { getAdd1cptSkillsCommandName } from '../tools/commandNames';
+import { skillInstallCommands } from '../tools/commandNames';
+import { agentRoots, sources, type Source } from '../skills/catalog';
 
 /** Группа дерева: вид файла или сборная группа. */
 type ServiceGroupId = ServiceFileKind | 'repo' | 'automation' | 'skills';
@@ -98,7 +99,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 	private profileLabel = '';
 	private rootNodes: ServiceNode[] | undefined;
 	private readonly files = new Map<string, ServiceNode>();
-	private readonly groupChildren = new Map<string, ServiceNode[]>();
+	private groupChildren = new Map<string, ServiceNode[]>();
 
 	constructor(private readonly vrunner: VRunnerManager) {
 		this.disposables.push(
@@ -143,7 +144,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 	refresh(): void {
 		this.rootNodes = undefined;
 		this.files.clear();
-		this.groupChildren.clear();
+		this.groupChildren = new Map();
 		this.onDidChange.fire();
 	}
 
@@ -204,13 +205,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 			return [];
 		}
 		if (!element) {
-			if (this.rootNodes) {
-				return this.rootNodes;
-			}
-			await this.load(root);
-			this.files.clear();
-			this.rootNodes = this.roots(isOneScriptProject(root));
-			return this.rootNodes;
+			return this.rootNodes ?? this.load(root);
 		}
 		if (element.row) {
 			return [];
@@ -219,11 +214,16 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		if (!group) {
 			return [];
 		}
-		const cached = this.groupChildren.get(group);
+		const groups = this.groupChildren;
+		const cached = groups.get(group);
 		if (cached) {
 			return cached;
 		}
 		const children = await this.groupNodes(group, root);
+		// Пока читали файлы, дерево могло обновиться для другого проекта.
+		if (groups !== this.groupChildren) {
+			return [];
+		}
 		this.groupChildren.set(group, children);
 		return children;
 	}
@@ -340,18 +340,27 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		}
 	}
 
-	private async load(root: string): Promise<void> {
-		this.discovered = await scanServiceFiles(root);
-		this.missingStructure = await missingStructurePaths(root, projectByRoot(root)?.kind);
-		await this.rememberProfileCalls();
-		void vscode.commands.executeCommand('setContext', BASE_SET_READY, baseSetReady(root, this.vrunner.getActiveSettingsSchema()));
-	}
-
-	private async rememberProfileCalls(): Promise<void> {
-		const { settings, schema } = await this.vrunner.readActiveSettings();
+	private async load(root: string): Promise<ServiceNode[]> {
+		const groups = this.groupChildren;
+		const [discovered, missing, { settings, schema }] = await Promise.all([
+			scanServiceFiles(root),
+			missingStructurePaths(root, projectByRoot(root)?.kind),
+			this.vrunner.readActiveSettings()
+		]);
+		if (groups !== this.groupChildren) {
+			return [];
+		}
+		if (this.rootNodes) {
+			return this.rootNodes;
+		}
+		this.discovered = discovered;
+		this.missingStructure = missing;
 		const files = [...referencedSettingFiles(settings, schema), this.vrunner.linkedVrunnerFile()];
 		this.linkedFiles = new Set(files.filter((file): file is string => file !== undefined).map(servicePathKey));
 		this.profileLabel = this.linkedFiles.size > 0 ? this.vrunner.launchSummary().profile.label : '';
+		void vscode.commands.executeCommand('setContext', BASE_SET_READY, baseSetReady(root, this.vrunner.getActiveSettingsSchema()));
+		this.rootNodes = this.roots(isOneScriptProject(root));
+		return this.rootNodes;
 	}
 
 	private affectsTree(uri: vscode.Uri): boolean {
@@ -361,7 +370,8 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		}
 		const rel = path.relative(root, uri.fsPath).replace(/\\/g, '/');
 		return rel === '.1cpt' || rel.startsWith('.1cpt/') || STRUCTURE_DIRECTORIES.has(rel) || classifyServiceFile(rel) !== undefined
-			|| AGENT_CONFIG_FILES.has(rel) || skillMarkerPath(rel);
+			|| AGENT_CONFIG_FILES.has(rel)
+			|| agentRoots.some(dir => rel === dir || rel.startsWith(dir + '/') || dir.startsWith(rel + '/'));
 	}
 
 	private watch(root: string | undefined): void {
@@ -370,23 +380,21 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		if (!root) {
 			return;
 		}
-		const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(
-			root,
-			`{**/vrunner*.json,**/VAParams*.json,**/xUnitParams*.json,**/yaxunit*.json,**/vanessaConf.json,**/syntax-check*.txt,**/.env*,**/env*.json,**/autumn-properties*.json,.gitignore,.gitattributes,.bsl-language-server.json,packagedef,.1cpt,**/.1cpt/**,.cursor/skills/**/SKILL.md,.github/skills/**/SKILL.md,.github/copilot/skills/**/SKILL.md,.claude/skills/**/SKILL.md,${[...AGENT_CONFIG_FILES, ...STRUCTURE_DIRECTORIES].join(',')}}`
-		));
 		const refresh = (): void => this.scheduleRefresh();
-		const taskWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(
-			oneScriptTasksDirectory(root), '{*.[oO][sS],oscript.cfg}'
-		));
+		const watchFiles = (dir: string, pattern: string) => {
+			const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(dir, pattern));
+			return vscode.Disposable.from(watcher, watcher.onDidCreate(refresh), watcher.onDidChange(refresh), watcher.onDidDelete(refresh));
+		};
+		// При переносе каталога VS Code может сообщить только о нём, без вложенного SKILL.md.
+		const markers = agentRoots.flatMap(dir => [path.posix.dirname(dir), dir, dir + '/*', dir + '/**/SKILL.md']);
+		const patterns = [
+			'**/vrunner*.json', '**/VAParams*.json', '**/xUnitParams*.json', '**/yaxunit*.json', '**/vanessaConf.json',
+			'**/syntax-check*.txt', '**/.env*', '**/env*.json', '**/autumn-properties*.json', '.gitignore', '.gitattributes',
+			'.bsl-language-server.json', 'packagedef', '.1cpt', '**/.1cpt/**', ...AGENT_CONFIG_FILES, ...STRUCTURE_DIRECTORIES, ...markers
+		];
 		this.watcher = vscode.Disposable.from(
-			watcher,
-			taskWatcher,
-			taskWatcher.onDidCreate(refresh),
-			taskWatcher.onDidChange(refresh),
-			taskWatcher.onDidDelete(refresh),
-			watcher.onDidCreate(refresh),
-			watcher.onDidChange(refresh),
-			watcher.onDidDelete(refresh)
+			watchFiles(root, `{${patterns.join(',')}}`),
+			watchFiles(oneScriptTasksDirectory(root), '{*.[oO][sS],oscript.cfg}')
 		);
 	}
 
@@ -456,39 +464,38 @@ function parentGroupOf(relPath: string): ServiceGroupId | undefined {
 	return kind;
 }
 
-/** Каталоги навыков агентов в папке рабочей области. */
-const SKILL_PLACES = ['.cursor/skills', '.github/skills', '.github/copilot/skills', '.claude/skills'];
-
 /** Команды группы «Навыки и AI»: MCP и навыки для агента. */
-function skillsNodes(root: string): ServiceNode[] {
-	const oneScript = isOneScriptProject(root);
+async function skillsNodes(root: string): Promise<ServiceNode[]> {
 	const bsl = bslMcpState(root);
 	const debugMcp = debugMcpState(root);
-	const skills = getAdd1cptSkillsCommandName();
-	const nodes = [
+	const available: Source[] = isOneScriptProject(root) ? ['1cpt', 'onescript'] : Object.keys(skillInstallCommands) as Source[];
+	const installs = await Promise.all(available.map(async source => {
+		const { id, name, title } = skillInstallCommands[source];
+		const node = new ServiceNode(name, undefined, undefined, vscode.TreeItemCollapsibleState.None);
+		const ready = await skillReady(root, sources[source].marker);
+		node.iconPath = new vscode.ThemeIcon(ready ? 'check' : 'add');
+		if (ready) {
+			node.contextValue = 'serviceFileRecreatable';
+			node.recreateCommand = id;
+		} else {
+			node.command = { command: id, title };
+		}
+		return node;
+	}));
+	return [
 		mcpSetupNode('Настроить MCP для Cursor', '1c-platform-tools.mcp.configureCursor', cursorMcpReady(root), cursorMcpPath(root)),
 		mcpSetupNode('Настроить MCP для BSL Language Server', '1c-platform-tools.mcp.configureBslLanguageServer', bsl.enabled, bsl.configPath, bsl.enabled ? bsl.url : undefined),
 		mcpSetupNode('Настроить MCP для DebugMCP', '1c-platform-tools.mcp.configureDebugMcp', debugMcp.enabled, debugMcp.configPath, debugMcp.enabled ? debugMcp.url : undefined),
-		commandNode(skills.title, skills.id, skillReady(root, '1c-platform-tools')),
+		...installs,
 	];
-	if (!oneScript) {
-		nodes.push(commandNode('Добавить навыки разработки 1С (cc-1c-skills)', '1c-platform-tools.skills.addDevSkills', skillReady(root, 'cf-edit')));
-	}
-	nodes.push(commandNode('Добавить навыки OneScript', '1c-platform-tools.skills.addOnescript', skillReady(root, 'onescript')));
-	if (!oneScript) {
-		nodes.push(
-			commandNode('Добавить навыки Vanessa Automation', '1c-platform-tools.skills.addVanessaAutomation', skillReady(root, 'vanessa-automation')),
-			commandNode('Добавить навыки YAxUnit', '1c-platform-tools.skills.addYaxunit', skillReady(root, 'yaxunit')),
-			commandNode('Добавить навыки xUnit', '1c-platform-tools.skills.addXunit', skillReady(root, 'xunit')),
-		);
-	}
-	return nodes;
 }
 
-/** Навык уже лежит в каталоге агента. */
-function skillReady(root: string, folder: string): boolean {
-	const base = workspaceFolderOf(root)?.uri.fsPath ?? root;
-	return SKILL_PLACES.some((place) => fs.existsSync(path.join(base, place, folder, 'SKILL.md')));
+/** Как и при ручной установке, достаточно основного SKILL.md в каталоге одного из агентов. */
+async function skillReady(root: string, marker: string): Promise<boolean> {
+	const files = await Promise.all(agentRoots.map(folder =>
+		fs.promises.lstat(path.join(root, folder, marker, 'SKILL.md')).then(stat => stat.isFile(), () => false)
+	));
+	return files.some(Boolean);
 }
 
 /** Файл настроек MCP Cursor. */
@@ -512,11 +519,6 @@ function cursorMcpReady(root: string): boolean {
 	}
 }
 
-/** Путь SKILL.md в каталоге агента: его появление меняет отметку строки. */
-function skillMarkerPath(rel: string): boolean {
-	return /^(?:\.cursor\/skills|\.claude\/skills|\.github\/skills|\.github\/copilot\/skills)\/[^/]+\/SKILL\.md$/i.test(rel);
-}
-
 /**
  * Строка настройки MCP.
  *
@@ -533,18 +535,6 @@ function mcpSetupNode(label: string, configureCommand: string, ready: boolean, c
 	if (ready) {
 		node.contextValue = 'serviceFileRecreatable';
 		node.recreateCommand = configureCommand;
-	}
-	return node;
-}
-
-/** Строка команды: щелчок выполняет её, у уже подключённого есть «Пересоздать». */
-function commandNode(label: string, command: string, ready: boolean): ServiceNode {
-	const node = new ServiceNode(label, undefined, undefined, vscode.TreeItemCollapsibleState.None);
-	node.iconPath = new vscode.ThemeIcon(ready ? 'check' : 'add');
-	node.command = { command, title: label };
-	if (ready) {
-		node.contextValue = 'serviceFileRecreatable';
-		node.recreateCommand = command;
 	}
 	return node;
 }

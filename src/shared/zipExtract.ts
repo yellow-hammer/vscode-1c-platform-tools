@@ -75,12 +75,14 @@ async function writeEntry(zip: ZipFile, entry: Entry, target: string): Promise<v
  * @param archivePath путь к архиву
  * @param outDir каталог назначения (создаётся при необходимости)
  * @param include отбор записей по имени в архиве; без него распаковывается всё
+ * @param maxBytes максимальный суммарный размер выбранных записей
  * @throws Error если архив повреждён или запись уводит за пределы каталога
  */
 export async function extractZip(
 	archivePath: string,
 	outDir: string,
-	include?: (fileName: string) => boolean
+	include?: (fileName: string) => boolean,
+	maxBytes = Infinity
 ): Promise<void> {
 	await fsp.mkdir(outDir, { recursive: true });
 	const zip = await new Promise<ZipFile>((resolve, reject) => {
@@ -91,6 +93,7 @@ export async function extractZip(
 
 	await new Promise<void>((resolve, reject) => {
 		let skippedLinks = 0;
+		let totalBytes = 0;
 
 		const fail = (error: unknown): void => {
 			zip.close();
@@ -107,6 +110,11 @@ export async function extractZip(
 		zip.on('entry', (entry: Entry) => {
 			if (include && !include(entry.fileName)) {
 				zip.readEntry();
+				return;
+			}
+			totalBytes += entry.uncompressedSize;
+			if (totalBytes > maxBytes) {
+				fail(new Error('Превышен размер распакованных файлов'));
 				return;
 			}
 			const target = safeEntryPath(outDir, entry.fileName);
