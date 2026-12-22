@@ -1,0 +1,13 @@
+[
+  {
+    "assets": [
+      {
+        "browser_download_url": "https://github.com/1c-neurofish/onec-client-mcp-devkit/releases/download/v0.6.6/client_mcp.cfe",
+        "name": "client_mcp.cfe"
+      }
+    ],
+    "draft": false,
+    "prerelease": false,
+    "tag_name": "v0.6.6"
+  }
+]

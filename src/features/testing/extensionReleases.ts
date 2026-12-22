@@ -14,6 +14,8 @@ export interface ReleasedExtension {
 	readonly extensionName: string;
 	/** Файл расширения в релизе. */
 	readonly asset: RegExp;
+	/** Файлы в корне репозитория на теге релиза. */
+	readonly licenseFiles: readonly string[];
 }
 
 /** YAxUnit: рядом с `YAxUnit-25.12.cfe` в релизе лежит `Smoke-*.cfe`, он не нужен. */
@@ -22,6 +24,7 @@ export const YAXUNIT: ReleasedExtension = {
 	owner: 'bia-technologies',
 	repo: 'yaxunit',
 	extensionName: 'YAXUNIT',
+	licenseFiles: ['LICENSE', 'COPYRIGHT'],
 	asset: /^yaxunit[-_.\d]*\.cfe$/i,
 };
 
@@ -31,6 +34,7 @@ export const VANESSA_MCP: ReleasedExtension = {
 	owner: '1c-neurofish',
 	repo: 'onec-client-mcp-devkit',
 	extensionName: 'client_mcp',
+	licenseFiles: ['LICENSE'],
 	asset: /^client_mcp\.cfe$/i,
 };
 

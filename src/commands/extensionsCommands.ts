@@ -23,6 +23,7 @@ import {
 	type CommandNameAndTitle
 } from '../features/tools/commandNames';
 import { vanessaRunnerEpf, EPF_NAMES, EPF_COMMANDS } from '../shared/constants';
+import { assertFilesSaved } from '../shared/assertFilesSaved';
 import { logger } from '../shared/logger';
 import type { CommandGroup } from '../shared/commandGroups';
 import {
@@ -66,6 +67,7 @@ import { CONVERTED_CONFIGURATION_DIR, convertSourcesWithEdt, designerExtensionBa
 import { EDT_NOT_FOUND_MESSAGE, readEdtSettings, resolveEdt } from '../features/edt/edtRunner';
 import { readSourceProperty } from '../features/metadata/sourceProperties';
 import { fetchJson, githubHeaders, resolveGithubToken, showStatus, streamDownload } from '../shared/githubReleaseLoader';
+import { installExtensionLicenses } from '../features/testing/extensionLicenses';
 import {
 	latestExtensionRelease,
 	parseExtensionReleases,
@@ -1551,7 +1553,27 @@ export class ExtensionsCommands extends BaseCommand {
 			out: this.pathForCmd(target.out),
 			common: await this.vrunner.getIbConnectionParam(),
 		};
-		return this.runExtensionBatch([intent], opts, commandName.title, commandName.id);
+		const notices: string[] = [];
+		const result = await this.runExtensionBatch([intent], opts, commandName.title, commandName.id, {
+			finish: async succeeded => {
+				if (!succeeded) {
+					return {};
+				}
+				try {
+					await installExtensionLicenses(cwd, extension, release.tag, this.context.extensionPath, assertFilesSaved);
+				} catch (error) {
+					log.warn(`Лицензия ${extension.label} ${release.tag} не сохранена: ${String(error)}`);
+					const message = `Не удалось сохранить лицензию ${extension.label}. Проверьте причину в журнале 1C: Platform Tools и повторите добавление.`;
+					if (opts?.wait === true) {
+						notices.push(message);
+					} else {
+						void vscode.window.showWarningMessage(message);
+					}
+				}
+				return {};
+			},
+		});
+		return this.appendNotices(result, notices);
 	}
 
 	/**
