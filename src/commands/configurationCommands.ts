@@ -322,13 +322,7 @@ export class ConfigurationCommands extends BaseCommand {
 		}
 
 		const suffix = source.format === 'edt' ? 'cf-designer' : CONVERTED_CONFIGURATION_DIR;
-		const defaultOut = path.join(this.vrunner.getOutPath(), suffix);
-		const outputPath = opts?.wait === true
-			? defaultOut
-			: await this.pickOutputPath(defaultOut, 'Каталог для конвертированного исходного кода');
-		if (!outputPath) {
-			return;
-		}
+		const outputPath = path.join(this.vrunner.getOutPath(), suffix);
 
 		const converted = await convertSourcesWithEdt(
 			workspaceRoot,

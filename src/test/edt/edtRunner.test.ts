@@ -2,8 +2,12 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { mock } from 'node:test';
 import * as vscode from 'vscode';
+import { ConfigurationCommands } from '../../commands/configurationCommands';
+import { ExtensionsCommands } from '../../commands/extensionsCommands';
 import { invalidateProjectLayout, resolveProjectLayout } from '../../shared/projectLayout';
+import { runWithProject } from '../../shared/workspaceProjects';
 import { runEdtImports } from '../../features/edt/edtBridgeRunner';
 import {
 	buildEdtArgs,
@@ -26,6 +30,7 @@ import { registerEdtExtension, unregisterEdtExtension } from '../../features/edt
 import { TaskOutputChain } from '../../features/tasks/vrunnerTask';
 import { decodeProcessOutput } from '../../shared/processOutput';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
+import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 
 type GetConfiguration = typeof vscode.workspace.getConfiguration;
 type ShowErrorMessage = typeof vscode.window.showErrorMessage;
@@ -401,6 +406,44 @@ suite('команда EDT, которую ждёт вызывающий', () => 
 		for (const result of [await connect(), await disconnect()]) {
 			assert.notStrictEqual(result.exitCode, 0);
 			assert.match(result.error ?? '', /УчётДемо.+из другого каталога/);
+		}
+	});
+
+	test('конвертация конфигурации и расширения из интерфейса и через MCP использует одни каталоги без выбора пути', async function () {
+		if (process.platform === 'win32') {
+			// В Windows вместо сценария нужен исполняемый 1cedtcli.exe.
+			this.skip();
+		}
+		this.timeout(15_000);
+		const cli = path.join(installDir, '1cedtcli');
+		fs.copyFileSync(fixturePath('edt', 'registration', '1cedtcli'), cli);
+		fs.chmodSync(cli, 0o755);
+		configuredWorkspace = installDir;
+		for (const [source, name] of [[base, 'УчётДемо'], [extensionFixture, 'УчётДемо.РасширениеУчёта']]) {
+			fs.cpSync(source, path.join(installDir, name), { recursive: true });
+			registration(installDir, name);
+		}
+		const context = createMockExtensionContext(installDir);
+		const cf = new ConfigurationCommands(context);
+		const cfe = new ExtensionsCommands(context);
+		const pick = mock.method(vscode.window, 'showQuickPick', async () => undefined);
+		try {
+			await runWithProject(installDir, async () => {
+				await cf.convertSources();
+				await cfe.convertExtensionSources();
+				for (const result of [await cf.convertSources({ wait: true }), await cfe.convertExtensionSources({ wait: true })]) {
+					assert.ok(result?.success, result?.stderr);
+				}
+			});
+			assert.strictEqual(pick.mock.callCount(), 0);
+			const args = fs.readFileSync(path.join(installDir, 'calls'), 'utf8').trim().split('\n');
+			const outputs = args.filter((_, index) => args[index - 1] === '--configuration-files');
+			const cfOut = path.join(installDir, 'build', 'out', 'cf-designer');
+			const cfeOut = path.join(installDir, 'build', 'out', 'cfe-converted', 'РасширениеУчёта');
+			assert.deepStrictEqual(outputs, [cfOut, cfeOut, cfOut, cfeOut]);
+		} finally {
+			pick.mock.restore();
+			invalidateProjectLayout(installDir);
 		}
 	});
 

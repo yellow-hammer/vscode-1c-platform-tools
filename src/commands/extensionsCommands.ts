@@ -800,13 +800,7 @@ export class ExtensionsCommands extends BaseCommand {
 			}
 		}
 
-		const defaultOut = path.join(this.vrunner.getOutPath(), 'cfe-converted', selected.name);
-		const outputPath = opts?.wait === true
-			? defaultOut
-			: await this.pickOutputPath(defaultOut, 'Каталог для конвертированного исходного кода');
-		if (!outputPath) {
-			return;
-		}
+		const outputPath = path.join(this.vrunner.getOutPath(), 'cfe-converted', selected.name);
 
 		const converted = await convertSourcesWithEdt(
 			workspaceRoot,
