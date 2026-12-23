@@ -392,7 +392,7 @@ jobs:
 
       - name: Опубликовать в VS Code Marketplace
         if: needs.sign.outputs.skip_publish != 'true'
-        run: npx vsce publish --packagePath "$(ls -1 *.vsix | head -n1)" --skip-duplicate
+        run: npx --yes @vscode/vsce@4.1.1 publish --packagePath "$(ls -1 *.vsix | head -n1)" --skip-duplicate
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
@@ -497,7 +497,7 @@ jobs:
 
       - name: Опубликовать в VS Code Marketplace
         if: needs.sign.outputs.skip_publish != 'true'
-        run: npx vsce publish --packagePath "${{ steps.signed.outputs.path }}" --skip-duplicate
+        run: npx --yes @vscode/vsce@4.1.1 publish --packagePath "${{ steps.signed.outputs.path }}" --skip-duplicate
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
