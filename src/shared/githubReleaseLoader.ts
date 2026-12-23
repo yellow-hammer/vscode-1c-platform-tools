@@ -4,6 +4,7 @@
  * @module githubReleaseLoader
  */
 
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as fssync from 'node:fs';
@@ -39,6 +40,10 @@ export const OFFLINE_HINT =
 export interface GithubAsset {
 	name: string;
 	browser_download_url: string;
+	/** Размер файла в байтах. */
+	size?: number;
+	/** Контрольная сумма вида `sha256:<hex>`; у старых релизов её нет. */
+	digest?: string | null;
 }
 
 export interface GithubRelease {
@@ -262,6 +267,35 @@ function pickAsset(rel: GithubRelease, spec: ReleaseComponentSpec): GithubAsset 
 		);
 	}
 	return asset;
+}
+
+/**
+ * Сверяет скачанный файл с описанием релиза: контрольную сумму, а без неё размер.
+ *
+ * Прокси может ответить страницей с кодом 200, и по коду ответа её не отличить от файла.
+ *
+ * @param file - Скачанный файл
+ * @param asset - Файл в описании релиза
+ * @throws Error - содержимое другое
+ */
+async function verifyDownload(file: string, asset: GithubAsset): Promise<void> {
+	const expected = /^sha256:([\da-f]{64})$/i.exec(asset.digest ?? '')?.[1];
+	let matches: boolean;
+	if (expected) {
+		const hash = createHash('sha256');
+		for await (const chunk of fssync.createReadStream(file)) {
+			hash.update(chunk as Buffer);
+		}
+		matches = hash.digest('hex') === expected.toLowerCase();
+	} else {
+		matches = asset.size === undefined || (await fs.stat(file)).size === asset.size;
+	}
+	if (!matches) {
+		throw new Error(
+			`Файл ${asset.name} скачан не полностью или вместо него пришёл другой ответ. Проверьте сеть и прокси ` +
+			'либо скачайте файл сами и укажите путь настройкой в разделе «Внешние компоненты».'
+		);
+	}
 }
 
 function stampPathOf(baseDir: string, spec: ReleaseComponentSpec): string {
@@ -495,6 +529,7 @@ export async function ensureReleaseComponent(
 					...headers,
 					Accept: 'application/octet-stream',
 				});
+				await verifyDownload(downloaded, asset);
 				const installed = await installReleaseAsset(baseDir, spec, {
 					tag: rel.tag_name,
 					assetName: asset.name,
