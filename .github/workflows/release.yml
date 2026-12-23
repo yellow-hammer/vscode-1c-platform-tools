@@ -142,8 +142,8 @@ jobs:
           git config --local user.name "GitHub Action"
           BRANCH="main"
           git checkout $BRANCH
-          # Обновляем версию в package.json и package-lock.json (ошибка игнорируется, если версия уже совпадает)
-          npm version ${{ steps.ver.outputs.version }} --no-git-tag-version || echo "Версия уже совпадает — пропуск"
+          # Обновляем версию в package.json и package-lock.json. Совпадение версии не ошибка: после сбоя Release запускают заново с той же версией
+          npm version "${{ steps.ver.outputs.version }}" --no-git-tag-version --allow-same-version
           git add package.json package-lock.json
           if git diff --staged --quiet; then
             echo "Версия уже совпадает — коммит не нужен"
@@ -248,7 +248,6 @@ jobs:
               git push origin $BRANCH
             fi
           fi
-        continue-on-error: true
 
       - name: Запомнить коммит релиза
         id: release-commit
