@@ -63,13 +63,7 @@ import { CONVENTIONAL_PATHS } from '../shared/projectPaths';
 import { VRUNNER_FEATURES, isAtLeast } from '../shared/vrunnerVersion';
 import { resolveProjectLayout } from '../shared/projectLayout';
 import { showTextTask } from '../features/tasks/vrunnerTask';
-import {
-	CONVERTED_CONFIGURATION_DIR,
-	confirmConversionOutput,
-	convertSourcesWithEdt,
-	designerExtensionBase,
-	type EdtConversion,
-} from '../features/edt/edtConvert';
+import { CONVERTED_CONFIGURATION_DIR, convertSourcesWithEdt, designerExtensionBase } from '../features/edt/edtConvert';
 import { EDT_NOT_FOUND_MESSAGE, readEdtSettings, resolveEdt } from '../features/edt/edtRunner';
 import { readSourceProperty } from '../features/metadata/sourceProperties';
 import { fetchJson, githubHeaders, resolveGithubToken, showStatus, streamDownload } from '../shared/githubReleaseLoader';
@@ -806,24 +800,18 @@ export class ExtensionsCommands extends BaseCommand {
 			}
 		}
 
-		const defaultOut = path.join(this.vrunner.getOutPath(), 'cfe-converted', selected.name);
-		const outputPath = opts?.wait === true
-			? defaultOut
-			: await this.pickOutputPath(defaultOut, 'Каталог для конвертированного исходного кода');
-		if (!outputPath) {
-			return;
-		}
-		const conversion: EdtConversion = {
-			sourceDir: absolute(selected.dir),
-			format: selected.format,
-			outputPath: absolute(outputPath),
-			baseProjectDir,
-		};
-		if (outputPath !== defaultOut && !(await confirmConversionOutput(workspaceRoot, conversion))) {
-			return;
-		}
+		const outputPath = path.join(this.vrunner.getOutPath(), 'cfe-converted', selected.name);
 
-		const converted = await convertSourcesWithEdt(workspaceRoot, conversion, opts?.wait === true);
+		const converted = await convertSourcesWithEdt(
+			workspaceRoot,
+			{
+				sourceDir: absolute(selected.dir),
+				format: selected.format,
+				outputPath: absolute(outputPath),
+				baseProjectDir,
+			},
+			opts?.wait === true
+		);
 		return this.edtCommandResult(converted, outputPath, opts);
 	}
 

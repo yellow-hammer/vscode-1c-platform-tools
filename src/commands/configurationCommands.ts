@@ -16,12 +16,7 @@ import {
 	getLoadConfigurationFromFilesByListCommandName
 } from '../features/tools/commandNames';
 import { configurationScope } from '../shared/activeConfiguration';
-import {
-	CONVERTED_CONFIGURATION_DIR,
-	confirmConversionOutput,
-	convertSourcesWithEdt,
-	type EdtConversion,
-} from '../features/edt/edtConvert';
+import { CONVERTED_CONFIGURATION_DIR, convertSourcesWithEdt } from '../features/edt/edtConvert';
 import {
 	EDT_NOT_FOUND_MESSAGE,
 	edtWorkspaceDir,
@@ -327,23 +322,17 @@ export class ConfigurationCommands extends BaseCommand {
 		}
 
 		const suffix = source.format === 'edt' ? 'cf-designer' : CONVERTED_CONFIGURATION_DIR;
-		const defaultOut = path.join(this.vrunner.getOutPath(), suffix);
-		const outputPath = opts?.wait === true
-			? defaultOut
-			: await this.pickOutputPath(defaultOut, 'Каталог для конвертированного исходного кода');
-		if (!outputPath) {
-			return;
-		}
-		const conversion: EdtConversion = {
-			sourceDir: source.dir,
-			format: source.format,
-			outputPath: path.resolve(workspaceRoot, outputPath),
-		};
-		if (outputPath !== defaultOut && !(await confirmConversionOutput(workspaceRoot, conversion))) {
-			return;
-		}
+		const outputPath = path.join(this.vrunner.getOutPath(), suffix);
 
-		const converted = await convertSourcesWithEdt(workspaceRoot, conversion, opts?.wait === true);
+		const converted = await convertSourcesWithEdt(
+			workspaceRoot,
+			{
+				sourceDir: source.dir,
+				format: source.format,
+				outputPath: path.resolve(workspaceRoot, outputPath),
+			},
+			opts?.wait === true
+		);
 		return this.edtCommandResult(converted, outputPath, opts);
 	}
 

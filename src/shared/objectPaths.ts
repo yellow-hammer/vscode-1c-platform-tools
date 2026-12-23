@@ -94,7 +94,7 @@ export function typeDirectory(type: string): string | undefined {
  *
  * @param root - Конфигурация или расширение
  */
-export function sourceDirectory(root: Pick<SourceRoot, 'dir' | 'format'>): string {
+export function sourceDirectory(root: SourceRoot): string {
 	return root.format === 'edt' ? path.join(root.dir, 'src') : root.dir;
 }
 
