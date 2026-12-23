@@ -5875,7 +5875,7 @@
     "cytoscape": "^3.35.1",
     "cytoscape-elk": "^2.4.0",
     "fast-xml-parser": "^5.12.1",
-    "glob": "^15.0.9",
+    "glob": "^15.0.10",
     "jsonc-parser": "^3.3.1",
     "yauzl": "^3.4.0"
   },
