@@ -298,6 +298,11 @@ export function assertNever(intent: never): never {
 	throw new Error(`Необработанный вид интента vrunner: ${JSON.stringify(intent)}`);
 }
 
+/** Путь для строки `--additional`: с пробелом внутри берётся в кавычки, иначе распадётся на части. */
+export function additionalPath(p: string): string {
+	return /\s/.test(p) ? `"${p}"` : p;
+}
+
 /** Последний сегмент пути (по / или \), без завершающих разделителей. */
 export function lastPathSegment(p: string): string {
 	const trimmed = p.replace(/[\\/]+$/, '');
