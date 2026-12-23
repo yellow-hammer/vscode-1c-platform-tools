@@ -7,6 +7,12 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
     groups:
+      dev-patches:
+        dependency-type: "development"
+        update-types: ["patch"]
+      prod-patches:
+        dependency-type: "production"
+        update-types: ["patch"]
       dev-dependencies:
         dependency-type: "development"
       prod-dependencies:

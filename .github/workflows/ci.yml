@@ -78,3 +78,48 @@ jobs:
           "$GITHUB_WORKSPACE/out/test/shared/oneScriptInvocation.test.js"
           "$GITHUB_WORKSPACE/out/test/shared/commandHooks.test.js"
           "$GITHUB_WORKSPACE/out/test/shared/channelCommandGuard.test.js"
+
+  dependabot-merge:
+    name: Автослияние patch-обновлений Dependabot
+    needs: [test, processes]
+    if: >-
+      success() && github.event_name == 'pull_request' &&
+      github.repository == 'yellow-hammer/vscode-1c-platform-tools' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.base_ref == 'main' && startsWith(github.head_ref, 'dependabot/npm_and_yarn/') &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Проверить подпись коммита и получить версии зависимостей
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      - name: Слить проверенный коммит, если все обновления patch
+        if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          UPDATES: ${{ steps.metadata.outputs.updated-dependencies-json }}
+        shell: bash
+        run: |
+          # В группе могут быть зависимости с неопределённым типом обновления.
+          if ! jq -e 'length > 0 and all(.[]; .updateType == "version-update:semver-patch")' <<< "$UPDATES"; then
+            echo "Не для всех зависимостей подтверждено patch-обновление."
+            exit 0
+          fi
+          pr="repos/$GITHUB_REPOSITORY/pulls/$PR"
+          current=$(gh api "$pr")
+          if ! jq -e --arg sha "$HEAD_SHA" '
+            .state == "open" and .draft == false and .base.ref == "main" and
+            .commits == 1 and .head.sha == $sha
+          ' <<< "$current"; then
+            echo "PR изменился или содержит несколько коммитов. Слияние пропущено."
+            exit 0
+          fi
+          gh api --method PUT "$pr/merge" -f sha="$HEAD_SHA" -f merge_method=merge
