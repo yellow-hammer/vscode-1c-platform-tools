@@ -1,14 +1,6 @@
-/**
- * Утилиты для работы с файлами версий конфигурации
- * 
- * Предоставляет функции для проверки и обработки файлов версий конфигурации,
- * используемых для инкрементальных операций выгрузки и загрузки.
- */
-
-import * as path from 'node:path';
+/** Версия конфигурации, свойства поставки и файл версий выгрузки. */
 import * as fs from 'node:fs/promises';
 import { formatOfFile } from '../shared/objectPaths';
-import { hasProjectFile } from '../shared/projectLayout';
 
 /** Регулярное выражение для извлечения версии из Configuration.xml (тег Configuration/Properties/Version) */
 const CONFIGURATION_VERSION_REGEX = /<Version>([^<]*)<\/Version>/;
@@ -46,11 +38,6 @@ function unescapeXml(value: string): string {
 		.replaceAll('&gt;', '>')
 		.replaceAll('&amp;', '&');
 }
-
-import * as vscode from 'vscode';
-import { logger } from '../shared/logger';
-
-const log = logger.scope('commands');
 
 /**
  * Читает версию конфигурации из файла Configuration.xml (свойство Configuration/Properties/Version).
@@ -120,74 +107,8 @@ export async function readConfigurationDeliveryProperties(
  */
 export async function checkVersionFileExists(configDumpInfoPath: string): Promise<boolean> {
 	try {
-		await fs.access(configDumpInfoPath);
-		return true;
+		return (await fs.stat(configDumpInfoPath)).isFile();
 	} catch {
 		return false;
-	}
-}
-
-/**
- * Обрабатывает ситуацию, когда файл версии отсутствует
- * Если каталог не пуст, предлагает пользователю очистить его или отменить операцию
- * @param srcFullPath - Полный путь к каталогу исходников
- * @param srcPath - Относительный путь к каталогу исходников
- * @returns Промис, который разрешается true, если операция может быть продолжена, иначе false
- */
-export async function handleMissingVersionFile(srcFullPath: string, srcPath: string): Promise<boolean> {
-	try {
-		const entries = await fs.readdir(srcFullPath);
-		const hasFiles = entries.some(entry => entry !== 'ConfigDumpInfo.xml');
-		
-		if (!hasFiles) {
-			return true;
-		}
-
-		// Вместе с исходным кодом очистка удалила бы сам проект и историю git
-		if (srcPath === '.' || entries.includes('.git') || hasProjectFile(srcFullPath)) {
-			void vscode.window.showWarningMessage(
-				'Файл ConfigDumpInfo.xml не найден, а очистить каталог нельзя: в нём лежит весь проект. Перенесите исходный код конфигурации в отдельный каталог, например src/cf.'
-			);
-			return false;
-		}
-
-		log.info(`Файл ConfigDumpInfo.xml не найден в каталоге ${srcPath}, запрос пользователя`);
-		const action = await vscode.window.showWarningMessage(
-			`Файл ConfigDumpInfo.xml не найден в каталоге ${srcPath}. Для инкрементальной выгрузки необходим файл версии. Выполните сначала полную выгрузку через "Выгрузить конфигурацию в src/cf".`,
-			'Выполнить полную выгрузку (очистить каталог)',
-			'Отмена'
-		);
-
-		if (action === 'Отмена' || action === undefined) {
-			log.debug('Пользователь отменил операцию (ConfigDumpInfo.xml отсутствует)');
-			return false;
-		}
-
-		if (action === 'Выполнить полную выгрузку (очистить каталог)') {
-			log.info(`Очистка каталога ${srcFullPath} перед полной выгрузкой`);
-			await clearDirectory(srcFullPath, entries);
-			return true;
-		}
-
-		return false;
-	} catch {
-		return true;
-	}
-}
-
-/**
- * Очищает каталог от всех файлов и подкаталогов
- * @param dirPath - Путь к каталогу
- * @param entries - Список записей в каталоге
- */
-export async function clearDirectory(dirPath: string, entries: string[]): Promise<void> {
-	for (const entry of entries) {
-		const entryPath = path.join(dirPath, entry);
-		const stat = await fs.stat(entryPath);
-		if (stat.isDirectory()) {
-			await fs.rm(entryPath, { recursive: true, force: true });
-		} else {
-			await fs.unlink(entryPath);
-		}
 	}
 }

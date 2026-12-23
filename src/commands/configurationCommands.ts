@@ -23,10 +23,7 @@ import {
 	readEdtSettings,
 	resolveEdt,
 } from '../features/edt/edtRunner';
-import {
-	checkVersionFileExists,
-	handleMissingVersionFile
-} from '../utils/configVersionUtils';
+import { checkVersionFileExists } from '../utils/configVersionUtils';
 import { logger } from '../shared/logger';
 import { decideUpdateDb } from '../features/configuration/updateDbDecision';
 import type { CommandExecutionOptions, StructuredCommandResult } from '../shared/commandExecutionTypes';
@@ -159,19 +156,7 @@ export class ConfigurationCommands extends BaseCommand {
 	async dumpIncrementToSrc(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
 		const cwd = this.getExecutionCwd(opts);
 		if (!cwd) {
-			if (opts?.wait === true) {
-				return this.executionError(
-					'Укажите projectPath или откройте рабочую область с проектом 1С'
-				);
-			}
-			this.ensureWorkspace();
-			return;
-		}
-		if (!(await this.ensureOscriptForExecution(opts))) {
-			if (opts?.wait === true) {
-				return this.executionError('OneScript (oscript) или opm не найдены');
-			}
-			return;
+			return this.missingWorkspace(opts);
 		}
 
 		const srcPath = await this.requireCfPath(opts);
@@ -182,19 +167,17 @@ export class ConfigurationCommands extends BaseCommand {
 		if (edt !== null) {
 			return edt;
 		}
-		const srcFullPath = path.join(cwd, srcPath);
-		const configDumpInfoPath = path.join(srcFullPath, 'ConfigDumpInfo.xml');
-		const versionFileExists = await checkVersionFileExists(configDumpInfoPath);
-
-		if (!versionFileExists) {
+		if (!(await checkVersionFileExists(path.join(cwd, srcPath, 'ConfigDumpInfo.xml')))) {
+			return this.reportUnavailable(
+				'Для выгрузки изменений нужен ConfigDumpInfo.xml. Восстановите файл из той же выгрузки конфигурации.',
+				opts
+			);
+		}
+		if (!(await this.ensureOscriptForExecution(opts))) {
 			if (opts?.wait === true) {
-				return this.executionError(
-					'ConfigDumpInfo.xml не найден. Сначала выполните полную выгрузку (dumpToSrc)'
-				);
+				return this.executionError('OneScript (oscript) или opm не найдены');
 			}
-			if (!(await handleMissingVersionFile(srcFullPath, srcPath))) {
-				return;
-			}
+			return;
 		}
 
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
