@@ -482,27 +482,41 @@ export async function ensureReleaseComponent(
 		log.info(`Загрузка ${spec.label} ${rel.tag_name} с GitHub (${owner}/${repo})…`);
 		status.dispose();
 		status = showStatus(`${spec.label}: загрузка…`);
-		const asset = pickAsset(rel, spec);
-		// Качаем рядом с кэшем: прежняя версия остаётся рабочей, пока новая не легла целиком.
-		// У каждой загрузки свой каталог: то же самое может качать другое окно
-		const cacheRoot = path.join(baseDir, spec.cacheSubdir);
-		await fs.mkdir(cacheRoot, { recursive: true });
-		const downloadDir = await fs.mkdtemp(path.join(cacheRoot, `${DOWNLOAD_PREFIX}${process.pid}-`));
-		const downloaded = path.join(downloadDir, asset.name);
 		try {
-			await streamDownload(asset.browser_download_url, downloaded, {
-				...headers,
-				Accept: 'application/octet-stream',
-			});
-			const installed = await installReleaseAsset(baseDir, spec, {
-				tag: rel.tag_name,
-				assetName: asset.name,
-				sourceFile: downloaded,
-			});
-			log.info(`${spec.label}: ${installed.assetPath} (${installed.tag})`);
-			return installed;
-		} finally {
-			await fs.rm(downloadDir, { recursive: true, force: true }).catch(() => undefined);
+			const asset = pickAsset(rel, spec);
+			// Качаем рядом с кэшем: прежняя версия остаётся рабочей, пока новая не легла целиком.
+			// У каждой загрузки свой каталог: то же самое может качать другое окно
+			const cacheRoot = path.join(baseDir, spec.cacheSubdir);
+			await fs.mkdir(cacheRoot, { recursive: true });
+			const downloadDir = await fs.mkdtemp(path.join(cacheRoot, `${DOWNLOAD_PREFIX}${process.pid}-`));
+			const downloaded = path.join(downloadDir, asset.name);
+			try {
+				await streamDownload(asset.browser_download_url, downloaded, {
+					...headers,
+					Accept: 'application/octet-stream',
+				});
+				const installed = await installReleaseAsset(baseDir, spec, {
+					tag: rel.tag_name,
+					assetName: asset.name,
+					sourceFile: downloaded,
+				});
+				log.info(`${spec.label}: ${installed.assetPath} (${installed.tag})`);
+				return installed;
+			} finally {
+				await fs.rm(downloadDir, { recursive: true, force: true }).catch(() => undefined);
+			}
+		} catch (e) {
+			// Новая версия не встала: работаем на загруженной. Кэш перечитывается: его могло обновить другое окно
+			const current = (await readStamp(baseDir, spec)) ?? cached;
+			const ready = usableCachedComponent(current, spec);
+			if (!current || !ready) {
+				throw e;
+			}
+			log.warn(`${spec.label}: не удалось обновить до ${rel.tag_name}, работаем на ${ready.tag}: ${e instanceof Error ? e.message : String(e)}`);
+			// Следующая попытка в свой срок, а не при каждом обращении
+			await writeStamp(baseDir, spec, { ...current, lastCheckMs: Date.now() }).catch(() => undefined);
+			tidyReleaseCache(baseDir, spec);
+			return ready;
 		}
 	} finally {
 		status.dispose();
