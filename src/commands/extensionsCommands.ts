@@ -57,7 +57,7 @@ import {
 } from '../features/extensions/extensionRoots';
 import { decideUpdateDb } from '../features/configuration/updateDbDecision';
 import type { CommandExecutionOptions, StructuredCommandResult } from '../shared/commandExecutionTypes';
-import type { VRunnerIntent } from '../shared/vrunnerCli';
+import { additionalPath, type VRunnerIntent } from '../shared/vrunnerCli';
 import { BUILD_SUBDIRS } from '../shared/pathDefaults';
 import { CONVENTIONAL_PATHS } from '../shared/projectPaths';
 import { VRUNNER_FEATURES, isAtLeast } from '../shared/vrunnerVersion';
@@ -696,7 +696,7 @@ export class ExtensionsCommands extends BaseCommand {
 			const listFilePath = path.join(buildFullPath, listFileName);
 			// Конфигуратору и обновлению БД нужно имя расширения из метаданных,
 			// а не имя каталога исходников
-			const additionalParam = `/LoadConfigFromFiles ${this.pathForCmd(extension.dir)} -Extension ${extension.name} -listFile ${listFilePrefix}${listFileName} -partial`;
+			const additionalParam = `/LoadConfigFromFiles ${additionalPath(this.pathForCmd(extension.dir))} -Extension ${extension.name} -listFile ${additionalPath(listFilePrefix + listFileName)} -partial`;
 			// updatedb обновляет только основную конфигурацию, поэтому для расширения нужен updateext.
 			intents.push(
 				{ kind: 'run.designer', additional: additionalParam, common: ibConnectionParam },

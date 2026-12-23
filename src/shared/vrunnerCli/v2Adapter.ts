@@ -14,6 +14,7 @@ import {
 	VRunnerCliAdapter,
 	VRunnerIntent,
 	CommonArgs,
+	additionalPath,
 	assertNever,
 } from './intents';
 
@@ -38,7 +39,7 @@ export class V2CliAdapter implements VRunnerCliAdapter {
 					// Выборочной загрузки у update-dev нет: список объектов принимает
 					// только конфигуратор, а обновление БД идёт отдельной командой.
 					const additional =
-						`/LoadConfigFromFiles ${intent.src} -listFile ${intent.listFile}`;
+						`/LoadConfigFromFiles ${additionalPath(intent.src)} -listFile ${additionalPath(intent.listFile)}`;
 					const plan = [['designer', '--additional', additional, ...common(intent)]];
 					if (intent.updateDb) {
 						plan.push(['updatedb', ...common(intent)]);
@@ -50,7 +51,7 @@ export class V2CliAdapter implements VRunnerCliAdapter {
 					// список изменённых файлов собирает update-dev вместе с обновлением БД.
 					// update-dev всегда завершается UpdateDBCfg, отключить это нечем:
 					// загрузка без обновления остаётся только через конфигуратор.
-					const additional = `/LoadConfigFromFiles ${intent.src} -updateConfigDumpInfo`;
+					const additional = `/LoadConfigFromFiles ${additionalPath(intent.src)} -updateConfigDumpInfo`;
 					return [['designer', '--additional', additional, ...common(intent)]];
 				}
 				const args = ['update-dev', '--src', intent.src];
@@ -74,7 +75,7 @@ export class V2CliAdapter implements VRunnerCliAdapter {
 				return [[
 					'designer',
 					'--additional',
-					`/DumpConfigToFiles ${intent.out} -AllExtensions`,
+					`/DumpConfigToFiles ${additionalPath(intent.out)} -AllExtensions`,
 					...common(intent)
 				]];
 			}

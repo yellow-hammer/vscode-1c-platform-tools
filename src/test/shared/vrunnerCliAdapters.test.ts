@@ -89,6 +89,23 @@ suite('vrunnerCli: адаптеры v2/v3', () => {
 		);
 	});
 
+	test('путь с пробелом в --additional берётся в кавычки', () => {
+		const src = 'src/Основная конфигурация';
+		const additional = (intent: VRunnerIntent) => v2.plan(intent)[0][2];
+		assert.strictEqual(
+			additional({ kind: 'cf.loadFromSrc', src, updateDb: false }),
+			`/LoadConfigFromFiles "${src}" -updateConfigDumpInfo`
+		);
+		assert.strictEqual(
+			additional({ kind: 'cf.loadFromSrc', src, listFile: 'my build/list.txt', updateDb: false }),
+			`/LoadConfigFromFiles "${src}" -listFile "my build/list.txt"`
+		);
+		assert.strictEqual(
+			additional({ kind: 'infobase.listExtensions', out: 'my build/list' }),
+			'/DumpConfigToFiles "my build/list" -AllExtensions'
+		);
+	});
+
 	test('infobase.updateDb трогает только основную конфигурацию', () => {
 		check(
 			{ kind: 'infobase.updateDb', common: conn },
