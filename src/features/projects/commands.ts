@@ -24,6 +24,7 @@ import {
 } from './index';
 import { notifyQuiet } from '../../shared/notify';
 import { currentRoot, outsideProject, projectByRoot, projectDisplayName } from '../../shared/workspaceProjects';
+import { reloadBeforeEdit } from './reloadBeforeEdit';
 import { workspaceProjectsSource } from './workspaceProjectsSource';
 
 /**
@@ -195,9 +196,13 @@ export function registerProjectsCommands(
 					input.validationMessage = 'Введите имя проекта';
 					return;
 				}
+				if (!reloadBeforeEdit(projectStorage)) {
+					input.hide();
+					return;
+				}
 				if (projectStorage.exists(name)) {
 					const update = await vscode.window.showInformationMessage('Проект уже существует!', 'Обновить', 'Отмена');
-					if (update !== 'Обновить') {
+					if (update !== 'Обновить' || !reloadBeforeEdit(projectStorage)) {
 						input.hide();
 						return;
 					}
@@ -252,7 +257,7 @@ export function registerProjectsCommands(
 						'Да'
 					)
 					.then((choice) => {
-						if (choice === 'Да') {
+						if (choice === 'Да' && reloadBeforeEdit(projectStorage)) {
 							projectStorage.push('Новый проект', 'C:\\путь\\к\\проекту');
 							projectStorage.save();
 							providers.refreshStorage();
@@ -336,7 +341,7 @@ export function registerProjectsCommands(
 	disposables.push(
 		vscode.commands.registerCommand('1c-platform-tools.projects.deleteProject', (node: { command?: { arguments?: unknown[] } }) => {
 			const name = node?.command?.arguments?.[1] as string;
-			if (name) {
+			if (name && reloadBeforeEdit(projectStorage)) {
 				stack.pop(name);
 				projectStorage.pop(name);
 				projectStorage.save();
@@ -360,6 +365,7 @@ export function registerProjectsCommands(
 				})
 				.then((newName) => {
 					if (newName === undefined || newName === oldName || !newName.trim()) {return;}
+					if (!reloadBeforeEdit(projectStorage)) {return;}
 					if (projectStorage.exists(newName) && newName.toLowerCase() !== oldName.toLowerCase()) {
 						void vscode.window.showErrorMessage('Проект с таким именем уже существует.');
 						return;
@@ -385,7 +391,7 @@ export function registerProjectsCommands(
 				useDefaultTags: true,
 				useNoTagsDefined: false,
 			});
-			if (tags) {
+			if (tags && reloadBeforeEdit(projectStorage)) {
 				projectStorage.editTags(project.name, tags);
 				projectStorage.save();
 				providers.refreshStorage();
@@ -398,7 +404,7 @@ export function registerProjectsCommands(
 	disposables.push(
 		vscode.commands.registerCommand('1c-platform-tools.projects.toggleEnabled', (node: { command?: { arguments?: unknown[] } }) => {
 			const name = node?.command?.arguments?.[1] as string;
-			if (!name) {return;}
+			if (!name || !reloadBeforeEdit(projectStorage)) {return;}
 			const enabled = projectStorage.toggleEnabled(name);
 			if (enabled === undefined) {return;}
 			projectStorage.save();
@@ -407,7 +413,7 @@ export function registerProjectsCommands(
 				enabled ? `Проект «${name}» включён.` : `Проект «${name}» скрыт.`,
 				'Отмена'
 			).then((choice) => {
-				if (choice === 'Отмена') {
+				if (choice === 'Отмена' && reloadBeforeEdit(projectStorage)) {
 					projectStorage.toggleEnabled(name);
 					projectStorage.save();
 					providers.refreshStorage();
@@ -422,6 +428,7 @@ export function registerProjectsCommands(
 			const projectPath = node?.command?.arguments?.[0] as string;
 			if (!projectPath) {return;}
 			const name = (node?.label as string) ?? path.basename(projectPath);
+			if (!reloadBeforeEdit(projectStorage)) {return;}
 			if (projectStorage.existsWithRootPath(projectPath)) {
 				void vscode.window.showInformationMessage('Проект уже в избранном.');
 				return;
