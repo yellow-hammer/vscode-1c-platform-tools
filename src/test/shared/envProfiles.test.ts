@@ -5,6 +5,7 @@ import {
 	LOCAL_AUTUMN_FILE,
 	LOCAL_OVERRIDES_FILE,
 	NO_SETTINGS_LABEL,
+	existingId,
 	isProfileId,
 	parseEnvFileName,
 	profileFileName,
@@ -105,6 +106,13 @@ suite('envProfiles', () => {
 			assert.deepStrictEqual(profiles.map((profile) => profile.id), [DEFAULT_PROFILE_ID, 'Dev']);
 			assert.strictEqual(resolveActiveEnvFileName(DEFAULT_PROFILE_ID, profiles, schema), base);
 		}
+	});
+
+	test('existingId: имя берётся из списка, точное совпадение важнее', () => {
+		const dev = buildEnvProfiles(['env.dev.json']);
+		assert.strictEqual(existingId('Dev', dev), 'dev');
+		assert.strictEqual(existingId('prod', dev), 'prod');
+		assert.strictEqual(existingId('Dev', buildEnvProfiles(['env.dev.json', 'env.Dev.json'])), 'Dev');
 	});
 
 	test('parseEnvFileName: не env-файлы отбрасываются', () => {

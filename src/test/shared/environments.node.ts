@@ -22,7 +22,9 @@ describe('environments', () => {
 			assert.equal(parseEnvironmentFileName(name), undefined, name);
 		}
 		assert.equal(isEnvironmentId('stage'), true);
+		assert.equal(isEnvironmentId('Stage'), true);
 		assert.equal(isEnvironmentId('local'), false);
+		assert.equal(isEnvironmentId('Local'), false);
 		assert.equal(isEnvironmentId('example'), false);
 	});
 

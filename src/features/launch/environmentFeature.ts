@@ -14,6 +14,7 @@ import * as fs from 'node:fs/promises';
 import * as fsSync from 'node:fs';
 import { showWorkspaceRequired } from '../../shared/configurationWriteTarget';
 import { VRunnerManager } from '../../shared/vrunnerManager';
+import { existingId } from '../../shared/envProfiles';
 import {
 	BASE_DOTENV_FILE,
 	NO_ENVIRONMENT_FILE_LABEL,
@@ -102,9 +103,9 @@ async function createEnvironment(vrunner: VRunnerManager, refresh: () => void): 
 	if (input === undefined) {
 		return;
 	}
-	const id = input.trim();
-	const fileName = `${BASE_DOTENV_FILE}.${id}`;
-	const created = await ensureEnvironmentFile(root, fileName);
+	const name = input.trim();
+	const created = await ensureEnvironmentFile(root, `${BASE_DOTENV_FILE}.${name}`);
+	const id = created ? name : existingId(name, vrunner.discoverEnvironments());
 	await vrunner.setActiveEnvironmentId(id);
 	refresh();
 	notifyQuiet(created ? `Окружение «${id}» создано и выбрано` : `Окружение «${id}» выбрано`);

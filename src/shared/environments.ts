@@ -57,7 +57,9 @@ export function parseEnvironmentFileName(fileName: string): string | undefined {
  * @param id - Имя окружения
  */
 export function isEnvironmentId(id: string): boolean {
-	return parseEnvironmentFileName(`${BASE_DOTENV_FILE}.${id}`) === id;
+	// Windows не различает регистр: .env.Local там тот же файл, что .env.local
+	const name = id.toLowerCase();
+	return parseEnvironmentFileName(`${BASE_DOTENV_FILE}.${name}`) === name;
 }
 
 /**
