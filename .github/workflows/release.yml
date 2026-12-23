@@ -152,31 +152,10 @@ jobs:
             git push origin $BRANCH
           fi
 
-      - name: Установить Rust toolchain
-        if: steps.mode.outputs.test != 'true'
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-
-      - name: Кэшировать cargo
-        if: steps.mode.outputs.test != 'true'
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-          key: ${{ runner.os }}-cargo-git-cliff-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-git-cliff-
-
       - name: Установить git-cliff
         if: steps.mode.outputs.test != 'true'
         run: |
-          if ! command -v git-cliff &> /dev/null; then
-            cargo install git-cliff --locked
-          fi
+          npm install --global git-cliff@2.14.2
           git-cliff --version
 
       - name: Сгенерировать CHANGELOG
