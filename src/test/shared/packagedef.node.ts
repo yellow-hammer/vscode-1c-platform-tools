@@ -198,6 +198,23 @@ describe('состав пакета из packagedef', () => {
 		assert.equal(parsePackagedef(next).version, '1.0.0');
 	});
 
+	test('последнее объявление цепочки убирается, точка с запятой остаётся', () => {
+		for (const newline of ['\n', '\r\n']) {
+			const text = (...lines: string[]) => [...lines, 'Сообщить("готово");', ''].join(newline);
+			const member = { kind: 'class', name: 'Поделка', file: 'src/Поделка.os' } as const;
+			const call = '    .ОпределяетКласс("Поделка", "src/Поделка.os");';
+			assert.equal(
+				removePackageMember(text('Описание.Имя("app") // пакет', '    .Версия("1.0.0")', call), member),
+				text('Описание.Имя("app") // пакет', '    .Версия("1.0.0");')
+			);
+			assert.equal(
+				removePackageMember(text('Описание.Имя("app") // пакет', call), member),
+				text('Описание.Имя("app"); // пакет')
+			);
+			assert.equal(removePackageMember(text('Описание', call), member), text());
+		}
+	});
+
 	test('oscript.cfg пишется рядом с программой, не в корне', () => {
 		const manifest = parsePackagedef('Описание.ИсполняемыйФайл("src/main.os").ИсполняемыйФайл("tools/cli.os", "cli");');
 		assert.deepEqual(oscriptConfigDirectories(manifest), ['src', 'tools']);
