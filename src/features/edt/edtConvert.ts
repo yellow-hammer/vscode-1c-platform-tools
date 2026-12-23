@@ -12,8 +12,10 @@
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { sourceDirectory } from '../../shared/objectPaths';
 import { VRunnerManager } from '../../shared/vrunnerManager';
-import type { SourceFormat } from '../../shared/projectLayout';
+import { hasProjectFile, sameOrUnder, type SourceFormat } from '../../shared/projectLayout';
 import { TaskOutputChain } from '../tasks/vrunnerTask';
 import {
 	detachProject,
@@ -59,6 +61,45 @@ export function designerExtensionBase(
 		return convertedConfiguration;
 	}
 	return edtConfigurations.length === 1 ? edtConfigurations[0] : undefined;
+}
+
+/**
+ * Можно ли отдать каталог под результат: перед конвертацией он удаляется целиком.
+ *
+ * Каталоги с проектом, исходный код и каталоги над ними не подходят. Про остальные
+ * каталоги с файлами спрашивает пользователя.
+ *
+ * @param workspaceRoot - Корень проекта
+ * @param conversion - Что и куда конвертируется
+ * @returns Промис, который разрешается true, если каталог можно удалить
+ */
+export async function confirmConversionOutput(workspaceRoot: string, conversion: EdtConversion): Promise<boolean> {
+	const { sourceDir, format, outputPath, baseProjectDir } = conversion;
+	const sources = [sourceDirectory({ dir: sourceDir, format })];
+	if (baseProjectDir !== undefined) {
+		sources.push(sourceDirectory({ dir: baseProjectDir, format: 'edt' }));
+	}
+	// Выгрузка в корне проекта занимает его весь, поэтому каталоги внутри неё разрешены
+	const touchesSources = sources.some((dir) =>
+		sameOrUnder(dir, outputPath) || (sameOrUnder(outputPath, dir) && !sameOrUnder(workspaceRoot, dir))
+	);
+	const holdsProject = sameOrUnder(workspaceRoot, outputPath)
+		|| hasProjectFile(outputPath)
+		|| fs.existsSync(path.join(outputPath, '.git'));
+	if (touchesSources || holdsProject) {
+		void vscode.window.showErrorMessage(
+			`Каталог «${outputPath}» не подходит: перед конвертацией он очищается, а в нём проект или исходный код. Выберите другой каталог.`
+		);
+		return false;
+	}
+	if (!fs.existsSync(outputPath) || (await fsp.readdir(outputPath)).length === 0) {
+		return true;
+	}
+	return await vscode.window.showWarningMessage(
+		`Удалить содержимое каталога «${outputPath}» и записать в него результат конвертации?`,
+		{ modal: true },
+		'Удалить и конвертировать'
+	) === 'Удалить и конвертировать';
 }
 
 /**

@@ -16,7 +16,12 @@ import {
 	getLoadConfigurationFromFilesByListCommandName
 } from '../features/tools/commandNames';
 import { configurationScope } from '../shared/activeConfiguration';
-import { CONVERTED_CONFIGURATION_DIR, convertSourcesWithEdt } from '../features/edt/edtConvert';
+import {
+	CONVERTED_CONFIGURATION_DIR,
+	confirmConversionOutput,
+	convertSourcesWithEdt,
+	type EdtConversion,
+} from '../features/edt/edtConvert';
 import {
 	EDT_NOT_FOUND_MESSAGE,
 	edtWorkspaceDir,
@@ -329,16 +334,16 @@ export class ConfigurationCommands extends BaseCommand {
 		if (!outputPath) {
 			return;
 		}
+		const conversion: EdtConversion = {
+			sourceDir: source.dir,
+			format: source.format,
+			outputPath: path.resolve(workspaceRoot, outputPath),
+		};
+		if (outputPath !== defaultOut && !(await confirmConversionOutput(workspaceRoot, conversion))) {
+			return;
+		}
 
-		const converted = await convertSourcesWithEdt(
-			workspaceRoot,
-			{
-				sourceDir: source.dir,
-				format: source.format,
-				outputPath: path.resolve(workspaceRoot, outputPath),
-			},
-			opts?.wait === true
-		);
+		const converted = await convertSourcesWithEdt(workspaceRoot, conversion, opts?.wait === true);
 		return this.edtCommandResult(converted, outputPath, opts);
 	}
 
