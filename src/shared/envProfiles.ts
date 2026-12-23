@@ -105,8 +105,9 @@ const AUTUMN_FILE_RE = /^autumn-properties(?:\.([A-Za-z0-9_.-]+))?\.json$/;
  */
 export function parseEnvFileName(fileName: string, schema: SettingsSchema = 'v2'): EnvProfile | undefined {
 	const trimmed = fileName.trim();
-	// личные файлы перекрытий, а не профили запуска
-	if (trimmed === LOCAL_OVERRIDES_FILE || trimmed === LOCAL_AUTUMN_FILE) {
+	// На Windows env.Local.json и env.local.json указывают на один файл.
+	const lower = trimmed.toLowerCase();
+	if (lower === LOCAL_OVERRIDES_FILE || lower === LOCAL_AUTUMN_FILE) {
 		return undefined;
 	}
 	const pattern = schema === 'v3' ? AUTUMN_FILE_RE : ENV_FILE_RE;
@@ -118,7 +119,32 @@ export function parseEnvFileName(fileName: string, schema: SettingsSchema = 'v2'
 	if (id === undefined) {
 		return { id: DEFAULT_PROFILE_ID, fileName: baseSettingsFileName(schema), label: DEFAULT_PROFILE_LABEL, isBase: true };
 	}
+	if (id.toLowerCase() === DEFAULT_PROFILE_ID) {
+		return undefined;
+	}
 	return { id, fileName: trimmed, label: id, isBase: false };
+}
+
+/**
+ * Имя файла именованного профиля.
+ *
+ * @param id - Идентификатор профиля
+ * @param schema - Схема настроек
+ * @returns Имя файла в корне проекта
+ */
+export function profileFileName(id: string, schema: SettingsSchema): string {
+	return schema === 'v3' ? `autumn-properties.${id}.json` : `env.${id}.json`;
+}
+
+/**
+ * Годится ли имя для нового профиля: его файл должен читаться как именованный
+ * профиль, а не как личный файл настроек или базовый профиль.
+ *
+ * @param id - Идентификатор профиля
+ * @param schema - Схема настроек
+ */
+export function isProfileId(id: string, schema: SettingsSchema): boolean {
+	return parseEnvFileName(profileFileName(id, schema), schema) !== undefined;
 }
 
 /**

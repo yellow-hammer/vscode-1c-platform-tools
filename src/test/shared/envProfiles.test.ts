@@ -5,7 +5,9 @@ import {
 	LOCAL_AUTUMN_FILE,
 	LOCAL_OVERRIDES_FILE,
 	NO_SETTINGS_LABEL,
+	isProfileId,
 	parseEnvFileName,
+	profileFileName,
 	buildEnvProfiles,
 	resolveActiveEnvFileName,
 	activeProfileLabel,
@@ -81,6 +83,28 @@ suite('envProfiles', () => {
 			buildEnvProfiles(['env.json', LOCAL_OVERRIDES_FILE, 'env.dev.json']).map((p) => p.id),
 			[DEFAULT_PROFILE_ID, 'dev']
 		);
+	});
+
+	test('isProfileId: принимает только имена, по которым созданный профиль найдётся', () => {
+		for (const schema of ['v2', 'v3'] as const) {
+			for (const id of ['dev', 'prod.local', 'local-1']) {
+				assert.strictEqual(isProfileId(id, schema), true, `${schema} ${id}`);
+				assert.ok(buildEnvProfiles([profileFileName(id, schema)], schema).some((profile) => profile.id === id));
+			}
+			for (const id of ['local', 'Local', 'default', 'DEFAULT']) {
+				assert.strictEqual(isProfileId(id, schema), false, `${schema} ${id}`);
+			}
+		}
+	});
+
+	test('buildEnvProfiles: зарезервированные имена не подменяют базовый профиль при чтении файлов', () => {
+		for (const [schema, base] of [['v2', 'env.json'], ['v3', 'autumn-properties.json']] as const) {
+			const reserved = ['default', 'Default', 'local', 'LOCAL'].map((id) => profileFileName(id, schema));
+			assert.deepStrictEqual(buildEnvProfiles(reserved, schema), []);
+			const profiles = buildEnvProfiles([...reserved, base, profileFileName('Dev', schema)], schema);
+			assert.deepStrictEqual(profiles.map((profile) => profile.id), [DEFAULT_PROFILE_ID, 'Dev']);
+			assert.strictEqual(resolveActiveEnvFileName(DEFAULT_PROFILE_ID, profiles, schema), base);
+		}
 	});
 
 	test('parseEnvFileName: не env-файлы отбрасываются', () => {
