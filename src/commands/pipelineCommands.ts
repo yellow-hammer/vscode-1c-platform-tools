@@ -15,7 +15,7 @@ import type { CommandExecutionOptions, StructuredCommandResult } from '../shared
 import { logger } from '../shared/logger';
 import { commandSupportsWait } from '../shared/mcpCommandPolicy';
 import { commandTitle } from '../shared/commandCatalog';
-import { readPipelines, writePipelines, pipelinesFilePath } from '../shared/pipelines/pipelineFile';
+import { readPipelines, readPipelinesForUpdate, writePipelines, pipelinesFilePath } from '../shared/pipelines/pipelineFile';
 import { isOneScriptProject } from '../shared/workspaceProjects';
 import {
 	mergePipelineTemplates,
@@ -289,7 +289,14 @@ export class PipelineCommands extends BaseCommand {
 			void vscode.window.showWarningMessage('Типовые пайплайны не найдены');
 			return;
 		}
-		const existing = await readPipelines(workspaceRoot);
+		let existing: Pipeline[];
+		try {
+			existing = await readPipelinesForUpdate(workspaceRoot);
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			void vscode.window.showErrorMessage(`Цепочки не добавлены: исправьте ${PIPELINES_FILE_REL_PATH}. ${reason}`);
+			return;
+		}
 		const existingIds = new Set(existing.map((pipeline) => pipeline.id));
 		const picked = await vscode.window.showQuickPick(
 			templates.map((template) => ({
