@@ -8,6 +8,7 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { formatOfFile } from '../shared/objectPaths';
+import { hasProjectFile } from '../shared/projectLayout';
 
 /** Регулярное выражение для извлечения версии из Configuration.xml (тег Configuration/Properties/Version) */
 const CONFIGURATION_VERSION_REGEX = /<Version>([^<]*)<\/Version>/;
@@ -140,6 +141,14 @@ export async function handleMissingVersionFile(srcFullPath: string, srcPath: str
 		
 		if (!hasFiles) {
 			return true;
+		}
+
+		// Вместе с исходным кодом очистка удалила бы сам проект и историю git
+		if (srcPath === '.' || entries.includes('.git') || hasProjectFile(srcFullPath)) {
+			void vscode.window.showWarningMessage(
+				'Файл ConfigDumpInfo.xml не найден, а очистить каталог нельзя: в нём лежит весь проект. Перенесите исходный код конфигурации в отдельный каталог, например src/cf.'
+			);
+			return false;
 		}
 
 		log.info(`Файл ConfigDumpInfo.xml не найден в каталоге ${srcPath}, запрос пользователя`);
