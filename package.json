@@ -4383,7 +4383,7 @@
         },
         {
           "command": "1c-platform-tools.artifacts.delete",
-          "when": "view == 1c-platform-tools-artifacts",
+          "when": "view == 1c-platform-tools-artifacts && viewItem =~ /(Source|Binary)$/",
           "group": "9_cutcopypaste"
         },
         {
