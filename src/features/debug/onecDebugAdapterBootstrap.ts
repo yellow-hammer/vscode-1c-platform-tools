@@ -21,7 +21,6 @@ import {
 	cachedReleaseComponent,
 	cachedReleaseTag,
 	checkReleaseUpdateInBackground,
-	clearReleaseCache,
 	ensureReleaseComponent,
 	installBaseDir,
 	resolveGithubToken,
@@ -290,10 +289,11 @@ export function checkOnecDebugAdapterUpdateInBackground(
  * Загружает адаптер отладки, не глядя на `components.path.adapter` и автозагрузку.
  *
  * @param context - Контекст расширения
+ * @param refresh - Скачать заново, не глядя на загруженное
  * @returns Путь к загруженному каталогу релиза
  */
-export async function downloadOnecDebugAdapter(context: vscode.ExtensionContext): Promise<string> {
-	const ensured = await ensureReleaseComponent(installBaseDir(context), onecDebugAdapterSpec(), resolveGithubToken());
+export async function downloadOnecDebugAdapter(context: vscode.ExtensionContext, refresh = false): Promise<string> {
+	const ensured = await ensureReleaseComponent(installBaseDir(context), onecDebugAdapterSpec(), resolveGithubToken(), refresh);
 	return ensured.assetPath;
 }
 
@@ -305,9 +305,4 @@ export async function cachedOnecDebugAdapterTag(context: vscode.ExtensionContext
 /** Путь адаптера в кэше; undefined — не загружен. */
 export async function cachedOnecDebugAdapterPath(context: vscode.ExtensionContext): Promise<string | undefined> {
 	return (await cachedReleaseComponent(installBaseDir(context), onecDebugAdapterSpec()))?.assetPath;
-}
-
-/** Сброс кэша адаптера — следующий запуск отладки скачает заново. */
-export async function clearOnecDebugAdapterCache(context: vscode.ExtensionContext): Promise<void> {
-	await clearReleaseCache(installBaseDir(context), onecDebugAdapterSpec());
 }

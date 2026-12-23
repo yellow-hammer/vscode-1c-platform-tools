@@ -3082,8 +3082,7 @@ export function registerMetadataFeature(
 					for (const item of picked) {
 						progress.report({ message: item.state.spec.title });
 						try {
-							await item.state.spec.clear(context);
-							await item.state.spec.download(context);
+							await item.state.spec.download(context, true);
 							const version = await item.state.spec.version(context).catch(() => undefined);
 							done.push(version ? `${item.state.spec.title} ${version}` : item.state.spec.title);
 						} catch (error) {

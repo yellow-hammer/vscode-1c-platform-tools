@@ -20,6 +20,7 @@ import {
 	ensureReleaseComponent,
 	extractArchive,
 	installBaseDir,
+	keptVersionError,
 	resolveGithubToken,
 	showStatus,
 	streamDownload,
@@ -76,7 +77,8 @@ async function ensurePortableJre(
 	baseDir: string,
 	download: boolean,
 	javaOverride: string,
-	javaVersion: number
+	javaVersion: number,
+	refresh = false
 ): Promise<string> {
 	const trimmed = javaOverride.trim();
 	if (trimmed) {
@@ -84,7 +86,7 @@ async function ensurePortableJre(
 	}
 
 	const jreRoot = jreRootOf(baseDir, javaVersion);
-	const cached = cachedJava(jreRoot);
+	const cached = refresh ? undefined : cachedJava(jreRoot);
 	if (cached !== undefined) {
 		log.debug(`JRE из кэша: ${cached}`);
 		tidyJreCache(jreRoot);
@@ -99,7 +101,13 @@ async function ensurePortableJre(
 		log.info(`загрузка portable JRE ${javaVersion} (Eclipse Temurin)…`);
 		const status = showStatus(`md-sparrow: загружаем JRE ${javaVersion}...`);
 		try {
-			const java = await installJre(jreRoot, (dir) => downloadJreInto(dir, javaVersion));
+			const java = await installJre(jreRoot, async (dir) => {
+				await downloadJreInto(dir, javaVersion);
+				if (refresh) {
+					// Прежнюю JRE держит резидентный процесс: без остановки её каталог остался бы до следующей уборки
+					await stopMdSparrowResidents();
+				}
+			});
 			log.info(`JRE готова: ${java}`);
 			return java;
 		} finally {
@@ -221,10 +229,11 @@ export function checkMdSparrowUpdateInBackground(
  * Загружает jar md-sparrow, не глядя на `components.path.metadataJar` и автозагрузку.
  *
  * @param context - Контекст расширения
+ * @param refresh - Скачать заново, не глядя на загруженное
  * @returns Путь к загруженному jar
  */
-export async function downloadMdSparrowJar(context: vscode.ExtensionContext): Promise<string> {
-	const ensured = await ensureReleaseComponent(installBaseDir(context), MD_SPARROW_SPEC, resolveGithubToken());
+export async function downloadMdSparrowJar(context: vscode.ExtensionContext, refresh = false): Promise<string> {
+	const ensured = await ensureReleaseComponent(installBaseDir(context), MD_SPARROW_SPEC, resolveGithubToken(), refresh);
 	return ensured.assetPath;
 }
 
@@ -232,9 +241,10 @@ export async function downloadMdSparrowJar(context: vscode.ExtensionContext): Pr
  * Загружает portable JRE для JAR md-sparrow, не глядя на `components.path.java` и автозагрузку.
  *
  * @param context - Контекст расширения
+ * @param refresh - Скачать заново, не глядя на загруженное
  * @returns Путь к java
  */
-export async function downloadPortableJre(context: vscode.ExtensionContext): Promise<string> {
+export async function downloadPortableJre(context: vscode.ExtensionContext, refresh = false): Promise<string> {
 	const base = installBaseDir(context);
 	await fs.mkdir(base, { recursive: true });
 	const jarPathSetting = projectConfiguration(currentRoot())
@@ -245,7 +255,17 @@ export async function downloadPortableJre(context: vscode.ExtensionContext): Pro
 			? jarPathSetting
 			: ((await cachedMdSparrowPath(context)) ?? (await downloadMdSparrowJar(context)));
 	const javaVersion = await readJarJavaVersion(jarPath);
-	return ensurePortableJre(base, true, '', javaVersion);
+	if (!refresh) {
+		return ensurePortableJre(base, true, '', javaVersion);
+	}
+	const current = jreRootOf(base, javaVersion);
+	const loaded = cachedJava(current) !== undefined;
+	const java = await ensurePortableJre(base, true, '', javaVersion, true).catch((error: unknown) => {
+		throw loaded ? keptVersionError(error) : error;
+	});
+	// JRE прежних версий Java больше не нужны; занятые остаются
+	await Promise.all(jreRoots(base).filter((root) => root !== current).map((root) => clearJre(root).catch(() => undefined)));
+	return java;
 }
 
 /** Тег релиза md-sparrow в кэше; undefined — не загружен. */
@@ -305,14 +325,4 @@ export async function portableJreVersion(context: vscode.ExtensionContext): Prom
 export async function portableJreJavaPath(context: vscode.ExtensionContext): Promise<string | undefined> {
 	const root = await cachedJreRoot(context);
 	return root === undefined ? undefined : cachedJava(root);
-}
-
-/**
- * Сброс кэша portable JRE — скачается заново при следующем использовании дерева метаданных.
- *
- * @throws ComponentBusyError - JRE запущена в другом окне, кэш не тронут
- */
-export async function clearPortableJreCache(context: vscode.ExtensionContext): Promise<void> {
-	await stopMdSparrowResidents();
-	await Promise.all(jreRoots(installBaseDir(context)).map((root) => clearJre(root)));
 }

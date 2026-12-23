@@ -11,21 +11,18 @@ import * as vscode from 'vscode';
 import {
 	cachedOnecDebugAdapterPath,
 	cachedOnecDebugAdapterTag,
-	clearOnecDebugAdapterCache,
 	downloadOnecDebugAdapter,
 } from '../features/debug/onecDebugAdapterBootstrap';
 import {
 	cachedMdSparrowPath,
 	cachedMdSparrowTag,
-	clearMdSparrowJarCache,
-	clearPortableJreCache,
 	downloadMdSparrowJar,
 	downloadPortableJre,
 	portableJreJavaPath,
 	portableJreVersion,
 } from '../features/metadata/mdSparrowBootstrap';
-import { cachedOvmPath, cachedOvmTag, clearOvmCache, downloadOvm } from './ovmComponent';
-import { cachedAllurePath, cachedAllureTag, clearAllureCache, downloadAllure } from './allureComponent';
+import { cachedOvmPath, cachedOvmTag, downloadOvm } from './ovmComponent';
+import { cachedAllurePath, cachedAllureTag, downloadAllure } from './allureComponent';
 import { projectConfiguration } from './projectConfiguration';
 import { currentRoot } from './workspaceProjects';
 
@@ -41,10 +38,11 @@ export interface ComponentSpec {
 	autoloadSetting: string;
 	/** Загруженная версия или undefined. */
 	version: (context: vscode.ExtensionContext) => Promise<string | undefined>;
-	/** Забывает загруженное. */
-	clear: (context: vscode.ExtensionContext) => Promise<void>;
-	/** Загружает заново, не глядя на настройки пути и автозагрузки. */
-	download: (context: vscode.ExtensionContext) => Promise<unknown>;
+	/**
+	 * Загружает компонент, не глядя на настройки пути и автозагрузки; с refresh заново.
+	 * Загруженная версия остаётся, пока не встанет новая.
+	 */
+	download: (context: vscode.ExtensionContext, refresh?: boolean) => Promise<unknown>;
 	/** Путь загруженного артефакта в кэше, без повторной загрузки. */
 	cachePath: (context: vscode.ExtensionContext) => Promise<string | undefined>;
 }
@@ -61,7 +59,6 @@ export const COMPONENTS: ComponentSpec[] = [
 		pathSetting: 'components.path.adapter',
 		autoloadSetting: 'components.autoload.adapter',
 		version: cachedOnecDebugAdapterTag,
-		clear: clearOnecDebugAdapterCache,
 		download: downloadOnecDebugAdapter,
 		cachePath: cachedOnecDebugAdapterPath,
 	},
@@ -71,7 +68,6 @@ export const COMPONENTS: ComponentSpec[] = [
 		pathSetting: 'components.path.java',
 		autoloadSetting: 'components.autoload.java',
 		version: portableJreVersion,
-		clear: clearPortableJreCache,
 		download: downloadPortableJre,
 		cachePath: portableJreJavaPath,
 	},
@@ -81,7 +77,6 @@ export const COMPONENTS: ComponentSpec[] = [
 		pathSetting: 'components.path.metadataJar',
 		autoloadSetting: 'components.autoload.metadataJar',
 		version: cachedMdSparrowTag,
-		clear: clearMdSparrowJarCache,
 		download: downloadMdSparrowJar,
 		cachePath: cachedMdSparrowPath,
 	},
@@ -91,7 +86,6 @@ export const COMPONENTS: ComponentSpec[] = [
 		pathSetting: 'components.path.ovm',
 		autoloadSetting: 'components.autoload.ovm',
 		version: cachedOvmTag,
-		clear: clearOvmCache,
 		download: downloadOvm,
 		cachePath: cachedOvmPath,
 	},
@@ -101,7 +95,6 @@ export const COMPONENTS: ComponentSpec[] = [
 		pathSetting: 'components.path.allure',
 		autoloadSetting: 'components.autoload.allure',
 		version: cachedAllureTag,
-		clear: clearAllureCache,
 		download: downloadAllure,
 		cachePath: cachedAllurePath,
 	},

@@ -15,7 +15,6 @@ import * as vscode from 'vscode';
 import {
 	cachedReleaseComponent,
 	cachedReleaseTag,
-	clearReleaseCache,
 	ensureReleaseComponent,
 	installBaseDir,
 	resolveGithubToken,
@@ -141,10 +140,11 @@ export async function allureJavaHome(
  * Загружает Allure, не глядя на `components.path.allure` и `components.autoload.allure`.
  *
  * @param context - Контекст расширения
+ * @param refresh - Скачать заново, не глядя на загруженное
  * @returns Путь к загруженному каталогу релиза
  */
-export async function downloadAllure(context: vscode.ExtensionContext): Promise<string> {
-	const ensured = await ensureReleaseComponent(installBaseDir(context), ALLURE_SPEC, resolveGithubToken());
+export async function downloadAllure(context: vscode.ExtensionContext, refresh = false): Promise<string> {
+	const ensured = await ensureReleaseComponent(installBaseDir(context), ALLURE_SPEC, resolveGithubToken(), refresh);
 	return ensured.assetPath;
 }
 
@@ -156,9 +156,4 @@ export async function cachedAllureTag(context: vscode.ExtensionContext): Promise
 /** Путь Allure в кэше; undefined — не загружен. */
 export async function cachedAllurePath(context: vscode.ExtensionContext): Promise<string | undefined> {
 	return (await cachedReleaseComponent(installBaseDir(context), ALLURE_SPEC))?.assetPath;
-}
-
-/** Удаляет кэш Allure: следующая команда загрузит его заново. */
-export async function clearAllureCache(context: vscode.ExtensionContext): Promise<void> {
-	await clearReleaseCache(installBaseDir(context), ALLURE_SPEC);
 }
