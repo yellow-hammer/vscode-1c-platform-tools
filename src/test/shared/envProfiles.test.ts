@@ -91,9 +91,19 @@ suite('envProfiles', () => {
 				assert.strictEqual(isProfileId(id, schema), true, `${schema} ${id}`);
 				assert.ok(buildEnvProfiles([profileFileName(id, schema)], schema).some((profile) => profile.id === id));
 			}
-			for (const id of ['local', 'Local', 'default']) {
+			for (const id of ['local', 'Local', 'default', 'DEFAULT']) {
 				assert.strictEqual(isProfileId(id, schema), false, `${schema} ${id}`);
 			}
+		}
+	});
+
+	test('buildEnvProfiles: зарезервированные имена не подменяют базовый профиль при чтении файлов', () => {
+		for (const [schema, base] of [['v2', 'env.json'], ['v3', 'autumn-properties.json']] as const) {
+			const reserved = ['default', 'Default', 'local', 'LOCAL'].map((id) => profileFileName(id, schema));
+			assert.deepStrictEqual(buildEnvProfiles(reserved, schema), []);
+			const profiles = buildEnvProfiles([...reserved, base, profileFileName('Dev', schema)], schema);
+			assert.deepStrictEqual(profiles.map((profile) => profile.id), [DEFAULT_PROFILE_ID, 'Dev']);
+			assert.strictEqual(resolveActiveEnvFileName(DEFAULT_PROFILE_ID, profiles, schema), base);
 		}
 	});
 
