@@ -380,15 +380,22 @@ export function removePackageMember(source: string, member: PackageMember): stri
 		.join(newline);
 }
 
-/** Вырезает вызов. Строка, на которой кроме него ничего нет, уходит целиком. */
+/**
+ * Вырезает вызов. Строка, на которой кроме него ничего нет, уходит целиком;
+ * точка с запятой с неё переходит к концу оставшейся цепочки.
+ */
 function cutCall(source: string, dot: number, end: number): string {
 	const lineStart = source.lastIndexOf('\n', Math.max(0, dot - 1)) + 1;
 	const newlineAt = source.indexOf('\n', end);
 	const before = source.slice(lineStart, dot);
 	const after = source.slice(end, newlineAt < 0 ? source.length : newlineAt);
-	if (/^[ \t]*$/.test(before) && /^[ \t]*;?[ \t]*$/.test(after)) {
+	if (/^[ \t]*$/.test(before) && /^[ \t]*;?[ \t\r]*$/.test(after)) {
 		const lineStop = newlineAt < 0 ? source.length : newlineAt + 1;
-		return source.slice(0, lineStart) + source.slice(lineStop);
+		const rest = source.slice(lineStop);
+		const previous = after.includes(';') ? tokenize(source).filter((token) => token.end <= dot).at(-1) : undefined;
+		return previous
+			? `${source.slice(0, previous.end)};${source.slice(previous.end, lineStart)}${rest}`
+			: source.slice(0, lineStart) + rest;
 	}
 	return source.slice(0, dot) + source.slice(end);
 }
