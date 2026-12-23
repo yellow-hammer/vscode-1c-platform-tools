@@ -72,6 +72,9 @@ jobs:
       - name: Скомпилировать TypeScript
         run: npm run compile
 
+      - name: Запустить тесты (через xvfb для Extension Host)
+        run: xvfb-run -a npm test
+
       - name: Режим подписи
         id: mode
         run: |
