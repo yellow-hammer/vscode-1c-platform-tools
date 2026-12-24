@@ -168,6 +168,32 @@ suite('ER-диаграмма: смена проекта', () => {
 		assert.ok(!fs.existsSync(first));
 	});
 
+	test('если вместо папки экспорта указан файл, панель сообщает об ошибке без подтверждения сохранения', async () => {
+		const exportDir = path.join(second, 'docs', 'diagrams');
+		fs.mkdirSync(path.dirname(exportDir), { recursive: true });
+		fs.writeFileSync(exportDir, 'файл на месте каталога', 'utf8');
+		const loadGraph: ErGraphLoader = async () => graphOf(second, [ANKETA_DOC]);
+		await openErCanvasPanel({ context, workspaceRoot: second, initialScope: selection([ANKETA_DOC], 1), loadGraph });
+		const [panel] = stub.panels;
+		await waitFor(() => catalogs(panel).length === 1);
+
+		const showError = mock.method(vscode.window, 'showErrorMessage', async () => undefined);
+		const status = mock.method(vscode.window, 'setStatusBarMessage');
+		try {
+			panel.send({
+				type: 'exportContent',
+				payload: { format: 'mermaid', fileExtension: 'md', scopeLabel: 'Анкета', content: 'flowchart LR', base64: false },
+			});
+
+			await waitFor(() => showError.mock.callCount() > 0);
+			assert.strictEqual(showError.mock.callCount(), 1);
+			assert.strictEqual(status.mock.callCount(), 0);
+		} finally {
+			status.mock.restore();
+			showError.mock.restore();
+		}
+	});
+
 	test('до загрузки графа другого проекта панель пуста, действия над прежним графом не выполняются', async () => {
 		let releaseSecond: () => void = () => undefined;
 		const secondLoaded = new Promise<void>((resolve) => {
