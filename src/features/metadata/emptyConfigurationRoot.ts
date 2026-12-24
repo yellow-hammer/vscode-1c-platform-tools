@@ -1,8 +1,11 @@
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { projectRelativePath } from '../../commands/projectScope';
+import { logger } from '../../shared/logger';
 import { PROJECT_FILE } from '../../shared/projectLayout';
 import { holdsOpenProject } from '../../shared/workspaceProjects';
+
+const log = logger.scope('metadata');
 
 /**
  * Можно ли создать пустую конфигурацию в каталоге: md-sparrow сначала удаляет всё его содержимое.
@@ -21,8 +24,9 @@ export async function confirmEmptyConfigurationRoot(workspaceRoot: string, cfRoo
 		return true;
 	}
 	if (entries.includes('.git') || entries.includes(PROJECT_FILE) || holdsOpenProject(cfRoot)) {
+		log.warn(`конфигурация не создана, в каталоге лежит проект или репозиторий Git: ${cfRoot}`);
 		void vscode.window.showWarningMessage(
-			`Конфигурация не создана: каталог ${cfRoot} пришлось бы очистить, а в нём лежит проект или репозиторий Git.`
+			'Конфигурация не создана. Каталог выгрузки пришлось бы очистить, а в нём лежит проект или репозиторий Git.'
 		);
 		return false;
 	}

@@ -55,8 +55,8 @@ suite('каталог новой конфигурации', () => {
 		await fs.writeFile(path.join(root, 'Configuration.xml'), '');
 		for (const directory of [root, path.dirname(root)]) {
 			assert.equal(await confirm(directory), false);
-			assert.ok(refusals.at(-1)?.includes(directory), refusals.at(-1));
 		}
+		assert.equal(refusals.length, 2);
 		assert.deepEqual(questions, []);
 	});
 
