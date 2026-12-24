@@ -119,13 +119,12 @@ jobs:
       - name: Определить версию
         id: ver
         if: steps.mode.outputs.test != 'true'
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          VERSION="${{ github.event.inputs.version }}"
+          part='(0|[1-9][0-9]*)'
+          [[ "$VERSION" =~ ^v$part\.$part\.$part$ ]] || exit 1
           VERSION=${VERSION#v}
-          if [ -z "$VERSION" ]; then
-            echo "Укажите версию релиза."
-            exit 1
-          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Версия: $VERSION"
 
