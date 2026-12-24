@@ -1,0 +1,4 @@
+[
+	{"name":"Мой проект","rootPath":"fixture://ut","paths":[],"tags":["Рабочий"],"enabled":false},
+	{"name":"ut","rootPath":"fixture://ut","paths":[],"tags":[],"enabled":true}
+]

@@ -3,15 +3,10 @@
  */
 
 import * as fs from 'node:fs';
-import * as path from 'node:path';
+import { projectRootKey } from '../../shared/workspaceProjects';
 import { createProject, type Project } from './project';
 import { UNTAGGED_LABEL } from './constants';
 import { expandHomePath, updateWithPathSeparatorStr } from './pathUtils';
-
-/** Путь для сравнения: абсолютный, без завершающего разделителя и без учёта регистра. */
-function pathKey(value: string): string {
-	return path.resolve(value).replace(/[\\/]+$/, '').toLowerCase();
-}
 
 export interface FavoriteEntry {
 	label: string;
@@ -32,11 +27,16 @@ export class ProjectStorage {
 		return i >= 0 ? this.items.splice(i, 1)[0] : undefined;
 	}
 
-	/** Убирает видимый проект по имени и пути: и то и другое по отдельности может повторяться. */
+	/** Убирает только ту запись, с которой сняли отметку в избранном. */
 	removeVisible(name: string, rootPath: string): void {
-		const key = pathKey(rootPath);
-		const i = this.items.findIndex((p) => p.enabled && p.name === name && pathKey(expandHomePath(p.rootPath)) === key);
+		const i = this.entryIndex(name, rootPath, true);
 		if (i >= 0) {this.items.splice(i, 1);}
+	}
+
+	/** Возвращает отмеченный скрытый проект с его тегами и путями. */
+	enableHidden(name: string, rootPath: string): void {
+		const i = this.entryIndex(name, rootPath, false);
+		if (i >= 0) {this.items[i].enabled = true;}
 	}
 
 	rename(before: string, after: string): void {
@@ -85,10 +85,10 @@ export class ProjectStorage {
 	}
 
 	hasPath(rootPath: string, expandPath = false): Project | undefined {
-		const norm = pathKey(rootPath);
+		const norm = projectRootKey(expandHomePath(rootPath));
 		for (const p of this.items) {
 			const exp = expandHomePath(p.rootPath);
-			if (pathKey(exp) === norm) {
+			if (projectRootKey(exp) === norm) {
 				return expandPath ? { ...p, rootPath: exp } : p;
 			}
 		}
@@ -133,10 +133,10 @@ export class ProjectStorage {
 		this.persist();
 	}
 
-	/** Список для QuickPick: только включённые проекты. */
-	entries(): FavoriteEntry[] {
+	/** Проекты для QuickPick. По умолчанию видимые. */
+	entries(enabled = true): FavoriteEntry[] {
 		return this.items
-			.filter((p) => p.enabled)
+			.filter((p) => p.enabled === enabled)
 			.map((p) => ({
 				label: p.name,
 				description: expandHomePath(p.rootPath),
@@ -175,6 +175,14 @@ export class ProjectStorage {
 			label: p.name,
 			description: expandHomePath(p.rootPath),
 		}));
+	}
+
+	// У разных проектов может совпадать имя, а у записей одного каталога может отличаться имя.
+	private entryIndex(name: string, rootPath: string, enabled: boolean): number {
+		const key = projectRootKey(expandHomePath(rootPath));
+		return this.items.findIndex((p) =>
+			p.enabled === enabled && p.name === name && projectRootKey(expandHomePath(p.rootPath)) === key
+		);
 	}
 
 	private find(name: string): Project | undefined {
