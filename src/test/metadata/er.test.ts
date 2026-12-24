@@ -259,17 +259,17 @@ suite('er/exporters/drawio (фикстура SSL3.1)', () => {
 		const text = String(result.content);
 		assert.ok(text.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
 		assert.ok(text.includes('<mxfile host="vscode-1c-platform-tools">'));
-		assert.ok(text.includes('Документ\nАнкета'), 'ожидался узел Документ\\nАнкета в drawio');
+		assert.ok(text.includes('value="Документ&lt;br&gt;Анкета'), 'тип и имя должны быть на разных строках');
 		assert.ok(text.includes('endArrow=classic'));
 	});
 
-	test('экранирует спецсимволы XML в синонимах (двойные кавычки → &quot;)', () => {
+	test('экранирует спецсимволы в синонимах: сначала для HTML, затем для XML', () => {
 		const scope = makeScope({ kind: 'object', seeds: [SECTION_ROLE], hops: 0 });
 		const sub = buildSubgraph(graph, scope);
 		const text = String(exportDrawio({ subgraph: sub, scope, generatedAtIso: '2026-01-01T00:00:00.000Z' }).content);
 		assert.ok(
-			text.includes('Раздел &quot;Анкетирование&quot;'),
-			`ожидалось экранированное «Раздел &quot;Анкетирование&quot;», got:\n${text}`
+			text.includes('&lt;br&gt;«Раздел &amp;quot;Анкетирование&amp;quot;»'),
+			`ожидалось экранированное «Раздел &amp;quot;Анкетирование&amp;quot;», got:\n${text}`
 		);
 	});
 });
