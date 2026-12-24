@@ -16,10 +16,10 @@ import elk from 'cytoscape-elk';
 import type { Core, EdgeSingular, ElementDefinition, EventObject, NodeSingular } from 'cytoscape';
 import type {
 	ErExportFormat,
-	ErEdge,
 	ErScope,
 	ErSubgraph,
 } from '../../features/metadata/er/erTypes';
+import { countEdges, type EdgeCounts } from './edgeCounts';
 import { exportFromWebview } from './exporters';
 import { computeNodeLabel, nodeIdToKey, toCytoscapeElements } from './graphAdapter';
 import type { NodeLabelOptions } from './graphAdapter';
@@ -66,8 +66,8 @@ interface State {
 	currentLayout: 'cose' | 'elk' | 'breadthfirst';
 	/** true — пользователь явно выбрал раскладку; false — применяем авто-выбор один раз */
 	layoutSetByUser: boolean;
-	/** Последние известные счётчики рёбер по виду связи; сохраняются при снятии фильтров. */
-	edgeCountByKind: Map<string, number>;
+	/** Счётчики рёбер по виду связи; у снятых видов сохраняются, пока набор объектов прежний. */
+	edgeCounts: EdgeCounts | undefined;
 	/** Параметры отображения меток узлов. */
 	nodeLabelOptions: NodeLabelOptions;
 }
@@ -88,7 +88,7 @@ const state: State = {
 	currentFormat: 'mermaid',
 	currentLayout: 'elk',
 	layoutSetByUser: false,
-	edgeCountByKind: new Map(),
+	edgeCounts: undefined,
 	nodeLabelOptions: { showType: false, showName: true, showSynonym: false },
 };
 
@@ -187,25 +187,6 @@ function edgeCountLabel(n: number | undefined): string {
 	return n > COUNT_CAP ? `${COUNT_CAP}+` : String(n);
 }
 
-/**
- * Обновляет `state.edgeCountByKind` по новому подграфу.
- * При `reset = true` (открытие новой диаграммы) очищает старые счётчики целиком.
- * При `reset = false` (смена фильтра) обновляет только виды, присутствующие в ответе,
- * оставляя счётчики отключённых видов нетронутыми.
- */
-function updateEdgeCounts(edges: readonly ErEdge[], reset: boolean): void {
-	if (reset) {
-		state.edgeCountByKind.clear();
-	}
-	const fresh = new Map<string, number>();
-	for (const edge of edges) {
-		fresh.set(edge.kind, (fresh.get(edge.kind) ?? 0) + 1);
-	}
-	for (const [kind, count] of fresh) {
-		state.edgeCountByKind.set(kind, count);
-	}
-}
-
 function rebuildRelationCheckboxes(): void {
 	const container = document.querySelector<HTMLDivElement>('#er-relation-checkboxes');
 	if (!container) {
@@ -250,7 +231,7 @@ function rebuildRelationCheckboxes(): void {
 	for (const countEl of Array.from(container.querySelectorAll<HTMLSpanElement>('.er-filter-count'))) {
 		const cb = countEl.closest('label')?.querySelector<HTMLInputElement>('input[name="er-relation"]');
 		if (!cb) { continue; }
-		const n = state.edgeCountByKind.get(cb.value);
+		const n = state.edgeCounts?.byKind.get(cb.value);
 		countEl.textContent = edgeCountLabel(n);
 	}
 	updateRelationFilterHint();
@@ -1142,7 +1123,7 @@ function handleInit(payload: InitPayload): void {
 	state.catalog = payload.catalog;
 	state.availableFormats = payload.availableFormats;
 	state.currentFormat = payload.defaultFormat;
-	updateEdgeCounts(payload.subgraph.edges, true);
+	state.edgeCounts = countEdges(payload.subgraph.edges, payload.scope);
 	// graphReady=false если каталог пустой — граф ещё подгружается
 	state.graphReady = payload.catalog.length > 0 || payload.subgraph.nodes.length > 0;
 	refreshScopeLabel();
@@ -1181,7 +1162,7 @@ function bindMessageHandlers(): void {
 				state.availableRelationKinds = p.availableRelationKinds;
 				state.catalog = p.catalog;
 				state.graphReady = true;
-				updateEdgeCounts(p.subgraph.edges, false);
+				state.edgeCounts = countEdges(p.subgraph.edges, p.scope, state.edgeCounts);
 				setLoading(false);
 				refreshScopeLabel();
 				refreshFilters();
@@ -1200,7 +1181,7 @@ function bindMessageHandlers(): void {
 				state.subgraph = p.subgraph;
 				state.truncated = p.truncated;
 				state.fullNodeCount = p.fullNodeCount;
-				updateEdgeCounts(p.subgraph.edges, false);
+				state.edgeCounts = countEdges(p.subgraph.edges, p.scope, state.edgeCounts);
 				refreshScopeLabel();
 				refreshFilters();
 				rebuildCanvas();
