@@ -301,7 +301,10 @@ export class PropertiesPanel {
 		// Часть параметров платформа принимает молча, но не применяет: вызов
 		// завершается успешно, а значение остаётся прежним. Молчать об этом нельзя —
 		// иначе «Сохранено» врёт, и поле необъяснимо возвращается к старому виду.
-		const ignored = unappliedFields(card.descriptor.sections, requested, card.baseline);
+		// Без перечитывания сравнивать не с чем: в baseline значения до сохранения.
+		const ignored = result.changed && card.loaded
+			? unappliedFields(card.descriptor.sections, requested, card.baseline)
+			: [];
 		void card.panel.webview.postMessage({
 			type: 'saved',
 			message:
