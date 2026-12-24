@@ -805,6 +805,8 @@ function zoomAt(factor, clientX, clientY) {
 }
 
 window.addEventListener('keydown', (event) => {
+	// В поле ввода клавиши правят текст, а не полотно
+	if (event.target instanceof Element && event.target.closest('input, textarea, select')) { return; }
 	if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') {
 		event.preventDefault();
 		if (selectedNodeId) { duplicateNode(selectedNodeId); }
