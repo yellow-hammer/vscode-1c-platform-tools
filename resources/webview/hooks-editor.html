@@ -38,7 +38,7 @@
 	</div>
 	<div class="chrome-body">
 		<div class="side left">
-			<h2>Команды с хуками <button class="round" id="addButton" title="Добавить команду">{{ADD_LABEL}}</button></h2>
+			<h2>Команды с хуками <button class="round" id="addButton" title="Добавить команду" disabled>{{ADD_LABEL}}</button></h2>
 			<div id="list"></div>
 		</div>
 		<div class="main" id="details"></div>
@@ -71,6 +71,10 @@ window.addEventListener('message', (event) => {
 		const dirty = isDirty();
 		baseline = cloneHooks(data.model.hooks);
 		if (!dirty) { draft = cloneHooks(baseline); }
+		if (!modelError && saveStatusKind === 'error') {
+			saveStatus = '';
+			saveStatusKind = '';
+		}
 		renderAll();
 		return;
 	}
@@ -82,6 +86,12 @@ window.addEventListener('message', (event) => {
 	if (data.type === 'saved') {
 		saveStatus = {{SAVED_LABEL}};
 		saveStatusKind = 'ok';
+		renderAll();
+		return;
+	}
+	if (data.type === 'saveFailed') {
+		saveStatus = 'Не сохранено: сначала исправьте файл';
+		saveStatusKind = 'error';
 		renderAll();
 		return;
 	}
@@ -165,6 +175,8 @@ function renderAll() {
 	if (selectedCommand && !draft[selectedCommand]) { selectedCommand = undefined; }
 	if (!selectedCommand && ids.length > 0) { selectedCommand = ids[0]; }
 	document.getElementById('title').textContent = selectedCommand ? commandTitle(selectedCommand) : 'Хуки команд';
+	// Файл с ошибкой: сохранение новой команды стёрло бы остальные
+	document.getElementById('addButton').disabled = Boolean(modelError);
 	renderList(ids);
 	renderDetails();
 	renderSaveBar();
@@ -174,7 +186,7 @@ function renderList(ids) {
 	const host = document.getElementById('list');
 	host.textContent = '';
 	if (ids.length === 0) {
-		host.appendChild(hint('Хуков нет. Добавьте команду кнопкой ＋: к ней можно прицепить шаги до, после и при ошибке.'));
+		host.appendChild(hint(modelError ? 'Файл не читается' : 'Хуков нет. Добавьте команду кнопкой ＋: к ней можно прицепить шаги до, после и при ошибке.'));
 		return;
 	}
 	for (const commandId of ids) {
