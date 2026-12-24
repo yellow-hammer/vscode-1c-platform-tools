@@ -168,6 +168,32 @@ suite('ER-диаграмма: смена проекта', () => {
 		assert.ok(!fs.existsSync(first));
 	});
 
+	test('если файл экспорта не записать, показывается ошибка с каталогом', async () => {
+		const errors: string[] = [];
+		const showError = mock.method(vscode.window, 'showErrorMessage', async (message: string) => {
+			errors.push(message);
+		});
+		try {
+			const exportDir = path.join(second, 'docs', 'diagrams');
+			fs.mkdirSync(path.dirname(exportDir), { recursive: true });
+			fs.writeFileSync(exportDir, 'файл на месте каталога', 'utf8');
+			const loadGraph: ErGraphLoader = async () => graphOf(second, [ANKETA_DOC]);
+			await openErCanvasPanel({ context, workspaceRoot: second, initialScope: selection([ANKETA_DOC], 1), loadGraph });
+			const [panel] = stub.panels;
+			await waitFor(() => catalogs(panel).length === 1);
+
+			panel.send({
+				type: 'exportContent',
+				payload: { format: 'mermaid', fileExtension: 'md', scopeLabel: 'Анкета', content: 'flowchart LR', base64: false },
+			});
+
+			await waitFor(() => errors.length === 1);
+			assert.ok(errors[0].includes(exportDir), errors[0]);
+		} finally {
+			showError.mock.restore();
+		}
+	});
+
 	test('до загрузки графа другого проекта панель пуста, действия над прежним графом не выполняются', async () => {
 		let releaseSecond: () => void = () => undefined;
 		const secondLoaded = new Promise<void>((resolve) => {

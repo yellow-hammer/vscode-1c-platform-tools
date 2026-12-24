@@ -425,15 +425,21 @@ function uniqueArray(values: readonly string[]): string[] {
 
 async function saveExport(payload: ExportContentPayload, workspaceRoot: string, defaultExportDirRel: string): Promise<void> {
 	const dirAbs = path.resolve(workspaceRoot, defaultExportDirRel);
-	await fs.mkdir(dirAbs, { recursive: true });
 	const stamp = new Date().toISOString().replaceAll(':', '-').replaceAll('.', '-');
 	const safeLabel = sanitizeLabel(payload.scopeLabel);
 	const fileName = `${stamp}-${safeLabel}.${payload.fileExtension}`;
 	const fileAbs = path.join(dirAbs, fileName);
-	if (payload.base64) {
-		await fs.writeFile(fileAbs, Buffer.from(payload.content, 'base64'));
-	} else {
-		await fs.writeFile(fileAbs, payload.content, 'utf8');
+	try {
+		await fs.mkdir(dirAbs, { recursive: true });
+		if (payload.base64) {
+			await fs.writeFile(fileAbs, Buffer.from(payload.content, 'base64'));
+		} else {
+			await fs.writeFile(fileAbs, payload.content, 'utf8');
+		}
+	} catch (e) {
+		const msg = e instanceof Error ? e.message : String(e);
+		void vscode.window.showErrorMessage(`Не удалось сохранить диаграмму в ${dirAbs}: ${msg}`);
+		return;
 	}
 	const rel = path.relative(workspaceRoot, fileAbs).replaceAll('\\', '/');
 	notifyQuiet(`ER: ${payload.format.toUpperCase()} сохранён: ${rel}`);
