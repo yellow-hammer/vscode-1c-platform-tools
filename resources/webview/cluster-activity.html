@@ -80,6 +80,8 @@ let anchorId = null;
 let sortIndex = 0;
 let sortAscending = true;
 let filter = '';
+/** Сообщение вместо таблицы: идёт загрузка или она не удалась */
+let notice = null;
 
 function post(message) { vscodeApi.postMessage(message); }
 
@@ -245,7 +247,7 @@ function renderBody() {
 
 function renderCount(shownCount) {
 	const count = document.getElementById('rowcount');
-	if (connectionLabel === '') {
+	if (connectionLabel === '' || notice) {
 		count.textContent = '';
 		return;
 	}
@@ -261,13 +263,22 @@ function render() {
 	renderCount(shown.length);
 	table.hidden = shown.length === 0;
 	state.hidden = shown.length > 0;
-	state.className = 'state';
+	state.className = notice && notice.error ? 'state error' : 'state';
 	if (shown.length === 0) {
-		state.textContent = rows.length === 0 ? EMPTY_TITLES[kind] : 'Ничего не найдено';
+		const emptyTitle = rows.length === 0 ? EMPTY_TITLES[kind] : 'Ничего не найдено';
+		state.textContent = notice ? notice.text : emptyTitle;
 		return;
 	}
 	renderHead();
 	renderBody();
+}
+
+/** Показывает сообщение вместо таблицы и убирает прежние строки: действия над ними уже недоступны */
+function showNotice(text, error) {
+	notice = { text: text, error: error };
+	rows = [];
+	clearPicked();
+	render();
 }
 
 function selectKind(next) {
@@ -322,22 +333,12 @@ window.addEventListener('error', (event) => {
 window.addEventListener('message', (event) => {
 	const data = event.data;
 	if (data.type === 'loading') {
-		document.getElementById('table').hidden = true;
-		const state = document.getElementById('state');
-		state.hidden = false;
-		state.className = 'state';
-		state.textContent = 'Загружаю…';
+		showNotice('Загружаю…', false);
 		return;
 	}
 	if (data.type === 'failed') {
 		kinds = data.kinds || kinds;
-		renderTabs();
-		document.getElementById('table').hidden = true;
-		document.getElementById('rowcount').textContent = '';
-		const state = document.getElementById('state');
-		state.hidden = false;
-		state.className = 'state error';
-		state.textContent = data.message;
+		showNotice(data.message, true);
 		return;
 	}
 	if (data.type === 'data') {
@@ -345,6 +346,7 @@ window.addEventListener('message', (event) => {
 		kinds = data.kinds;
 		columns = data.columns;
 		rows = data.rows;
+		notice = null;
 		connectionLabel = data.subtitle;
 		// Выбор сбрасывается: строки перечитаны, и часть отмеченных объектов на
 		// сервере могло уже не остаться.
