@@ -16,7 +16,7 @@ import * as fs from 'node:fs';
 import { connectEdtExtension, createEdtProject, unregisterEdtExtension, validateEdtProject } from '../edt/edtCommands';
 import { createOneScriptTask } from '../../commands/oscriptTasksCommands';
 import { OneScriptGroupTreeItem, OneScriptMemberTreeItem, OneScriptTaskTreeItem, OneScriptTasksGroupTreeItem } from './oneScriptPackageTree';
-import { deleteOneScriptMember } from '../../shared/oneScriptMembers';
+import { deleteOneScriptMember, deleteOneScriptTask } from '../../shared/oneScriptMembers';
 import { createOneScriptPackageMember } from './oneScriptPackageCreate';
 import { newEdtExtensionDir, NO_PLACE_FOR_EDT_EXTENSION } from '../extensions/extensionRoots';
 import * as path from 'node:path';
@@ -1543,19 +1543,19 @@ export function registerMetadataFeature(
 			if (!root) {
 				return;
 			}
-			if (member && member.kind !== 'controller') {
-				try {
+			try {
+				if (member && member.kind !== 'controller') {
 					const deleted = await deleteOneScriptMember(root, { kind: member.kind, name: target.label, file: member.file });
 					if (!deleted) {
 						return;
 					}
-				} catch (error) {
-					logger.error(String(error));
-					void vscode.window.showErrorMessage(`Не удалось удалить «${target.label}».`);
-					return;
+				} else if (task?.resourceUri) {
+					await deleteOneScriptTask(task.resourceUri.fsPath);
 				}
-			} else if (task?.resourceUri) {
-				await fs.promises.unlink(task.resourceUri.fsPath).catch(() => undefined);
+			} catch (error) {
+				logger.error(String(error));
+				void vscode.window.showErrorMessage(`Не удалось удалить «${target.label}».`);
+				return;
 			}
 			await metadataTreeProvider.refresh();
 			if (task) {
