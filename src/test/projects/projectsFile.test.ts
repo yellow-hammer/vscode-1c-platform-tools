@@ -6,9 +6,12 @@ import { mock } from 'node:test';
 import * as vscode from 'vscode';
 import { registerProjectsCommands } from '../../features/projects/commands';
 import type { OneCLocator } from '../../features/projects/oneCLocator';
+import type { Project } from '../../features/projects/project';
+import type { ProjectListItem } from '../../features/projects/projectsPicker';
 import type { ProjectsProviders } from '../../features/projects/providers';
 import { ProjectsStack } from '../../features/projects/stack';
 import { ProjectStorage } from '../../features/projects/storage';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 
 const OWN = '{"name":"Мой проект","rootPath":"/work/own","paths":[],"tags":[],"enabled":true}';
@@ -58,6 +61,12 @@ suite('избранные проекты: запись projects.json', () => {
 
 	const names = (): string[] => (JSON.parse(fs.readFileSync(file, 'utf8')) as { name: string }[]).map((item) => item.name);
 
+	function projectsWithDuplicate(): Project[] {
+		const text = fs.readFileSync(fixturePath('projects', 'projects.json'), 'utf8');
+		const projects = JSON.parse(text) as Project[];
+		return projects.map((project) => ({ ...project, rootPath: dir }));
+	}
+
 	for (const [name, broken] of [
 		['с ошибкой JSON', `[${OWN},]`],
 		['без списка', `{"projects":[${OWN}]}`],
@@ -92,6 +101,80 @@ suite('избранные проекты: запись projects.json', () => {
 
 		assert.strictEqual(fs.readFileSync(file, 'utf8'), broken);
 		assert.strictEqual(errors.length, 1);
+	});
+
+	test('настройка избранного возвращает скрытый проект с прежними именем и тегами', async () => {
+		const [hidden] = projectsWithDuplicate();
+		mock.method(vscode.window, 'showQuickPick', async (items: ProjectListItem[]) => {
+			const projects = items.filter((item) => item.path === dir);
+			assert.strictEqual(projects.length, 1);
+			assert.strictEqual(projects[0].label, hidden.name);
+			assert.ok(!projects[0].picked);
+			return projects;
+		});
+
+		await run('configureFavorites', JSON.stringify([hidden]), '', '');
+
+		assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [{ ...hidden, enabled: true }]);
+	});
+
+	for (const hiddenFirst of [true, false]) {
+		test(`настройка избранного различает проекты с одним именем, скрытый ${hiddenFirst ? 'первый' : 'второй'}`, async () => {
+			const hidden = { name: 'ut', rootPath: dir, paths: [], tags: ['скрытый'], enabled: false };
+			const visible = { name: 'ut', rootPath: path.join(dir, 'other'), paths: [], tags: ['видимый'], enabled: true };
+			mock.method(vscode.window, 'showQuickPick', async (items: { path?: string }[]) => items.filter((item) => item.path === dir));
+
+			await run('configureFavorites', JSON.stringify(hiddenFirst ? [hidden, visible] : [visible, hidden]), '', '');
+
+			assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [{ ...hidden, enabled: true }]);
+		});
+	}
+
+	test('из двух скрытых записей одного каталога возвращается только отмеченная', async () => {
+		const [first, second] = projectsWithDuplicate();
+		mock.method(vscode.window, 'showQuickPick', async (items: ProjectListItem[]) =>
+			items.filter((item) => item.label === second.name));
+
+		await run('configureFavorites', JSON.stringify([first, { ...second, enabled: false }]), '', '');
+
+		assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [first, second]);
+	});
+
+	test('скрытый проект можно вернуть вместо видимого дубля за один выбор', async () => {
+		const [hidden, duplicate] = projectsWithDuplicate();
+		mock.method(vscode.window, 'showQuickPick', async (items: ProjectListItem[]) =>
+			items.filter((item) => item.label === hidden.name));
+
+		await run('configureFavorites', JSON.stringify([hidden, duplicate]), '', '');
+
+		assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [{ ...hidden, enabled: true }]);
+	});
+
+	test('настройка избранного убирает из двух записей одного каталога ту, с которой сняли отметку', async () => {
+		const [hidden, removed] = projectsWithDuplicate();
+		const kept = { ...hidden, enabled: true };
+		mock.method(vscode.window, 'showQuickPick', async (items: ProjectListItem[]) =>
+			items.filter((item) => item.label === kept.name));
+
+		await run('configureFavorites', JSON.stringify([kept, removed]), '', '');
+
+		assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [kept]);
+	});
+
+	test('при поиске новых проектов регистр путей учитывается только вне Windows', async () => {
+		const [hidden, duplicate] = projectsWithDuplicate();
+		const favorite = { ...hidden, rootPath: dir.toUpperCase(), enabled: true };
+		const detected = { ...duplicate, name: path.basename(dir) };
+		const expected = process.platform === 'win32' ? [favorite] : [favorite, detected];
+		mock.method(vscode.window, 'showQuickPick', async (items: ProjectListItem[]) => {
+			const projects = items.filter((item) => item.path);
+			assert.strictEqual(projects.length, expected.length);
+			return projects;
+		});
+
+		await run('configureFavorites', JSON.stringify([favorite]), '', '');
+
+		assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), expected);
 	});
 
 	test('файл с BOM читается, свои проекты остаются', async () => {

@@ -14,7 +14,7 @@ import { InvocationSource } from './constants';
 import { expandHomePath, normalizePath } from './pathUtils';
 import type { ProjectKinds } from './projectKinds';
 import { PROJECT_KIND_LABELS, type ProjectKind } from '../../shared/projectKind';
-import { sameProjectRoot } from '../../shared/workspaceProjects';
+import { projectRootKey, sameProjectRoot } from '../../shared/workspaceProjects';
 import { workspaceProjectItems, type WorkspaceProjectPickItem } from './workspaceProjectPicker';
 import type { WorkspaceProjectsSource } from './workspaceProjectsSource';
 
@@ -44,6 +44,18 @@ export interface ProjectListItem extends vscode.QuickPickItem {
 interface OutsideProjectEntry {
 	label: string;
 	description: string;
+}
+
+function detectedProjects(paths: string[], excluded: string[]): OutsideProjectEntry[] {
+	const seen = new Set(excluded.map(projectRootKey));
+	const projects: OutsideProjectEntry[] = [];
+	for (const root of paths) {
+		const key = projectRootKey(root);
+		if (seen.has(key)) {continue;}
+		seen.add(key);
+		projects.push({ label: path.basename(root) || root, description: root });
+	}
+	return sortProjects(projects);
 }
 
 /**
@@ -191,11 +203,9 @@ export async function pickProjects(
 	const [detectedPaths] = await Promise.all([locator.locateProjects(), windowProjects?.listProjects()]);
 	// eslint-disable-next-line no-restricted-syntax -- из всех проектов убирается открытая папка окна
 	const currentFsPath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
-	let detected = detectedPaths
-		.filter((p) => !hideCurrent || path.normalize(p) !== path.normalize(currentFsPath))
-		.filter((p) => !favorites.some((f) => path.normalize(f.description) === path.normalize(p)))
-		.map((p) => ({ label: path.basename(p) || p, description: p }));
-	detected = sortProjects(detected);
+	const excluded = favorites.map((f) => f.description);
+	if (hideCurrent && currentFsPath) {excluded.push(currentFsPath);}
+	const detected = detectedProjects(detectedPaths, excluded);
 
 	const windowItems = windowProjects
 		? workspaceProjectItems(windowProjects.snapshotNow(), windowProjects.selectedRoot(), false)
@@ -274,22 +284,17 @@ export async function pickFavoritesToConfigure(
 	kinds?: Pick<ProjectKinds, 'kindOf'>
 ): Promise<boolean> {
 	if (!reloadBeforeEdit(store)) {return false;}
-	const favorites = store.entries();
-	const sortedFav = sortProjects(favorites);
-
-	const detectedPaths = await locator.locateProjects();
-	const detected = detectedPaths
-		.filter((p) => !sortedFav.some((f) => path.normalize(f.description) === path.normalize(p)))
-		.map((p) => ({ label: path.basename(p) || p, description: p }));
-	const sortedDet = sortProjects(detected);
-
 	const kindOf = (root: string) => kinds?.kindOf(expandHomePath(root));
-	const favoritePaths = new Set(sortedFav.map((f) => path.normalize(f.description)));
+	const visible = sortProjects(store.entries()).map((entry) => ({ ...outsideProjectItem(entry, kindOf), picked: true }));
+	const hidden = sortProjects(store.entries(false)).map((entry) => outsideProjectItem(entry, kindOf));
+	const excluded = [...visible, ...hidden].map((item) => item.path);
+	const detected = detectedProjects(await locator.locateProjects(), excluded).map((entry) => outsideProjectItem(entry, kindOf));
 	const pickItems: ProjectListItem[] = [
 		{ label: 'Избранное', kind: vscode.QuickPickItemKind.Separator, path: '' },
-		...sortedFav.map((f) => ({ ...outsideProjectItem(f, kindOf), picked: true })),
+		...visible,
+		...(hidden.length ? [{ label: 'Скрытые', kind: vscode.QuickPickItemKind.Separator, path: '' }, ...hidden] : []),
 		{ label: 'Все проекты', kind: vscode.QuickPickItemKind.Separator, path: '' },
-		...sortedDet.map((d) => ({ ...outsideProjectItem(d, kindOf), picked: false })),
+		...detected,
 	];
 
 	const selected = await vscode.window.showQuickPick(pickItems, {
@@ -303,20 +308,25 @@ export async function pickFavoritesToConfigure(
 		return false;
 	}
 
-	const selectedPaths = new Set(selected.map((it) => path.normalize(it.path)));
-	const toAdd = selected.filter((it) => it.path && !favoritePaths.has(path.normalize(it.path)));
-	const toRemove = sortedFav.filter((f) => !selectedPaths.has(path.normalize(f.description)));
+	// У одного каталога может быть несколько строк с независимыми отметками.
+	const checked = new Set(selected);
+	const toRemove = visible.filter((item) => !checked.has(item));
+	const toEnable = hidden.filter((item) => checked.has(item));
+	const toAdd = detected.filter((item) => checked.has(item));
 
-	if (toAdd.length === 0 && toRemove.length === 0) {return false;}
+	if (toRemove.length === 0 && toEnable.length === 0 && toAdd.length === 0) {return false;}
 	// Пока список был открыт, файл могли изменить
 	if (!reloadBeforeEdit(store)) {return false;}
-	for (const it of toAdd) {
-		if (fs.existsSync(it.path)) {
-			store.add(it.label, it.path);
-		}
+	for (const item of toRemove) {
+		store.removeVisible(item.label, item.path);
 	}
-	for (const f of toRemove) {
-		store.remove(f.label);
+	for (const item of toEnable) {
+		store.enableHidden(item.label, item.path);
+	}
+	for (const item of toAdd) {
+		if (!store.hasPath(item.path) && fs.existsSync(item.path)) {
+			store.add(item.label, item.path);
+		}
 	}
 	store.save();
 	return true;
