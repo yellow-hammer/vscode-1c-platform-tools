@@ -27,7 +27,12 @@ suite('Обработчики управляемой формы', () => {
 		assert.ok(formEventChoices([], context).some((choice) => choice.name === 'OnGetDataAtServer'));
 		assert.ok(!formEventChoices([], { type: 'Table' }).some((choice) => choice.name === 'OnGetDataAtServer'));
 		assert.match(formHandlerStub('ПриПолученииДанных', { ...context, event: 'OnGetDataAtServer' }) ?? '',
-			/^&НаСервере\nПроцедура ПриПолученииДанных\(ИмяЭлемента, Настройки, Строки\)/);
+			/^&НаСервереБезКонтекста\nПроцедура ПриПолученииДанных\(ИмяЭлемента, Настройки, Строки\)/);
+	});
+
+	test('остальные серверные события формы остаются с контекстом', () => {
+		assert.match(formHandlerStub('ПриСозданииНаСервере', { type: 'Form', event: 'OnCreateAtServer' }) ?? '',
+			/^&НаСервере\nПроцедура ПриСозданииНаСервере\(/);
 	});
 
 	test('события записи привязаны к форме объекта', () => {
