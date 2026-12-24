@@ -17,6 +17,7 @@ import { invalidateHooksCache, runHookPhaseDry } from '../../shared/commandHooks
 import { readCommandCatalog, CommandCatalogEntry } from '../../shared/commandCatalog';
 import {
 	normalizeHooks,
+	parseHooks,
 	serializeHooks,
 	HOOKS_WILDCARD,
 	HooksModel,
@@ -46,6 +47,18 @@ interface EditorModel {
 	hooks: HooksModel['hooks'];
 	catalog: CommandCatalogEntry[];
 	error?: string;
+}
+
+/** Хуки документа или причина, по которой их не прочитать */
+function readDocument(document: vscode.TextDocument): { hooks: HooksModel['hooks']; error?: string } {
+	try {
+		return { hooks: parseHooks(document.getText()).hooks };
+	} catch (error) {
+		return {
+			hooks: {},
+			error: `Файл не читается: ${error instanceof Error ? error.message : String(error)}`,
+		};
+	}
 }
 
 export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
@@ -117,6 +130,11 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 
 		webviewPanel.webview.onDidReceiveMessage(async (message: WebviewMessage) => {
 			if (message.type === 'save') {
+				if (readDocument(document).error !== undefined) {
+					// Запись идёт целиком и стёрла бы хуки, которых форма не видит
+					void webviewPanel.webview.postMessage({ type: 'saveFailed' });
+					return;
+				}
 				await this.save(document, message.data);
 				// Правка действует со следующей команды, а не после перезагрузки окна
 				invalidateHooksCache(hooksProjectRoot(document.uri));
@@ -165,20 +183,7 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 	 * @returns Модель с хуками и каталогом команд
 	 */
 	private buildModel(document: vscode.TextDocument): EditorModel {
-		const catalog = readCommandCatalog();
-		const text = document.getText().trim();
-		if (text === '') {
-			return { hooks: {}, catalog };
-		}
-		try {
-			return { hooks: normalizeHooks(JSON.parse(text)).hooks, catalog };
-		} catch (error) {
-			return {
-				hooks: {},
-				catalog,
-				error: `Файл не разбирается как JSON: ${error instanceof Error ? error.message : String(error)}`,
-			};
-		}
+		return { ...readDocument(document), catalog: readCommandCatalog() };
 	}
 
 	/**

@@ -106,6 +106,25 @@ export function normalizeHooks(raw: unknown): HooksModel {
 }
 
 /**
+ * Разбирает текст файла хуков.
+ *
+ * @param text - Содержимое файла
+ * @returns Модель хуков; без хуков, если файл пуст
+ * @throws {Error} Если это не JSON или в нём нет объекта hooks
+ */
+export function parseHooks(text: string): HooksModel {
+	const source = text.trim();
+	if (source === '') {
+		return normalizeHooks({});
+	}
+	const raw: unknown = JSON.parse(source);
+	if (!isRecord(raw) || !isRecord(raw.hooks)) {
+		throw new Error('в файле нет объекта hooks');
+	}
+	return normalizeHooks(raw);
+}
+
+/**
  * Сериализует модель в текст файла.
  *
  * Шаг без дополнительных настроек пишется строкой, одиночный шаг - без
