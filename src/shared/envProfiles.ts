@@ -148,6 +148,20 @@ export function isProfileId(id: string, schema: SettingsSchema): boolean {
 }
 
 /**
+ * Имя существующего профиля или окружения, файл которого нашёлся по введённому имени:
+ * Windows не различает регистр, а в списке имя записано как у файла.
+ *
+ * @param id - Введённое имя
+ * @param existing - Профили или окружения проекта
+ * @returns Имя из списка либо введённое, если похожего нет
+ */
+export function existingId(id: string, existing: readonly { id: string }[]): string {
+	const same = existing.find((item) => item.id === id)
+		?? existing.find((item) => item.id.toLowerCase() === id.toLowerCase());
+	return same?.id ?? id;
+}
+
+/**
  * Строит список профилей из имён файлов корня проекта
  *
  * Возвращаются только профили для реально существующих файлов (env.json → «По

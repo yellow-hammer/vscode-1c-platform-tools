@@ -20,6 +20,7 @@ import {
 	DEFAULT_PROFILE_ID,
 	LOCAL_OVERRIDES_FILE,
 	NO_SETTINGS_LABEL,
+	existingId,
 	isProfileId,
 	profileFileName,
 } from '../../shared/envProfiles';
@@ -181,7 +182,7 @@ async function createProfile(vrunner: VRunnerManager, refresh: () => void): Prom
 		return;
 	}
 
-	const profileId = id.trim();
+	let profileId = id.trim();
 	const fileName = profileFileName(profileId, schema);
 	const fullPath = path.join(workspaceRoot, fileName);
 	let created = false;
@@ -195,6 +196,8 @@ async function createProfile(vrunner: VRunnerManager, refresh: () => void): Prom
 		await fs.writeFile(fullPath, content, 'utf8');
 		log.info(`Создан профиль запуска: ${fileName}`);
 		created = true;
+	} else {
+		profileId = existingId(profileId, vrunner.discoverEnvProfiles());
 	}
 	await vrunner.setActiveEnvProfileId(profileId);
 	refresh();
