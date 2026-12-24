@@ -33,6 +33,7 @@
 	.section-add { margin: 10px 0 0; }
 	.error { color: var(--vscode-errorForeground); padding: 24px 0; }
 	.empty { color: var(--vscode-descriptionForeground); padding: 18px 0; }
+	.invalid { color: var(--vscode-errorForeground); font-size: 0.85em; }
 </style>
 </head>
 <body>
@@ -126,8 +127,24 @@ function control(sectionId, entry) {
 		if (entry.default !== undefined && entry.default !== '') {
 			input.placeholder = 'по умолчанию: ' + entry.default;
 		}
-		input.addEventListener('change', () => send(entry.type === 'number' || entry.type === 'integer' ? Number(input.value) : input.value));
 		wrap.appendChild(input);
+		if (entry.type === 'number' || entry.type === 'integer') {
+			const problem = document.createElement('div');
+			problem.className = 'invalid';
+			problem.textContent = 'Не сохранено: введите число';
+			problem.hidden = true;
+			input.addEventListener('change', () => {
+				const text = input.value.trim();
+				const value = Number(text);
+				// Number('') даёт 0, а NaN по пути в расширение становится null: в файл они попасть не должны
+				const valid = text !== '' && Number.isFinite(value);
+				problem.hidden = valid;
+				if (valid) { send(value); }
+			});
+			wrap.appendChild(problem);
+		} else {
+			input.addEventListener('change', () => send(input.value));
+		}
 		// Подбор только подставляет значение: поле остаётся обычным, вписать своё можно всегда.
 		if (entry.picker) {
 			const pick = document.createElement('button');
