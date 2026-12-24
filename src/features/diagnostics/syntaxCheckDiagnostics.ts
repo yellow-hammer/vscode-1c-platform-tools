@@ -3,14 +3,13 @@ import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { logger } from '../../shared/logger';
 import { VRunnerManager } from '../../shared/vrunnerManager';
-import { CONVENTIONAL_PATHS } from '../../shared/projectPaths';
 import {
 	resolveConfigPath,
 	syntaxCheckJUnitPathFromEnv,
 	syntaxCheckGroupByMetadataFromEnv,
 } from '../testing/projectTestConfig';
 import { parseSyntaxCheckFindings, SyntaxCheckFinding, SyntaxCheckSeverity } from './syntaxCheckJUnit';
-import { resolveProjectLayout, type SourceRoot } from '../../shared/projectLayout';
+import { resolveProjectLayout, sourceEntry, type SourceRoot } from '../../shared/projectLayout';
 import { resolveMetadataInRoots } from '../tools/terminalLinks';
 import { extractQuotedIdentifier, findIdentifierOffsets, LineMap } from './bslLocator';
 import { onDidChangeCurrentProject, outsideProject, runWithProject } from '../../shared/workspaceProjects';
@@ -208,8 +207,7 @@ export class SyntaxCheckDiagnostics implements vscode.Disposable {
 	private async publish(findings: SyntaxCheckFinding[], root: string): Promise<void> {
 		const roots = await sourceRoots(root);
 		const configuration = roots.find((source) => !source.isExtension);
-		const cfRoot = configuration?.dir ?? path.join(root, CONVENTIONAL_PATHS.cf);
-		const fallbackUri = await resolveFallbackUri(cfRoot, root);
+		const fallbackUri = await resolveFallbackUri(configuration, root);
 
 		// Группируем находки по целевому файлу (кэш «метаданные → файл»: у модуля много находок)
 		const targetCache = new Map<string, ResolvedTarget>();
@@ -385,13 +383,10 @@ async function sourceRoots(root: string): Promise<SourceRoot[]> {
 /**
  * Файл для находок без сопоставления: описание конфигурации, иначе env.json
  */
-async function resolveFallbackUri(cfRoot: string, root: string): Promise<vscode.Uri> {
-	// Описание конфигурации: у выгрузки в корне, у проекта EDT в каталоге Configuration
-	for (const descriptor of ['Configuration.xml', path.join('Configuration', 'Configuration.mdo')]) {
-		const candidate = path.join(cfRoot, descriptor);
-		if (await fileExists(candidate)) {
-			return vscode.Uri.file(candidate);
-		}
+async function resolveFallbackUri(configuration: SourceRoot | undefined, root: string): Promise<vscode.Uri> {
+	const descriptor = configuration && sourceEntry(configuration);
+	if (descriptor && await fileExists(descriptor)) {
+		return vscode.Uri.file(descriptor);
 	}
 	return vscode.Uri.file(path.join(root, 'env.json'));
 }
