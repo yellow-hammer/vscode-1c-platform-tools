@@ -56,6 +56,7 @@
 <script nonce="{{NONCE}}">
 const vscodeApi = acquireVsCodeApi();
 let model;
+let numberErrorCount = 0;
 
 window.addEventListener('message', (event) => {
 	if (event.data.type === 'model') { model = event.data.model; render(); }
@@ -130,7 +131,9 @@ function control(sectionId, entry) {
 		wrap.appendChild(input);
 		if (entry.type === 'number' || entry.type === 'integer') {
 			const problem = document.createElement('div');
+			problem.id = 'numberError' + ++numberErrorCount;
 			problem.className = 'invalid';
+			problem.setAttribute('aria-live', 'polite');
 			problem.textContent = 'Не сохранено: введите число';
 			problem.hidden = true;
 			input.addEventListener('change', () => {
@@ -139,7 +142,14 @@ function control(sectionId, entry) {
 				// Number('') даёт 0, а NaN по пути в расширение становится null: в файл они попасть не должны
 				const valid = text !== '' && Number.isFinite(value);
 				problem.hidden = valid;
-				if (valid) { send(value); }
+				if (!valid) {
+					input.setAttribute('aria-invalid', 'true');
+					input.setAttribute('aria-describedby', problem.id);
+					return;
+				}
+				input.removeAttribute('aria-invalid');
+				input.removeAttribute('aria-describedby');
+				send(value);
 			});
 			wrap.appendChild(problem);
 		} else {
