@@ -596,6 +596,7 @@ function showNodePanel(node: NodeSingular): void {
 	renderEdgeList('#er-side-out', outgoing, 'targetKey');
 	renderEdgeList('#er-side-in', incoming, 'sourceKey');
 
+	showObjectActions(true);
 	const openBtn = document.querySelector<HTMLButtonElement>('#er-side-open');
 	if (openBtn) {
 		openBtn.onclick = (): void => {
@@ -627,6 +628,14 @@ function showNodePanel(node: NodeSingular): void {
 
 // ── Боковая панель: ребро ─────────────────────────────────────────────────────
 
+/** Кнопки боковой панели действуют на объект: у связи их нет. */
+function showObjectActions(visible: boolean): void {
+	const actions = document.querySelector<HTMLElement>('#er-side-actions');
+	if (actions) {
+		actions.hidden = !visible;
+	}
+}
+
 function showEdgePanel(edge: EdgeSingular): void {
 	const side = document.querySelector<HTMLElement>('#er-side');
 	if (!side) {
@@ -655,14 +664,7 @@ function showEdgePanel(edge: EdgeSingular): void {
 	if (inEl) {
 		inEl.innerHTML = '';
 	}
-	const openBtn = document.querySelector<HTMLButtonElement>('#er-side-open');
-	if (openBtn) {
-		openBtn.onclick = null;
-	}
-	const focusBtn = document.querySelector<HTMLButtonElement>('#er-side-focus');
-	if (focusBtn) {
-		focusBtn.onclick = null;
-	}
+	showObjectActions(false);
 }
 
 function setText(selector: string, text: string): void {
