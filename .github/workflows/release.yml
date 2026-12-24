@@ -170,6 +170,7 @@ jobs:
           # секцией журнала становится [Unreleased], попадая в описание релиза
           git-cliff --config cliff.toml --tag "v${{ steps.ver.outputs.version }}" --output CHANGELOG.md
 
+          CHANGELOG=""
           if [ -f CHANGELOG.md ]; then
             # Извлекаем только последний релиз (первый ## [version] до следующего ##)
             CHANGELOG=$(awk '
@@ -183,18 +184,18 @@ jobs:
             # Удаляем пустые строки в конце
             CHANGELOG=$(echo "$CHANGELOG" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
 
-            # Секция [Unreleased] в описании релиза означает, что версия не
-            # определилась: лучше ссылка на историю коммитов, чем такой заголовок
-            if echo "$CHANGELOG" | head -n1 | grep -q 'Unreleased'; then
+            # Первой может стоять секция [Unreleased] или прошлая версия, если у новой
+            # нет записей: лучше ссылка на историю коммитов, чем чужое описание
+            if ! echo "$CHANGELOG" | head -n1 | grep -qF "[${{ steps.ver.outputs.version }}]"; then
               CHANGELOG=""
             fi
+          fi
 
-            # Если changelog пустой или слишком короткий — fallback на историю коммитов
-            if [ -z "$CHANGELOG" ] || [ ${#CHANGELOG} -lt 20 ]; then
-              CHANGELOG="## Изменения\n\nСм. [историю коммитов](https://github.com/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.ref }})"
-            fi
-          else
-            CHANGELOG="## Изменения\n\nСм. [историю коммитов](https://github.com/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.ref }})"
+          # Записей нет или от раздела остался один заголовок: ссылка на историю коммитов
+          if ! echo "$CHANGELOG" | grep -q '^- '; then
+            TAG="v${{ steps.ver.outputs.version }}"
+            PREVIOUS_TAG=$(git describe --tags --abbrev=0)
+            CHANGELOG=$(printf '## Изменения\n\nСм. [историю коммитов](%s)' "https://github.com/${{ github.repository }}/compare/$PREVIOUS_TAG...$TAG")
           fi
 
           # Многострочный вывод в GitHub Actions
