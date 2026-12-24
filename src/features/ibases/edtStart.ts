@@ -76,7 +76,7 @@ export function edtStartInComponents(
 			.filter((name) => name.startsWith('1c-edt-start-'))
 			.map((name) => path.join(root, name, edtStartFileName(platform)))
 			.filter((candidate) => exists(candidate))
-			.sort((left, right) => right.localeCompare(left, 'en'));
+			.sort((left, right) => right.localeCompare(left, 'en', { numeric: true }));
 		found.push(...candidates);
 	}
 	return found;
