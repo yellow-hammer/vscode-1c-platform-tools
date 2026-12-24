@@ -11,23 +11,23 @@ import * as vscode from 'vscode';
 import {
 	cachedOnecDebugAdapterPath,
 	cachedOnecDebugAdapterTag,
-	clearOnecDebugAdapterCache,
 	downloadOnecDebugAdapter,
 } from '../features/debug/onecDebugAdapterBootstrap';
 import {
 	cachedMdSparrowPath,
 	cachedMdSparrowTag,
-	clearMdSparrowJarCache,
-	clearPortableJreCache,
 	downloadMdSparrowJar,
 	downloadPortableJre,
 	portableJreJavaPath,
 	portableJreVersion,
 } from '../features/metadata/mdSparrowBootstrap';
-import { cachedOvmPath, cachedOvmTag, clearOvmCache, downloadOvm } from './ovmComponent';
-import { cachedAllurePath, cachedAllureTag, clearAllureCache, downloadAllure } from './allureComponent';
+import { cachedOvmPath, cachedOvmTag, downloadOvm } from './ovmComponent';
+import { cachedAllurePath, cachedAllureTag, downloadAllure } from './allureComponent';
+import { logger } from './logger';
 import { projectConfiguration } from './projectConfiguration';
 import { currentRoot } from './workspaceProjects';
+
+const log = logger.scope('components');
 
 /** Описание одного загружаемого компонента. */
 export interface ComponentSpec {
@@ -41,19 +41,16 @@ export interface ComponentSpec {
 	autoloadSetting: string;
 	/** Загруженная версия или undefined. */
 	version: (context: vscode.ExtensionContext) => Promise<string | undefined>;
-	/** Забывает загруженное. */
-	clear: (context: vscode.ExtensionContext) => Promise<void>;
-	/** Загружает заново, не глядя на настройки пути и автозагрузки. */
-	download: (context: vscode.ExtensionContext) => Promise<unknown>;
+	/**
+	 * Загружает компонент, не глядя на настройки пути и автозагрузки; с refresh заново.
+	 * Загруженная версия остаётся, пока не встанет новая.
+	 */
+	download: (context: vscode.ExtensionContext, refresh?: boolean) => Promise<unknown>;
 	/** Путь загруженного артефакта в кэше, без повторной загрузки. */
 	cachePath: (context: vscode.ExtensionContext) => Promise<string | undefined>;
 }
 
-/**
- * Все загружаемые компоненты в порядке показа.
- *
- * Portable JRE идёт перед деревом метаданных: дерево запускается ею.
- */
+/** Все загружаемые компоненты в порядке показа. */
 export const COMPONENTS: ComponentSpec[] = [
 	{
 		id: 'adapter',
@@ -61,7 +58,6 @@ export const COMPONENTS: ComponentSpec[] = [
 		pathSetting: 'components.path.adapter',
 		autoloadSetting: 'components.autoload.adapter',
 		version: cachedOnecDebugAdapterTag,
-		clear: clearOnecDebugAdapterCache,
 		download: downloadOnecDebugAdapter,
 		cachePath: cachedOnecDebugAdapterPath,
 	},
@@ -71,7 +67,6 @@ export const COMPONENTS: ComponentSpec[] = [
 		pathSetting: 'components.path.java',
 		autoloadSetting: 'components.autoload.java',
 		version: portableJreVersion,
-		clear: clearPortableJreCache,
 		download: downloadPortableJre,
 		cachePath: portableJreJavaPath,
 	},
@@ -81,7 +76,6 @@ export const COMPONENTS: ComponentSpec[] = [
 		pathSetting: 'components.path.metadataJar',
 		autoloadSetting: 'components.autoload.metadataJar',
 		version: cachedMdSparrowTag,
-		clear: clearMdSparrowJarCache,
 		download: downloadMdSparrowJar,
 		cachePath: cachedMdSparrowPath,
 	},
@@ -91,7 +85,6 @@ export const COMPONENTS: ComponentSpec[] = [
 		pathSetting: 'components.path.ovm',
 		autoloadSetting: 'components.autoload.ovm',
 		version: cachedOvmTag,
-		clear: clearOvmCache,
 		download: downloadOvm,
 		cachePath: cachedOvmPath,
 	},
@@ -101,7 +94,6 @@ export const COMPONENTS: ComponentSpec[] = [
 		pathSetting: 'components.path.allure',
 		autoloadSetting: 'components.autoload.allure',
 		version: cachedAllureTag,
-		clear: clearAllureCache,
 		download: downloadAllure,
 		cachePath: cachedAllurePath,
 	},
@@ -116,6 +108,46 @@ export interface ComponentState {
 	overridden: boolean;
 	/** Автозагрузка выключена. */
 	autoloadOff: boolean;
+}
+
+interface ComponentUpdate {
+	updated: ComponentSpec[];
+	failed: { state: ComponentState; reason: string }[];
+}
+
+/**
+ * Обновляет выбранные компоненты независимо друг от друга. Версию Java задаёт манифест
+ * md-sparrow, поэтому при совместном обновлении сначала нужен новый JAR.
+ *
+ * @param context - Контекст расширения
+ * @param selected - Выбранные компоненты
+ * @param progress - Уведомление о ходе обновления
+ * @returns Успешные обновления и причины отказов
+ */
+export async function updateComponents(
+	context: vscode.ExtensionContext,
+	selected: ComponentState[],
+	progress: vscode.Progress<{ message: string }>
+): Promise<ComponentUpdate> {
+	const result: ComponentUpdate = { updated: [], failed: [] };
+	const jar = selected.find((state) => state.spec.id === 'metadataTree');
+	const queue = jar ? [jar, ...selected.filter((state) => state !== jar)] : selected;
+	for (const state of queue) {
+		const { spec } = state;
+		progress.report({ message: spec.title });
+		try {
+			if (spec.id === 'jre' && jar && !jar.overridden && !jar.version && !result.updated.includes(jar.spec)) {
+				throw new Error('Без md-sparrow нельзя определить версию Java.');
+			}
+			await spec.download(context, true);
+			result.updated.push(spec);
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			log.error(`${spec.title}: ${reason}`);
+			result.failed.push({ state, reason });
+		}
+	}
+	return result;
 }
 
 /**

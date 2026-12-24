@@ -22,9 +22,6 @@ import { githubSessionSettled, githubTokenFromSession, githubTokenFromStore } fr
 const log = logger.scope('releases');
 
 const execFileAsync = promisify(execFile);
-const NO_INDENTATION = 0;
-/** Не опрашивать GitHub чаще, чем раз в это время (8 минут). */
-const UPDATE_CHECK_THROTTLE_MS = 8 * 60 * 1000;
 /** Префикс каталога загрузки в кэше компонента; за ним номер процесса, который качает. */
 const DOWNLOAD_PREFIX = '_dl-';
 /** Каталоги версий, которые этот процесс сейчас заполняет. */
@@ -36,6 +33,11 @@ const API_TIMEOUT_MS = 15 * 1000;
 /** Подсказка на машине, которой GitHub недоступен. */
 export const OFFLINE_HINT =
 	'Компонент не загружен, а GitHub недоступен. Скачайте его на машине с интернетом и укажите путь настройкой в разделе «Внешние компоненты».';
+
+/** Дополняет сообщение об ошибке подсказкой отдельным предложением. */
+function withHint(error: unknown, hint: string): string {
+	return `${(error instanceof Error ? error.message : String(error)).replace(/[.\s]+$/, '')}. ${hint}`;
+}
 
 export interface GithubAsset {
 	name: string;
@@ -68,6 +70,8 @@ export interface ReleaseComponentSpec {
 	extract: boolean;
 	/** Проверка содержимого распакованного кэша, например нативных библиотек адаптера. */
 	isCacheValid?: (assetPath: string) => boolean;
+	/** Проверка загруженного файла до переключения кэша. */
+	validateDownload?: (assetPath: string) => Promise<void>;
 	/** Освобождает файлы кэша перед заменой и удалением: на Windows живой процесс держит их открытыми. */
 	beforeReplace?: () => Promise<void>;
 }
@@ -304,21 +308,22 @@ function stampPathOf(baseDir: string, spec: ReleaseComponentSpec): string {
 
 async function readStamp(baseDir: string, spec: ReleaseComponentSpec): Promise<StampInfo | undefined> {
 	try {
-		const raw = await fs.readFile(stampPathOf(baseDir, spec), 'utf8');
+		const file = stampPathOf(baseDir, spec);
+		const raw = await fs.readFile(file, 'utf8');
 		const stamp = JSON.parse(raw) as StampInfo;
 		if (!stamp?.tag || !stamp.assetPath || !stamp.assetName) {
 			return undefined;
 		}
-		return stamp;
+		return { ...stamp, lastCheckMs: (await fs.stat(file)).mtimeMs };
 	} catch {
 		return undefined;
 	}
 }
 
-async function writeStamp(baseDir: string, spec: ReleaseComponentSpec, info: StampInfo): Promise<void> {
-	const stampPath = stampPathOf(baseDir, spec);
-	await fs.mkdir(path.dirname(stampPath), { recursive: true });
-	await fs.writeFile(stampPath, JSON.stringify(info, undefined, NO_INDENTATION), 'utf8');
+/** Проверка меняет только время файла. Запоздалый ответ не должен вернуть путь к прежней версии. */
+async function markChecked(baseDir: string, spec: ReleaseComponentSpec): Promise<void> {
+	const now = new Date();
+	await fs.utimes(stampPathOf(baseDir, spec), now, now).catch(() => undefined);
 }
 
 /** Каталог кэша под один тег компонента. */
@@ -347,6 +352,12 @@ function versionDirOf(root: string, stamp: StampInfo | undefined): string | unde
 function downloadInProgress(entry: string): boolean {
 	const owner = new RegExp(`^${DOWNLOAD_PREFIX}(\\d+)-`).exec(entry);
 	return owner !== null && processAlive(Number(owner[1]));
+}
+
+/** Каталог версии назван номером другого живого процесса: он может ещё заполняться. */
+function filledByOtherProcess(entry: string): boolean {
+	const owner = /-(\d+)-[A-Za-z0-9]{6}$/.exec(entry);
+	return owner !== null && Number(owner[1]) !== process.pid && processAlive(Number(owner[1]));
 }
 
 /**
@@ -379,7 +390,7 @@ async function dropOtherVersions(baseDir: string, spec: ReleaseComponentSpec, ke
 	}
 	for (const entry of entries) {
 		const full = path.join(root, entry);
-		if (full === keepDir || entry === spec.stampName || installing.has(full) || downloadInProgress(entry)) {
+		if (full === keepDir || entry === spec.stampName || installing.has(full) || downloadInProgress(entry) || filledByOtherProcess(entry)) {
 			continue;
 		}
 		// Штамп перечитывается: другое окно могло переключить его на свою версию
@@ -399,31 +410,29 @@ async function dropOtherVersions(baseDir: string, spec: ReleaseComponentSpec, ke
  *
  * @param baseDir каталог globalStorage расширения
  * @param spec описание компонента
- * @param install тег релиза, имя артефакта и путь к скачанному файлу
+ * @param install тег релиза, имя артефакта и путь к скачанному файлу; refresh ставит заново и ту же версию
  * @returns тег и путь артефакта в кэше
  */
 export async function installReleaseAsset(
 	baseDir: string,
 	spec: ReleaseComponentSpec,
-	install: { tag: string; assetName: string; sourceFile: string }
+	install: { tag: string; assetName: string; sourceFile: string; refresh?: boolean }
 ): Promise<EnsuredComponent> {
 	// Ту же версию могло поставить другое окно, пока шла загрузка
 	const stamp = await readStamp(baseDir, spec);
-	if (stamp?.tag === install.tag && stamp.assetName === install.assetName) {
+	if (!install.refresh && stamp?.tag === install.tag && stamp.assetName === install.assetName) {
 		const cached = usableCachedComponent(stamp, spec);
 		if (cached) {
 			return cached;
 		}
 	}
-	await spec.beforeReplace?.();
-	let destDir = tagDirOf(baseDir, spec, install.tag);
-	// Ту же версию может держать запущенный процесс: она остаётся ему, новая ложится рядом
-	if (!(await removeUnlessBusy(destDir))) {
-		destDir = await fs.mkdtemp(`${destDir}-`);
-	}
+	const tagDir = tagDirOf(baseDir, spec, install.tag);
+	await fs.mkdir(path.dirname(tagDir), { recursive: true });
+	// Прежняя версия остаётся до переключения штампа. Каталог у каждой установки свой:
+	// по номеру процесса другое окно видит, что он ещё заполняется
+	const destDir = await fs.mkdtemp(`${tagDir}-${process.pid}-`);
 	installing.add(destDir);
 	try {
-		await fs.mkdir(destDir, { recursive: true });
 		let assetPath: string;
 		try {
 			if (spec.extract) {
@@ -433,17 +442,20 @@ export async function installReleaseAsset(
 				assetPath = path.join(destDir, install.assetName);
 				await fs.copyFile(install.sourceFile, assetPath);
 			}
+			if (spec.isCacheValid && !spec.isCacheValid(assetPath)) {
+				throw new Error(`В архиве ${install.assetName} нет сборки для этой системы.`);
+			}
+			await spec.validateDownload?.(assetPath);
+			// Другие окна видят либо прежний штамп, либо новый целиком.
+			const draft = path.join(destDir, spec.stampName);
+			await fs.writeFile(draft, JSON.stringify({ tag: install.tag, assetPath, assetName: install.assetName }));
+			await spec.beforeReplace?.();
+			await fs.rename(draft, stampPathOf(baseDir, spec));
 		} catch (error) {
 			await fs.rm(destDir, { recursive: true, force: true }).catch(() => undefined);
 			throw error;
 		}
 
-		await writeStamp(baseDir, spec, {
-			tag: install.tag,
-			assetPath,
-			assetName: install.assetName,
-			lastCheckMs: Date.now(),
-		});
 		await dropOtherVersions(baseDir, spec, destDir);
 		return { tag: install.tag, assetPath };
 	} finally {
@@ -451,13 +463,6 @@ export async function installReleaseAsset(
 	}
 }
 
-/**
- * Гарантирует наличие компонента из GitHub Releases: отдаёт кэш, иначе качает последний стабильный релиз.
- *
- * @param baseDir каталог globalStorage расширения
- * @param spec описание компонента
- * @param token GitHub-токен (может быть пустым)
- */
 function usableCachedComponent(
 	cached: StampInfo | undefined,
 	spec: ReleaseComponentSpec
@@ -478,12 +483,21 @@ function usableCachedComponent(
 	return { tag: cached.tag, assetPath: cached.assetPath };
 }
 
+/**
+ * Гарантирует наличие компонента из GitHub Releases: отдаёт кэш, иначе качает последний стабильный релиз.
+ *
+ * @param baseDir каталог globalStorage расширения
+ * @param spec описание компонента
+ * @param token GitHub-токен (может быть пустым)
+ * @param refresh скачать заново, не глядя на кэш; прежняя версия остаётся, пока не встанет новая
+ */
 export async function ensureReleaseComponent(
 	baseDir: string,
 	spec: ReleaseComponentSpec,
-	token: string
+	token: string,
+	refresh = false
 ): Promise<EnsuredComponent> {
-	const cached = await readStamp(baseDir, spec);
+	const cached = refresh ? undefined : await readStamp(baseDir, spec);
 	const inCache = usableCachedComponent(cached, spec);
 	if (inCache && !updateCheckDue(cached?.lastCheckMs)) {
 		log.debug(`${spec.label} из кэша: ${inCache.assetPath} (${inCache.tag})`);
@@ -499,19 +513,24 @@ export async function ensureReleaseComponent(
 		try {
 			rel = await fetchLatestStableRelease(owner, repo, headers);
 		} catch (e) {
-			if (!inCache) {
-				throw new Error(`${spec.label}: ${e instanceof Error ? e.message : String(e)} ${OFFLINE_HINT}`);
+			if (refresh) {
+				throw e;
+			}
+			const ready = await cachedReleaseComponent(baseDir, spec);
+			if (!ready) {
+				throw new Error(`${spec.label}: ${withHint(e, OFFLINE_HINT)}`);
 			}
 			// Без сети работаем на том, что уже загружено.
 			log.warn(`${spec.label}: не удалось проверить обновление: ${e instanceof Error ? e.message : String(e)}`);
 			tidyReleaseCache(baseDir, spec);
-			return inCache;
+			return ready;
 		}
-		if (cached && inCache && !isNewerTag(rel.tag_name, inCache.tag)) {
-			await writeStamp(baseDir, spec, { ...cached, lastCheckMs: Date.now() });
-			log.debug(`${spec.label} актуален: ${inCache.tag}`);
+		const current = refresh ? undefined : await cachedReleaseComponent(baseDir, spec);
+		if (current && !isNewerTag(rel.tag_name, current.tag)) {
+			await markChecked(baseDir, spec);
+			log.debug(`${spec.label} актуален: ${current.tag}`);
 			tidyReleaseCache(baseDir, spec);
-			return inCache;
+			return current;
 		}
 		log.info(`Загрузка ${spec.label} ${rel.tag_name} с GitHub (${owner}/${repo})…`);
 		status.dispose();
@@ -534,6 +553,7 @@ export async function ensureReleaseComponent(
 					tag: rel.tag_name,
 					assetName: asset.name,
 					sourceFile: downloaded,
+					refresh,
 				});
 				log.info(`${spec.label}: ${installed.assetPath} (${installed.tag})`);
 				return installed;
@@ -541,15 +561,17 @@ export async function ensureReleaseComponent(
 				await fs.rm(downloadDir, { recursive: true, force: true }).catch(() => undefined);
 			}
 		} catch (e) {
+			if (refresh) {
+				throw e;
+			}
 			// Новая версия не встала: работаем на загруженной. Кэш перечитывается: его могло обновить другое окно
-			const current = (await readStamp(baseDir, spec)) ?? cached;
-			const ready = usableCachedComponent(current, spec);
-			if (!current || !ready) {
+			const ready = await cachedReleaseComponent(baseDir, spec);
+			if (!ready) {
 				throw e;
 			}
 			log.warn(`${spec.label}: не удалось обновить до ${rel.tag_name}, работаем на ${ready.tag}: ${e instanceof Error ? e.message : String(e)}`);
 			// Следующая попытка в свой срок, а не при каждом обращении
-			await writeStamp(baseDir, spec, { ...current, lastCheckMs: Date.now() }).catch(() => undefined);
+			await markChecked(baseDir, spec);
 			tidyReleaseCache(baseDir, spec);
 			return ready;
 		}
@@ -596,8 +618,7 @@ export async function cachedReleaseComponent(
 
 /**
  * Фоновая проверка нового релиза (стабильного — endpoint `releases/latest`, без выбора prerelease).
- * Опрос троттлится ({@link UPDATE_CHECK_THROTTLE_MS}); обновление применяется только если тег СТРОГО новее
- * ({@link isNewerTag}) — снимает отметку о проверке и зовёт onUpdate, а загрузку делает следующий
+ * Если срок проверки наступил и тег новее, вызывает onUpdate. Загрузку делает следующий
  * {@link ensureReleaseComponent}. Загруженная версия остаётся в кэше до тех пор, пока новая не встанет
  * целиком: иначе пропавшая посреди обновления сеть оставляла бы расширение без компонента.
  * Молча завершается при недоступности сети/кэша.
@@ -614,7 +635,7 @@ export function checkReleaseUpdateInBackground(
 			if (!cached) {
 				return;
 			}
-			if (cached.lastCheckMs && Date.now() - cached.lastCheckMs < UPDATE_CHECK_THROTTLE_MS) {
+			if (!updateCheckDue(cached.lastCheckMs)) {
 				return;
 			}
 			const { owner, repo } = parseRepoSlug(spec.repoSlug);
@@ -624,12 +645,14 @@ export function checkReleaseUpdateInBackground(
 			} catch {
 				return;
 			}
+			if ((await readStamp(baseDir, spec))?.assetPath !== cached.assetPath) {
+				return;
+			}
 			if (!isNewerTag(latest.tag_name, cached.tag)) {
-				await writeStamp(baseDir, spec, { ...cached, lastCheckMs: Date.now() });
+				await markChecked(baseDir, spec);
 				return;
 			}
 			log.info(`${spec.label}: доступна новая версия ${latest.tag_name} (было ${cached.tag}), обновляем кэш.`);
-			await writeStamp(baseDir, spec, { ...cached, lastCheckMs: undefined });
 			onUpdate();
 		} catch {
 			/* фоновая проверка — ошибки не показываем */

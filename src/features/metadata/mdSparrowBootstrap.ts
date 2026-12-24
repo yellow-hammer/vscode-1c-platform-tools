@@ -55,6 +55,9 @@ const MD_SPARROW_SPEC: ReleaseComponentSpec = {
 	assetRegex: MD_SPARROW_JAR_REGEX,
 	label: 'md-sparrow',
 	extract: false,
+	validateDownload: async (jar) => {
+		await readJarJavaVersion(jar);
+	},
 	beforeReplace: () => stopMdSparrowResidents(),
 };
 
@@ -76,7 +79,8 @@ async function ensurePortableJre(
 	baseDir: string,
 	download: boolean,
 	javaOverride: string,
-	javaVersion: number
+	javaVersion: number,
+	refresh = false
 ): Promise<string> {
 	const trimmed = javaOverride.trim();
 	if (trimmed) {
@@ -84,7 +88,7 @@ async function ensurePortableJre(
 	}
 
 	const jreRoot = jreRootOf(baseDir, javaVersion);
-	const cached = cachedJava(jreRoot);
+	const cached = refresh ? undefined : cachedJava(jreRoot);
 	if (cached !== undefined) {
 		log.debug(`JRE из кэша: ${cached}`);
 		tidyJreCache(jreRoot);
@@ -99,7 +103,11 @@ async function ensurePortableJre(
 		log.info(`загрузка portable JRE ${javaVersion} (Eclipse Temurin)…`);
 		const status = showStatus(`md-sparrow: загружаем JRE ${javaVersion}...`);
 		try {
-			const java = await installJre(jreRoot, (dir) => downloadJreInto(dir, javaVersion));
+			const java = await installJre(
+				jreRoot,
+				(dir) => downloadJreInto(dir, javaVersion),
+				refresh ? stopMdSparrowResidents : undefined
+			);
 			log.info(`JRE готова: ${java}`);
 			return java;
 		} finally {
@@ -196,10 +204,10 @@ function preparedOnce<T>(key: string, prepare: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Фоновая проверка наличия нового релиза md-sparrow; при обнаружении чистит кэш JAR и зовёт колбэк.
+ * Фоновая проверка наличия нового релиза md-sparrow.
  *
  * @param context - Контекст расширения
- * @param onUpdateApplied - Вызывается после очистки кэша
+ * @param onUpdateApplied - Вызывается при появлении новой версии
  * @param root - Корень проекта, для которого читаются настройки компонентов
  */
 export function checkMdSparrowUpdateInBackground(
@@ -221,31 +229,40 @@ export function checkMdSparrowUpdateInBackground(
  * Загружает jar md-sparrow, не глядя на `components.path.metadataJar` и автозагрузку.
  *
  * @param context - Контекст расширения
+ * @param refresh - Скачать заново, не глядя на загруженное
  * @returns Путь к загруженному jar
  */
-export async function downloadMdSparrowJar(context: vscode.ExtensionContext): Promise<string> {
-	const ensured = await ensureReleaseComponent(installBaseDir(context), MD_SPARROW_SPEC, resolveGithubToken());
+export async function downloadMdSparrowJar(context: vscode.ExtensionContext, refresh = false): Promise<string> {
+	const ensured = await ensureReleaseComponent(installBaseDir(context), MD_SPARROW_SPEC, resolveGithubToken(), refresh);
 	return ensured.assetPath;
+}
+
+/** Версию Java в списке и при загрузке определяем по одному и тому же JAR. */
+async function jarForJava(context: vscode.ExtensionContext): Promise<string | undefined> {
+	const jar = projectConfiguration(currentRoot()).get<string>('components.path.metadataJar', '').trim();
+	return jar && fssync.existsSync(jar) ? jar : cachedMdSparrowPath(context);
 }
 
 /**
  * Загружает portable JRE для JAR md-sparrow, не глядя на `components.path.java` и автозагрузку.
  *
  * @param context - Контекст расширения
+ * @param refresh - Скачать заново, не глядя на загруженное
  * @returns Путь к java
  */
-export async function downloadPortableJre(context: vscode.ExtensionContext): Promise<string> {
+export async function downloadPortableJre(context: vscode.ExtensionContext, refresh = false): Promise<string> {
 	const base = installBaseDir(context);
 	await fs.mkdir(base, { recursive: true });
-	const jarPathSetting = projectConfiguration(currentRoot())
-		.get<string>('components.path.metadataJar', '')
-		.trim();
-	const jarPath =
-		jarPathSetting !== '' && fssync.existsSync(jarPathSetting)
-			? jarPathSetting
-			: ((await cachedMdSparrowPath(context)) ?? (await downloadMdSparrowJar(context)));
+	const jarPath = (await jarForJava(context)) ?? (await downloadMdSparrowJar(context));
 	const javaVersion = await readJarJavaVersion(jarPath);
-	return ensurePortableJre(base, true, '', javaVersion);
+	if (!refresh) {
+		return ensurePortableJre(base, true, '', javaVersion);
+	}
+	const current = jreRootOf(base, javaVersion);
+	const java = await ensurePortableJre(base, true, '', javaVersion, true);
+	// JRE прежних версий Java больше не нужны; занятые остаются
+	await Promise.all(jreRoots(base).filter((root) => root !== current).map((root) => clearJre(root).catch(() => undefined)));
+	return java;
 }
 
 /** Тег релиза md-sparrow в кэше; undefined — не загружен. */
@@ -277,7 +294,7 @@ function jreRoots(baseDir: string): string[] {
 
 /** Каталог JRE для версии из JAR; undefined — JAR или JRE ещё не загружены. */
 async function cachedJreRoot(context: vscode.ExtensionContext): Promise<string | undefined> {
-	const jarPath = await cachedMdSparrowPath(context);
+	const jarPath = await jarForJava(context);
 	if (jarPath === undefined) {
 		return undefined;
 	}
@@ -305,14 +322,4 @@ export async function portableJreVersion(context: vscode.ExtensionContext): Prom
 export async function portableJreJavaPath(context: vscode.ExtensionContext): Promise<string | undefined> {
 	const root = await cachedJreRoot(context);
 	return root === undefined ? undefined : cachedJava(root);
-}
-
-/**
- * Сброс кэша portable JRE — скачается заново при следующем использовании дерева метаданных.
- *
- * @throws ComponentBusyError - JRE запущена в другом окне, кэш не тронут
- */
-export async function clearPortableJreCache(context: vscode.ExtensionContext): Promise<void> {
-	await stopMdSparrowResidents();
-	await Promise.all(jreRoots(installBaseDir(context)).map((root) => clearJre(root)));
 }

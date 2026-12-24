@@ -12,7 +12,6 @@ import * as vscode from 'vscode';
 import {
 	cachedReleaseComponent,
 	cachedReleaseTag,
-	clearReleaseCache,
 	ensureReleaseComponent,
 	installBaseDir,
 	resolveGithubToken,
@@ -67,10 +66,11 @@ export async function ensureOvm(context: vscode.ExtensionContext, root: string |
  * Загружает OVM, не глядя на `components.path.ovm` и `components.autoload.ovm`.
  *
  * @param context - Контекст расширения
+ * @param refresh - Скачать заново, не глядя на загруженное
  * @returns Путь к загруженному ovm.exe
  */
-export async function downloadOvm(context: vscode.ExtensionContext): Promise<string> {
-	const ensured = await ensureReleaseComponent(installBaseDir(context), OVM_SPEC, resolveGithubToken());
+export async function downloadOvm(context: vscode.ExtensionContext, refresh = false): Promise<string> {
+	const ensured = await ensureReleaseComponent(installBaseDir(context), OVM_SPEC, resolveGithubToken(), refresh);
 	return ensured.assetPath;
 }
 
@@ -82,9 +82,4 @@ export async function cachedOvmTag(context: vscode.ExtensionContext): Promise<st
 /** Путь ovm.exe в кэше; undefined — не загружен. */
 export async function cachedOvmPath(context: vscode.ExtensionContext): Promise<string | undefined> {
 	return (await cachedReleaseComponent(installBaseDir(context), OVM_SPEC))?.assetPath;
-}
-
-/** Забывает загруженный OVM: следующее использование скачает его заново. */
-export async function clearOvmCache(context: vscode.ExtensionContext): Promise<void> {
-	await clearReleaseCache(installBaseDir(context), OVM_SPEC);
 }

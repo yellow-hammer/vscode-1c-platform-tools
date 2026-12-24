@@ -79,9 +79,10 @@ export function cachedJreVersion(jreRoot: string): string | undefined {
  *
  * @param jreRoot - Каталог кэша JRE
  * @param unpack - Кладёт JRE в каталог установки
+ * @param beforeReplace - Освобождает файлы прежней JRE после проверки новой
  * @returns Путь к java новой JRE
  */
-export async function installJre(jreRoot: string, unpack: JreUnpack): Promise<string> {
+export async function installJre(jreRoot: string, unpack: JreUnpack, beforeReplace?: () => Promise<void>): Promise<string> {
 	await fs.mkdir(jreRoot, { recursive: true });
 	const stampBefore = readStamp(jreRoot);
 	const installDir = await fs.mkdtemp(path.join(jreRoot, `${process.pid}-`));
@@ -94,18 +95,19 @@ export async function installJre(jreRoot: string, unpack: JreUnpack): Promise<st
 			if (java === undefined) {
 				throw new Error('После распаковки JRE не найден bin/java');
 			}
+			// Пока шла загрузка, JRE могло поставить другое окно: своя копия не нужна
+			const installedMeanwhile = cachedJava(jreRoot);
+			if (installedMeanwhile !== undefined && installedMeanwhile !== stampBefore) {
+				log.info(`JRE уже поставлена другим окном: ${installedMeanwhile}`);
+				await fs.rm(installDir, { recursive: true, force: true }).catch(() => undefined);
+				return installedMeanwhile;
+			}
+			await beforeReplace?.();
+			await writeStamp(jreRoot, installDir, java);
 		} catch (error) {
 			await fs.rm(installDir, { recursive: true, force: true }).catch(() => undefined);
 			throw error;
 		}
-		// Пока шла загрузка, JRE могло поставить другое окно: своя копия не нужна
-		const installedMeanwhile = cachedJava(jreRoot);
-		if (installedMeanwhile !== undefined && installedMeanwhile !== stampBefore) {
-			log.info(`JRE уже поставлена другим окном: ${installedMeanwhile}`);
-			await fs.rm(installDir, { recursive: true, force: true }).catch(() => undefined);
-			return installedMeanwhile;
-		}
-		await writeStamp(jreRoot, java);
 		await dropUnused(jreRoot, installDir);
 		return java;
 	} finally {
@@ -129,11 +131,10 @@ export async function clearJre(jreRoot: string): Promise<void> {
 }
 
 /** Штамп читают другие окна: он заменяется целиком. */
-async function writeStamp(jreRoot: string, java: string): Promise<void> {
-	const stamp = path.join(jreRoot, JAVA_STAMP);
-	const draft = `${stamp}.${process.pid}`;
+async function writeStamp(jreRoot: string, installDir: string, java: string): Promise<void> {
+	const draft = path.join(installDir, JAVA_STAMP);
 	await fs.writeFile(draft, java, 'utf8');
-	await fs.rename(draft, stamp);
+	await fs.rename(draft, path.join(jreRoot, JAVA_STAMP));
 }
 
 /** Каталог установки, в котором лежит java. */
