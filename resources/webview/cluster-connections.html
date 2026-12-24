@@ -479,6 +479,20 @@ window.addEventListener('message', (event) => {
 					baseline.sets.push(JSON.parse(JSON.stringify(set)));
 				}
 			}
+			// Привязки, назначенные или снятые вне формы, переносим в черновик:
+			// иначе сохранение формы вернуло бы прежние значения селектов.
+			const incomingConnections = new Map(data.model.connections.map((item) => [item.id, item]));
+			for (const connection of draft.connections) {
+				const previous = baseline.connections.find((item) => item.id === connection.id);
+				const incoming = incomingConnections.get(connection.id);
+				if (!previous || !incoming) { continue; }
+				for (const key of ['clusterSetId', 'agentSetId']) {
+					if (connection[key] === previous[key]) {
+						connection[key] = incoming[key];
+					}
+					previous[key] = incoming[key];
+				}
+			}
 		}
 		const keep = data.keepSelection
 			&& (previous.kind === 'set' ? draft.sets : draft.connections).some((item) => item.id === previous.id);
