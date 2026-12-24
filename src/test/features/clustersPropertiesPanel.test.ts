@@ -80,6 +80,12 @@ suite('карточка объекта кластера: сообщение по
 	});
 
 	test('после перечитывания непринятые поля названы', async () => {
-		assert.match((await savedMessage(true)) ?? '', /платформа не приняла: Имя, Описание, Пароль/);
+		const message = await savedMessage(true);
+		assert.ok(message);
+		const reported = adminSections(false)
+			.flatMap((section) => section.fields)
+			.filter((field) => message.includes(field.title))
+			.map((field) => field.key);
+		assert.deepStrictEqual(new Set(reported), new Set(['name', 'descr', 'pwd']));
 	});
 });
