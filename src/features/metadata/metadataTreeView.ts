@@ -1530,6 +1530,8 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	/** Узлы о версии выгрузки под расширениями чужого формата. */
 	private readonly _notesBySource = new Map<string, MetadataSourceNoteTreeItem>();
 	private readonly _objectSectionsByLeaf = new Map<string, MetadataObjectSectionTreeItem[]>();
+	/** Узлы, под которыми вместо состава стоит ошибка чтения. */
+	private readonly _failedReads = new WeakSet<vscode.TreeItem>();
 	private readonly _objectNodesBySection = new Map<string, MetadataObjectNodeTreeItem[]>();
 	private readonly _tabularAttrsByNode = new Map<string, MetadataObjectNodeTreeItem[]>();
 	private readonly _nestedSubsystemChildrenByLeaf = new Map<string, MetadataSubsystemChildTreeItem[]>();
@@ -2375,7 +2377,12 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		}
 		if (element instanceof MetadataLeafTreeItem) {
 			if (normalizeMetadataObjectType(element.objectType) === 'Subsystem') {
-				const children = await this.loadNestedSubsystemChildren(element);
+				let children: MetadataSubsystemChildTreeItem[];
+				try {
+					children = await this.loadNestedSubsystemChildren(element);
+				} catch (error) {
+					return [this.failedRead(element, 'Не удалось прочитать состав подсистемы', error)];
+				}
 				return children.filter((item) => this.isLeafAllowedByObjectFilters(item));
 			}
 			return this.loadObjectStructureSections(element);
@@ -2557,7 +2564,10 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			while (current.resourceUri && directoryKey(fileAbs).startsWith(
 				directoryKey(nestedSubsystemsDirectoryOf(current.resourceUri.fsPath)) + path.sep
 			)) {
-				const children = await this.loadNestedSubsystemChildren(current);
+				const children = await this.loadNestedSubsystemChildren(current).catch((error: unknown) => {
+					log.warn(`подсистема: ${error instanceof Error ? error.message : String(error)}`);
+					return [];
+				});
 				const child = children.find((item) =>
 					item.resourceUri && metadataObjectOwnsFile(item.resourceUri.fsPath, fileAbs)
 				);
@@ -2679,6 +2689,26 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		return undefined;
 	}
 
+	/** Узел вместо состава, который не прочитан. Причина уходит в журнал и копируется из узла. */
+	private failedRead(owner: vscode.TreeItem, title: string, error: unknown): MetadataErrorTreeItem {
+		const reason = error instanceof Error ? error.message : String(error);
+		log.warn(`${title}: ${reason}`);
+		this._failedReads.add(owner);
+		return new MetadataErrorTreeItem(`${title}\n${reason}`);
+	}
+
+	/**
+	 * Сбрасывает ошибку чтения у свёрнутого узла: VS Code хранит показанные строки
+	 * и без обновления узла не спросит их при следующем раскрытии.
+	 *
+	 * @param element - Свёрнутый узел
+	 */
+	forgetFailedRead(element: vscode.TreeItem): void {
+		if (this._failedReads.delete(element)) {
+			this._onDidChange.fire(element);
+		}
+	}
+
 	private async loadObjectStructureSections(leaf: MetadataLeafTreeItem): Promise<vscode.TreeItem[]> {
 		if (!leaf.resourceUri) {
 			return [];
@@ -2704,8 +2734,8 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (MD_SPARROW_STRUCTURE_SUPPORTED_OBJECT_TYPES.has(normalizeMetadataObjectType(leaf.objectType))) {
 			try {
 				dto = await this.loadObjectStructure(leaf);
-			} catch (e) {
-				log.warn(`структура: ${e instanceof Error ? e.message : String(e)}`);
+			} catch (error) {
+				return [this.failedRead(leaf, 'Не удалось прочитать состав объекта', error)];
 			}
 		}
 		// Состояния подчинённых субъектов одним чтением: своё правило есть у
@@ -2887,33 +2917,29 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (cached) {
 			return cached;
 		}
-		try {
-			const schema = await mdSparrowSchemaFlagFromConfigurationXml(leaf.configurationXmlAbs);
-			const runtime = await ensureMdSparrowRuntime(this._context, this._workspaceRoot);
-			const res = await runMdSparrowParamsRead(
-				runtime,
-				{ op: 'cf-md-object-get', objectXml: leaf.resourceUri.fsPath, schemaVersion: schema },
-				{ cwd: leaf.metadataRootAbs }
-			);
-			if (res.exitCode !== 0) {
-				return [];
-			}
-			const dto = JSON.parse(res.stdout.trim()) as { nestedSubsystems?: unknown[] };
-			const nestedNames = Array.isArray(dto.nestedSubsystems)
-				? dto.nestedSubsystems.filter((x): x is string => typeof x === 'string')
-				: [];
-			const children: MetadataSubsystemChildTreeItem[] = [];
-			for (const nestedName of nestedNames) {
-				const child = this.deriveNestedSubsystemLeaf(leaf, nestedName);
-				if (child) {
-					children.push(child);
-				}
-			}
-			this._nestedSubsystemChildrenByLeaf.set(leafKey, children);
-			return children;
-		} catch {
-			return [];
+		const schema = await mdSparrowSchemaFlagFromConfigurationXml(leaf.configurationXmlAbs);
+		const runtime = await ensureMdSparrowRuntime(this._context, this._workspaceRoot);
+		const res = await runMdSparrowParamsRead(
+			runtime,
+			{ op: 'cf-md-object-get', objectXml: leaf.resourceUri.fsPath, schemaVersion: schema },
+			{ cwd: leaf.metadataRootAbs }
+		);
+		if (res.exitCode !== 0) {
+			throw new Error(res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`);
 		}
+		const dto = JSON.parse(res.stdout.trim()) as { nestedSubsystems?: unknown[] };
+		const nestedNames = Array.isArray(dto.nestedSubsystems)
+			? dto.nestedSubsystems.filter((x): x is string => typeof x === 'string')
+			: [];
+		const children: MetadataSubsystemChildTreeItem[] = [];
+		for (const nestedName of nestedNames) {
+			const child = this.deriveNestedSubsystemLeaf(leaf, nestedName);
+			if (child) {
+				children.push(child);
+			}
+		}
+		this._nestedSubsystemChildrenByLeaf.set(leafKey, children);
+		return children;
 	}
 
 	private leafCacheKey(leaf: MetadataLeafTreeItem): string {

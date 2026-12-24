@@ -97,6 +97,7 @@ export function registerMetadataView(
 			if (id !== undefined) {
 				metadataTreeProvider.rememberSourceExpanded(id, false);
 			}
+			metadataTreeProvider.forgetFailedRead(e.element);
 		})
 	);
 
