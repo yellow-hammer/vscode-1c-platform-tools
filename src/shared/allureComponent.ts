@@ -38,6 +38,7 @@ const ALLURE_SPEC: ReleaseComponentSpec = {
 	assetRegex: /^allure-\d+(\.\d+)*\.zip$/i,
 	label: 'Allure',
 	extract: true,
+	isCacheValid: (dir) => findAllureBinary(dir) !== undefined,
 };
 
 /** Имя запускаемого файла Allure для текущей системы. */

@@ -110,9 +110,9 @@ import {
 	type ObjectModuleKind,
 } from './metadataTreeView';
 import { notifyQuiet } from '../../shared/notify';
-import { showComponentError } from '../../shared/githubToken';
+import { isGithubRateLimit, offerGithubTokenOnRateLimit } from '../../shared/githubToken';
 import { uiOnlyHandler } from '../../shared/agentGate';
-import { describeComponentState, readComponentStates } from '../../shared/componentsRegistry';
+import { describeComponentState, readComponentStates, updateComponents } from '../../shared/componentsRegistry';
 import { CfDumpFinding, DumpValidationDiagnostics } from './dumpValidationDiagnostics';
 import { metadataCompileTarget, metadataVersionTarget, sourceDirectoryOf, type MetadataCompileKind } from './metadataCompileTarget';
 import { setSourceVersions } from './sourceVersions';
@@ -3074,30 +3074,34 @@ export function registerMetadataFeature(
 				return;
 			}
 
-			const failed: string[] = [];
-			const done: string[] = [];
-			await vscode.window.withProgress(
+			const { updated, failed } = await vscode.window.withProgress(
 				{ location: vscode.ProgressLocation.Notification, title: 'Обновление внешних компонентов' },
-				async (progress) => {
-					for (const item of picked) {
-						progress.report({ message: item.state.spec.title });
-						try {
-							await item.state.spec.download(context, true);
-							const version = await item.state.spec.version(context).catch(() => undefined);
-							done.push(version ? `${item.state.spec.title} ${version}` : item.state.spec.title);
-						} catch (error) {
-							failed.push(item.state.spec.title);
-							await showComponentError(`${item.state.spec.title}: ${error instanceof Error ? error.message : String(error)}`);
-						}
-					}
-				}
+				(progress) => updateComponents(context, picked.map((item) => item.state), progress)
 			);
 
-			if (picked.some((item) => item.state.spec.id === 'metadataTree' || item.state.spec.id === 'jre')) {
+			if (updated.some((spec) => spec.id === 'metadataTree' || spec.id === 'jre')) {
 				void metadataTreeProvider.refresh();
 			}
-			if (done.length > 0) {
-				notifyQuiet(`Обновлены компоненты: ${done.join(', ')}`);
+			if (failed.length === 0) {
+				notifyQuiet(`Обновлено компонентов: ${updated.length}`);
+				return;
+			}
+			const limit = failed.find(({ reason }) => isGithubRateLimit(reason));
+			if (limit) {
+				await offerGithubTokenOnRateLimit(limit.reason);
+				return;
+			}
+			let message = 'Не удалось обновить компоненты.';
+			if (failed.length === 1) {
+				message = `Не удалось обновить «${failed[0].state.spec.title}».`;
+			} else if (updated.length > 0) {
+				message = `Не удалось обновить ${failed.length} из ${picked.length} компонентов.`;
+			}
+			if (failed.every(({ state }) => state.version)) {
+				message += failed.length === 1 ? ' Прежняя версия сохранена.' : ' Прежние версии сохранены.';
+			}
+			if (await vscode.window.showErrorMessage(message, 'Подробнее') === 'Подробнее') {
+				logger.show();
 			}
 		})),
 		vscode.workspace.onDidChangeConfiguration((e) => {

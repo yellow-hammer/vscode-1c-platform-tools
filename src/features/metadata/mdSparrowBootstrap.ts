@@ -20,7 +20,6 @@ import {
 	ensureReleaseComponent,
 	extractArchive,
 	installBaseDir,
-	keptVersionError,
 	resolveGithubToken,
 	showStatus,
 	streamDownload,
@@ -56,6 +55,9 @@ const MD_SPARROW_SPEC: ReleaseComponentSpec = {
 	assetRegex: MD_SPARROW_JAR_REGEX,
 	label: 'md-sparrow',
 	extract: false,
+	validateDownload: async (jar) => {
+		await readJarJavaVersion(jar);
+	},
 	beforeReplace: () => stopMdSparrowResidents(),
 };
 
@@ -101,13 +103,11 @@ async function ensurePortableJre(
 		log.info(`загрузка portable JRE ${javaVersion} (Eclipse Temurin)…`);
 		const status = showStatus(`md-sparrow: загружаем JRE ${javaVersion}...`);
 		try {
-			const java = await installJre(jreRoot, async (dir) => {
-				await downloadJreInto(dir, javaVersion);
-				if (refresh) {
-					// Прежнюю JRE держит резидентный процесс: без остановки её каталог остался бы до следующей уборки
-					await stopMdSparrowResidents();
-				}
-			});
+			const java = await installJre(
+				jreRoot,
+				(dir) => downloadJreInto(dir, javaVersion),
+				refresh ? stopMdSparrowResidents : undefined
+			);
 			log.info(`JRE готова: ${java}`);
 			return java;
 		} finally {
@@ -204,10 +204,10 @@ function preparedOnce<T>(key: string, prepare: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Фоновая проверка наличия нового релиза md-sparrow; при обнаружении чистит кэш JAR и зовёт колбэк.
+ * Фоновая проверка наличия нового релиза md-sparrow.
  *
  * @param context - Контекст расширения
- * @param onUpdateApplied - Вызывается после очистки кэша
+ * @param onUpdateApplied - Вызывается при появлении новой версии
  * @param root - Корень проекта, для которого читаются настройки компонентов
  */
 export function checkMdSparrowUpdateInBackground(
@@ -237,6 +237,12 @@ export async function downloadMdSparrowJar(context: vscode.ExtensionContext, ref
 	return ensured.assetPath;
 }
 
+/** Версию Java в списке и при загрузке определяем по одному и тому же JAR. */
+async function jarForJava(context: vscode.ExtensionContext): Promise<string | undefined> {
+	const jar = projectConfiguration(currentRoot()).get<string>('components.path.metadataJar', '').trim();
+	return jar && fssync.existsSync(jar) ? jar : cachedMdSparrowPath(context);
+}
+
 /**
  * Загружает portable JRE для JAR md-sparrow, не глядя на `components.path.java` и автозагрузку.
  *
@@ -247,22 +253,13 @@ export async function downloadMdSparrowJar(context: vscode.ExtensionContext, ref
 export async function downloadPortableJre(context: vscode.ExtensionContext, refresh = false): Promise<string> {
 	const base = installBaseDir(context);
 	await fs.mkdir(base, { recursive: true });
-	const jarPathSetting = projectConfiguration(currentRoot())
-		.get<string>('components.path.metadataJar', '')
-		.trim();
-	const jarPath =
-		jarPathSetting !== '' && fssync.existsSync(jarPathSetting)
-			? jarPathSetting
-			: ((await cachedMdSparrowPath(context)) ?? (await downloadMdSparrowJar(context)));
+	const jarPath = (await jarForJava(context)) ?? (await downloadMdSparrowJar(context));
 	const javaVersion = await readJarJavaVersion(jarPath);
 	if (!refresh) {
 		return ensurePortableJre(base, true, '', javaVersion);
 	}
 	const current = jreRootOf(base, javaVersion);
-	const loaded = cachedJava(current) !== undefined;
-	const java = await ensurePortableJre(base, true, '', javaVersion, true).catch((error: unknown) => {
-		throw loaded ? keptVersionError(error) : error;
-	});
+	const java = await ensurePortableJre(base, true, '', javaVersion, true);
 	// JRE прежних версий Java больше не нужны; занятые остаются
 	await Promise.all(jreRoots(base).filter((root) => root !== current).map((root) => clearJre(root).catch(() => undefined)));
 	return java;
@@ -297,7 +294,7 @@ function jreRoots(baseDir: string): string[] {
 
 /** Каталог JRE для версии из JAR; undefined — JAR или JRE ещё не загружены. */
 async function cachedJreRoot(context: vscode.ExtensionContext): Promise<string | undefined> {
-	const jarPath = await cachedMdSparrowPath(context);
+	const jarPath = await jarForJava(context);
 	if (jarPath === undefined) {
 		return undefined;
 	}

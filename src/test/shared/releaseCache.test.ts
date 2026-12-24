@@ -74,12 +74,11 @@ suite('кэш внешнего компонента', () => {
 	});
 
 	test('файлы кэша освобождаются до замены и до очистки', async () => {
-		const versionsSeen: string[][] = [];
-		const cacheDir = path.join(baseDir, spec.cacheSubdir);
+		const versionsSeen: (string | undefined)[] = [];
 		const holding: ReleaseComponentSpec = {
 			...spec,
 			beforeReplace: async () => {
-				versionsSeen.push(fs.existsSync(cacheDir) ? versions() : []);
+				versionsSeen.push((await cachedReleaseComponent(baseDir, spec))?.tag);
 			},
 		};
 
@@ -87,8 +86,8 @@ suite('кэш внешнего компонента', () => {
 		await installReleaseAsset(baseDir, holding, { tag: 'v1.1.0', assetName: 'файл.bin', sourceFile });
 		await clearReleaseCache(baseDir, holding);
 
-		assert.deepStrictEqual(versionsSeen, [[], ['v1.0.0'], ['v1.1.0']]);
-		assert.ok(!fs.existsSync(cacheDir));
+		assert.deepStrictEqual(versionsSeen, [undefined, 'v1.0.0', 'v1.1.0']);
+		assert.ok(!fs.existsSync(path.join(baseDir, spec.cacheSubdir)));
 	});
 
 	test('запущенную версию очистка не трогает', async function () {
@@ -149,7 +148,7 @@ suite('кэш внешнего компонента', () => {
 			fs.mkdirSync(path.dirname(file), { recursive: true });
 			fs.writeFileSync(file, 'содержимое', 'utf8');
 		}
-		const stamp = { tag: 'v1.1.0', assetPath, assetName: 'файл.bin', lastCheckMs: Date.now() };
+		const stamp = { tag: 'v1.1.0', assetPath, assetName: 'файл.bin' };
 		fs.writeFileSync(path.join(cacheDir, spec.stampName), JSON.stringify(stamp), 'utf8');
 
 		const cached = await ensureReleaseComponent(baseDir, spec, '');
@@ -181,8 +180,7 @@ suite('кэш внешнего компонента', () => {
 			await assert.rejects(ensureReleaseComponent(baseDir, spec, 'token'));
 			const installed = await installReleaseAsset(baseDir, spec, { tag: 'v1.0.0', assetName: 'файл.bin', sourceFile });
 			const stampPath = path.join(baseDir, spec.cacheSubdir, spec.stampName);
-			const stamp = JSON.parse(fs.readFileSync(stampPath, 'utf8')) as object;
-			fs.writeFileSync(stampPath, JSON.stringify({ ...stamp, lastCheckMs: undefined }), 'utf8');
+			fs.utimesSync(stampPath, 0, 0);
 
 			assert.deepStrictEqual(await ensureReleaseComponent(baseDir, spec, 'token'), installed);
 			assert.deepStrictEqual(versions(), ['v1.0.0']);
@@ -209,10 +207,13 @@ suite('кэш внешнего компонента', () => {
 		let api = (): Promise<Response> => Promise.reject(new Error('нет сети'));
 		mock.method(globalThis, 'fetch', (url: string) => (url.startsWith('https://api.github.com/') ? api() : download()));
 
-		await assert.rejects(ensureReleaseComponent(baseDir, spec, 'token', true), /осталась в работе/);
-		await assert.rejects(ensureReleaseComponent(path.join(baseDir, 'пусто'), spec, 'token', true), /Компонент не загружен/);
+		await assert.rejects(ensureReleaseComponent(baseDir, spec, 'token', true), /нет сети/);
+		assert.deepStrictEqual(await cachedReleaseComponent(baseDir, spec), installed);
+		const empty = path.join(baseDir, 'пусто');
+		await assert.rejects(ensureReleaseComponent(empty, spec, 'token', true), /нет сети/);
+		assert.strictEqual(await cachedReleaseComponent(empty, spec), undefined);
 		api = () => Promise.resolve(release(published));
-		await assert.rejects(ensureReleaseComponent(baseDir, spec, 'token', true), /осталась в работе/);
+		await assert.rejects(ensureReleaseComponent(baseDir, spec, 'token', true), /нет связи/);
 		assert.deepStrictEqual(await cachedReleaseComponent(baseDir, spec), installed);
 		assert.strictEqual(fs.readFileSync(installed.assetPath, 'utf8'), 'содержимое');
 
@@ -221,6 +222,23 @@ suite('кэш внешнего компонента', () => {
 		assert.strictEqual(fs.readFileSync(refreshed.assetPath, 'utf8'), 'загружено заново');
 		assert.deepStrictEqual(await cachedReleaseComponent(baseDir, spec), refreshed);
 		assert.strictEqual(versions().length, 1);
+	});
+
+	test('запоздалый ответ о версии не возвращает путь, заменённый другим окном', async () => {
+		const install = { tag: 'v1.1.0', assetName: 'файл.bin', sourceFile };
+		const first = await installReleaseAsset(baseDir, spec, install);
+		fs.utimesSync(path.join(baseDir, spec.cacheSubdir, spec.stampName), 0, 0);
+		let next: string | undefined;
+		mock.method(globalThis, 'fetch', async () => {
+			next = (await installReleaseAsset(baseDir, spec, { ...install, refresh: true })).assetPath;
+			return release(published);
+		});
+
+		const current = await ensureReleaseComponent(baseDir, spec, 'token');
+
+		assert.ok(next && next !== first.assetPath && fs.existsSync(next));
+		assert.strictEqual(current.assetPath, next);
+		assert.deepStrictEqual(await cachedReleaseComponent(baseDir, spec), current);
 	});
 
 	test('сбой установки той же версии заново оставляет прежнюю', async () => {

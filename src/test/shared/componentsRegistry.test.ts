@@ -7,7 +7,8 @@ import { mock } from 'node:test';
 import * as vscode from 'vscode';
 import { ZipFile } from 'yazl';
 import { adapterRid } from '../../features/debug/onecDebugAdapterBootstrap';
-import { COMPONENTS, describeComponentState } from '../../shared/componentsRegistry';
+import { COMPONENTS, describeComponentState, readComponentStates, updateComponents } from '../../shared/componentsRegistry';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
 
@@ -49,11 +50,6 @@ suite('реестр внешних компонентов', () => {
 		}
 	});
 
-	test('JRE идёт перед деревом метаданных: дерево запускается ею', () => {
-		const ids = COMPONENTS.map((c) => c.id);
-		assert.ok(ids.indexOf('jre') < ids.indexOf('metadataTree'), `порядок: ${ids.join(', ')}`);
-	});
-
 	test('подпись состояния показывает версию и особые настройки', () => {
 		const spec = COMPONENTS[0];
 		assert.strictEqual(
@@ -72,7 +68,7 @@ suite('реестр внешних компонентов', () => {
 });
 
 suite('загрузка внешних компонентов заново', () => {
-	const JRE_FIXTURE = path.join(EXTENSION_ROOT, 'src/test/fixtures/portableJre');
+	const JRE_FIXTURE = fixturePath('portableJre');
 	let base: string;
 	let context: vscode.ExtensionContext;
 
@@ -89,7 +85,7 @@ suite('загрузка внешних компонентов заново', () 
 	function stamp(subdir: string, name: string, assetName: string, assetPath: string): void {
 		fs.writeFileSync(
 			path.join(base, subdir, name),
-			JSON.stringify({ tag: 'v1.0.0', assetName, assetPath, lastCheckMs: Date.now() })
+			JSON.stringify({ tag: 'v1.0.0', assetName, assetPath })
 		);
 	}
 
@@ -119,7 +115,10 @@ suite('загрузка внешних компонентов заново', () 
 		const ovm = path.join(base, 'ovm', 'v1.0.0', 'ovm.exe');
 		fs.writeFileSync(ovm, '');
 		stamp('ovm', '.ovm.json', 'ovm.exe', ovm);
-		stamp('allure', '.allure.json', 'allure-1.0.0.zip', path.join(base, 'allure', 'v1.0.0'));
+		const allure = path.join(base, 'allure', 'v1.0.0');
+		fs.mkdirSync(path.join(allure, 'bin'));
+		fs.writeFileSync(path.join(allure, 'bin', process.platform === 'win32' ? 'allure.bat' : 'allure'), '');
+		stamp('allure', '.allure.json', 'allure-1.0.0.zip', allure);
 		putJre(25);
 	});
 
@@ -134,18 +133,38 @@ suite('загрузка внешних компонентов заново', () 
 			const before = await component.cachePath(context);
 			assert.ok(before, 'компонент не найден в кэше');
 
-			await assert.rejects(component.download(context, true), /Загруженная версия осталась в работе/);
+			await assert.rejects(component.download(context, true), /нет сети/);
 
 			assert.strictEqual(await component.cachePath(context), before);
 			assert.ok(fs.existsSync(before));
 		});
 	}
 
-	test('новая JRE сменяет прежнюю и убирает JRE других версий Java', async () => {
-		const jre = COMPONENTS.find((component) => component.id === 'jre');
-		assert.ok(jre);
-		putJre(21);
-		const before = await jre.cachePath(context);
+	for (const [id, file] of [
+		['adapter', adapterRid() ? `onec-debug-adapter-${adapterRid()}-v1.0.0.zip` : 'onec-debug-adapter-v1.0.0.zip'],
+		['metadataTree', 'md-sparrow-1.0.0-all.jar'],
+		['allure', 'allure-1.0.0.zip'],
+	]) {
+		test(`архив без нужных файлов не вытесняет рабочую копию: ${id}`, async () => {
+			const component = COMPONENTS.find((item) => item.id === id);
+			assert.ok(component);
+			const before = await component.cachePath(context);
+			assert.ok(before);
+			const archive = path.join(base, file);
+			await writeZip(archive, (zip) => zip.addBuffer(Buffer.from('test'), 'readme.txt'));
+			const data = new Uint8Array(fs.readFileSync(archive));
+			mock.method(globalThis, 'fetch', async (url: string) => url.startsWith('https://api.github.com/')
+				? Response.json({ tag_name: 'v1.0.0', assets: [{ name: file, size: data.length, browser_download_url: 'https://example.invalid/file' }] })
+				: new Response(data));
+
+			await assert.rejects(component.download(context, true));
+
+			assert.strictEqual(await component.cachePath(context), before);
+			assert.ok(fs.existsSync(before));
+		});
+	}
+
+	async function jreArchive(): Promise<Uint8Array<ArrayBuffer>> {
 		const archive = path.join(base, 'архив');
 		if (process.platform === 'win32') {
 			await writeZip(archive, (zip) =>
@@ -153,7 +172,67 @@ suite('загрузка внешних компонентов заново', () 
 		} else {
 			execFileSync('tar', ['-czf', archive, '-C', JRE_FIXTURE, '.']);
 		}
-		mock.method(globalThis, 'fetch', async () => new Response(new Uint8Array(fs.readFileSync(archive))));
+		return new Uint8Array(fs.readFileSync(archive));
+	}
+
+	test('обновление дерева и Java с пустым кэшем загружает JAR только один раз', async () => {
+		const name = 'md-sparrow-1.0.0-all.jar';
+		const jar = new Uint8Array(fs.readFileSync(path.join(base, 'md-sparrow', 'v1.0.0', name)));
+		const jre = await jreArchive();
+		const empty = { globalStorageUri: vscode.Uri.file(path.join(base, 'пусто')) } as vscode.ExtensionContext;
+		const selected = (await readComponentStates(empty)).filter(({ spec }) => spec.id === 'jre' || spec.id === 'metadataTree');
+		let downloads = 0;
+		mock.method(globalThis, 'fetch', async (url: string) => {
+			if (url.startsWith('https://api.github.com/')) {
+				return Response.json({ tag_name: 'v1.0.0', assets: [{ name, browser_download_url: 'https://example.invalid/file' }] });
+			}
+			if (url === 'https://example.invalid/file') {
+				downloads++;
+				return new Response(jar);
+			}
+			return new Response(jre);
+		});
+
+		const { updated, failed } = await updateComponents(empty, selected, { report() {} });
+
+		assert.deepStrictEqual(failed, []);
+		assert.strictEqual(updated.length, 2);
+		assert.strictEqual(downloads, 1);
+		for (const spec of updated) {
+			assert.ok(await spec.cachePath(empty));
+		}
+	});
+
+	test('при отказе загрузки JAR без кэша Java не повторяет запрос, а OVM обновляется', async () => {
+		const empty = { globalStorageUri: vscode.Uri.file(path.join(base, 'пусто')) } as vscode.ExtensionContext;
+		const selected = (await readComponentStates(empty)).filter(({ spec }) => ['jre', 'metadataTree', 'ovm'].includes(spec.id));
+		let requests = 0;
+		mock.method(globalThis, 'fetch', async (url: string) => {
+			if (url.includes('/md-sparrow/')) {
+				requests++;
+				throw new Error('нет сети');
+			}
+			if (url.includes('/ovm/')) {
+				return Response.json({ tag_name: 'v1.0.0', assets: [{ name: 'ovm.exe', browser_download_url: 'https://example.invalid/file' }] });
+			}
+			return new Response('ovm');
+		});
+
+		const { updated, failed } = await updateComponents(empty, selected, { report() {} });
+
+		assert.strictEqual(requests, 1);
+		assert.deepStrictEqual(updated.map((spec) => spec.id), ['ovm']);
+		assert.ok(await updated[0].cachePath(empty));
+		assert.deepStrictEqual(new Set(failed.map(({ state }) => state.spec.id)), new Set(['jre', 'metadataTree']));
+	});
+
+	test('новая JRE сменяет прежнюю и убирает JRE других версий Java', async () => {
+		const jre = COMPONENTS.find((component) => component.id === 'jre');
+		assert.ok(jre);
+		putJre(21);
+		const before = await jre.cachePath(context);
+		const archive = await jreArchive();
+		mock.method(globalThis, 'fetch', async () => new Response(archive));
 
 		await jre.download(context, true);
 
