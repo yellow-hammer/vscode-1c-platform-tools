@@ -57,8 +57,7 @@ let modelError;
 let baseline = {};
 let draft = {};
 let selectedCommand;
-/** Итог проверки фазы: показывается под её шагами */
-let dryRunPhase;
+/** Итог проверки фазы: показывается под шагами той команды, которую проверяли */
 let dryRunOutput;
 
 {{CHROME_SCRIPT}}
@@ -79,7 +78,7 @@ window.addEventListener('message', (event) => {
 		return;
 	}
 	if (data.type === 'dryRunResult') {
-		dryRunOutput = { phase: dryRunPhase, success: data.success, output: data.output };
+		dryRunOutput = { commandId: data.commandId, phase: data.phase, success: data.success, output: data.output };
 		renderAll();
 		return;
 	}
@@ -247,7 +246,6 @@ function renderPhase(phase, hookEntry) {
 	check.title = 'Выполнить шаги этой фазы, не запуская саму команду';
 	check.addEventListener('click', () => {
 		if (isDirty() || pendingEdit) { save(); }
-		dryRunPhase = phase.id;
 		post({ type: 'dryRun', commandId: selectedCommand, phase: phase.id });
 	});
 	caption.appendChild(check);
@@ -273,7 +271,7 @@ function renderPhase(phase, hookEntry) {
 	}
 
 	steps.forEach((step, index) => block.appendChild(renderStep(phase, hookEntry, step, index)));
-	if (dryRunOutput && dryRunOutput.phase === phase.id) {
+	if (dryRunOutput && dryRunOutput.commandId === selectedCommand && dryRunOutput.phase === phase.id) {
 		const result = document.createElement('pre');
 		result.className = 'dry-run' + (dryRunOutput.success ? '' : ' failed');
 		result.textContent = dryRunOutput.output;
