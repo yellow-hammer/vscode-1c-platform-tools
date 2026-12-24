@@ -438,11 +438,28 @@ async function saveExport(payload: ExportContentPayload, workspaceRoot: string, 
 		}
 	} catch (e) {
 		const msg = e instanceof Error ? e.message : String(e);
-		void vscode.window.showErrorMessage(`Не удалось сохранить диаграмму в ${dirAbs}: ${msg}`);
+		log.error(`не удалось сохранить диаграмму ${fileAbs}: ${msg}`);
+		void vscode.window.showErrorMessage(exportErrorMessage(e));
 		return;
 	}
 	const rel = path.relative(workspaceRoot, fileAbs).replaceAll('\\', '/');
 	notifyQuiet(`ER: ${payload.format.toUpperCase()} сохранён: ${rel}`);
+}
+
+function exportErrorMessage(error: unknown): string {
+	switch ((error as NodeJS.ErrnoException)?.code) {
+		case 'EEXIST':
+		case 'ENOTDIR':
+			return 'Не удалось сохранить. Вместо папки указан файл.';
+		case 'EACCES':
+		case 'EPERM':
+		case 'EROFS':
+			return 'Не удалось сохранить. Запись запрещена.';
+		case 'ENOSPC':
+			return 'Не удалось сохранить. На диске нет места.';
+		default:
+			return 'Файл не сохранён.';
+	}
 }
 
 function sanitizeLabel(label: string): string {
