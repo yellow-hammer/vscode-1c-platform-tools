@@ -112,7 +112,8 @@ jobs:
       - name: Параметры публикации
         id: flags
         run: |
-          echo "skip_publish=${{ github.event.inputs.skip_publish }}" >> "$GITHUB_OUTPUT"
+          # Черновик в маркетплейсы не уходит, даже если skip_publish не включён
+          echo "skip_publish=${{ github.event.inputs.skip_publish == 'true' || github.event.inputs.draft == 'true' }}" >> "$GITHUB_OUTPUT"
           echo "draft=${{ github.event.inputs.draft }}" >> "$GITHUB_OUTPUT"
           echo "prerelease=${{ github.event.inputs.prerelease }}" >> "$GITHUB_OUTPUT"
 
