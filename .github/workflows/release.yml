@@ -202,7 +202,7 @@ jobs:
             echo 'changelog<<EOF'
             echo "$CHANGELOG"
             echo EOF
-          } >> $GITHUB_OUTPUT
+          } >> "$GITHUB_OUTPUT"
           {
             echo "## Версия ${{ steps.ver.outputs.version }}"
             echo ""
@@ -212,7 +212,7 @@ jobs:
             echo ""
             echo "Скачайте файл \`.vsix\` и установите через VS Code:"
             echo "- \`Ctrl+Shift+P\` → \`Extensions: Install from VSIX...\`"
-          } > release-notes.md
+          } > "$RUNNER_TEMP/release-notes.md"
         continue-on-error: true
 
       - name: Закоммитить CHANGELOG
@@ -247,8 +247,11 @@ jobs:
           echo "Собран VSIX: $VSIX"
 
       - name: Заметки релиза на случай пустого журнала
-        if: steps.mode.outputs.test != 'true' && hashFiles('release-notes.md') == ''
-        run: echo "См. историю коммитов релиза." > release-notes.md
+        if: steps.mode.outputs.test != 'true'
+        run: |
+          if [ ! -s "$RUNNER_TEMP/release-notes.md" ]; then
+            echo "См. историю коммитов релиза." > "$RUNNER_TEMP/release-notes.md"
+          fi
 
       - name: Сохранить VSIX и заметки
         id: upload-unsigned
@@ -262,7 +265,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: release-notes
-          path: release-notes.md
+          path: ${{ runner.temp }}/release-notes.md
 
       - name: Подписать тестовым сертификатом
         if: steps.mode.outputs.test == 'true'

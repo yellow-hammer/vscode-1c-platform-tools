@@ -47,7 +47,6 @@ Thumbs.db
 # CI/CD и локальное окружение разработчика: в пакете не нужны, а
 # .claude/settings.local.json ещё и содержит пути с рабочей машины
 .github/**
-release-notes.md
 .claude/**
 *.code-workspace
 
