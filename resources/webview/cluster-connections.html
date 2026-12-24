@@ -513,10 +513,14 @@ window.addEventListener('message', (event) => {
 		return;
 	}
 	if (data.type === 'checkResult') {
-		checkResult = { ok: data.ok, message: data.message };
-		const connection = selectedConnection();
-		if (connection) { checkResults[connection.id] = data.ok ? 'ok' : 'fail'; }
-		renderAll();
+		if (data.kind === 'connection') { checkResults[data.id] = data.ok ? 'ok' : 'fail'; }
+		// Пока шла проверка, могли выбрать другую запись: её поля не трогаем
+		if (draft.selected.kind === data.kind && draft.selected.id === data.id) {
+			checkResult = { ok: data.ok, message: data.message };
+			renderAll();
+		} else {
+			renderConnectionList();
+		}
 	}
 });
 

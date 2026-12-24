@@ -673,13 +673,12 @@ export class ClusterConnectionsEditor {
 	 * @param draft - Проверяемое подключение
 	 */
 	private async checkConnection(draft: ConnectionDraft): Promise<void> {
+		const report = (ok: boolean, message: string) =>
+			void this.panel?.webview.postMessage({ type: 'checkResult', kind: 'connection', id: draft.id, ok, message });
+
 		const problems = validateConnectionDraft(draft);
 		if (problems.length > 0) {
-			void this.panel?.webview.postMessage({
-				type: 'checkResult',
-				ok: false,
-				message: problems.join('; '),
-			});
+			report(false, problems.join('; '));
 			return;
 		}
 
@@ -694,17 +693,12 @@ export class ClusterConnectionsEditor {
 			{ location: vscode.ProgressLocation.Window, title: 'Проверяю подключение к кластеру' },
 			() => this.service.checkConnection(connection)
 		);
-		void this.panel?.webview.postMessage(
-			result.ok
-				? {
-						type: 'checkResult',
-						ok: true,
-						message: result.value.adminChecked
-							? `Сервер отвечает, кластеров: ${result.value.clusters.length}; администратор принят`
-							: `Сервер отвечает, кластеров: ${result.value.clusters.length}`,
-					}
-				: { type: 'checkResult', ok: false, message: result.failure.message }
-		);
+		if (!result.ok) {
+			report(false, result.failure.message);
+			return;
+		}
+		const answer = `Сервер отвечает, кластеров: ${result.value.clusters.length}`;
+		report(true, result.value.adminChecked ? `${answer}; администратор принят` : answer);
 	}
 
 	/** Подключение, которому набор назначен для роли: проверка идёт по нему. */
@@ -730,7 +724,7 @@ export class ClusterConnectionsEditor {
 	 */
 	private async checkSet(draft: CredentialSetDraft): Promise<void> {
 		const report = (ok: boolean, message: string) =>
-			void this.panel?.webview.postMessage({ type: 'checkResult', ok, message });
+			void this.panel?.webview.postMessage({ type: 'checkResult', kind: 'set', id: draft.id, ok, message });
 
 		const problems = validateCredentialSetInput(draft);
 		if (problems.length > 0) {
