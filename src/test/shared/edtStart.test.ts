@@ -1,4 +1,6 @@
 import * as assert from 'node:assert';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import {
 	edtStartArgs,
@@ -149,6 +151,21 @@ suite('Запуск 1cedtstart по ссылке базы', () => {
 			findEdtStart({ platform: 'win32', registryQuery: () => '', componentRoots: roots }),
 			path.join(roots[0], '1c-edt-start-0.9.0+213-x86_64', '1cedtstart.exe')
 		);
+	});
+
+	test('из нескольких стартеров берётся старшая версия, а не первая по алфавиту', () => {
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edt-start-'));
+		try {
+			for (const version of ['0.9.0+120', '0.10.0+98', '0.10.0+285']) {
+				fs.mkdirSync(path.join(root, `1c-edt-start-${version}-x86_64`));
+			}
+			assert.strictEqual(
+				findEdtStart({ platform: 'linux', componentRoots: [root], exists: () => true }),
+				path.join(root, '1c-edt-start-0.10.0+285-x86_64', '1cedtstart')
+			);
+		} finally {
+			fs.rmSync(root, { recursive: true, force: true });
+		}
 	});
 
 	test('на macOS стартер в каталоге компонентов не ищется', () => {
