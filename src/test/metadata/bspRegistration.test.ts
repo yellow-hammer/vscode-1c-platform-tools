@@ -12,6 +12,24 @@ suite('регистрация БСП в объектном модуле', () => 
 		{ title: 'открывает существующую регистрацию', source: '// Заголовок\nФункция СВЕДЕНИЯОВНЕШНЕЙОБРАБОТКЕ()\nКонецФункции\n', added: false },
 	];
 
+	test('кавычки и апострофы в представлении не обрывают строку модуля', async () => {
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bsp-registration-'));
+		const modulePath = path.join(root, 'ObjectModule.bsl');
+		const window = vscode.window as unknown as { showInputBox: () => Thenable<string | undefined> };
+		const { showInputBox } = window;
+		try {
+			window.showInputBox = async () => `Загрузка "Excel" и 'CSV'`;
+
+			assert.equal(await addBspRegistration(vscode.Uri.file(modulePath), false, 'Демо'), true);
+			assert.ok((await fs.readFile(modulePath, 'utf8'))
+				.includes(`Команда.Представление = НСтр("ru = 'Загрузка ""Excel"" и ""CSV""'");`));
+		} finally {
+			window.showInputBox = showInputBox;
+			await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+			await fs.rm(root, { recursive: true, force: true });
+		}
+	});
+
 	for (const { title, source, added } of cases) {
 		test(title, async () => {
 			const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bsp-registration-'));
