@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Карта 1C: Platform Tools</title>
+<meta name="description" content="Интерактивная карта расширения 1C: Platform Tools: команды, параметры, код и данные с отметками, что сломалось">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--soft:light-dark(#f4f4f2,#181c23);--line:light-dark(#d9d9d6,#2f353f);--ink:light-dark(#191919,#f1f1ef);--mute:light-dark(#5d5d5d,#a3a8b0);--link:light-dark(#0a49c4,#7fb0ff);
+--regress:#dc3c3d;--bad:#f18a59;--warn:#fbb315;--ok:#0aac23;--none:light-dark(#8b8b8b,#7b818b);--rail:light-dark(#0a5cff,#4d8dff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.band{padding-inline:max(3vw,16px)}
+header{padding-block:28px 18px}
+h1{font-size:clamp(30px,4vw,46px);line-height:1.05;font-weight:800;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-size:22px;line-height:1.2;font-weight:800;margin:34px 0 12px}
+.verdict{font-size:20px;line-height:1.4;max-width:62ch;margin:0 0 8px}
+.meta{color:var(--mute);font-size:14px;margin:0}
+code,pre,.mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace}
+a{color:var(--link)}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;text-align:start;padding:0}
+:focus-visible{outline:3px solid var(--rail);outline-offset:2px;border-radius:4px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav div{display:flex;gap:4px;overflow-x:auto}
+nav button{flex:none;padding:12px 14px;min-height:44px;font-weight:600;color:var(--mute);border-bottom:4px solid transparent}
+nav button[aria-selected=true]{color:var(--ink);border-color:var(--rail)}
+.tools{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding-block:16px}
+.tools input[type=search]{flex:1 1 240px;max-width:340px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:22px;background:var(--bg)}
+.chip{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 14px 0 10px;border:1px solid var(--line);border-radius:22px;font-size:15px}
+.chip[aria-pressed=false]{opacity:.45}
+.chip b{font-variant-numeric:tabular-nums}
+.g{flex:none;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;font:800 13px/1 system-ui,sans-serif;color:#191919;background:var(--none)}
+.g.regress{background:var(--regress);color:#fff}.g.bad{background:var(--bad)}.g.warn{background:var(--warn)}.g.ok{background:var(--ok);color:#fff}.g.none{color:#fff}
+.map{position:relative;display:grid;grid-template-columns:minmax(200px,1fr) minmax(200px,1.1fr) minmax(210px,1.3fr) minmax(190px,1fr);gap:0 58px;isolation:isolate}
+.map svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1}
+.col{height:min(620px,66vh);overflow:auto;scrollbar-width:thin;background:var(--bg)}
+.map h3{font-size:16px;margin:0 0 8px;padding-bottom:6px;border-bottom:4px solid var(--ink)}
+.map h4{font-size:14px;margin:14px 0 4px;color:var(--mute);font-weight:600}
+.row{display:flex;gap:8px;align-items:center;width:100%;min-height:32px;padding:4px 8px 4px 4px;border-radius:6px;font-size:14.5px;overflow-wrap:anywhere}
+.row:hover{background:var(--soft)}
+.row[aria-current=true]{background:var(--rail);color:#fff}
+.row[aria-current=true] small{color:#fff}
+.row.dim{opacity:.32}
+.row span:not(.g){flex:1}
+.row small{flex:none;color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+.row i{font-style:normal;color:var(--mute);font-size:13px}
+.empty{color:var(--mute);font-size:14.5px;padding:6px 4px}
+#detail{padding-block:20px 60px}
+.desc{overflow-wrap:anywhere;max-width:78ch;margin:0 0 14px}
+details{border-top:1px solid var(--line)}
+details:last-of-type{border-bottom:1px solid var(--line)}
+summary{display:flex;gap:10px;align-items:baseline;padding:10px 4px;cursor:pointer;list-style:none;min-height:44px}
+summary::-webkit-details-marker{display:none}
+summary .g{align-self:center}
+summary span:not(.g){flex:1}
+summary small{color:var(--mute);font-size:13.5px;text-align:end}
+details[open]>summary{font-weight:700}
+.body{padding:0 4px 18px 34px;display:grid;gap:8px;max-width:1100px}
+.body dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px 14px;margin:0}
+dt{color:var(--mute);font-size:14px;padding-top:2px}dd{margin:0;overflow-wrap:anywhere}
+pre{margin:0;padding:10px 12px;background:var(--soft);border-radius:6px;font-size:13px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.acts button,.acts a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:22px;font-size:15px;color:var(--ink);text-decoration:none}
+.acts button:hover,.acts a:hover{background:var(--soft)}
+.scroll{overflow-x:auto}
+summary>span:not(.g){overflow-wrap:anywhere}
+table{border-collapse:collapse;font-size:14.5px}
+th,td{padding:6px 10px;text-align:start;border-bottom:1px solid var(--line);vertical-align:middle}
+thead th{vertical-align:bottom;font-size:13px;color:var(--mute);font-weight:600;max-width:96px}
+td.c{text-align:center}
+td.c button{display:inline-grid;place-items:center;min-width:32px;min-height:32px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 40px}
+.delta{margin:0;padding-inline-start:18px}
+@media(max-width:1020px){.map{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px 20px}.map svg{display:none}.col{height:min(420px,52vh)}}
+@media(max-width:560px){.map{grid-template-columns:minmax(0,1fr)}.col{height:auto;max-height:300px}.body{padding-inline-start:4px}.body dl{grid-template-columns:minmax(0,1fr);gap:2px}summary{flex-wrap:wrap}summary small{width:100%;text-align:start;padding-inline-start:30px}.verdict{font-size:18px}}
+@media(prefers-reduced-motion:no-preference){.row,.chip{transition:opacity .15s}}
+.row[aria-current] i{color:inherit}
+a.mono,.meta{overflow-wrap:anywhere}
+li,code,summary span,h2,h3{overflow-wrap:anywhere;min-width:0}
+</style>
+</head>
+<body>
+<header class="band"><h1 id="title">Карта 1C: Platform Tools</h1><p class="verdict" id="verdict"></p><p class="meta" id="meta"></p><ul class="meta" id="notes" hidden></ul></header>
+<nav class="band" aria-label="Разделы"><div role="tablist" id="tabs"></div></nav>
+<div class="band tools" id="filters"></div>
+<main class="band" id="main"></main>
+<script>
+{
+const D=/*DATA*/null;
+const REPO='https://github.com/yellow-hammer/vscode-1c-platform-tools';
+const $=id=>document.getElementById(id);
+const h=(tag,props,...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props||{})){if(v==null||v===false)continue;if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k==='cls')e.className=v;else e.setAttribute(k,v===true?'':v)}for(const k of kids.flat(3))if(k!=null&&k!==false)e.append(k);return e};
+const plural=(n,a,b,c)=>{const x=n%100,y=x%10;return n+' '+(x>10&&x<20?c:y===1?a:y>1&&y<5?b:c)};
+const diff=D.diff,reg=new Set(diff?diff.regressed:[]);
+const causeOf=Object.fromEntries(D.groups.map(g=>[g.cause,g]));
+const ST={regress:['✕','Отвалилось'],bad:['!','Ошибка'],warn:['~','Замечание'],none:['?','Нет проверки'],ok:['✓','Порядок']};
+const ORDER=['regress','bad','warn','none','ok'],SEV=['crit','major','minor'];
+for(const c of D.checks)c.st=c.status==='pass'?'ok':c.status==='skip'?'none':reg.has(c.id)?'regress':(causeOf[c.cause]||{}).kind==='bug'&&c.sev!=='minor'?'bad':'warn';
+const byId=Object.fromEntries(D.checks.map(c=>[c.id,c]));
+const T=D.static.tools,SRC=D.sources;
+const names=[...new Set([...Object.keys(D.schema),...Object.keys(T)])];
+const GROUPS=[...Object.keys(D.groups_of),'Прочее'];const GROUP=n=>GROUPS.find(g=>(D.groups_of[g]||[]).includes(n))||'Прочее';
+const state={tab:'map',sel:null,param:null,q:'',show:new Set(ORDER),known:true};
+
+const visible=c=>state.show.has(c.st)&&(state.known||!c.known);
+const worst=list=>ORDER.find(s=>list.some(c=>c.st===s))||'none';
+// у инструмента и источника серый знак только тогда, когда проверок нет совсем
+const sum=list=>{const l=list.filter(c=>c.st!=='none');return worst(l.length?l:list)};
+const glyph=s=>h('span',{cls:'g '+s,title:ST[s][1],role:'img','aria-label':ST[s][1]},ST[s][0]);
+const soft=s=>s.replaceAll('_','_\u200b');
+const fails=list=>list.filter(c=>c.status==='fail').length;
+const ofTool=n=>D.checks.filter(c=>c.tool===n);
+const toolChecks=Object.fromEntries(names.map(n=>[n,ofTool(n)]));
+const tableNames=Object.keys(SRC);
+const tableChecks=Object.fromEntries(tableNames.map(t=>[t,D.checks.filter(c=>c.table===t)]));
+const src=(at,brief)=>{if(!at)return null;const m=/^(.*):(\d+)$/.exec(at);const f=m?m[1]:at;return h('a',{href:`${REPO}/blob/${/^\d+\.\d+\.\d+$/.test(D.version)?'v'+D.version:'main'}/${f}${m?'#L'+m[2]:''}`,target:'_blank',rel:'noopener',cls:'mono',title:at},brief?at.split('/').pop():at)};
+const copy=(text,label)=>h('button',{type:'button',onclick:async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(text)}catch{const t=h('textarea',{});t.value=text;document.body.append(t);t.select();document.execCommand('copy');t.remove()}b.textContent='Скопировано';setTimeout(()=>b.textContent=label,1400)}},label);
+
+// ── issue ──
+const callText=c=>c.call?JSON.stringify(c.call):'';
+const issueText=c=>{const g=causeOf[c.cause]||{};return['## Описание','',c.title+'. '+(g.why||''),reg.has(c.id)?`\nВ ${diff.old} этот же вызов работал верно.`:'','','## Как воспроизвести','','```json',callText(c),'```','','## Ожидалось / произошло','','- Ожидалось: '+(c.expected||''),'- Произошло:','','```txt',(c.actual||'').slice(0,1500),'```','','## Окружение','','- **Расширение**: '+D.version,'- **ОС**: '+D.platform].join('\n')};
+const issueTitle=c=>'[BUG] '+(c.tool?c.tool+': ':'')+((causeOf[c.cause]||{}).title||c.title).replace(/^./,x=>c.tool?x.toLowerCase():x);
+const issueUrl=c=>`${REPO}/issues/new?labels=bug&title=${encodeURIComponent(issueTitle(c))}`;
+const card=(c,open)=>{const g=causeOf[c.cause];const d=h('details',{},h('summary',{},glyph(c.st),h('span',{},c.title+(c.param&&!c.title.includes(c.param)?' ('+c.param+')':'')),h('small',{},g&&g.title!==c.title?g.title:'')));
+const fill=()=>{if(d.dataset.done)return;d.dataset.done=1;const dl=h('dl',{});const put=(k,v)=>v&&dl.append(h('dt',{},k),h('dd',{},v));
+if(c.call)put('Вызов',h('pre',{},callText(c)));put('Ожидалось',c.expected);if(c.actual)put('Получено',h('pre',{},c.actual));put('Код',src(c.at));put('Примечание',c.note);
+if(c.known)put('Описано',h('a',{href:c.known.url,target:'_blank',rel:'noopener'},c.known.title));
+const acts=h('div',{cls:'acts'},c.call&&copy(callText(c),'Скопировать вызов'),c.status==='fail'&&copy(issueText(c),'Скопировать issue'),c.status==='fail'&&!c.known&&h('a',{href:issueUrl(c),target:'_blank',rel:'noopener'},'Открыть новый issue'),state.tab!=='map'&&c.tool&&names.includes(c.tool)&&h('button',{type:'button',onclick:()=>go('map',c.tool,c.param)},'Показать на карте'));
+d.append(h('div',{cls:'body'},dl,acts))};
+d.addEventListener('toggle',()=>d.open&&fill());if(open){fill();d.open=true}return d};
+const listing=(checks,opened)=>{const bad=checks.filter(c=>c.st!=='ok'&&visible(c)).sort((a,b)=>ORDER.indexOf(a.st)-ORDER.indexOf(b.st)),good=checks.filter(c=>c.st==='ok');const out=[];if(bad.length)out.push(...bad.map((c,i)=>card(c,opened&&i===0)));else out.push(h('p',{cls:'empty'},fails(checks)?'Сбои скрыты фильтром.':'Сбоев нет.'));
+if(good.length&&state.show.has('ok')){const d=h('details',{},h('summary',{},glyph('ok'),h('span',{},'Порядок: '+plural(good.length,'проверка','проверки','проверок'))));d.addEventListener('toggle',()=>{if(d.open&&!d.dataset.done){d.dataset.done=1;d.append(h('div',{cls:'body'},good.map(c=>card(c))))}});out.push(d)}return out};
+
+// ── карта ──
+const connectedTables=n=>Object.keys((T[n]||{}).tables||{});
+function mapView(){
+  if(!state.sel||(!toolChecks[state.sel]&&!tableChecks[state.sel])){const rank=n=>{const w=sum(toolChecks[n]);return ORDER.indexOf(w)*10+Math.min(9,...toolChecks[n].filter(c=>c.st===w).map(c=>SEV.indexOf(c.sev)))};state.sel=[...names].sort((a,b)=>rank(a)-rank(b)||fails(toolChecks[b])-fails(toolChecks[a]))[0]}
+  const isTool=!!toolChecks[state.sel],sel=state.sel,q=state.q.toLowerCase();
+  const reads=isTool?new Set(connectedTables(sel)):new Set([sel]);
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('aria-hidden','true');
+  const c1=h('div',{cls:'col'}),c2=h('div',{cls:'col'}),c3=h('div',{cls:'col'}),c4=h('div',{cls:'col'});
+  const el={};
+  for(const g of GROUPS){
+    const rows=names.filter(n=>GROUP(n)===g).filter(n=>(!q||n.includes(q)||Object.keys((D.schema[n]||{params:{}}).params).some(p=>p.includes(q)))&&(n===sel||toolChecks[n].some(visible))).sort((a,b)=>ORDER.indexOf(sum(toolChecks[a]))-ORDER.indexOf(sum(toolChecks[b]))||a.localeCompare(b));
+    if(!rows.length)continue;c1.append(h('h4',{},g));
+    for(const n of rows){const linked=isTool||connectedTables(n).includes(sel);const r=h('button',{type:'button',cls:'row'+(linked?'':' dim'),'aria-current':n===sel?'true':null,onclick:()=>go('map',n)},glyph(sum(toolChecks[n])),h('span',{},soft(n)),h('small',{title:'Сбоев'},fails(toolChecks[n])||''));c1.append(r);el['t:'+n]=r}
+  }
+  if(isTool){
+    const sc=D.schema[sel]||{params:{},required:[]};
+    for(const p of Object.keys(sc.params).sort((a,b)=>sc.required.includes(b)-sc.required.includes(a))){const cs=toolChecks[sel].filter(c=>c.param===p);const st=cs.length?worst(cs):'none';const r=h('button',{type:'button',cls:'row','aria-current':state.param===p?'true':null,onclick:()=>{state.param=state.param===p?null:p;render();scrollDetail()}},glyph(st),h('span',{},soft(p)+(sc.required.includes(p)?' *':'')+' ',h('i',{},sc.params[p].type)),h('small',{},fails(cs)||''));c2.append(r);el['p:'+p]=r}
+    if(!Object.keys(sc.params).length)c2.append(h('p',{cls:'empty'},'Параметров нет.'));
+    const seen=new Set();for(const f of(T[sel]||{chain:[]}).chain){const k=f.file+':'+f.line;if(seen.has(k))continue;seen.add(k);const r=h('div',{cls:'row'},h('span',{},'\u2003'.repeat(Math.min(f.depth,3)),f.name+' ',h('br'),h('i',{},src(k,true))));c3.append(r);el['f:'+k]=r}
+    if(!seen.size)c3.append(h('p',{cls:'empty'},'Код не найден: передайте сканеру --source.'));
+  }else{
+    c2.append(h('p',{},SRC[sel]));
+    const places=new Map(tableChecks[sel].filter(c=>c.at).map(c=>[c.at,c.title]));
+    for(const[at,title]of places)c3.append(h('div',{cls:'row'},h('span',{},title+' ',h('br'),h('i',{},src(at,true)))));
+    if(!places.size)c3.append(h('p',{cls:'empty'},'Смотрите код команд, которые с этим работают.'));
+  }
+  for(const t of[...tableNames].sort((a,b)=>reads.has(b)-reads.has(a))){if(!isTool&&q&&!t.toLowerCase().includes(q)&&t!==sel)continue;const cs=tableChecks[t];const r=h('button',{type:'button',cls:'row'+(reads.has(t)?'':' dim'),'aria-current':t===sel?'true':null,onclick:()=>go('map',t)},glyph(cs.length?sum(cs):'none'),h('span',{},soft(t)),h('small',{},fails(cs)||''));c4.append(r);el['d:'+t]=r}
+  const head=x=>h('h3',{},x);
+  const map=h('div',{cls:'map'},svg,h('div',{},head('Команды'),c1),h('div',{},head(isTool?'Параметры':'Что это'),c2),h('div',{},head('Код'),c3),h('div',{},head('Данные'),c4));
+  const COLOR={regress:'var(--regress)',bad:'var(--bad)',warn:'var(--warn)',ok:'var(--line)',none:'var(--line)'};
+  const links=[];
+  if(isTool){const t=T[sel]||{params:{},tables:{}};const main=t.handler?'f:'+t.handler.file+':'+t.handler.line:null;
+    const chain=t.chain||[];const place=at=>{const m=/^(.*):(\d+)$/.exec(at||'');const f=m&&chain.filter(f=>f.file===m[1]&&f.line<=+m[2]&&f.end>=+m[2])[0];return f?'f:'+f.file+':'+f.line:main};
+    for(const p of Object.keys((D.schema[sel]||{params:{}}).params)){const cs=toolChecks[sel].filter(c=>c.param===p);const st=cs.length?worst(cs):'ok';links.push(['t:'+sel,'p:'+p,st]);const i=t.params[p];if(i&&i.read)links.push(['p:'+p,place(i.at),'ok'])}
+    for(const[tb,i]of Object.entries(t.tables))links.push([el['f:'+i.at]?'f:'+i.at:main,'d:'+tb,tableChecks[tb]?sum(tableChecks[tb]):'ok'])
+  }else{for(const n of names)if(connectedTables(n).includes(sel))links.push(['t:'+n,'d:'+sel,sum(toolChecks[n])])}
+  let raf=0;const draw=()=>{raf=0;const box=map.getBoundingClientRect();if(!box.width||getComputedStyle(svg).display==='none')return;svg.replaceChildren();
+    const pt=(k,side)=>{const e=el[k];if(!e)return null;const r=e.getBoundingClientRect(),c=e.closest('.col').getBoundingClientRect();const y=r.top+r.height/2;if(y<c.top-2||y>c.bottom+2)return null;return[(side?c.right:c.left)-box.left,y-box.top]};
+    const lanes={};
+    links.sort((a,b)=>ORDER.indexOf(b[2])-ORDER.indexOf(a[2]));
+    for(const[a,b,s]of links){const p=pt(a,1),n=pt(b,0);if(!p||!n)continue;const far=n[0]-p[0]>90;const path=document.createElementNS(svg.namespaceURI,'path');const dy=n[1]-p[1],gap=n[0]-p[0];const bend=Math.min(Math.abs(dy)/2,far?22:gap/2-8),x=far?p[0]+30:p[0]+gap/2;const s1=Math.sign(dy);
+      path.setAttribute('d',Math.abs(dy)<1?`M${p[0]} ${p[1]}H${n[0]}`:`M${p[0]} ${p[1]}H${x-bend}L${x} ${p[1]+s1*bend}V${n[1]-s1*bend}L${x+bend} ${n[1]}H${n[0]}`);path.setAttribute('fill','none');path.setAttribute('stroke',COLOR[s]);path.setAttribute('stroke-width',s==='ok'||s==='none'?2:3.5);path.setAttribute('stroke-linejoin','round');svg.append(path)}
+  };
+  const later=()=>{if(!raf)raf=requestAnimationFrame(draw)};
+  for(const c of[c1,c2,c3,c4])c.addEventListener('scroll',later,{passive:true});
+  const ro=new ResizeObserver(later);ro.observe(map);
+  const detail=h('section',{id:'detail'});
+  const mine=(isTool?toolChecks:tableChecks)[sel].filter(c=>!state.param||c.param===state.param);
+  detail.append(h('h2',{},sel+(state.param?', параметр '+state.param:'')));
+  const about=state.param?D.schema[sel].params[state.param].description:isTool?(D.schema[sel]||T[sel]||{}).description:null;
+  if(about)detail.append(h('p',{cls:'desc'},about));
+  if(state.param)detail.append(h('p',{},h('button',{type:'button',cls:'chip',onclick:()=>{state.param=null;render()}},'Все проверки команды')));
+  if(isTool&&T[sel]&&!state.param)detail.append(h('p',{cls:'meta'},'Упоминаний в тестах: '+(T[sel].tests)+'. Документы: '+(T[sel].docs.join(', ')||'нет')+'. Обработчик: ',src(T[sel].handler.file+':'+T[sel].handler.line)));
+  detail.append(h('div',{},listing(mine,true)));
+  requestAnimationFrame(()=>{const cur=c1.querySelector('[aria-current]')||c4.querySelector('[aria-current]');if(cur){const c=cur.closest('.col');c.scrollTop=Math.max(0,cur.offsetTop-c.offsetTop-c.clientHeight/3)}later()});
+  return[map,detail];
+}
+const scrollDetail=()=>{const d=$('detail');if(d&&d.getBoundingClientRect().top>innerHeight-120)d.scrollIntoView({block:'nearest'})};
+
+// ── причины ──
+function causeView(){
+  const out=[];for(const[kind,title]of[['bug','Ошибки'],['improve','Что улучшить']]){const gs=D.groups.filter(g=>g.kind===kind).map(g=>[g,g.checks.map(i=>byId[i]).filter(c=>visible(c)&&match(c))]).filter(x=>x[1].length);out.push(h('h2',{},title+': '+gs.length));
+    if(!gs.length)out.push(h('p',{cls:'empty'},'Ничего не найдено.'));
+    for(const[g,cs]of gs){const links=[...new Map(cs.filter(c=>c.known).map(c=>[c.known.url,c.known])).values()];const d=h('details',{},h('summary',{},glyph(worst(cs)),h('span',{},g.title),h('small',{},plural(cs.length,'проверка','проверки','проверок')+(g.regressed?', отвалилось '+g.regressed:'')+(links.length?(cs.every(c=>c.known)?', уже описано':', описано '+cs.filter(c=>c.known).length):''))));d.addEventListener('toggle',()=>{if(d.open&&!d.dataset.done){d.dataset.done=1;d.append(h('div',{cls:'body'},h('p',{cls:'desc'},g.why),cs.map(c=>{const k=card(c);k.querySelector('summary small').textContent=[c.tool||c.table,c.param].filter(Boolean).join(', ');return k})))}});out.push(d)}}
+  return out}
+const match=c=>{const q=state.q.toLowerCase();return!q||[c.id,c.title,c.tool,c.param,c.table].some(x=>x&&x.toLowerCase().includes(q))};
+
+// ── изменения ──
+function diffView(){
+  if(!diff)return[h('h2',{},'Сравнения нет'),h('p',{},'Запустите сканер с ключом --baseline и номером прошлой версии, и здесь появится, что отвалилось.')];
+  const out=[];const sec=(t,ids,empty)=>{out.push(h('h2',{},t+': '+ids.length));if(!ids.length)out.push(h('p',{cls:'empty'},empty));const by={};for(const i of ids){const c=byId[i];if(c&&match(c))(by[c.tool||c.table||'прочее']??=[]).push(c)}
+    for(const[k,cs]of Object.entries(by).sort((a,b)=>b[1].length-a[1].length)){const d=h('details',{},h('summary',{},glyph(worst(cs)),h('span',{},k),h('small',{},plural(cs.length,'проверка','проверки','проверок'))));d.addEventListener('toggle',()=>{if(d.open&&!d.dataset.done){d.dataset.done=1;d.append(h('div',{cls:'body'},cs.map(c=>card(c))))}});out.push(d)}};
+  sec(`Отвалилось с версии ${diff.old}`,diff.regressed,diff.lost.length?'Что пропало, перечислено ниже.':'Ничего не отвалилось.');if(diff.lost.length)out.push(h('h2',{},'Пропало: '+diff.lost.length),h('ul',{cls:'delta'},diff.lost.map(x=>h('li',{},x))));if(diff.appeared.length)sec('Сбои новых проверок',diff.appeared,'');sec('Исправлено',diff.fixed,'Исправлений проверки не заметили.');
+  out.push(h('h2',{},'Команды и параметры: '+diff.schema.length));if(!diff.schema.length)out.push(h('p',{cls:'empty'},'Команды агента и их параметры не менялись.'));
+  for(const s of diff.schema)out.push(h('details',{},h('summary',{},glyph(s.bad?'bad':'ok'),h('span',{},s.tool+(s.param?', '+s.param:'')),h('small',{},s.what)),s.old!=null&&h('div',{cls:'body'},h('dl',{},h('dt',{},'Было'),h('dd',{},h('pre',{},String(s.old)||'пусто')),h('dt',{},'Стало'),h('dd',{},h('pre',{},String(s.new)||'пусто'))))));
+  out.push(h('h2',{},'Ответы изменились: '+diff.answers.length));if(!diff.answers.length)out.push(h('p',{cls:'empty'},'Все ответы на одинаковые вызовы совпали.'));else out.push(h('p',{cls:'desc'},'Одинаковый вызов на одинаковом проекте. Изменение не всегда ошибка: проверьте, что оно задумано.'));
+  for(const a of diff.answers)out.push(h('details',{},h('summary',{},h('span',{},h('b',{},a.tool),' ',h('code',{},JSON.stringify(a.args)))),h('div',{cls:'body'},a.delta.length?h('ul',{cls:'delta'},a.delta.map(x=>h('li',{},x))):null,h('dl',{},h('dt',{},'Было'),h('dd',{},h('pre',{},a.old)),h('dt',{},'Стало'),h('dd',{},h('pre',{},a.new))))));
+  return out}
+
+// ── матрицы ──
+const spot=h('div',{});
+const cell=cs=>{const list=cs.filter(Boolean);if(!list.length)return h('td',{cls:'c'});const w=worst(list);return h('td',{cls:'c'},h('button',{type:'button',title:list.map(c=>c.title).slice(0,3).join('\n'),'aria-label':ST[w][1]+': '+list[0].title,onclick:()=>{spot.replaceChildren(h('h2',{},list[0].title),...listing(list,true));spot.scrollIntoView({block:'nearest'})}},glyph(w)))};
+const matrix=(heads,rows)=>h('div',{cls:'scroll'},h('table',{},h('thead',{},h('tr',{},heads.map(x=>h('th',{},x)))),h('tbody',{},rows)));
+const line=(c,label)=>h('button',{type:'button',cls:'row',onclick:()=>{spot.replaceChildren(h('h2',{},c.title),card(c,true));spot.scrollIntoView({block:'nearest'})}},glyph(c.st),h('span',{},label||c.title));
+const starts=(...p)=>D.checks.filter(c=>p.some(x=>c.id.startsWith(x)));
+const cols=(title,note,groups)=>[h('h2',{},title),h('p',{cls:'desc'},note),h('div',{cls:'cols'},groups.filter(g=>g[1].length).map(([t,l])=>h('div',{},h('h3',{},t),l.map(c=>line(c)))))];
+// длинные списки: сбои по одному, остальное одной строкой
+const brief=(title,l)=>{const bad=l.filter(c=>c.st!=='ok'),n=l.length-bad.length;return h('div',{},h('h3',{},title),bad.map(c=>line(c)),n?h('button',{type:'button',cls:'row',onclick:()=>{spot.replaceChildren(h('h2',{},title),...listing(l,false));spot.scrollIntoView({block:'nearest'})}},glyph('ok'),h('span',{},'Порядок: '+plural(n,'проверка','проверки','проверок'))):null)};
+function agentView(){
+  spot.replaceChildren();const cmds=[...new Set(starts('agent.').filter(c=>c.tool&&c.id!=='agent.ansi').map(c=>c.tool))].sort();const q=(p,n,s)=>starts(`${p}.${n}.${s||''}`).filter(c=>c.tool===n);
+  return[h('h2',{},'Каждая команда, доступная агенту'),h('p',{cls:'desc'},'Команда вызвана через канал окна так, как это делает MCP-сервер, у экрана никого нет. Вместо vanessa-runner стоит подмена: она записывает, с чем её запустили, а строка запуска сверяется с описанием команд настоящих 3.2.0 и 2.6.2. Нажмите на отметку, чтобы увидеть вызов и ответ.'),
+    matrix(['Команда','не ждёт окна','отвечает исходом','доступна агенту','запуск vrunner 3','запуск vrunner 2','из палитры','параметры'],cmds.map(n=>h('tr',{},h('th',{scope:'row'},n),[q('agent',n,'window'),q('agent',n,'answer'),q('agent',n,'usable'),[...q('launch',n),...q('judge',n)].filter(c=>c.id.includes('.v3')),[...q('launch',n),...q('judge',n)].filter(c=>c.id.includes('.v2')),starts('palette.'+n+'.','judge.palette.'+n+'.'),D.checks.filter(c=>c.tool===n&&c.param)].map(c=>cell(c))))),spot]}
+function metaView(){
+  spot.replaceChildren();const F=D.folders,L=(p,k)=>D.checks.filter(c=>c.id.startsWith(p)&&c.table_kind===k);
+  return[h('h2',{},'Что расширение умеет с каждым видом объектов'),h('p',{cls:'desc'},'Дерево сверено с XML выгрузки. После каждой правки выгрузка проверяется независимо: ссылки, состав конфигурации, файлы, uuid. Серая отметка: для этого вида действие не поддержано, и расширение так и отвечает.'),
+    matrix(['Вид','показан в дереве','состав показан','модули открываются','копия','новое имя','удаление','правка состава'],D.kinds.map(([en,ru])=>{const tree=L('tree.src/cf.',en);const l=[tree.filter(c=>c.id.split('.').length<=4),tree.filter(c=>c.id.split('.').length>4),[...L('open.',F[en]),...L('menu.',F[en])],L('edit.copy.',en),L('edit.rename.',en),L('edit.delete.',en),L('part.',en)];return[ru,l]}).filter(x=>x[1].some(l=>l.length)).map(([ru,l])=>h('tr',{},h('th',{scope:'row'},ru),l.map(c=>cell(c))))),
+    h('div',{cls:'cols'},brief('Имена при создании и переименовании',starts('name.')),brief('Модули приложения и сеанса',[...L('open.','Ext'),...L('menu.','Ext')])),spot]}
+function runView(){
+  spot.replaceChildren();
+  return[h('h2',{},'Запуск и ответы'),h('p',{cls:'desc'},'Исход каждой программы известен заранее: подмена пишет готовый отчёт, код возврата и вывод. Проверено, верно ли расширение об этом рассказало.'),h('div',{cls:'cols'},brief('Какой проект и какая выгрузка',starts('layout.','project.')),brief('Профили и окружение',starts('profile.')),brief('Параметры и списки',starts('lists.','param.','increment.')),brief('Итоги тестов',starts('result.')),brief('Синтаксический контроль',starts('syntax.')),brief('Код возврата и вывод',starts('output.')),brief('Пайплайны',starts('pipeline.')),brief('Хуки',starts('hook.')),brief('OData',starts('odata.'))),spot]}
+function panelView(){
+  spot.replaceChildren();
+  return[h('h2',{},'Панели и объявления'),h('p',{cls:'desc'},'Содержимое панелей сверено с файлами проекта. Объявления в package.json, документации и навыках сверены с тем, что зарегистрировано в редакторе.'),h('div',{cls:'cols'},brief('Список дел',starts('todo.')),brief('Панель тестирования',starts('tests.')),brief('Информационные базы',starts('infobases.')),brief('Артефакты',starts('artifacts.')),brief('Служебные файлы',starts('service.')),brief('Команды и меню',starts('command.','used.','titled.','icons','views')),brief('Настройки',starts('setting.')),brief('Документация, навыки, схемы',starts('docs.','schema.')),brief('Канал и MCP-сервер',starts('channel.','mcp.','agent.list')),brief('Самопроверка сканера',starts('scanner.'))),spot]}
+
+const TABS={map:['Карта',mapView],causes:['Причины сбоев',causeView],diff:['Изменения',diffView],agent:['Команды агента',agentView],meta:['Метаданные',metaView],run:['Запуск и ответы',runView],panels:['Панели и объявления',panelView]};
+function go(tab,sel,param){state.tab=tab;if(sel){state.sel=sel;state.param=param&&D.schema[sel]&&D.schema[sel].params[param]?param:null}const x='#'+[tab,state.tab==='map'?state.sel:'',state.param||''].filter(Boolean).join('/');try{history.replaceState(null,'',x)}catch{}render()}
+function render(){
+  for(const b of $('tabs').children)b.setAttribute('aria-selected',b.dataset.t===state.tab);
+  $('filters').hidden=['agent','meta','run','panels'].includes(state.tab);$('filters').style.display=$('filters').hidden?'none':'';
+  for(const b of $('filters').querySelectorAll('[data-s]'))b.setAttribute('aria-pressed',state.show.has(b.dataset.s));
+  $('known').setAttribute('aria-pressed',state.known);
+  $('main').replaceChildren(...TABS[state.tab][1]());
+}
+$('title').textContent='Карта 1C: Platform Tools '+D.version;document.title=$('title').textContent;
+if((D.notes||[]).length){$('notes').hidden=false;$('notes').append(...D.notes.map(x=>h('li',{},x)))}
+{const n=s=>D.checks.filter(c=>c.st===s).length;const tools=diff?[...new Set(diff.regressed.map(i=>byId[i]).filter(Boolean).sort((a,b)=>SEV.indexOf(a.sev)-SEV.indexOf(b.sev)).map(c=>c.tool||c.table||'документация'))]:[];
+const bugs=D.groups.filter(g=>g.kind==='bug').length,imp=D.groups.length-bugs;
+$('verdict').textContent=(diff?(diff.regressed.length+diff.lost.length?`С версии ${diff.old} отвалилось: ${[...tools,...diff.lost].slice(0,20).join(', ')}${tools.length+diff.lost.length>20?' и другие':''} (${plural(diff.regressed.length+diff.lost.length,'проверка','проверки','проверок')}). `:`С версии ${diff.old} ничего не отвалилось. `):'')+`Всего найдено ${plural(bugs,'причина ошибок','причины ошибок','причин ошибок')} и ${plural(imp,'повод','повода','поводов')} для улучшения.`;
+$('meta').textContent=`${D.version_line}, ${D.platform}, ${D.date.slice(0,16).replace('T',' ')}. ${plural(D.checks.length,'проверка','проверки','проверок')}, ${plural(D.calls,'вызов','вызова','вызовов')} за ${Math.round(D.seconds)} с.`;
+$('tabs').append(...Object.entries(TABS).map(([k,[t]])=>h('button',{type:'button',role:'tab','data-t':k,onclick:()=>go(k)},t)));
+const s=h('input',{type:'search',id:'search',placeholder:'Команда, параметр, данные','aria-label':'Поиск'});s.addEventListener('input',()=>{state.q=s.value.trim();render()});
+$('filters').append(s,...ORDER.filter(n).map(k=>h('button',{type:'button',cls:'chip','data-s':k,onclick:()=>{state.show.has(k)?state.show.delete(k):state.show.add(k);render()}},glyph(k),ST[k][1]+' ',h('b',{},n(k)))),h('button',{type:'button',cls:'chip',id:'known',onclick:()=>{state.known=!state.known;render()}},'Уже описанные ',h('b',{},D.checks.filter(c=>c.known).length)))}
+{const m=decodeURIComponent(location.hash.slice(1)).split('/');if(TABS[m[0]])go(m[0],m[1],m[2]);else render()}
+}
+</script>
+</body>
+</html>

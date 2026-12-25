@@ -1,0 +1,85 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:pal="http://v8.1c.ru/8.1/data/ui/colors/palette" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.21">
+	<Table uuid="fe2dcc99-d60c-027b-353d-2ff43f82be9e">
+		<InternalInfo>
+			<xr:GeneratedType name="ExternalDataSourceTableManager.СтараяБаза.Клиенты" category="Manager">
+				<xr:TypeId>fde203e0-1aa9-4dfb-b95a-c288678524ed</xr:TypeId>
+				<xr:ValueId>a3ea3ed1-6ff2-44ce-b0e2-1f9b20ca2578</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="ExternalDataSourceTableObject.СтараяБаза.Клиенты" category="Object">
+				<xr:TypeId>7fbe3bea-7cd8-46b6-83d3-c6a315c78822</xr:TypeId>
+				<xr:ValueId>422697b5-c3b0-469b-abdb-cc20403150a2</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="ExternalDataSourceTableRef.СтараяБаза.Клиенты" category="Ref">
+				<xr:TypeId>05178145-96c0-48b8-a8f9-eeb4a5515534</xr:TypeId>
+				<xr:ValueId>7184b247-dbf8-4f59-a737-048bba761097</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="ExternalDataSourceTableList.СтараяБаза.Клиенты" category="List">
+				<xr:TypeId>e0ddbf88-8ced-4ada-8323-157eba66e19d</xr:TypeId>
+				<xr:ValueId>6b3e2313-dff1-4cee-a724-bb3b85432514</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="ExternalDataSourceTableRecord.СтараяБаза.Клиенты" category="Record">
+				<xr:TypeId>51f775d4-36b7-4462-8f82-adf8b67d3cb0</xr:TypeId>
+				<xr:ValueId>e3a11df5-fd9b-44a3-9f17-b748dcba7fa4</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="ExternalDataSourceTableRecordSet.СтараяБаза.Клиенты" category="RecordSet">
+				<xr:TypeId>74d0232c-dc22-43c9-8e11-646a7c1ac9f6</xr:TypeId>
+				<xr:ValueId>e76b290c-2746-424b-a130-92f7de89e12a</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="ExternalDataSourceTableRecordKey.СтараяБаза.Клиенты" category="RecordKey">
+				<xr:TypeId>5d5f0464-8021-445f-8420-8c909a004feb</xr:TypeId>
+				<xr:ValueId>0b0a96d0-a405-4064-83be-fc7055868e5a</xr:ValueId>
+			</xr:GeneratedType>
+			<xr:GeneratedType name="ExternalDataSourceTableRecordManager.СтараяБаза.Клиенты" category="RecordManager">
+				<xr:TypeId>90c44167-bd76-4bdf-887d-61afadf0afcf</xr:TypeId>
+				<xr:ValueId>7b357fef-1e37-4d65-846f-703458befa58</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<Name>Клиенты</Name>
+			<Synonym>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Клиенты</v8:content>
+				</v8:item>
+			</Synonym>
+			<Comment/>
+			<TableType>Table</TableType>
+			<NameInDataSource>clients</NameInDataSource>
+			<ExpressionInDataSource/>
+			<TableDataType>NonobjectData</TableDataType>
+			<KeyFields/>
+			<PresentationField/>
+			<ParentField/>
+			<UnfilledParentValue xsi:nil="true"/>
+			<Characteristics/>
+			<UseStandardCommands>true</UseStandardCommands>
+			<QuickChoice>false</QuickChoice>
+			<InputByString/>
+			<CreateOnInput>Auto</CreateOnInput>
+			<SearchStringModeOnInputByString>Begin</SearchStringModeOnInputByString>
+			<ChoiceDataGetModeOnInputByString>Directly</ChoiceDataGetModeOnInputByString>
+			<ChoiceHistoryOnInput>Auto</ChoiceHistoryOnInput>
+			<DefaultObjectForm/>
+			<DefaultRecordForm/>
+			<DefaultListForm/>
+			<DefaultChoiceForm/>
+			<ObjectPresentation/>
+			<ExtendedObjectPresentation/>
+			<RecordPresentation/>
+			<ExtendedRecordPresentation/>
+			<ListPresentation/>
+			<ExtendedListPresentation/>
+			<Explanation/>
+			<IncludeHelpInContents>false</IncludeHelpInContents>
+			<ReadOnly>false</ReadOnly>
+			<TransactionsIsolationLevel>Auto</TransactionsIsolationLevel>
+			<DataVersionField/>
+			<EditType>InDialog</EditType>
+			<BasedOn/>
+			<DataLockFields/>
+			<DataLockControlMode>Automatic</DataLockControlMode>
+		</Properties>
+		<ChildObjects/>
+	</Table>
+</MetaDataObject>

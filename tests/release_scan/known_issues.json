@@ -1,0 +1,252 @@
+[
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/890",
+  "title": "#890. Модуль общей команды не открывается ни из панели свойств, ни из дерева",
+  "checks": [
+   "open.CommonCommands*",
+   "menu.CommonCommands*"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/779",
+  "title": "#779. Пайплайны: параметр с русским именем не подставляется в шаги (закрыт, исправлено в main)",
+  "checks": [
+   "pipeline.params.*"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/797",
+  "title": "#797. Теги над «Функционал» не достаются сценариям (закрыт, исправлено в main)",
+  "checks": [
+   "tests.tags"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/blob/main/src/features/todo/todoScanner.ts",
+  "title": "Метка после строкового литерала с таким же словом: исправлено в main",
+  "checks": [
+   "todo.Module.bsl.3"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/blob/main/src/commands/configurationCommands.ts",
+  "title": "Загрузка изменений требует sha на vanessa-runner 3: исправлено в main",
+  "checks": [
+   "increment.sha"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/950",
+  "title": "Вторая выгрузка в проекте подменяет src/cf: команды молча загружают и перезаписывают первую по алфавиту",
+  "checks": [
+   "layout.second.*"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/951",
+  "title": "Переименование объекта метаданных оставляет битые ссылки, в том числе внутри самого объекта",
+  "checks": [
+   "edit.rename.*.whole"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/951",
+  "title": "Удаление объекта метаданных не предупреждает, что на него есть ссылки",
+  "checks": [
+   "edit.delete.*.whole"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/951",
+  "title": "Переименование и удаление реквизита или измерения оставляет битые ссылки без предупреждения",
+  "checks": [
+   "part.rename.*.whole",
+   "part.delete.*.whole"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/952",
+  "title": "session_kill и session_lock с ibConnection действуют на базу профиля, а не на указанную",
+  "checks": [
+   "param.session.*.ibConnection.v3"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/952",
+  "title": "session_lock на vanessa-runner 3 отбрасывает lockStart и lockEnd: вход запрещён сразу и бессрочно",
+  "checks": [
+   "param.session.lock.lockStart.v3",
+   "param.session.lock.lockEnd.v3"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/953",
+  "title": "cfe.loadByList всегда обновляет конфигурацию базы: настройка cf.load.updateDb и параметр updateDb не действуют",
+  "checks": [
+   "lists.updatedb.*"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/954",
+  "title": "Неизвестное расширение в параметре extensions пропускается молча, ответ: успех",
+  "checks": [
+   "lists.unknown.*"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/mcp-1c-platform-tools/issues/85",
+  "title": "Инструменты dcs_* нельзя вызвать: в их схемах нет path, op, name и других параметров",
+  "checks": [
+   "mcp.dcs.*"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/955",
+  "title": "Четыре инструмента агента открывают окно в VS Code и ждут ответа",
+  "checks": [
+   "agent.edt.import.window.v*",
+   "agent.server.debug.window.v*",
+   "agent.server.openInBrowser.window.v*",
+   "agent.server.selectServices.window.v*"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/956",
+  "title": "Команды выполняются, а агенту отвечают отказом «не поддерживает wait: true»",
+  "checks": [
+   "agent.cfe.borrowObject.answer.v*",
+   "agent.edt.export.answer.v*",
+   "agent.edt.formatModules.answer.v*",
+   "agent.edt.projectInfo.answer.v*",
+   "agent.edt.sortProject.answer.v*",
+   "agent.edt.validate.answer.v*",
+   "agent.env.editSettingsFile.answer.v*",
+   "agent.env.openProfileEditor.answer.v*",
+   "agent.epf.addBspRegistration.answer.v*",
+   "agent.properties.show.answer.v*",
+   "agent.run.edt.answer.v*",
+   "agent.serviceFiles.createEnvJson.answer.v*",
+   "agent.serviceFiles.createGitattributes.answer.v*",
+   "agent.serviceFiles.createGitignore.answer.v*",
+   "agent.serviceFiles.createRecommendedSet.answer.v*"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/956",
+  "title": "Опубликованные агенту команды всегда отказывают: загрузка по списку, загрузка dt, Allure, очистка кэша",
+  "checks": [
+   "agent.cf.loadByList.usable.v*",
+   "agent.cfe.loadByList.usable.v*",
+   "agent.epf.clearCache.usable.v*",
+   "agent.infobase.restoreDt.usable.v*",
+   "agent.test.allure.usable.v*"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/957",
+  "title": "syntaxCheck.run не даёт путь к файлу для модулей команд, констант, ботов и сервисов интеграции",
+  "checks": [
+   "syntax.Бот.Помощник.Модуль.v*",
+   "syntax.Константа.ОсновнойСклад.МодульМенеджераЗначения.v*",
+   "syntax.СервисИнтеграции.Шина.Модуль.v*",
+   "syntax.Справочник.Контрагенты.Команда.ОткрытьДосье.МодульКоманды.v*"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/958",
+  "title": "test_vanessa сообщает об успехе, если один из файлов отчёта повреждён",
+  "checks": [
+   "result.test.vanessa.partly.*"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/959",
+  "title": "Из дерева не открываются модули ботов, сервисов интеграции, последовательностей и команд объекта, а вместо модуля обычного приложения открывается управляемое",
+  "checks": [
+   "menu.Bots/Помощник/Ext/Module.bsl",
+   "menu.Catalogs/Контрагенты/Commands/ОткрытьДосье/Ext/CommandModule.bsl",
+   "menu.IntegrationServices/Шина/Ext/Module.bsl",
+   "menu.Sequences/Партии/Ext/RecordSetModule.bsl",
+   "open.Bots/Помощник/Ext/Module.bsl",
+   "open.Catalogs/Контрагенты/Commands/ОткрытьДосье/Ext/CommandModule.bsl",
+   "open.Ext/OrdinaryApplicationModule.bsl",
+   "open.IntegrationServices/Шина/Ext/Module.bsl",
+   "open.Sequences/Партии/Ext/RecordSetModule.bsl"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/960",
+  "title": "Дерево метаданных принимает недопустимые имена реквизитов и имена объектов, занятые в другом регистре",
+  "checks": [
+   "name.copy.case",
+   "name.part.digit",
+   "name.part.dot",
+   "name.part.empty-like",
+   "name.part.space",
+   "name.rename.case"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/961",
+  "title": "Дерево метаданных не показывает методы HTTP-сервисов, параметры операций веб-сервисов и измерения последовательностей",
+  "checks": [
+   "tree.src/cf.HTTPService.Обмен.URLTemplate.Заказы.Method",
+   "tree.src/cf.Sequence.Партии.Dimension",
+   "tree.src/cf.WebService.ОбменWS.Operation.GetOrder.Parameter"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/962",
+  "title": "После project_init во вложенном каталоге команды с его projectPath загружают конфигурацию родителя",
+  "checks": [
+   "project.initialize.nested"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/mcp-1c-platform-tools/issues/85",
+  "title": "Не показывать агенту параметры, которые инструмент не использует",
+  "checks": [
+   "param.session.checkClosed.accessCode.v*",
+   "param.session.checkClosed.lockEnd.v*",
+   "param.session.checkClosed.lockMessage.v*",
+   "param.session.checkClosed.lockStart.v*",
+   "param.session.checkClosed.sessionTimeout.v*",
+   "param.session.kill.accessCode.v*",
+   "param.session.kill.lockEnd.v*",
+   "param.session.kill.lockMessage.v*",
+   "param.session.kill.lockStart.v*",
+   "param.session.kill.sessionRetry.v*",
+   "param.session.kill.sessionTimeout.v*",
+   "param.session.list.accessCode.v*",
+   "param.session.list.lockEnd.v*",
+   "param.session.list.lockMessage.v*",
+   "param.session.list.lockStart.v*",
+   "param.session.lockJobs.accessCode.v*",
+   "param.session.lockJobs.lockEnd.v*",
+   "param.session.lockJobs.lockMessage.v*",
+   "param.session.lockJobs.lockStart.v*",
+   "param.session.unlock.lockEnd.v*",
+   "param.session.unlock.lockMessage.v*",
+   "param.session.unlock.lockStart.v*",
+   "param.session.unlockJobs.accessCode.v*",
+   "param.session.unlockJobs.lockEnd.v*",
+   "param.session.unlockJobs.lockMessage.v*",
+   "param.session.unlockJobs.lockStart.v*"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/963",
+  "title": "Убрать управляющие коды терминала из ответов агенту",
+  "checks": [
+   "agent.ansi.*"
+  ]
+ },
+ {
+  "url": "https://github.com/yellow-hammer/vscode-1c-platform-tools/issues/964",
+  "title": "#964. Корневая подсистема открывает файл вложенной с тем же именем: зависит от порядка файлов на диске",
+  "checks": [
+   "tree.*.Subsystem.Администрирование"
+  ],
+  "random": true
+ }
+]

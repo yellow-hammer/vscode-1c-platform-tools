@@ -1,0 +1,3 @@
+[
+ {"id": "setting.vrunner.path.executable", "baseline": "0.9.40", "reason": "настройка ни на что не влияла, убрана в ff4c2045"}
+]

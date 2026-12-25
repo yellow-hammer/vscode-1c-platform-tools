@@ -1,0 +1,3 @@
+src/cf/Catalogs/Номенклатура.xml
+src/cf/CommonModules/ОбщегоНазначения/Ext/Module.bsl
+src/cfe/patch/CommonModules/исп_Обмен/Ext/Module.bsl
