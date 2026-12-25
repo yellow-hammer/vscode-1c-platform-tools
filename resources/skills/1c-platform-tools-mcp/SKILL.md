@@ -62,13 +62,13 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 
 Явный `settingsFile` отменяет перекрытия активного профиля и не отменяет `ibConnection`. Явный `ibConnection` убирает из перекрытий подключение, пользователя и пароль и передаётся в команду. Замечания приходят в stdout строками `[контекст]`, в том числе «Подключение из вызова: …». Длинный вывод в ответе обрезается до хвоста: первая строка `[начало вывода пропущено: N символов]`.
 
-Отдельные параметры есть только у своих команд: `sha` у `cf_loadInc`, `updateDb` у `cf_load`, `cf_loadInc`, `cf_loadFile`, `cf_loadByList` и `cfe_load`, `extensions` у `cfe_initFromIb`, `cfe_load`, `cfe_loadFile`, `cfe_loadByList`, `cfe_dump`, `cfe_unload`, `cfe_compile`, `cfe_decompile`, `cfe_convert`, `cfe_updateDb`, `cfe_borrowObject`, `test_loadExts`, `test_dumpExts`, `test_compileExts` и `test_decompileExts`, `outputDirectory` и `outputName` у `cf_unload`, `cf_compile`, `cf_makeDist`, `cfe_unload`, `cfe_compile`, `epf_compileProc` и `epf_compileReport`, `profile` у `env_selectProfile` и `pipelines_run`, `environment` у `env_selectEnvironment` и `pipelines_run`, `frameworks` у `test_configure`, `execute` и `command` у `run_enterprise` и `epf_run`, `pipeline` у `pipelines_run`, `dependencyTarget` и `packageName` у `deps_upgrade`. Параметры сеанса — в разделе «Сеансы», параметры OData — у `odata_query` и `odata_setup`.
+Отдельные параметры есть только у своих команд: `sha` у `cf_loadInc`, `updateDb` у `cf_load`, `cf_loadInc`, `cf_loadFile`, `cf_loadByList`, `cfe_load` и `cfe_loadInc`, `extensions` у `cfe_initFromIb`, `cfe_load`, `cfe_loadInc`, `cfe_loadFile`, `cfe_loadByList`, `cfe_dump`, `cfe_dumpInc`, `cfe_unload`, `cfe_compile`, `cfe_decompile`, `cfe_convert`, `cfe_updateDb`, `cfe_borrowObject`, `test_loadExts`, `test_dumpExts`, `test_compileExts` и `test_decompileExts`, `outputDirectory` и `outputName` у `cf_unload`, `cf_compile`, `cf_makeDist`, `cfe_unload`, `cfe_compile`, `epf_compileProc` и `epf_compileReport`, `profile` у `env_selectProfile` и `pipelines_run`, `environment` у `env_selectEnvironment` и `pipelines_run`, `frameworks` у `test_configure`, `execute` и `command` у `run_enterprise` и `epf_run`, `pipeline` у `pipelines_run`, `dependencyTarget` и `packageName` у `deps_upgrade`. Параметры сеанса — в разделе «Сеансы», параметры OData — у `odata_query` и `odata_setup`.
 
 `outputName` — имя файла без расширения. Переменные: `${name}`, `${folder}`, `${version}`, `${gitBranch}`. Одно имя без переменных на несколько объектов команду не запускает.
 
 ## Конфигурация
 
-Загрузка изменений есть у выгрузки конфигуратора и, на vanessa-runner 3, у проекта EDT. Выгрузка изменений и загрузка по `.1cpt/objlist.txt` есть у выгрузки конфигуратора. Агентный вызов `cf_loadInc` без `sha` для выгрузки конфигуратора отклоняется: пустая строка — полная загрузка. SHA пишется в `lastUploadedCommit.txt` в каталоге исходников конфигурации. Для проекта EDT `sha` не передаётся, вызов без него выполняется. На vanessa-runner 2 проект EDT получает отказ.
+В vanessa-runner 3 команды `cf_loadInc` и `cfe_loadInc` используют индекс раннера. В vanessa-runner 2.x для `cf_loadInc` с обновлением БД укажи `sha` предыдущей загрузки или пустую строку для полной загрузки.
 
 | Инструмент | Command ID | wait: true | Параметры |
 |---|---|---|---|
@@ -96,9 +96,11 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 |---|---|---|---|
 | `cfe_initFromIb` | `1c-platform-tools.cfe.initializeFromIb` | результат | `extensions` |
 | `cfe_load` | `1c-platform-tools.cfe.load` | результат | `extensions`, `updateDb` |
+| `cfe_loadInc` | `1c-platform-tools.cfe.loadIncrement` | результат | `extensions`, `updateDb` |
 | `cfe_loadFile` | `1c-platform-tools.cfe.loadFile` | результат | `extensions` |
 | `cfe_loadByList` | `1c-platform-tools.cfe.loadByList` | отказ | «Частичная загрузка расширений по objlist — несколько шагов; wait: true недоступен» |
 | `cfe_dump` | `1c-platform-tools.cfe.dump` | результат | `extensions` |
+| `cfe_dumpInc` | `1c-platform-tools.cfe.dumpIncrement` | результат | `extensions` |
 | `cfe_unload` | `1c-platform-tools.cfe.unload` | результат | `extensions`, `outputDirectory`, `outputName` |
 | `cfe_compile` | `1c-platform-tools.cfe.compile` | результат | `extensions`, `outputDirectory`, `outputName` |
 | `cfe_decompile` | `1c-platform-tools.cfe.decompile` | результат | `extensions` |

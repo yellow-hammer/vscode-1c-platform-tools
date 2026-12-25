@@ -36,6 +36,8 @@ export const VRUNNER_FEATURES = {
 	vanessaScenario: '3.1.0',
 	/** Открытый сеанс Vanessa Automation: test vanessa-mcp. */
 	vanessaSession: '3.1.0',
+	/** Синхронизация исходников в cf decompile и cfe decompile. */
+	syncDump: '3.2.0',
 } as const;
 
 /** Идентификатор возможности vrunner для гейтинга по версии. */
