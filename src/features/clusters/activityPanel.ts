@@ -69,6 +69,8 @@ export class ClusterActivityPanel {
 	private target: ActivityTarget | undefined;
 	/** Базы последней загрузки: по ним команды строки находят объект. */
 	private infobases: InfobaseInfo[] = [];
+	/** Номер последней загрузки: ответы прежних в таблицу не попадают. */
+	private loadNumber = 0;
 
 	constructor(
 		private readonly service: ClusterService,
@@ -98,6 +100,7 @@ export class ClusterActivityPanel {
 			this.panel.onDidDispose(() => {
 				this.panel = undefined;
 				this.target = undefined;
+				this.loadNumber += 1;
 			});
 		} else {
 			this.panel.reveal(vscode.ViewColumn.Active);
@@ -121,15 +124,21 @@ export class ClusterActivityPanel {
 		if (!target || !this.panel) {
 			return;
 		}
+		this.loadNumber += 1;
+		const loadNumber = this.loadNumber;
 		const kinds = activityKinds(target);
 		const shown = kinds.includes(kind) ? kind : kinds[0];
 		void this.panel.webview.postMessage({ type: 'loading' });
 
 		const result = await this.read(target, shown);
+		if (loadNumber !== this.loadNumber) {
+			return;
+		}
 		if (!result.ok) {
 			void this.panel.webview.postMessage({ type: 'failed', message: result.message, kinds });
 			return;
 		}
+		this.infobases = result.infobases ?? this.infobases;
 		void this.panel.webview.postMessage({
 			type: 'data',
 			kind: shown,
@@ -150,7 +159,7 @@ export class ClusterActivityPanel {
 	private async read(
 		target: ActivityTarget,
 		kind: ActivityKind
-	): Promise<{ ok: true; rows: ActivityRow[] } | { ok: false; message: string }> {
+	): Promise<{ ok: true; rows: ActivityRow[]; infobases?: InfobaseInfo[] } | { ok: false; message: string }> {
 		const { connection, clusterId, infobaseId } = target;
 		if (kind === 'locks') {
 			const locks = await this.service.listLocks(connection, clusterId, infobaseId);
@@ -165,7 +174,6 @@ export class ClusterActivityPanel {
 		if (!infobases.ok) {
 			return { ok: false, message: infobases.failure.message };
 		}
-		this.infobases = infobases.value;
 		const infobaseNames: Record<string, string> = {};
 		for (const item of infobases.value) {
 			infobaseNames[item.id] = item.name;
@@ -183,7 +191,7 @@ export class ClusterActivityPanel {
 				...item.record,
 				...(records.get(item.id) ?? {}),
 			}));
-			return { ok: true, rows: buildActivityRows(merged, kind, infobaseNames) };
+			return { ok: true, rows: buildActivityRows(merged, kind, infobaseNames), infobases: infobases.value };
 		}
 
 		const result =
@@ -197,6 +205,7 @@ export class ClusterActivityPanel {
 			? {
 					ok: true,
 					rows: buildActivityRows(result.value.map((item) => item.record), kind, infobaseNames),
+					infobases: infobases.value,
 				}
 			: { ok: false, message: result.failure.message };
 	}
