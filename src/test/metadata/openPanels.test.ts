@@ -2,8 +2,10 @@ import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { revealOpenPanel, trackOpenContentPanel, trackOpenPanel } from '../../features/editors/openPanels';
+import { openDcsEditorPanel } from '../../features/metadata/dcsEditorPanel';
 import { createMdSparrowMutationRunner } from '../../features/metadata/mdSparrowMutationQueue';
 import { notifyMetadataFileMoved } from '../../features/metadata/metadataFileChanges';
+import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 
 /** Вкладка-заглушка: реестру нужны только reveal и onDidDispose. */
 function fakePanel(): { panel: vscode.WebviewPanel; revealed: () => number; dispose: () => void } {
@@ -90,4 +92,34 @@ suite('реестр открытых вкладок', () => {
 		assert.strictEqual(revealOpenPanel('dcsEditor', renamed), false);
 	});
 
+});
+
+suite('редактор схемы компоновки: повторное открытие', () => {
+	test('пока схема читается, второй щелчок не начинает новое открытие', async () => {
+		let started = 0;
+		const context = createMockExtensionContext();
+		// С этого каталога начинается подготовка md-sparrow: сбой заменяет чтение схемы
+		Object.defineProperty(context, 'globalStorageUri', {
+			get: () => {
+				started += 1;
+				throw new Error('md-sparrow не готов');
+			},
+		});
+		const open = () =>
+			openDcsEditorPanel(context, {
+				templateXmlFsPath: 'C:/ws/src/cf/Reports/Продажи/Templates/Схема/Ext/Template.xml',
+				title: 'Схема',
+				cwd: 'C:/ws',
+				schemaFlag: 'V2_20',
+				enqueueMutation: (fn) => fn(),
+			});
+
+		const results = await Promise.allSettled([open(), open()]);
+		assert.deepStrictEqual(results.map((result) => result.status), ['rejected', 'fulfilled']);
+		assert.strictEqual(started, 1);
+
+		// После сбоя макет можно открыть снова
+		await assert.rejects(open(), /md-sparrow не готов/);
+		assert.strictEqual(started, 2);
+	});
 });
