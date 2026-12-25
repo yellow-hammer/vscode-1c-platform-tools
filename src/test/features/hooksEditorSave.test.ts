@@ -25,16 +25,16 @@ suite('редактор хуков: сохранение', () => {
 		fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 	});
 
-	/** Открывает файл в редакторе и сохраняет форму. Возвращает типы ответов форме. */
-	async function save(text: string): Promise<string[]> {
+	/** Открывает файл в редакторе и отправляет сообщение формы. Возвращает ответы форме. */
+	async function send(text: string, message: unknown): Promise<{ type: string }[]> {
 		fs.writeFileSync(file, text, 'utf8');
-		const posted: string[] = [];
+		const posted: { type: string }[] = [];
 		const onDispose: (() => void)[] = [];
 		let receive: ((message: unknown) => Promise<void>) | undefined;
 		const panel = {
 			webview: {
 				postMessage: async (message: { type: string }) => {
-					posted.push(message.type);
+					posted.push(message);
 					return true;
 				},
 				onDidReceiveMessage: (handler: (message: unknown) => Promise<void>) => {
@@ -51,9 +51,22 @@ suite('редактор хуков: сохранение', () => {
 		const provider = new HooksEditorProvider(vscode.Uri.file(path.resolve(__dirname, '../../..')));
 		await provider.resolveCustomTextEditor(await vscode.workspace.openTextDocument(file), panel);
 		assert.ok(receive, 'редактор не слушает форму');
-		await receive({ type: 'save', data: NEW });
+		await receive(message);
 		return posted;
 	}
+
+	/** Сохраняет форму и возвращает типы ответов. */
+	async function save(text: string): Promise<string[]> {
+		return (await send(text, { type: 'save', data: NEW })).map((message) => message.type);
+	}
+
+	test('результат проверки называет свою команду и фазу', async () => {
+		const target = { commandId: '1c-platform-tools.test.configure', phase: 'pre' };
+		const posted = await send(`{"hooks":{${OWN}}}`, { type: 'dryRun', ...target });
+
+		const { commandId, phase } = posted.find((message) => message.type === 'dryRunResult') as unknown as typeof target;
+		assert.deepStrictEqual({ commandId, phase }, target);
+	});
 
 	for (const [name, broken] of [
 		['с ошибкой JSON', `{"hooks":{${OWN},}}`],

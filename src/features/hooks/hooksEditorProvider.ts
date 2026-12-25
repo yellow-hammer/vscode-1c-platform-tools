@@ -149,7 +149,12 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 				await document.save();
 				invalidateHooksCache(root);
 				const result = await runHookPhaseDry(root, message.commandId, message.phase);
-				void webviewPanel.webview.postMessage({ type: 'dryRunResult', ...result });
+				void webviewPanel.webview.postMessage({
+					type: 'dryRunResult',
+					commandId: message.commandId,
+					phase: message.phase,
+					...result,
+				});
 				return;
 			}
 			if (message.type === 'pickCommand') {
