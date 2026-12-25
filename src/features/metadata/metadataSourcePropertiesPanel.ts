@@ -168,10 +168,8 @@ export async function openMetadataSourcePropertiesPanel(
 				return;
 			}
 			const ok = await onSave(msg.payload);
-			if (ok) {
-				dto = msg.payload;
-			}
-			void panel.webview.postMessage({ type: 'saved', ok, payload: dto });
+			// После неудачи поля не заменяются: введённое можно исправить и сохранить снова
+			void panel.webview.postMessage(ok ? { type: 'saved', ok, payload: msg.payload } : { type: 'saved', ok });
 		},
 		undefined,
 		context.subscriptions
