@@ -15,9 +15,11 @@ description: Загрузка и выгрузка расширений конф�
 |---|---|---|---|
 | Инициализировать каталоги из базы | `1c-platform-tools.cfe.initializeFromIb` | `cfe_initFromIb` | результат |
 | Загрузить из исходного кода | `1c-platform-tools.cfe.load` | `cfe_load` | результат |
+| Загрузить изменения | `1c-platform-tools.cfe.loadIncrement` | `cfe_loadInc` | результат |
 | Загрузить из *.cfe | `1c-platform-tools.cfe.loadFile` | `cfe_loadFile` | результат |
 | Загрузить из objlist.txt | `1c-platform-tools.cfe.loadByList` | `cfe_loadByList` | отказ |
 | Выгрузить в исходный код | `1c-platform-tools.cfe.dump` | `cfe_dump` | результат |
+| Выгрузить изменения | `1c-platform-tools.cfe.dumpIncrement` | `cfe_dumpInc` | результат |
 | Выгрузить в *.cfe | `1c-platform-tools.cfe.unload` | `cfe_unload` | результат |
 | Собрать *.cfe | `1c-platform-tools.cfe.compile` | `cfe_compile` | результат |
 | Разобрать *.cfe | `1c-platform-tools.cfe.decompile` | `cfe_decompile` | результат |
@@ -25,7 +27,7 @@ description: Загрузка и выгрузка расширений конф�
 | Обновить расширения в базе | `1c-platform-tools.cfe.updateDb` | `cfe_updateDb` | результат |
 | Добавить объект в расширение | `1c-platform-tools.cfe.borrowObject` | `cfe_borrowObject` | пустой |
 
-`cfe_load` принимает `updateDb`. `cfe_compile` и `cfe_unload` принимают `outputDirectory` и `outputName`.
+Для `cfe_loadInc` нужен vanessa-runner 3 или новее. `cfe_load` и `cfe_loadInc` принимают `updateDb`. `cfe_compile` и `cfe_unload` принимают `outputDirectory` и `outputName`.
 
 `cfe_loadByList` при `wait: true` сразу отвечает «Частичная загрузка расширений по objlist — несколько шагов; wait: true недоступен» и ничего не загружает. Агенту не вызывай.
 

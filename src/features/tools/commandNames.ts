@@ -660,13 +660,13 @@ export function getDumpConfigurationToDistCommandName(): CommandNameAndTitle {
 }
 
 /**
- * Получить название и заголовок для команды инкрементальной загрузки конфигурации из src/cf (git diff)
+ * Получить название и заголовок для загрузки изменений конфигурации.
  */
 export function getLoadConfigurationIncrementFromSrcCommandName(): CommandNameAndTitle {
 	return {
 		id: '1c-platform-tools.cf.loadIncrement',
-		name: 'Загрузить изменения (git diff)',
-		title: 'Загрузить изменения (git diff)'
+		name: 'Загрузить изменения',
+		title: 'Загрузить изменения'
 	};
 }
 
@@ -707,6 +707,15 @@ export function getLoadExtensionFromSrcCommandName(): CommandNameAndTitle {
 	};
 }
 
+/** Загрузить изменения выбранных расширений из исходного кода. */
+export function getLoadExtensionIncrementFromSrcCommandName(): CommandNameAndTitle {
+	return {
+		id: '1c-platform-tools.cfe.loadIncrement',
+		name: 'Загрузить изменения',
+		title: 'Загрузить изменения'
+	};
+}
+
 /**
  * Получить название и заголовок для команды частичной загрузки расширения из списка в objlist.txt
  */
@@ -737,6 +746,15 @@ export function getDumpExtensionToSrcCommandName(): CommandNameAndTitle {
 		id: '1c-platform-tools.cfe.dump',
 		name: 'Выгрузить расширения в исходный код',
 		title: 'Выгрузить расширения в исходный код'
+	};
+}
+
+/** Выгрузить изменения расширений из ИБ в исходный код. */
+export function getDumpExtensionIncrementToSrcCommandName(): CommandNameAndTitle {
+	return {
+		id: '1c-platform-tools.cfe.dumpIncrement',
+		name: 'Выгрузить изменения в исходный код',
+		title: 'Выгрузить изменения в исходный код'
 	};
 }
 

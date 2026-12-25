@@ -1,7 +1,7 @@
 {
 	"schema": "v3",
-	"source": "vanessa-runner 3.1.0 (src/cli + docs/product/команды + схема 2.x)",
-	"generatedAt": "2026-12-01",
+	"source": "vanessa-runner 3.2.0 (src/cli + docs/product/команды + схема 2.x)",
+	"generatedAt": "2026-12-25",
 	"sets": {
 		"НаборОпцийEDT": [
 			{
@@ -469,6 +469,11 @@
 					"key": "cf-file",
 					"type": "string",
 					"description": "Путь к файлу (*.cf). Если не задан - исходники выгружаются из указанной базы"
+				},
+				{
+					"key": "sync",
+					"type": "boolean",
+					"description": "Обновить имеющуюся выгрузку: удалить только файлы объектов, которых нет в конфигурации"
 				}
 			],
 			"sets": [
@@ -698,6 +703,11 @@
 					"key": "extension-name",
 					"type": "string",
 					"description": "Имя расширения"
+				},
+				{
+					"key": "sync",
+					"type": "boolean",
+					"description": "Обновить имеющуюся выгрузку: удалить только файлы объектов, которых нет в конфигурации"
 				}
 			],
 			"sets": [

@@ -210,8 +210,7 @@ export class V3CliAdapter implements VRunnerCliAdapter {
 			case 'cf.decompileFile':
 				return [cmd(['cf', 'decompile'], ['--cf-file', intent.file, ...common(intent)], [intent.out])];
 			case 'cf.dumpIbToSrc':
-				// Без --cf-file исходники выгружаются из ИБ, указанной в --ibconnection.
-				return [cmd(['cf', 'decompile'], common(intent), [intent.out])];
+				return [cmd(['cf', 'decompile'], [...(intent.sync ? ['--sync'] : []), ...common(intent)], [intent.out])];
 			case 'cf.unloadIbToCf':
 				return [cmd(['cf', 'unload'], common(intent), [intent.out])];
 			case 'cf.makeDist':
@@ -251,6 +250,9 @@ export class V3CliAdapter implements VRunnerCliAdapter {
 			}
 			case 'cfe.loadFromSrc': {
 				const options = ['--extension-name', intent.extensionName];
+				if (intent.increment) {
+					options.push('--increment');
+				}
 				// В 3.x и cf load, и cfe load обновляют БД по умолчанию;
 				// отключается флагом --no-update-db.
 				if (!intent.updateDb) {
@@ -264,8 +266,10 @@ export class V3CliAdapter implements VRunnerCliAdapter {
 					['--extension-name', intent.extensionName, ...(intent.active ? ['--active'] : []), ...common(intent)],
 					[intent.file]
 				)];
-			case 'cfe.dumpIbToSrc':
-				return [cmd(['cfe', 'decompile'], ['--extension-name', intent.extensionName, ...common(intent)], [intent.out])];
+			case 'cfe.dumpIbToSrc': {
+				const options = ['--extension-name', intent.extensionName, ...(intent.sync ? ['--sync'] : []), ...common(intent)];
+				return [cmd(['cfe', 'decompile'], options, [intent.out])];
+			}
 			case 'cfe.unloadIbToCfe':
 				return [cmd(['cfe', 'unload'], ['--extension-name', intent.extensionName, ...common(intent)], [intent.out])];
 			case 'cfe.decompileCfeFile': {

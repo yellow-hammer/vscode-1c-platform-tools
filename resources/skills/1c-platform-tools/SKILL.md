@@ -22,7 +22,7 @@ description: "Операции с платформой 1С в этом прое�
 Порядок для проекта 1С. Вид в `env_status`, поле projectKind: designer или edt. Проект onescript эту цепочку не проходит. Вид onec без исходников конфигурации: загрузку и сборку из исходников пропускают.
 
 1. `infobase_create`: новая пустая база. С неё начинают, когда базы нет, когда отлаживают инициализацию или когда текущая база испорчена. Дальше загрузка идёт в неё с нуля.
-2. Загрузка конфигурации с updateDb true. В новую пустую базу: `cf_load`. В уже загруженную выгрузку конфигуратора: `cf_loadInc` с sha (коммит прошлой загрузки, пустая строка это полная загрузка, вызов без sha отклоняется), обратно в исходники `cf_dumpInc`. У EDT повторная загрузка это `cf_loadInc` на vanessa-runner 3 без sha, на 2.x отказ, выгрузки изменений нет.
+2. Для первой загрузки конфигурации вызови `cf_load` с `updateDb: true`. Для повторной загрузки изменений используй `cf_loadInc`. В vanessa-runner 2.x с обновлением БД укажи `sha` прошлой загрузки.
 3. `cfe_load` с updateDb true. Нет расширений решения: шаг пропускают.
 4. `test_loadExts`.
 5. Сборка внешних файлов, если исходники есть: `epf_compileProc`, `epf_compileReport`, `test_compileEpf`. Исходники могут быть выгрузкой конфигуратора или проектом EDT. Нет исходников: сборку пропускают.
@@ -76,7 +76,7 @@ description: "Операции с платформой 1С в этом прое�
 | Конвертировать исходный код | `1c-platform-tools.cf.convert` | `cf_convert` |
 | Выгрузить поставку | `1c-platform-tools.cf.makeDist` | `cf_makeDist` |
 
-Загрузка изменений проекта EDT выполняется vanessa-runner 3 и не требует sha. На vanessa-runner 2 такая команда отказывает.
+Для загрузки изменений проекта 1C:EDT нужен vanessa-runner 3 или новее.
 
 ## Расширения
 
@@ -86,9 +86,11 @@ description: "Операции с платформой 1С в этом прое�
 |---|---|---|
 | Инициализировать каталоги из базы | `1c-platform-tools.cfe.initializeFromIb` | `cfe_initFromIb` |
 | Загрузить из исходного кода | `1c-platform-tools.cfe.load` | `cfe_load` |
+| Загрузить изменения | `1c-platform-tools.cfe.loadIncrement` | `cfe_loadInc` |
 | Загрузить из objlist.txt | `1c-platform-tools.cfe.loadByList` | `cfe_loadByList` |
 | Загрузить из *.cfe | `1c-platform-tools.cfe.loadFile` | `cfe_loadFile` |
 | Выгрузить в исходный код | `1c-platform-tools.cfe.dump` | `cfe_dump` |
+| Выгрузить изменения | `1c-platform-tools.cfe.dumpIncrement` | `cfe_dumpInc` |
 | Выгрузить в *.cfe | `1c-platform-tools.cfe.unload` | `cfe_unload` |
 | Собрать *.cfe | `1c-platform-tools.cfe.compile` | `cfe_compile` |
 | Разобрать *.cfe | `1c-platform-tools.cfe.decompile` | `cfe_decompile` |

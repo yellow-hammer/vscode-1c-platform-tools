@@ -1689,7 +1689,7 @@
       },
       {
         "command": "1c-platform-tools.cf.loadIncrement",
-        "title": "Загрузить изменения (git diff)",
+        "title": "Загрузить изменения",
         "category": "1С: Конфигурация"
       },
       {
@@ -1743,6 +1743,11 @@
         "category": "1С: Расширения"
       },
       {
+        "command": "1c-platform-tools.cfe.loadIncrement",
+        "title": "Загрузить изменения",
+        "category": "1С: Расширения"
+      },
+      {
         "command": "1c-platform-tools.cfe.loadByList",
         "title": "Загрузить из objlist.txt",
         "category": "1С: Расширения"
@@ -1755,6 +1760,11 @@
       {
         "command": "1c-platform-tools.cfe.dump",
         "title": "Выгрузить расширения в исходный код",
+        "category": "1С: Расширения"
+      },
+      {
+        "command": "1c-platform-tools.cfe.dumpIncrement",
+        "title": "Выгрузить изменения в исходный код",
         "category": "1С: Расширения"
       },
       {

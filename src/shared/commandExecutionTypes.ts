@@ -16,7 +16,7 @@ export interface CommandExecutionOptions {
 	settingsFile?: string;
 	/** Явная строка подключения к ИБ. */
 	ibConnection?: string;
-	/** SHA коммита для инкрементальной загрузки (пустая строка — полная загрузка). */
+	/** Коммит для --git-increment в vanessa-runner 2.x. Пустая строка запускает полную загрузку. */
 	sha?: string;
 	/**
 	 * Обновлять ли конфигурацию БД тем же вызовом после загрузки.

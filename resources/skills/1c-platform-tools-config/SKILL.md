@@ -62,7 +62,7 @@ description: Конфигурации запуска и служебные фа�
 - `env.json` — подключение, платформа, секции команд.
 - `.gitignore` — `/build/`, `/oscript_modules/`, `env.local.json`, `lastUploadedCommit.txt`, бинарники конфигурации.
 - `.gitattributes` — текст и переводы строк для исходников 1С, бинарные cf и epf.
-- `lastUploadedCommit.txt` — SHA инкрементальной загрузки в каталоге исходников конфигурации.
+- `lastUploadedCommit.txt` хранит SHA для загрузки изменений конфигурации в vanessa-runner 2.x.
 
 ## Примеры
 

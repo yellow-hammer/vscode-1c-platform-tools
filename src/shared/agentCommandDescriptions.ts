@@ -209,7 +209,7 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		category: CONFIGURATION,
 	},
 	'1c-platform-tools.cf.loadIncrement': {
-		title: 'Загрузить в ИБ только изменённые объекты конфигурации. Для выгрузки конфигуратора параметр sha задаёт коммит сравнения. Для проекта EDT нужен vanessa-runner 3, sha не используется',
+		title: 'Загрузить изменения конфигурации в ИБ. Параметр sha используется только в vanessa-runner 2.x',
 		category: CONFIGURATION,
 	},
 	'1c-platform-tools.cf.loadByList': {
@@ -225,7 +225,7 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		category: CONFIGURATION,
 	},
 	'1c-platform-tools.cf.dumpIncrement': {
-		title: 'Выгрузить в исходный код только изменённые объекты конфигурации',
+		title: 'Выгрузить изменения конфигурации в исходный код',
 		category: CONFIGURATION,
 	},
 	'1c-platform-tools.cf.unload': {
@@ -252,6 +252,10 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		title: 'Загрузить расширения в ИБ из исходного кода проекта',
 		category: EXTENSIONS,
 	},
+	'1c-platform-tools.cfe.loadIncrement': {
+		title: 'Загрузить изменения расширений в ИБ с помощью vanessa-runner 3 или новее',
+		category: EXTENSIONS,
+	},
 	'1c-platform-tools.cfe.loadByList': {
 		title: 'Загрузить в ИБ объекты расширений по списку из objlist.txt',
 		category: EXTENSIONS,
@@ -262,6 +266,10 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 	},
 	'1c-platform-tools.cfe.dump': {
 		title: 'Выгрузить расширения ИБ в исходный код проекта; пустой каталог расширений заполняется по списку из базы',
+		category: EXTENSIONS,
+	},
+	'1c-platform-tools.cfe.dumpIncrement': {
+		title: 'Выгрузить изменения расширений в исходный код',
 		category: EXTENSIONS,
 	},
 	'1c-platform-tools.cfe.unload': {

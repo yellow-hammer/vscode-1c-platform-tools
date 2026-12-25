@@ -7,9 +7,11 @@ import type { VRunnerExecutionResult } from '../shared/vrunnerManager';
 import {
 	getInitializeExtensionsFromIbCommandName,
 	getLoadExtensionFromSrcCommandName,
+	getLoadExtensionIncrementFromSrcCommandName,
 	getLoadExtensionFromCfeCommandName,
 	getLoadExtensionFromFilesByListCommandName,
 	getDumpExtensionToSrcCommandName,
+	getDumpExtensionIncrementToSrcCommandName,
 	getDumpExtensionToCfeCommandName,
 	getBuildExtensionCommandName,
 	getBuildTestExtensionsCommandName,
@@ -815,20 +817,20 @@ export class ExtensionsCommands extends BaseCommand {
 		return this.edtCommandResult(converted, outputPath, opts);
 	}
 
-	/**
-	 * Загружает расширения из исходников в информационную базу
-	 * 
-	 * Для каждого расширения раскладки выполняет команду `compileext`.
-	 * Расширения загружаются в информационную базу, указанную в параметрах подключения.
-	 * 
-	 * @returns Промис, который разрешается после запуска команд
-	 */
-	async loadFromSrc(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+	/** Загрузить выбранные расширения целиком или только изменения. */
+	async loadFromSrc(
+		mode: 'load' | 'loadIncrement' = 'load',
+		opts?: CommandExecutionOptions
+	): Promise<StructuredCommandResult | void> {
 		if (!this.getExecutionCwd(opts)) {
 			return this.missingWorkspace(opts);
 		}
+		const increment = mode === 'loadIncrement';
+		if (increment && !(await this.vrunner.supportsVRunnerFeature('cli3'))) {
+			return this.reportUnavailable('Для загрузки изменений расширений нужен vanessa-runner 3 или новее.', opts);
+		}
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
-		const commandName = getLoadExtensionFromSrcCommandName();
+		const commandName = increment ? getLoadExtensionIncrementFromSrcCommandName() : getLoadExtensionFromSrcCommandName();
 
 		const updateDb = await decideUpdateDb(opts);
 		if (updateDb === undefined) {
@@ -840,6 +842,7 @@ export class ExtensionsCommands extends BaseCommand {
 				kind: 'cfe.loadFromSrc',
 				src: extension.dir,
 				extensionName: extension.name,
+				increment,
 				updateDb,
 				common: ibConnectionParam,
 			}),
@@ -1120,7 +1123,10 @@ export class ExtensionsCommands extends BaseCommand {
 	 *
 	 * @returns Промис, который разрешается после запуска команд
 	 */
-	async dumpToSrc(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+	async dumpToSrc(
+		mode: 'dump' | 'dumpIncrement',
+		opts?: CommandExecutionOptions
+	): Promise<StructuredCommandResult | void> {
 		const started = await this.beginIbExport(opts);
 		if (started === undefined || typeof started !== 'string') {
 			return started;
@@ -1136,12 +1142,15 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
-		const commandName = getDumpExtensionToSrcCommandName();
+		const increment = mode === 'dumpIncrement';
+		const sync = increment && await this.vrunner.supportsVRunnerFeature('syncDump');
+		const commandName = increment ? getDumpExtensionIncrementToSrcCommandName() : getDumpExtensionToSrcCommandName();
 		return this.runExtensionBatch(
 			placed.map((target) => ({
 				kind: 'cfe.dumpIbToSrc' as const,
 				extensionName: target.extensionName,
 				out: target.dir,
+				sync,
 				common: ibConnectionParam
 			})),
 			opts,

@@ -23,14 +23,11 @@ import {
 	readEdtSettings,
 	resolveEdt,
 } from '../features/edt/edtRunner';
-import {
-	checkVersionFileExists,
-	handleMissingVersionFile
-} from '../utils/configVersionUtils';
 import { logger } from '../shared/logger';
 import { decideUpdateDb } from '../features/configuration/updateDbDecision';
 import type { CommandExecutionOptions, StructuredCommandResult } from '../shared/commandExecutionTypes';
 import { readSourceProperty } from '../features/metadata/sourceProperties';
+import type { EdtRunnerArgs } from '../shared/vrunnerCli/intents';
 
 const log = logger.scope('commands');
 
@@ -89,42 +86,60 @@ export class ConfigurationCommands extends BaseCommand {
 		};
 	}
 
-	/**
-	 * Загрузить конфигурацию из исходников.
-	 *
-	 * Применять ли загруженное к конфигурации БД, решает {@link decideUpdateDb}: опции
-	 * вызова, затем настройка, и лишь для интерактивного запуска — вопрос.
-	 *
-	 * @param mode - `init` загружает в пустую ИБ, `load` — в существующую
-	 * @param opts - опции выполнения (агент, пайплайн, хук)
-	 * @returns промис с результатом выполнения или void при интерактивном запуске
-	 */
+	/** Инициализировать базу, загрузить конфигурацию целиком или загрузить изменения. */
 	async loadFromSrc(
-		mode: 'init' | 'load' = 'load',
+		mode: 'init' | 'load' | 'loadIncrement' = 'load',
 		opts?: CommandExecutionOptions
 	): Promise<StructuredCommandResult | void> {
-		if (!this.getExecutionCwd(opts)) {
+		const workspaceRoot = this.getExecutionCwd(opts);
+		if (!workspaceRoot) {
 			return this.missingWorkspace(opts);
 		}
-		const srcPath = await this.requireCfPath(opts);
-		if (typeof srcPath !== 'string') {
-			return srcPath;
+		const src = await this.requireCfPath(opts);
+		if (typeof src !== 'string') {
+			return src;
 		}
-		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
-		const commandName = getLoadConfigurationFromSrcCommandName(mode);
+		const common = await this.vrunner.getIbConnectionParam();
 		if (mode === 'init') {
-			return this.runIntent(
-				{ kind: 'infobase.init', src: srcPath, common: ibConnectionParam },
-				opts, commandName.title, undefined, commandName.id
-			);
+			const command = getLoadConfigurationFromSrcCommandName(mode);
+			return this.runIntent({ kind: 'infobase.init', src, common }, opts, command.title, undefined, command.id);
 		}
+
+		const increment = mode === 'loadIncrement';
+		const gitIncrement = increment && !(await this.vrunner.supportsVRunnerFeature('cli3'));
+		let edt: EdtRunnerArgs | undefined;
+		if (increment && (await this.paths())?.configuration?.format === 'edt') {
+			if (gitIncrement) {
+				return this.reportUnavailable(EDT_INCREMENT_NEEDS_V3, opts);
+			}
+			const settings = readEdtSettings(workspaceRoot);
+			const installation = resolveEdt(settings);
+			if (!installation) {
+				return this.reportUnavailable(EDT_NOT_FOUND_MESSAGE, opts);
+			}
+			edt = {
+				cli: installation.cli,
+				workspace: edtWorkspaceDir(workspaceRoot, this.vrunner.getOutPath(), settings),
+				timeoutSeconds: settings.timeoutSeconds,
+				vmargs: settings.vmargs,
+			};
+		}
+
 		const updateDb = await decideUpdateDb(opts);
 		if (updateDb === undefined) {
 			return;
 		}
+		// Только update-dev --git-increment в 2.x читает SHA. В 3.x раннер ведёт свой индекс.
+		if (gitIncrement && updateDb) {
+			const prepared = await this.prepareGitIncrement(path.join(workspaceRoot, src), opts);
+			if (prepared !== true) {
+				return prepared;
+			}
+		}
+		const command = increment ? getLoadConfigurationIncrementFromSrcCommandName() : getLoadConfigurationFromSrcCommandName();
 		return this.runIntent(
-			{ kind: 'cf.loadFromSrc', src: srcPath, updateDb, common: ibConnectionParam },
-			opts, commandName.title, undefined, commandName.id
+			{ kind: 'cf.loadFromSrc', src, increment, edt, updateDb, common },
+			opts, command.title, undefined, command.id
 		);
 	}
 
@@ -146,72 +161,28 @@ export class ConfigurationCommands extends BaseCommand {
 		);
 	}
 
-	async dumpToSrc(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+	async dumpToSrc(
+		mode: 'dump' | 'dumpIncrement',
+		opts?: CommandExecutionOptions
+	): Promise<StructuredCommandResult | void> {
+		if (!this.getExecutionCwd(opts)) {
+			return this.missingWorkspace(opts);
+		}
+		const increment = mode === 'dumpIncrement';
+		if (increment) {
+			const edt = await this.refuseEdtConfiguration(opts);
+			if (edt !== null) {
+				return edt;
+			}
+		}
+
 		const srcPath = (await this.activeCfPath()) ?? CONVENTIONAL_PATHS.cf;
-		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
-		const dumpToSrcCmd = getDumpConfigurationToSrcCommandName();
+		const sync = increment && await this.vrunner.supportsVRunnerFeature('syncDump');
+		const common = await this.vrunner.getIbConnectionParam();
+		const command = increment ? getDumpConfigurationIncrementToSrcCommandName() : getDumpConfigurationToSrcCommandName();
 		return this.runIntent(
-			{ kind: 'cf.dumpIbToSrc', out: srcPath, common: ibConnectionParam },
-			opts, dumpToSrcCmd.title, undefined, dumpToSrcCmd.id
-		);
-	}
-
-	async dumpIncrementToSrc(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const cwd = this.getExecutionCwd(opts);
-		if (!cwd) {
-			if (opts?.wait === true) {
-				return this.executionError(
-					'Укажите projectPath или откройте рабочую область с проектом 1С'
-				);
-			}
-			this.ensureWorkspace();
-			return;
-		}
-		if (!(await this.ensureOscriptForExecution(opts))) {
-			if (opts?.wait === true) {
-				return this.executionError('OneScript (oscript) или opm не найдены');
-			}
-			return;
-		}
-
-		const srcPath = await this.requireCfPath(opts);
-		if (typeof srcPath !== 'string') {
-			return srcPath;
-		}
-		const edt = await this.refuseEdtConfiguration(opts);
-		if (edt !== null) {
-			return edt;
-		}
-		const srcFullPath = path.join(cwd, srcPath);
-		const configDumpInfoPath = path.join(srcFullPath, 'ConfigDumpInfo.xml');
-		const versionFileExists = await checkVersionFileExists(configDumpInfoPath);
-
-		if (!versionFileExists) {
-			if (opts?.wait === true) {
-				return this.executionError(
-					'ConfigDumpInfo.xml не найден. Сначала выполните полную выгрузку (dumpToSrc)'
-				);
-			}
-			if (!(await handleMissingVersionFile(srcFullPath, srcPath))) {
-				return;
-			}
-		}
-
-		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
-		const dumpIncrCmd = getDumpConfigurationIncrementToSrcCommandName();
-		// Файл версий не передаём: он лежит внутри каталога выгрузки, и платформа берёт его
-		// оттуда сама. Явный -configDumpInfoForChanges на файл внутри каталога ломает связку
-		// с -update: конфигуратор отвечает «Каталог не пуст» и инкремент не выполняется.
-		return this.runIntent(
-			{
-				kind: 'cf.dumpIbToSrc',
-				out: srcPath,
-				common: ibConnectionParam,
-			},
-			opts,
-			dumpIncrCmd.title,
-			undefined,
-			dumpIncrCmd.id
+			{ kind: 'cf.dumpIbToSrc', out: srcPath, sync, common },
+			opts, command.title, undefined, command.id
 		);
 	}
 
@@ -347,132 +318,34 @@ export class ConfigurationCommands extends BaseCommand {
 		);
 	}
 
-	async loadIncrementFromSrc(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		if ((await this.paths())?.configuration?.format === 'edt') {
-			const workspaceRoot = this.ensureWorkspace();
-			if (!workspaceRoot || !(await this.ensureOscriptAvailable())) {
-				return;
+	private async prepareGitIncrement(
+		src: string,
+		opts?: CommandExecutionOptions
+	): Promise<true | StructuredCommandResult | void> {
+		const file = path.join(src, 'lastUploadedCommit.txt');
+		let sha = opts?.sha;
+		if (sha === undefined) {
+			if (opts !== undefined) {
+				return this.executionError('Для загрузки изменений в vanessa-runner 2.x передайте sha.');
 			}
-			const srcPath = await this.requireCfPath(opts);
-			if (typeof srcPath !== 'string') {
-				return srcPath;
-			}
-			return this.loadEdtIncrement(workspaceRoot, srcPath, opts);
-		}
-
-		// SHA в опциях — неинтерактивный вызов (агент, MCP); ввод в UI не нужен.
-		// Агентный вызов без sha отклоняется до открытия input box.
-		let shaInput = typeof opts?.sha === 'string' ? opts.sha : undefined;
-		if (shaInput === undefined && opts !== undefined) {
-			return this.executionError(
-				'Инкрементальная загрузка без параметра sha требует ввода в UI; передайте sha (пустая строка запускает полную загрузку)'
-			);
-		}
-
-		const workspaceRoot = this.ensureWorkspace();
-		if (!workspaceRoot || !(await this.ensureOscriptAvailable())) {
-			return;
-		}
-
-		const srcPath = await this.requireCfPath(opts);
-		if (typeof srcPath !== 'string') {
-			return srcPath;
-		}
-		const lastUploadedCommitPath = path.join(workspaceRoot, srcPath, 'lastUploadedCommit.txt');
-
-		let currentSha = '';
-		try {
-			const content = await fs.readFile(lastUploadedCommitPath, 'utf-8');
-			currentSha = content.trim();
-		} catch {
-			// полная загрузка
-		}
-
-		if (shaInput === undefined) {
-			shaInput = await vscode.window.showInputBox({
+			const previous = await fs.readFile(file, 'utf8').catch(() => '');
+			sha = await vscode.window.showInputBox({
 				prompt: 'Введите SHA коммита для инкрементальной загрузки',
 				placeHolder: 'Оставьте пустым для полной загрузки',
-				value: currentSha,
+				value: previous.trim(),
 				ignoreFocusOut: true
 			});
-		}
-
-		if (shaInput === undefined) {
-			return;
-		}
-
-		try {
-			const srcFullPath = path.join(workspaceRoot, srcPath);
-			if (!(await this.ensureDirectoryExists(srcFullPath, `Ошибка при создании папки ${srcPath}`))) {
+			if (sha === undefined) {
 				return;
 			}
-			await fs.writeFile(lastUploadedCommitPath, shaInput.trim(), 'utf-8');
+		}
+		try {
+			await fs.writeFile(file, sha.trim(), 'utf8');
+			return true;
 		} catch (error) {
-			const errMsg = (error as Error).message;
-			log.error(`Не удалось записать SHA в файл ${lastUploadedCommitPath}: ${errMsg}`);
-			vscode.window.showErrorMessage(
-				`Не удалось записать SHA в файл ${lastUploadedCommitPath}: ${errMsg}`
-			);
-			return;
+			log.error(`Не удалось записать SHA в ${file}: ${(error as Error).message}`);
+			return this.reportUnavailable('Не удалось записать SHA. Проверьте доступ к каталогу исходников.', opts);
 		}
-
-		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
-		const loadIncrCmd = getLoadConfigurationIncrementFromSrcCommandName();
-		// На 2.x список изменённых файлов собирает сам update-dev, а он всегда обновляет
-		// конфигурацию БД: там выбора нет и адаптер сообщит об этом сам.
-		const updateDb = await decideUpdateDb(opts);
-		if (updateDb === undefined) {
-			return;
-		}
-		return this.runIntent(
-			{ kind: 'cf.loadFromSrc', src: srcPath, increment: true, updateDb, common: ibConnectionParam },
-			opts, loadIncrCmd.title, undefined, loadIncrCmd.id
-		);
-	}
-
-	/**
-	 * Загрузка изменений проекта EDT: раннер 3 сам выгружает проект и считает изменения по его каталогу.
-	 *
-	 * @param workspaceRoot - Корень проекта
-	 * @param srcPath - Каталог проекта EDT относительно корня
-	 * @param opts - Опции выполнения
-	 */
-	private async loadEdtIncrement(
-		workspaceRoot: string,
-		srcPath: string,
-		opts?: CommandExecutionOptions
-	): Promise<StructuredCommandResult | void> {
-		if (!(await this.vrunner.supportsVRunnerFeature('cli3'))) {
-			return this.reportUnavailable(EDT_INCREMENT_NEEDS_V3, opts);
-		}
-		const settings = readEdtSettings(workspaceRoot);
-		const installation = resolveEdt(settings);
-		if (!installation) {
-			return this.reportUnavailable(EDT_NOT_FOUND_MESSAGE, opts);
-		}
-		const workspaceDir = edtWorkspaceDir(workspaceRoot, this.vrunner.getOutPath(), settings);
-		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
-		const loadIncrCmd = getLoadConfigurationIncrementFromSrcCommandName();
-		const updateDb = await decideUpdateDb(opts);
-		if (updateDb === undefined) {
-			return;
-		}
-		return this.runIntent(
-			{
-				kind: 'cf.loadFromSrc',
-				src: srcPath,
-				increment: true,
-				updateDb,
-				edt: {
-					cli: installation.cli,
-					workspace: workspaceDir,
-					timeoutSeconds: settings.timeoutSeconds,
-					vmargs: settings.vmargs,
-				},
-				common: ibConnectionParam,
-			},
-			opts, loadIncrCmd.title, undefined, loadIncrCmd.id
-		);
 	}
 
 	async loadFromFilesByList(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
