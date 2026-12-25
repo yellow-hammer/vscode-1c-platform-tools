@@ -1,0 +1,166 @@
+import * as assert from 'node:assert';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as vm from 'node:vm';
+import { chromeScript } from '../../features/editors/webviewChrome';
+
+type Listener = (event?: unknown) => void;
+
+class StubElement {
+	readonly children: StubElement[] = [];
+	readonly listeners = new Map<string, Listener[]>();
+	readonly style: Record<string, string> = {};
+	readonly classList = { toggle: () => undefined };
+	value = '';
+	textContent = '';
+	className = '';
+	disabled = false;
+	title = '';
+	id = '';
+	type = '';
+	placeholder = '';
+	selected = false;
+	checked = false;
+
+	constructor(readonly tagName: string) {}
+
+	appendChild(child: StubElement): void {
+		this.children.push(child);
+	}
+
+	append(child: StubElement): void {
+		this.children.push(child);
+	}
+
+	setAttribute(): void {}
+
+	addEventListener(type: string, listener: Listener): void {
+		const list = this.listeners.get(type) ?? [];
+		list.push(listener);
+		this.listeners.set(type, list);
+	}
+
+	focus(): void {}
+
+	blur(): void {}
+}
+
+interface PostedMessage {
+	type: string;
+	data?: {
+		connections: Array<{ id: string; name: string; agentSetId: string }>;
+	};
+}
+
+interface PageHarness {
+	send(message: unknown): void;
+	created: StubElement[];
+	byId: Map<string, StubElement>;
+	posted: PostedMessage[];
+}
+
+/** Исполняет страницу формы подключений с минимальной заглушкой DOM. */
+function loadPage(): PageHarness {
+	const root = path.resolve(__dirname, '../../..');
+	const html = fs.readFileSync(path.join(root, 'resources', 'webview', 'cluster-connections.html'), 'utf8');
+	const scriptStart = html.indexOf('>', html.indexOf('<script nonce=')) + 1;
+	const scriptEnd = html.indexOf('</script>', scriptStart);
+	const script = html
+		.slice(scriptStart, scriptEnd)
+		.replace('{{CHROME_SCRIPT}}', chromeScript())
+		.replace('{{DEFAULT_RAS_PORT}}', '1545')
+		.replace('{{SET_COLORS}}', JSON.stringify({ cluster: '#1', agent: '#2', infobase: '#3' }))
+		.replaceAll('{{SAVED_LABEL}}', JSON.stringify('Сохранено'));
+
+	const created: StubElement[] = [];
+	const byId = new Map<string, StubElement>();
+	const posted: PostedMessage[] = [];
+	const windowListeners = new Map<string, Listener[]>();
+	const documentStub = {
+		getElementById(id: string): StubElement | undefined {
+			if (id === 'jsonButton') {
+				return undefined;
+			}
+			if (!byId.has(id)) {
+				byId.set(id, new StubElement('div'));
+			}
+			return byId.get(id);
+		},
+		createElement(tag: string): StubElement {
+			const element = new StubElement(tag);
+			created.push(element);
+			return element;
+		},
+		querySelector(): null {
+			return null;
+		},
+		activeElement: undefined,
+	};
+	const windowStub = {
+		addEventListener(type: string, listener: Listener): void {
+			const list = windowListeners.get(type) ?? [];
+			list.push(listener);
+			windowListeners.set(type, list);
+		},
+	};
+	vm.runInNewContext(script, {
+		window: windowStub,
+		document: documentStub,
+		acquireVsCodeApi: () => ({ postMessage: (message: PostedMessage) => posted.push(message) }),
+		console,
+	});
+	return {
+		send(message: unknown): void {
+			for (const listener of windowListeners.get('message') ?? []) {
+				listener({ data: message });
+			}
+		},
+		created,
+		byId,
+		posted,
+	};
+}
+
+suite('форма подключений: внешние привязки при несохранённых правках', () => {
+	test('сохранение формы не снимает привязку, назначенную извне во время правки', () => {
+		const page = loadPage();
+		const connection = (id: string, name: string, agentSetId = '') => ({
+			id,
+			name,
+			host: 'srv',
+			port: 1545,
+			platformVersion: '',
+			clusterSetId: '',
+			agentSetId,
+		});
+		const model = (agentSetId: string, selected: { kind: string; id: string }) => ({
+			connections: [connection('c1', 'Первый', agentSetId), connection('c2', 'Второй')],
+			sets: [{ id: 'set-a', name: 'Админ', user: 'admin', kind: 'agent', hasPassword: true }],
+			selected,
+		});
+		const envelope = (value: unknown) => ({
+			type: 'model',
+			model: value,
+			bindings: [],
+			clusterBindings: [],
+			serverBindings: [],
+			versions: [],
+			defaultPort: 1545,
+		});
+
+		page.send(envelope(model('', { kind: 'connection', id: 'c2' })));
+		const nameInput = page.created.find((item) => item.tagName === 'input' && item.value === 'Второй');
+		assert.ok(nameInput, 'поле названия выбранного подключения не построено');
+		nameInput.value = 'Второй (правка)';
+		nameInput.listeners.get('input')?.[0]?.();
+
+		page.send(envelope(model('set-a', { kind: 'set', id: 'set-a' })));
+		page.byId.get('saveButton')?.listeners.get('click')?.[0]?.();
+
+		const saved = [...page.posted].reverse().find((message) => message.type === 'save');
+		assert.ok(saved?.data, 'форма не отправила модель на сохранение');
+		const byConnection = new Map(saved.data.connections.map((item) => [item.id, item]));
+		assert.strictEqual(byConnection.get('c1')?.agentSetId, 'set-a');
+		assert.strictEqual(byConnection.get('c2')?.name, 'Второй (правка)');
+	});
+});
