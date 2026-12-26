@@ -25,6 +25,11 @@ on:
         required: false
         type: boolean
         default: false
+      skip_scan:
+        description: 'Опубликовать без сверки с прошлым выпуском'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   sign:
@@ -317,15 +322,29 @@ jobs:
         run: |
           {
             echo "### Подпись"
-            echo "Заявку подтверждают в SignPath, затем в GitHub environment \`signpath-publish\`."
+            echo "Дождитесь сверки с прошлым выпуском. Затем заявку подтверждают в SignPath, после этого в GitHub environment \`signpath-publish\`."
             echo ""
             echo "Заявка: ${{ steps.submit.outputs.signing-request-web-url }}"
             echo "id: \`${{ steps.submit.outputs.signing-request-id }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  publish:
+  # Команда, параметр или ответ работали в прошлом выпуске и перестали: публикация не начнётся
+  scan:
     needs: sign
-    if: needs.sign.outputs.signpath != 'true'
+    if: needs.sign.outputs.test != 'true' && !inputs.skip_scan
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-scan.yml
+    with:
+      artifact: vsix-unsigned
+
+  publish:
+    needs: [sign, scan]
+    if: |
+      !cancelled() &&
+      needs.sign.result == 'success' &&
+      (needs.scan.result == 'success' || inputs.skip_scan) &&
+      needs.sign.outputs.signpath != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -382,8 +401,13 @@ jobs:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
   publish-signed:
-    needs: sign
-    if: needs.sign.outputs.signpath == 'true' && needs.sign.outputs.test != 'true'
+    needs: [sign, scan]
+    if: |
+      !cancelled() &&
+      needs.sign.result == 'success' &&
+      (needs.scan.result == 'success' || inputs.skip_scan) &&
+      needs.sign.outputs.signpath == 'true' &&
+      needs.sign.outputs.test != 'true'
     runs-on: ubuntu-latest
     environment: signpath-publish
     permissions:

@@ -1,0 +1,10 @@
+﻿<package xmlns="http://v8.1c.ru/8.1/xdto" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns="http://example.org/exchange" targetNamespace="http://example.org/exchange">
+	<valueType name="ВидДокумента" base="xs:string">
+		<enumeration>Заказ</enumeration>
+		<enumeration>Счет</enumeration>
+	</valueType>
+	<objectType name="Заказ">
+		<property name="Номер" type="xs:string"/>
+		<property name="Сумма" type="xs:decimal" lowerBound="0"/>
+	</objectType>
+</package>

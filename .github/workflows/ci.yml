@@ -35,6 +35,9 @@ jobs:
       - name: Проверить линтером
         run: npm run lint
 
+      - name: Проверить сканер выпуска
+        run: python3 -m unittest discover -s tests/release_scan
+
       - name: Скомпилировать
         run: npm run compile
 

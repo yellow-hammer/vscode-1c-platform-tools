@@ -1,0 +1,23 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<PredefinedData xmlns="http://v8.1c.ru/8.3/xcf/predef" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="CatalogPredefinedItems" version="2.21">
+	<Item id="aae689bd-1345-92ee-2d96-7996e4bf5309">
+		<Name>Розница</Name>
+		<Code>000000001</Code>
+		<Description>Розница описание</Description>
+		<IsFolder>true</IsFolder>
+		<ChildItems>
+			<Item id="726d2420-c300-9af0-5282-8762f6cb3047">
+				<Name>РозничныйПокупатель</Name>
+				<Code>000000002</Code>
+				<Description>РозничныйПокупатель описание</Description>
+				<IsFolder>false</IsFolder>
+			</Item>
+		</ChildItems>
+	</Item>
+	<Item id="b7d9a743-09fb-40e0-37fe-72fdafc164b3">
+		<Name>Служебный</Name>
+		<Code>000000003</Code>
+		<Description>Служебный описание</Description>
+		<IsFolder>false</IsFolder>
+	</Item>
+</PredefinedData>

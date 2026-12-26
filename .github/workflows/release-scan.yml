@@ -1,0 +1,119 @@
+# Сверка собранного расширения с прошлым выпуском: что работало и перестало.
+# Release вызывает её перед публикацией. Вручную она проверяет ветку, из которой
+# запущена, либо готовый выпуск. Карта остаётся в прогоне и после поломки.
+name: Release scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Проверить готовый выпуск (0.9.41). Пусто: собрать выбранную ветку'
+        required: false
+        type: string
+      baseline:
+        description: 'С чем сравнить (0.9.40). Пусто: с последним выпуском'
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      artifact:
+        description: 'Артефакт с VSIX из этого же прогона'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Сверка с прошлым выпуском
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Получить код
+        uses: actions/checkout@v7
+
+      - name: Скачать VSIX этого прогона
+        if: inputs.artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.artifact }}
+          path: vsix
+
+      - name: Установить Node.js 22
+        if: ${{ !inputs.artifact && !inputs.release }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Собрать VSIX из ветки
+        if: ${{ !inputs.artifact && !inputs.release }}
+        run: |
+          npm ci
+          npm run package
+          mkdir vsix
+          mv ./*.vsix vsix/
+
+      - name: Сверить с прошлым выпуском
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ inputs.artifact }}
+          RELEASE: ${{ inputs.release }}
+          BASELINE: ${{ inputs.baseline }}
+        run: |
+          args=(--out "$RUNNER_TEMP/scan" --cache "$RUNNER_TEMP/cache")
+          if [ -n "$RELEASE" ]; then
+            args+=(--release "$RELEASE")
+          else
+            args+=(--vsix "$(ls vsix/*.vsix)" --name build --source .)
+          fi
+          # Перед публикацией тег этой версии уже может быть: сравнивать с тем, что старше
+          if [ -n "$ARTIFACT" ]; then
+            args+=(--baseline previous)
+          elif [ -n "$BASELINE" ]; then
+            args+=(--baseline "$BASELINE")
+          fi
+          code=0
+          xvfb-run -a python3 tests/release_scan/scan.py "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/scan.log" || code=$?
+          map=$(sed -n 's/^Карта: //p' "$RUNNER_TEMP/scan.log" | tail -1)
+          [ ! -f "$map" ] || cp "$map" "$RUNNER_TEMP/map.html"
+          # 3: ничего не отвалилось, но проверено не всё, например не скачался прошлый выпуск.
+          # Без сводки это не ответ сканера, а сбой запуска
+          if [ "$code" = 3 ] && ls "$RUNNER_TEMP"/scan/*/summary.txt >/dev/null 2>&1; then
+            echo "::warning::Сборка проверена не полностью, причина в сводке"
+            code=0
+          fi
+          exit "$code"
+
+      # Без архива GitHub показывает страницу прямо в браузере
+      - name: Сохранить карту
+        id: map
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/map.html
+          archive: false
+          if-no-files-found: ignore
+          overwrite: true
+
+      - name: Сохранить отчёты
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-map
+          path: ${{ runner.temp }}/scan
+          if-no-files-found: ignore
+          overwrite: true
+
+      - name: Показать сводку
+        if: always()
+        shell: bash
+        env:
+          MAP: ${{ steps.map.outputs.artifact-url }}
+        run: |
+          [ -z "$MAP" ] || printf '### [Открыть карту](%s)\n\n' "$MAP" >> "$GITHUB_STEP_SUMMARY"
+          for file in "$RUNNER_TEMP"/scan/*/summary.txt; do
+            [ ! -f "$file" ] || { echo '```text'; cat "$file"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done

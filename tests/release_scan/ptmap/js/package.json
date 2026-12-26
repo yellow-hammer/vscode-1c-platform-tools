@@ -1,0 +1,1 @@
+{"name": "ptmap-probe", "publisher": "ptmap", "version": "1.0.0", "engines": {"vscode": "^1.90.0"}, "main": "./probe.js", "activationEvents": ["*"], "capabilities": {"untrustedWorkspaces": {"supported": true}}}
