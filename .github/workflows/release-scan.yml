@@ -76,7 +76,9 @@ jobs:
             args+=(--baseline "$BASELINE")
           fi
           code=0
-          xvfb-run -a python3 tests/release_scan/scan.py "${args[@]}" || code=$?
+          xvfb-run -a python3 tests/release_scan/scan.py "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/scan.log" || code=$?
+          map=$(sed -n 's/^Карта: //p' "$RUNNER_TEMP/scan.log" | tail -1)
+          [ ! -f "$map" ] || cp "$map" "$RUNNER_TEMP/map.html"
           # 3: ничего не отвалилось, но проверено не всё, например не скачался прошлый выпуск.
           # Без сводки это не ответ сканера, а сбой запуска
           if [ "$code" = 3 ] && ls "$RUNNER_TEMP"/scan/*/summary.txt >/dev/null 2>&1; then
@@ -85,15 +87,18 @@ jobs:
           fi
           exit "$code"
 
-      - name: Показать сводку
-        if: always()
-        shell: bash
-        run: |
-          for file in "$RUNNER_TEMP"/scan/*/summary.txt; do
-            [ ! -f "$file" ] || { echo '```text'; cat "$file"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          done
-
+      # Без архива GitHub показывает страницу прямо в браузере
       - name: Сохранить карту
+        id: map
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/map.html
+          archive: false
+          if-no-files-found: ignore
+          overwrite: true
+
+      - name: Сохранить отчёты
         if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -101,3 +106,14 @@ jobs:
           path: ${{ runner.temp }}/scan
           if-no-files-found: ignore
           overwrite: true
+
+      - name: Показать сводку
+        if: always()
+        shell: bash
+        env:
+          MAP: ${{ steps.map.outputs.artifact-url }}
+        run: |
+          [ -z "$MAP" ] || printf '### [Открыть карту](%s)\n\n' "$MAP" >> "$GITHUB_STEP_SUMMARY"
+          for file in "$RUNNER_TEMP"/scan/*/summary.txt; do
+            [ ! -f "$file" ] || { echo '```text'; cat "$file"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
