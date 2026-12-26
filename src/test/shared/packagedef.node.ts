@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { adoptExistingOneScriptMembers, deleteOneScriptMember } from '../../shared/oneScriptMembers';
+import { adoptExistingOneScriptMembers, deleteOneScriptMember, deleteOneScriptTask } from '../../shared/oneScriptMembers';
 import {
 	appendPackageMember,
 	autumnPropertiesOf,
@@ -300,5 +300,20 @@ describe('состав пакета из packagedef', () => {
 		await deleteOneScriptMember(root, full);
 		assert.deepEqual(members(), [mcp]);
 		assert.ok(!fs.existsSync(main));
+	});
+
+	test('неудачное удаление задачи не скрывается, отсутствие файла не ошибка', async (t) => {
+		const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'os-task-'));
+		t.after(() => fs.promises.rm(root, { recursive: true, force: true }));
+		const task = path.join(root, 'task.os');
+		await fs.promises.writeFile(task, '');
+
+		await deleteOneScriptTask(task);
+		assert.ok(!fs.existsSync(task));
+		await deleteOneScriptTask(task);
+
+		// Каталог на месте файла не удаляется ни в одной системе
+		await fs.promises.mkdir(task);
+		await assert.rejects(deleteOneScriptTask(task));
 	});
 });

@@ -49,6 +49,15 @@ export async function deleteOneScriptMember(root: string, member: PackageMember)
 }
 
 /**
+ * Удаляет файл задачи. Уже удалённый файл ошибкой не считается.
+ *
+ * @param file - Файл задачи
+ */
+export async function deleteOneScriptTask(file: string): Promise<void> {
+	await fs.rm(file, { force: true });
+}
+
+/**
  * Вписывает в `packagedef` классы, модули и `src/main.os`, если файлы уже есть.
  *
  * Существующий `src/main.os` не перезаписывается. `src/oscript.cfg` создаётся, только если его нет.
