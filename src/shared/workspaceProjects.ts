@@ -1140,6 +1140,20 @@ export function projectsSnapshot(): WorkspaceProjectsSnapshot {
 	return projects().snapshotNow();
 }
 
+/**
+ * Лежит ли в каталоге открытый проект или папка рабочей области, сам каталог тоже считается.
+ *
+ * @param directory - Абсолютный путь каталога, который собираются удалить или очистить
+ * @returns true, если каталог трогать нельзя
+ */
+export function holdsOpenProject(directory: string): boolean {
+	return [
+		currentRoot(),
+		...projectsSnapshot().projects.map((project) => project.root),
+		...(vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath),
+	].some((root) => root !== undefined && sameOrUnder(root, directory));
+}
+
 /** В окне есть хотя бы один проект. */
 export function hasProjects(): boolean {
 	return projects().hasProjects();

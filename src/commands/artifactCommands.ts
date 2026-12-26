@@ -18,9 +18,9 @@ import {
 import { cfeStem, findExtension, type ExtensionScope } from '../features/extensions/extensionSelection';
 import { BUILD_SUBDIRS } from '../shared/pathDefaults';
 import { logger } from '../shared/logger';
-import { isTestPath, sameOrUnder } from '../shared/projectLayout';
+import { isTestPath } from '../shared/projectLayout';
 import type { VRunnerIntent } from '../shared/vrunnerCli';
-import { currentRoot, projectsSnapshot } from '../shared/workspaceProjects';
+import { currentRoot, holdsOpenProject } from '../shared/workspaceProjects';
 import { projectRelativePath } from './projectScope';
 import { copyExternalDump, readExternalDump } from '../features/artifacts/externalDump';
 import { decideUpdateDb } from '../features/configuration/updateDbDecision';
@@ -503,12 +503,7 @@ export class ArtifactCommands extends BaseCommand {
 	async delete(artifactUri: vscode.Uri): Promise<void> {
 		const target = artifactUri.fsPath;
 		const name = path.basename(target);
-		const opened = [
-			currentRoot(),
-			...projectsSnapshot().projects.map((project) => project.root),
-			...(vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath),
-		];
-		if (opened.some((root) => root !== undefined && sameOrUnder(root, target))) {
+		if (holdsOpenProject(target)) {
 			void vscode.window.showWarningMessage(`В каталоге «${name}» лежит открытый проект. Из панели он не удаляется.`);
 			return;
 		}

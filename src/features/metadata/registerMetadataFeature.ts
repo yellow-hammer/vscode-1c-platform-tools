@@ -77,6 +77,7 @@ import {
 } from './metadataSourcePropertiesPanel';
 import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
 import { pickDumpFormat, pickEdtPlatform } from './dumpFormatPick';
+import { confirmEmptyConfigurationRoot } from './emptyConfigurationRoot';
 import { externalArtifactTarget } from './externalArtifactTarget';
 import { sourceFormatPicks } from './sourceFormatPick';
 import {
@@ -118,7 +119,6 @@ import { metadataCompileTarget, metadataVersionTarget, sourceDirectoryOf, type M
 import { setSourceVersions } from './sourceVersions';
 import { ArtifactCommands } from '../../commands/artifactCommands';
 import { pickProjectDirectory } from '../../commands/baseCommand';
-import { projectRelativePath } from '../../commands/projectScope';
 
 export interface RegisterMetadataFeatureParams {
 	context: vscode.ExtensionContext;
@@ -2998,24 +2998,10 @@ export function registerMetadataFeature(
 					}
 					cfRoot = path.resolve(workspaceRoot, picked);
 				}
-				const configurationXmlPath = path.join(cfRoot, 'Configuration.xml');
-				let occupied = false;
-				try {
-					occupied = (await fs.promises.readdir(cfRoot)).length > 0;
-				} catch {
-					/* каталога ещё нет */
+				if (!(await confirmEmptyConfigurationRoot(workspaceRoot, cfRoot))) {
+					return;
 				}
-				if (occupied) {
-					const answer = await vscode.window.showWarningMessage(
-						`Каталог ${projectRelativePath(workspaceRoot, cfRoot)} не пуст. Всё его содержимое будет удалено. Продолжить?`,
-						{ modal: true },
-						'Продолжить'
-					);
-					if (answer !== 'Продолжить') {
-						return;
-					}
-				}
-				const schema = await pickSchemaFlagInitEmptyCf(configurationXmlPath);
+				const schema = await pickSchemaFlagInitEmptyCf(path.join(cfRoot, 'Configuration.xml'));
 				if (!schema) {
 					return;
 				}
