@@ -728,6 +728,76 @@ suite('metadataTreeView: ошибка чтения дерева', () => {
 	});
 });
 
+suite('metadataTreeView: состав объекта не прочитан', () => {
+	function leafOf(type: string, file: string): MetadataLeafTreeItem {
+		return new MetadataLeafTreeItem(
+			'cf', 'common', undefined, type, 'Объект', file,
+			undefined, 'C:/ws', createMockExtensionContext().extensionUri, 'C:/ws/src/cf/Configuration.xml', 'C:/ws/src/cf'
+		);
+	}
+
+	function provider(): MetadataTreeDataProvider {
+		const created = new MetadataTreeDataProvider(createMockExtensionContext());
+		(created as unknown as { _workspaceRoot: string })._workspaceRoot = 'C:/ws';
+		return created;
+	}
+
+	test('в узле ошибка, следующее чтение повторяет запрос', async () => {
+		const tree = provider();
+		const leaf = leafOf('Catalog', 'src/cf/Catalogs/Объект.xml');
+		let failed = false;
+		(tree as unknown as { loadObjectStructure(): Promise<unknown> }).loadObjectStructure = async () => {
+			if (!failed) {
+				failed = true;
+				throw new Error('строка 3: метка конфликта');
+			}
+			return {
+				kind: 'Catalog', internalName: 'Объект', attributes: [], tabularSections: [], forms: [], commands: [], templates: [],
+			};
+		};
+
+		const rows = await tree.getChildren(leaf);
+		assert.strictEqual(rows.length, 1);
+		assert.ok(rows[0] instanceof MetadataErrorTreeItem);
+		assert.ok(rows[0].errorText.includes('строка 3: метка конфликта'));
+
+		const refreshed: unknown[] = [];
+		const subscription = tree.onDidChangeTreeData((element) => refreshed.push(element));
+		tree.forgetFailedRead(leaf);
+		const sections = await tree.getChildren(leaf);
+		assert.ok(sections.length > 0);
+		assert.ok(sections.every((item) => !(item instanceof MetadataErrorTreeItem)));
+
+		// Прочитанный узел при сворачивании не обновляется
+		tree.forgetFailedRead(leaf);
+		subscription.dispose();
+		assert.deepStrictEqual(refreshed, [leaf]);
+	});
+
+	test('у подсистемы ошибка видна, а поиск файла в дереве не прерывается', async () => {
+		const tree = provider();
+		const leaf = leafOf('Subsystem', 'src/cf/Subsystems/Объект.xml');
+		const internals = tree as unknown as {
+			loadNestedSubsystemChildren(): Promise<never>;
+			findLeafForFile(): MetadataLeafTreeItem;
+		};
+		let reads = 0;
+		internals.loadNestedSubsystemChildren = async () => {
+			reads++;
+			throw new Error('файл повреждён');
+		};
+		internals.findLeafForFile = () => leaf;
+
+		const rows = await tree.getChildren(leaf);
+		assert.strictEqual(rows.length, 1);
+		assert.ok(rows[0] instanceof MetadataErrorTreeItem);
+		assert.ok(leaf.resourceUri);
+		const nested = path.join(path.dirname(leaf.resourceUri.fsPath), 'Объект', 'Subsystems', 'Вложенная.xml');
+		assert.strictEqual(await tree.findNodeForFile(nested), leaf);
+		assert.strictEqual(reads, 2);
+	});
+});
+
 suite('metadataTreeView: раскладка проекта', () => {
 	const LAYOUTS = path.resolve(__dirname, '..', '..', '..', 'src', 'test', 'fixtures', 'projectLayout');
 
