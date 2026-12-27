@@ -106,6 +106,12 @@ suite('er/erFilters (фикстура SSL3.1: _ДемоАнкетировани�
 		assert.strictEqual(sub.edges.length, graph.edges.length);
 	});
 
+	test('после очистки выбора не остаётся ни объектов, ни связей', () => {
+		const sub = buildSubgraph(graph, makeScope({ kind: 'selection', seeds: [], hops: 1 }));
+		assert.strictEqual(sub.nodes.length, 0);
+		assert.strictEqual(sub.edges.length, 0);
+	});
+
 	test('scope=object без hops возвращает только seed-узел', () => {
 		const sub = buildSubgraph(graph, makeScope({ kind: 'object', seeds: [ANKETA_DOC], hops: 0 }));
 		assert.strictEqual(sub.nodes.length, 1);
