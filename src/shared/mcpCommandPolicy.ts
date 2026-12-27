@@ -62,7 +62,6 @@ const HIDDEN_PREFIXES = [
 	`${COMMAND_PREFIX}serviceFiles.revealInTree`,
 	`${COMMAND_PREFIX}serviceFiles.baseSetReady`,
 	`${COMMAND_PREFIX}serviceFiles.ensure`,
-	`${COMMAND_PREFIX}serviceFiles.linkVrunner`,
 	`${COMMAND_PREFIX}serviceFiles.createBuildFile`,
 	`${COMMAND_PREFIX}serviceFiles.addVariant`,
 	`${COMMAND_PREFIX}serviceFiles.addVrunner`,
