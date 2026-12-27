@@ -387,7 +387,16 @@ async function resolveFormEditor(
 		panel.dispose();
 		return;
 	}
-	const read = (snapshot: string) => readFormContent(runtime, snapshot, schema, params.cwd);
+	const pictureRoot = params.cfgPath && formatOfFile(file) !== 'edt'
+		? vscode.Uri.file(path.join(path.dirname(params.cfgPath), 'CommonPictures')) : undefined;
+	const pictures = new Map<string, string | undefined>();
+	const read = async (snapshot: string) => {
+		const model = await readFormContent(runtime, snapshot, schema, params.cwd);
+		if (pictureRoot) {
+			await resolveFormPictures(panel.webview, pictureRoot, model.items ?? [], pictures);
+		}
+		return model;
+	};
 	const readBuffer = () => withFormSnapshot(document, document.getText(), read);
 	let contentVersion = document.version;
 	const readConfiguration = (op: 'cf-configuration-properties-get' | 'cf-list-ref-types' | 'cf-list-all-child-objects') =>
@@ -410,7 +419,7 @@ async function resolveFormEditor(
 	const palette = params.propertyPalette;
 	const kinds = mdObjectKindLabels();
 	const webviewRoot = vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview');
-	panel.webview.options = { enableScripts: true, localResourceRoots: [webviewRoot] };
+	panel.webview.options = { enableScripts: true, localResourceRoots: pictureRoot ? [webviewRoot, pictureRoot] : [webviewRoot] };
 	panel.title = params.title;
 	const isOpen = trackOpenContentPanel('form', file, panel, (newFile, name) => {
 		const column = panel.viewColumn;
@@ -442,6 +451,7 @@ async function resolveFormEditor(
 		const titles = getTitles(content);
 		return {
 			title: params.title, formTitle: content.title ?? '', content, layoutDefaults: layoutDefaults(dictionary),
+			pictureUris: Object.fromEntries(pictures),
 			attributeTree: attributeTree(titles),
 			...titles, readonlyReason,
 			containerKinds: catalog && [...new Set(catalog.flatMap((kind) => kind.parents ?? []))],
@@ -1833,7 +1843,51 @@ export function findHandlerLine(moduleText: string, handler: string): number {
 	return lines.findIndex((line) => declaresMethod(line, handler));
 }
 
+/** Ссылки на общие картинки берём из модели md-sparrow, файлы загружаются самим WebView. */
+async function resolveFormPictures(
+	webview: vscode.Webview, root: vscode.Uri, items: FormItemDto[], cache: Map<string, string | undefined>
+): Promise<void> {
+	const names = new Set<string>();
+	const collect = (nodes: FormItemDto[]) => {
+		for (const item of nodes) {
+			const picture = item.structuredProperties?.Picture;
+			if (picture?.variant === 'common' && picture.reference && /^[\p{L}_][\p{L}\p{N}_]*$/u.test(picture.reference)) {
+				names.add(picture.reference);
+			}
+			if (item.items) {
+				collect(item.items);
+			}
+		}
+	};
+	collect(items);
+	for (const name of names) {
+		if (cache.has(name)) {
+			continue;
+		}
+		const ext = vscode.Uri.joinPath(root, name, 'Ext');
+		const files: vscode.Uri[] = [];
+		for (const folder of [ext, vscode.Uri.joinPath(ext, 'Picture')]) {
+			try {
+				for (const entry of await fs.readdir(folder.fsPath, { withFileTypes: true })) {
+					if (entry.isFile() && /^Picture\.(png|svg|gif|jpe?g|bmp|ico)$/i.test(entry.name)) {
+						files.push(vscode.Uri.joinPath(folder, entry.name));
+					}
+				}
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+					log.debug(`Не удалось прочитать каталог картинок ${folder.fsPath}: ${errorText(error)}`);
+				}
+			}
+		}
+		if (files.length > 1) {
+			log.warn(`Для общей картинки ${name} найдено несколько файлов в ${ext.fsPath}`);
+		}
+		cache.set(name, files.length === 1 ? webview.asWebviewUri(files[0]).toString() : undefined);
+	}
+}
+
 interface FormViewerViewModel {
+	pictureUris?: Record<string, string | undefined>;
 	containerKinds?: string[];
 	itemKindLabels?: Record<string, string>;
 	dirty?: boolean;

@@ -329,12 +329,20 @@ body.vscode-high-contrast {
 /* Заголовок сверху: слева от содержимого платформа ведёт вертикальную линию. */
 .pv-groupbox.is-title-top {
 	flex-direction: column;
-	gap: 2px;
+	gap: 6px;
+}
+
+.pv-groupbox.is-title-top > .pv-group {
+	flex: 1 1 auto;
+}
+
+/* Пустые группы остаются целями перетаскивания и доступны при выборе в дереве. */
+#preview:not(.is-dragging) .is-empty-group:not(.pv-selected):not(:has(.pv-selected)) {
+	display: none;
 }
 
 .pv-groupbox.is-title-top > .pv-group.is-framed {
 	border-left: 2px solid var(--vscode-panel-border);
-	padding-left: 8px;
 }
 
 /* Заголовок слева: содержимое идёт в ту же строку, линии перед ним нет. */
@@ -344,7 +352,14 @@ body.vscode-high-contrast {
 	gap: 12px;
 }
 
-/* Выделение группы фоном, а не отступом: отступ у вложенных групп уводил бы элементы вправо. */
+/* Отступы только у оформленных блоков, без накопления в группах раскладки. */
+.pv-group.is-framed,
+.pv-group.is-lined,
+.pv-groupbox > .pv-group.is-separated {
+	box-sizing: border-box;
+	padding: 6px 8px;
+}
+
 .pv-group.is-separated {
 	background: var(--vscode-editorWidget-background);
 	border-radius: 3px;
@@ -362,6 +377,27 @@ body.vscode-high-contrast {
 	flex-direction: column;
 }
 
+/* После сворачивания группы ось растяжения меняется вместе с направлением. */
+.pv-group.is-horizontal > .is-fixed-width {
+	flex: none;
+}
+
+.pv-button.is-fixed-width {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.pv-group.is-horizontal > .is-stretched,
+.pv-group.is-vertical > .is-stretched-down,
+.pv-pages-body > .is-stretched-down {
+	flex: 1 1 auto;
+}
+
+.pv-group.is-horizontal > .is-stretched-down {
+	align-self: stretch;
+}
+
 .pv-group.is-horizontal {
 	flex-direction: row;
 	flex-wrap: wrap;
@@ -369,8 +405,23 @@ body.vscode-high-contrast {
 }
 
 /* «Всегда горизонтальная» строку не рвёт: платформа раздвигает форму, а не переносит элементы. */
-.pv-group.is-horizontal.is-nowrap {
+.pv-group.is-horizontal.is-nowrap:not(.is-if-possible) {
 	flex-wrap: nowrap;
+}
+
+/* Соседние колонки должны учитывать подписи и заданные ширины вложенных полей. */
+.pv-group.is-horizontal > :not(.pv-table),
+.pv-group.is-horizontal :is(.pv-group, .pv-groupbox, .pv-pages, .pv-pages-body),
+.pv-groupbox.is-title-left > .pv-group,
+.pv-pages:is(.is-left, .is-right) > .pv-pages-body {
+	min-width: min-content;
+}
+
+/* Колонки таблицы прокручиваются внутри неё и не раздвигают всю форму. */
+.pv-group.is-horizontal .pv-table {
+	contain: inline-size;
+	contain-intrinsic-inline-size: 360px;
+	min-width: 160px;
 }
 
 /* Выравнивание «поля справа»: подписи остаются слева, поля прижаты к правому краю группы. */
@@ -380,8 +431,8 @@ body.vscode-high-contrast {
 }
 
 .pv-group-title {
-	font-size: 11px;
-	opacity: 0.7;
+	font-size: 1.08em;
+	color: var(--vscode-textLink-foreground, var(--vscode-foreground));
 	align-self: flex-start;
 	white-space: nowrap;
 }
@@ -417,6 +468,14 @@ body.vscode-high-contrast {
 .pv-pages.is-top > .pv-tabs,
 .pv-pages.is-bottom > .pv-tabs {
 	flex-wrap: wrap;
+}
+
+.pv-pages:is(.is-top, .is-bottom) > .pv-tabs > .pv-tab {
+	flex: 1 1 5em;
+	min-width: 0;
+	max-width: max-content;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .pv-pages.is-left > .pv-tabs,
@@ -477,30 +536,31 @@ body.vscode-high-contrast {
 	border-color: var(--vscode-panel-border);
 }
 
-/* Содержимое открытой закладки: столбиком, чтобы растянутый элемент забрал высоту страницы. */
+.pv-page-stack {
+	display: grid;
+}
+
+.pv-page-stack > .pv-group {
+	grid-area: 1 / 1;
+}
+
+.pv-page-stack > [inert] {
+	/* Закрытые страницы участвуют только в расчёте общей ширины. */
+	visibility: hidden;
+	height: 0;
+	min-height: 0;
+	overflow: clip;
+}
+
 .pv-pages-body {
-	flex: 1;
+	flex: 1 1 auto;
+	box-sizing: border-box;
+	padding: 8px;
 	min-width: 0;
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
-}
-
-.pv-pages.is-top > .pv-pages-body {
-	padding-top: 8px;
-}
-
-.pv-pages.is-bottom > .pv-pages-body {
-	padding-bottom: 8px;
-}
-
-.pv-pages.is-left > .pv-pages-body {
-	padding-left: 8px;
-}
-
-.pv-pages.is-right > .pv-pages-body {
-	padding-right: 8px;
 }
 
 .pv-field {
@@ -526,6 +586,50 @@ body.vscode-high-contrast {
 /* Доставшуюся высоту поле занимает так же целиком: поле табличного документа встаёт во всю форму. */
 .pv-field.is-stretched-down > .pv-control {
 	align-self: stretch;
+}
+
+/* В многострочном поле с верхней подписью высоту задаёт число строк. */
+.pv-field.is-multiline > .pv-control {
+	align-self: stretch;
+}
+
+.pv-field.is-multiline .pv-input {
+	min-height: 3lh;
+}
+
+.pv-group.is-horizontal > .pv-field.is-multiline.is-stretched {
+	flex: 1 1 5em;
+}
+
+.pv-checkbox {
+	min-height: 24px;
+}
+
+.pv-check, .pv-switch {
+	display: inline-block;
+	flex: none;
+	width: 18px;
+	height: 18px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	background: var(--vscode-input-background);
+}
+
+.pv-switch {
+	width: 42px;
+	height: 14px;
+	border-radius: 10px;
+	background: var(--vscode-descriptionForeground, GrayText);
+	display: flex;
+	align-items: center;
+}
+
+.pv-switch::before {
+	content: '';
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	border: 1px solid var(--vscode-descriptionForeground, GrayText);
+	background: var(--vscode-editor-background);
 }
 
 /* Надпись без заголовка на форме не видна: значение подставляется при работе. */
@@ -579,10 +683,6 @@ body.vscode-high-contrast {
 .pv-addition-text {
 	font-size: 12px;
 	opacity: 0.5;
-}
-
-.pv-hidden {
-	opacity: 0.45;
 }
 
 /* Поле с кнопками: кнопки платформа рисует вплотную к правому краю поля ввода. */
@@ -641,6 +741,7 @@ body.vscode-high-contrast {
 
 .pv-decoration {
 	font-size: 12px;
+	min-height: 1lh;
 }
 
 .pv-decoration.is-hyperlink {
@@ -654,6 +755,10 @@ body.vscode-high-contrast {
 	flex-wrap: wrap;
 	padding: 4px;
 	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.pv-commandbar.is-content-width:not(.is-fixed-width) {
+	width: fit-content;
 }
 
 /* Панель без кнопок платформа не рисует: пустой полосы на форме не видно. */
@@ -684,6 +789,8 @@ body.vscode-high-contrast {
 }
 
 .pv-button {
+	white-space: nowrap;
+	min-width: max-content;
 	border: 1px solid var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
 	background: var(--vscode-button-secondaryBackground, var(--vscode-badge-background));
 	color: var(--vscode-button-secondaryForeground, var(--vscode-badge-foreground));
@@ -712,6 +819,33 @@ body.vscode-high-contrast {
 .pv-button.is-default {
 	background: var(--vscode-button-background, var(--vscode-focusBorder));
 	color: var(--vscode-button-foreground, var(--vscode-editor-background));
+}
+
+.pv-button.is-shapeless,
+.pv-button.is-hover-shape:not(:hover, :focus-visible) {
+	background: transparent;
+	border-color: transparent;
+	color: inherit;
+}
+
+.pv-group > .pv-button.is-shapeless {
+	align-self: stretch;
+}
+
+.pv-button:has(.item-icon, .pv-picture) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	min-height: 22px;
+}
+
+.pv-picture,
+.pv-button .item-icon,
+.pv-button .item-icon svg {
+	width: 16px;
+	height: 16px;
+	object-fit: contain;
 }
 
 /* Панель с автозаполнением платформа наполняет сама: без пометки такая строка выглядит пустой. */
