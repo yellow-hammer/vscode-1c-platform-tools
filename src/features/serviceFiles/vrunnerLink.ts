@@ -26,7 +26,7 @@ const V3_COMMANDS = ['test', 'validate', 'run'] as const;
  * @param relPath - Путь от корня проекта
  * @returns true для `vrunner.json`, `vrunner.local.json`, `tools/vrunner_ssl.json`
  */
-export function isVrunnerFile(relPath: string): boolean {
+function isVrunnerFile(relPath: string): boolean {
 	const name = relPath.replace(/\\/g, '/').split('/').pop() ?? '';
 	return /^vrunner.*\.json$/i.test(name);
 }
@@ -49,27 +49,6 @@ export function readVrunnerLink(doc: unknown, schema: SettingsSchema): string | 
 		return undefined;
 	}
 	return raw.trim().replace(/\\/g, '/').replace(/^\.\//, '');
-}
-
-/**
- * Записывает ссылку в копию профиля. Другие поля не меняются.
- *
- * @param doc - Разобранный файл профиля
- * @param schema - Схема настроек
- * @param relPath - Путь файла vrunner от корня
- * @returns Новый объект профиля
- */
-export function writeVrunnerLink(doc: unknown, schema: SettingsSchema, relPath: string): Record<string, unknown> {
-	const record: Record<string, unknown> = isRecord(doc) ? { ...doc } : {};
-	const path = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
-	if (schema === 'v3') {
-		const vrunner = isRecord(record.vrunner) ? { ...record.vrunner } : {};
-		vrunner[V3_KEY] = path;
-		record.vrunner = vrunner;
-		return record;
-	}
-	record[V2_KEY] = path;
-	return record;
 }
 
 /**
