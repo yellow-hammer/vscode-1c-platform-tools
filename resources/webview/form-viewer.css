@@ -895,29 +895,211 @@ body.vscode-high-contrast {
 
 /* Колонки шире таблицы платформа не сжимает: лишние уходят за правый край под прокрутку. */
 .pv-table {
-	border: 1px solid var(--vscode-panel-border);
-	border-radius: 4px;
-	overflow-x: auto;
-	overflow-y: hidden;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
 }
 
-/* Панель под таблицей отделена линией сверху, а не снизу. */
-.pv-table > .pv-commandbar:last-child {
-	border-bottom: none;
-	border-top: 1px solid var(--vscode-panel-border);
+.pv-table > .pv-commandbar {
+	align-items: center;
+	border: 0;
+	padding: 0;
+}
+
+.pv-table > .pv-commandbar .pv-button {
+	flex-shrink: 0;
+}
+
+.pv-table .pv-commandbar-additions {
+	flex: 1 1 9em;
+	justify-content: flex-end;
+	min-width: 0;
+}
+
+.pv-search {
+	justify-content: space-between;
+	width: 20em;
+	max-width: 100%;
+	min-width: 6em;
+	box-sizing: border-box;
+	padding: 0 0 0 5px;
+	min-height: 23px;
+	color: var(--vscode-input-foreground);
+}
+
+.pv-search-clear {
+	border-left: 1px solid var(--vscode-panel-border);
+	text-align: center;
+	width: 1.6em;
+	line-height: 1.6em;
+}
+
+.pv-search-control {
+	min-width: 0;
+	gap: 4px;
+}
+
+.pv-addition.is-wide {
+	width: 100%;
+	max-width: 100%;
+}
+
+.pv-addition.is-disabled, .pv-table.is-disabled {
+	opacity: 0.6;
+}
+
+.pv-status {
+	background: transparent;
+	border: 0;
+	padding: 0;
+	gap: 0 12px;
+	flex-wrap: wrap;
+	min-width: 0;
+	height: 1.75em;
+	flex-shrink: 0;
+	overflow: hidden;
+	align-content: flex-start;
+}
+
+.pv-status-tag {
+	display: inline-flex;
+	align-items: center;
+	height: 1.7em;
+	max-width: 100%;
+	white-space: nowrap;
+	box-sizing: border-box;
+	border-radius: 3px;
+	padding: 0 5px;
+	border: 1px solid var(--vscode-panel-border);
+	background: var(--vscode-badge-background, var(--vscode-editorWidget-background));
+	color: var(--vscode-badge-foreground, inherit);
+}
+
+.pv-status-tag > :first-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.pv-status-clear {
+	margin-left: 4px;
+	background: #8d825e;
+	color: white;
+	border-radius: 50%;
+	text-align: center;
+	width: 1em;
+	line-height: 1em;
+}
+
+.is-designer .pv-status-tag {
+	background: #fff3c8;
+	border-color: #d7c8a4;
+	color: #604627;
+}
+
+.pv-table .pv-button.pv-move {
+	color: var(--vscode-textLink-foreground);
+	width: 30px;
+}
+
+.is-designer .pv-table .pv-button.pv-move {
+	color: #218bc6;
+}
+
+.pv-move + .pv-move {
+	margin-left: -6px;
+}
+
+.is-designer .pv-move + .pv-move {
+	margin-left: -9px;
+}
+
+.pv-table-grid {
+	overflow-x: auto;
+	/* Общая ширина полос охватывает и колонки за границей видимой области. */
+	display: grid;
+	grid-template-columns: minmax(max-content, 1fr);
+	grid-template-rows: auto 1fr auto;
+	flex: 1 1 auto;
+	min-height: 7em;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+}
+
+.pv-table-head, .pv-table-footer, .pv-table-body {
+	display: flex;
+	min-width: 0;
+}
+
+.pv-table-head, .pv-table-footer {
+	background: var(--vscode-editorWidget-background);
 }
 
 .pv-table-head {
-	display: flex;
-	background: var(--vscode-editorWidget-background);
+	grid-row: 1;
 	border-bottom: 1px solid var(--vscode-panel-border);
 }
 
-/* Шапка и строки идут одной шириной: колонки с записанной шириной складываются в неё целиком. */
-.pv-table-head,
-.pv-table-row {
-	width: max-content;
-	min-width: 100%;
+.pv-table-footer {
+	grid-row: 3;
+	border-top: 1px solid var(--vscode-panel-border);
+}
+
+.pv-table-body {
+	grid-row: 2;
+}
+
+.pv-table-grid.is-striped .pv-table-body {
+	background: repeating-linear-gradient(transparent 0 1.8em, var(--vscode-list-hoverBackground) 1.8em 3.6em);
+}
+
+.is-designer .pv-table-grid {
+	--vscode-list-hoverBackground: #f4f6f8;
+	color-scheme: light;
+	scrollbar-color: #9b9b9b #f5f5f5;
+}
+
+.pv-table-grid.no-vertical-lines .pv-table-cell,
+.pv-table-grid.no-vertical-lines .pv-table-colgroup {
+	border-right: none;
+}
+
+.pv-table-grid:not(.no-horizontal-lines) .pv-table-colgroup:not(.is-incell) > .pv-table-cell:not(:last-child) {
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.pv-table-body > .pv-table-cell {
+	border-right-color: transparent;
+}
+
+.pv-table-grid .pv-table-head, .pv-table-grid .pv-table-footer {
+	position: sticky;
+	z-index: 1;
+}
+
+.pv-table-head {
+	top: 0;
+}
+
+.pv-table-footer {
+	bottom: 0;
+}
+
+.pv-table-body:has(.pv-table-cell) {
+	min-height: 1.8em;
+}
+
+.pv-status.has-form-background .pv-status-tag {
+	background: inherit;
+	color: inherit;
+}
+
+.pv-table-grid :is(.pv-table-head, .pv-table-body, .pv-table-footer, .pv-table-colgroup-row) > .pv-table-cell {
+	width: 8em;
+	flex: 1 0 auto;
+}
+
+.pv-table-head > .pv-table-cell {
+	padding-block: 6px;
 }
 
 .pv-table-cell {
@@ -959,15 +1141,6 @@ body.vscode-high-contrast {
 	min-width: 0;
 }
 
-
-.pv-table-row {
-	display: flex;
-	min-height: 18px;
-}
-
-.pv-table-row:nth-child(odd) {
-	background: var(--vscode-list-hoverBackground);
-}
 
 .pv-radio {
 	font-size: 12px;
@@ -1274,3 +1447,184 @@ button.attribute-toggle:focus-visible { outline: 1px solid var(--vscode-focusBor
 .form-menu [aria-haspopup="menu"]::after { content: '▸'; float: right; margin-inline-start: 1em; }
 .form-menu.event-submenu { max-height: calc(100vh - 8px); max-width: 100vw; overflow: auto; }
 .form-menu.event-submenu[hidden] { display: none; }
+
+.preview-title {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	flex-wrap: wrap;
+	opacity: 1;
+}
+
+.preview-title label {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	text-transform: none;
+	letter-spacing: normal;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.preview-title input {
+	margin: 0;
+	accent-color: var(--vscode-checkbox-selectBackground, var(--vscode-button-background));
+}
+
+/* Палитра Конфигуратора действует только на полотно формы. */
+#preview.is-designer {
+	--vscode-editor-background: #fff;
+	--vscode-editorWidget-background: #fff;
+	--vscode-foreground: #18395d;
+	--vscode-descriptionForeground: #aaa;
+	--vscode-panel-border: #b1b1b1;
+	--vscode-input-background: #fff;
+	--vscode-input-foreground: #222;
+	--vscode-input-border: #a0a0a0;
+	--vscode-button-secondaryBackground: #f5f5f5;
+	--vscode-button-secondaryForeground: #414141;
+	--vscode-button-secondaryBorder: #aaa;
+	--vscode-button-background: #ffdf00;
+	--vscode-button-foreground: #222;
+	--vscode-textLink-foreground: #007252;
+	--pick: #3399ff;
+	background: #fff;
+	color: var(--vscode-foreground);
+	font: 13px/1.3 "Segoe UI", Tahoma, sans-serif;
+	padding: 3px 7px 8px;
+}
+
+.is-designer .pv-form {
+	gap: 10px;
+}
+
+.is-designer .pv-group {
+	gap: 9px 10px;
+}
+
+.is-designer .pv-group-title {
+	font-size: 16px;
+}
+
+.is-designer :is(.pv-label, .pv-button, .pv-tab, .pv-input, .pv-decoration, .pv-table-cell, .pv-radio) {
+	font: inherit;
+	opacity: 1;
+}
+
+.is-designer .pv-field {
+	gap: 6px;
+}
+
+.is-designer .pv-input {
+	min-height: 19px;
+}
+
+.is-designer .pv-field.is-multiline .pv-input {
+	min-height: 3lh;
+}
+
+.is-designer .pv-tabs {
+	gap: 0;
+}
+
+.is-designer .pv-tab {
+	padding: 4px 10px;
+	background: #ebebeb;
+	border-color: var(--vscode-panel-border);
+	border-radius: 3px;
+}
+
+.is-designer .pv-pages:is(.is-top, .is-bottom) > .pv-tabs:has(> :nth-child(6)) > .pv-tab {
+	flex: 0 1 auto;
+	max-width: 8em;
+}
+
+.is-designer .pv-tab.is-active {
+	background: white;
+}
+
+.is-designer .pv-pages.is-top > .pv-tabs > .pv-tab {
+	margin: 0 -1px -1px 0;
+	border-radius: 3px 3px 0 0;
+}
+
+.is-designer .pv-pages.is-top > .pv-tabs > .pv-tab.is-active {
+	border-bottom-color: white;
+	z-index: 1;
+}
+
+.is-designer .pv-pages-body {
+	padding: 9px 10px;
+	border: 1px solid var(--vscode-panel-border);
+}
+
+.is-designer .pv-pages.is-top > .pv-pages-body {
+	border-top: none;
+}
+
+.is-designer .pv-commandbar {
+	gap: 6px 9px;
+	padding: 0;
+	border: none;
+}
+
+.is-designer .pv-button:not(.is-shapeless, .is-hover-shape) {
+	min-height: 26px;
+	border-radius: 2px;
+	padding: 2px 12px;
+	border-style: solid;
+	background-image: linear-gradient(#fff, #eee);
+	box-shadow: 0 1px 1px #0002;
+}
+
+.is-designer .pv-button.is-default:not(.is-shapeless, .is-hover-shape) {
+	background-image: linear-gradient(#fff24b, #ffdb00);
+	border-color: #b89a00;
+	font-weight: 600;
+}
+
+.is-designer .pv-button.is-picture:not(.is-shapeless) {
+	padding: 2px;
+}
+
+.is-designer .pv-button:not(.is-shapeless):hover,
+.is-designer .pv-tab:hover {
+	border-color: #529bcd;
+}
+
+.is-designer .pv-table-head {
+	background: #f1f1f1;
+}
+
+.is-designer .pv-switch {
+	width: 32px;
+	height: 11px;
+}
+
+.is-designer .pv-switch::before {
+	width: 16px;
+	height: 16px;
+}
+
+.is-designer .pv-check {
+	width: 13px;
+	height: 13px;
+}
+
+/* Сохраняем размеры пустой области, когда нет пути к данным. */
+.pv-field.is-unbound {
+	visibility: hidden;
+}
+
+.pv-button[hidden] {
+	display: none;
+}
+
+.pv-button.has-form-background {
+	color: #222;
+}
+
+.is-designer .pv-button.has-form-background:not(.is-shapeless, .is-hover-shape) {
+	background-image: linear-gradient(#ffffff73, transparent 65%, #0000000a);
+}

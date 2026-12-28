@@ -363,7 +363,7 @@ suite('Просмотр формы: разметка и скрипт', () => {
 
 		assert.ok(width.includes('item.width'), 'без записанной ширины колонки встали бы поровну');
 		assert.ok(width.includes("flex = 'none'"), 'колонка с шириной не сжимается под ширину таблицы');
-		const table = /\.pv-table(?![\w-])[^{]*\{([^}]*)\}/.exec(css);
+		const table = /\.pv-table-grid(?![\w-])[^{]*\{([^}]*)\}/.exec(css);
 		assert.ok(table, 'оформление таблицы не разобрано');
 		assert.ok(/overflow-x:\s*auto/.test(table[1]), 'колонки шире таблицы уходят под горизонтальную прокрутку');
 	});

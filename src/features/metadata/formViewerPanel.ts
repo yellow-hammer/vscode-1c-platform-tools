@@ -1,8 +1,7 @@
 /**
  * Просмотр управляемой формы: дерево элементов, данные формы и схематичное превью.
  *
- * Содержимое `Ext/Form.xml` читает md-sparrow (`cf-form-content-get`), расширение разбором XML
- * не занимается.
+ * Модель формы читает md-sparrow. Оформление команд дополняем из того же снимка формы.
  *
  * @module formViewerPanel
  */
@@ -10,6 +9,7 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
+import { XMLParser } from 'fast-xml-parser';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import { runMdSparrowParamsRead, type MdSparrowParams } from './mdSparrowParams';
 import { mdSparrowFileReader, type MdSparrowFileReader } from './mdSparrowFileInfo';
@@ -138,6 +138,7 @@ export interface FormAttributeDto {
 
 /** Содержимое формы, как его отдаёт md-sparrow. */
 export interface FormContentDto {
+	commandAppearance?: Record<string, { representation?: string; picture?: FormStructuredProperty }>;
 	title?: string;
 	/**
 	 * Свойства самой формы, записанные в корне файла: имя узла XML -> значение.
@@ -392,8 +393,15 @@ async function resolveFormEditor(
 	const pictures = new Map<string, string | undefined>();
 	const read = async (snapshot: string) => {
 		const model = await readFormContent(runtime, snapshot, schema, params.cwd);
+		if (model.commands?.length && formatOfFile(file) !== 'edt') {
+			try {
+				model.commandAppearance = formCommandAppearance(await fs.readFile(snapshot, 'utf8'));
+			} catch (error) {
+				log.debug(`Не удалось прочитать оформление команд формы: ${errorText(error)}`);
+			}
+		}
 		if (pictureRoot) {
-			await resolveFormPictures(panel.webview, pictureRoot, model.items ?? [], pictures);
+			await resolveFormPictures(panel.webview, pictureRoot, model, pictures);
 		}
 		return model;
 	};
@@ -1586,6 +1594,28 @@ async function readFormItemKinds(
 	return JSON.parse(result.stdout) as FormItemKindOption[];
 }
 
+/** В cf-form-content-get нет представления и картинки самой команды. */
+function formCommandAppearance(xml: string): NonNullable<FormContentDto['commandAppearance']> {
+	const parser = new XMLParser({
+		ignoreAttributes: false, attributeNamePrefix: '@', removeNSPrefix: true,
+		parseTagValue: false, processEntities: false, isArray: (_, path) => path === 'Form.Commands.Command',
+		stopNodes: ['Form.ChildItems', 'Form.AutoCommandBar', 'Form.Attributes'],
+	});
+	const parsed: { Form?: { Commands?: { Command?: { '@name'?: string; Representation?: string; Picture?: { Ref?: string } }[] } } } = parser.parse(xml);
+	const result: NonNullable<FormContentDto['commandAppearance']> = {};
+	for (const command of parsed.Form?.Commands?.Command ?? []) {
+		const reference = command.Picture?.Ref;
+		const match = reference?.match(/^(CommonPicture|StdPicture)\.(.+)$/);
+		if (command['@name'] && (command.Representation || match)) {
+			result['Form.Command.' + command['@name']] = {
+				representation: command.Representation,
+				picture: match ? { variant: match[1] === 'CommonPicture' ? 'common' : 'standard', reference: match[2] } : undefined,
+			};
+		}
+	}
+	return result;
+}
+
 async function readFormContent(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	formXmlFsPath: string,
@@ -1845,21 +1875,26 @@ export function findHandlerLine(moduleText: string, handler: string): number {
 
 /** Ссылки на общие картинки берём из модели md-sparrow, файлы загружаются самим WebView. */
 async function resolveFormPictures(
-	webview: vscode.Webview, root: vscode.Uri, items: FormItemDto[], cache: Map<string, string | undefined>
+	webview: vscode.Webview, root: vscode.Uri, model: FormContentDto, cache: Map<string, string | undefined>
 ): Promise<void> {
 	const names = new Set<string>();
+	const add = (picture?: FormStructuredProperty) => {
+		if (picture?.variant === 'common' && picture.reference && /^[\p{L}_][\p{L}\p{N}_]*$/u.test(picture.reference)) {
+			names.add(picture.reference);
+		}
+	};
+	for (const command of Object.values(model.commandAppearance ?? {})) {
+		add(command.picture);
+	}
 	const collect = (nodes: FormItemDto[]) => {
 		for (const item of nodes) {
-			const picture = item.structuredProperties?.Picture;
-			if (picture?.variant === 'common' && picture.reference && /^[\p{L}_][\p{L}\p{N}_]*$/u.test(picture.reference)) {
-				names.add(picture.reference);
-			}
+			add(item.structuredProperties?.Picture);
 			if (item.items) {
 				collect(item.items);
 			}
 		}
 	};
-	collect(items);
+	collect(model.items ?? []);
 	for (const name of names) {
 		if (cache.has(name)) {
 			continue;
@@ -2089,6 +2124,10 @@ const LAYOUT_PROPERTIES = [
 	// Служебные части таблицы: строка поиска, состояние просмотра и управление поиском.
 	'SearchStringLocation',
 	'ViewStatusLocation',
+	'Header', 'HeaderHeight', 'Footer', 'FooterHeight',
+	'HorizontalLines', 'VerticalLines', 'UseAlternationRowColor',
+	'HorizontalScrollBar', 'VerticalScrollBar', 'HeightControlVariant',
+	'ChangeRowSet', 'ChangeRowOrder', 'ReadOnly', 'Enabled',
 	'SearchControlLocation',
 	// Кнопки поля ввода: платформа рисует их справа от поля.
 	'ChoiceButton',

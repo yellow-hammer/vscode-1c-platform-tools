@@ -41,7 +41,7 @@
 	// Чем платформа наполнит командную панель самой формы: в файле формы этого набора нет.
 	let autoCommandBar = data.autoCommandBar || [];
 	// То же для панели таблицы: набор идёт по виду её данных, а не по главному реквизиту формы.
-	const tableCommandBar = data.tableCommandBar || {};
+	let tableCommandBar = data.tableCommandBar || {};
 	let tableKinds = data.tableKinds || {};
 	// Набор бывает пустым и у снятого вида: пометку ставим только там, где он не снят вовсе.
 	let autoCommandBarKnown = Boolean(data.autoCommandBarKnown);
@@ -53,10 +53,12 @@
 	const tableBarKinds = new Map();
 	// Панель таблицы -> имя самой таблицы: по нему из набора вычитаются записанные кнопками команды.
 	const tableBarNames = new Map();
+	const tablesByName = new Map();
 	// Стандартные команды таблицы, которые форма положила своими кнопками: таблица -> имена команд.
 	const tablePlacedCommands = new Map();
 	// Служебные части таблиц, которые платформа держит в командной панели: панель -> её части.
 	const barAdditions = new Map();
+	const placedAdditions = new Set();
 
 	/**
 	 * Расширенную подсказку и контекстное меню платформа отдельными элементами
@@ -290,8 +292,31 @@
 		return item.visible ?? (written(item, 'Visible') !== 'false');
 	}
 
+	function buttonAppearance(item) {
+		const command = own(content.commandAppearance, written(item, 'CommandName'));
+		const mode = item.representation || written(item, 'Representation');
+		return {
+			mode: mode && mode !== 'Auto' ? mode : command?.representation || 'Auto',
+			picture: item.structuredProperties?.Picture || command?.picture,
+		};
+	}
+
+	function hasPreviewContent(node) {
+		const item = node.item;
+		if (item.type === 'Popup' && !written(item, 'CommandSource')) {
+			return visibleNodes(node.children).length > 0;
+		}
+		if (item.type === 'Button' && written(item, 'Type') === 'CommandBarHyperlink') {
+			const { mode, picture } = buttonAppearance(item);
+			// Прозрачная заглушка команды для клавиатурного сочетания в отдельной форме.
+			return !(mode === 'Picture' && picture?.variant === 'common' && picture.reference === 'ОдинПиксель'
+				&& !own(data.pictureUris, picture.reference));
+		}
+		return true;
+	}
+
 	function visibleNodes(nodes) {
-		return nodes.filter(({ item }) => !SERVICE_TYPES.has(item.type) && isVisible(item));
+		return nodes.filter((node) => !SERVICE_TYPES.has(node.item.type) && isVisible(node.item) && hasPreviewContent(node));
 	}
 
 	function findNode(nodes, key) {
@@ -571,8 +596,10 @@
 		formSourceBars.clear();
 		tableBarKinds.clear();
 		tableBarNames.clear();
+		tablesByName.clear();
 		tablePlacedCommands.clear();
 		barAdditions.clear();
+		placedAdditions.clear();
 		collectTableCommands(nodes);
 		for (const bar of bars) {
 			formOwnBars.add(bar.item);
@@ -672,11 +699,13 @@
 			const location = effective(table.item, 'CommandBarLocation', written(table.item, 'CommandBarLocation'));
 			const children = visibleNodes(table.children);
 			const own = location === 'None' ? undefined : children.find((child) => isCommandBar(child.item.type));
-			const serving = own ? own.item : filled[0];
+			const linked = table.item.name && filled.find((bar) => tableBarNames.get(bar) === table.item.name);
+			const serving = own?.item || linked || (isDynamicListPath(table.item.dataPath) ? filled.find(ownsFormSet) : undefined);
 			const additions = children.filter((child) => isBar(child.item.type)
 				&& !isCommandBar(child.item.type)
 				&& additionPlace(table.item, child.item.type) === 'bar');
 			if (serving && additions.length) {
+				additions.forEach((addition) => placedAdditions.add(addition.item));
 				barAdditions.set(serving, (barAdditions.get(serving) || []).concat(additions));
 			}
 		}
@@ -1025,6 +1054,10 @@
 				box.dataset.columnWidth = String(parseFloat(box.style.width));
 			}
 		}
+		// В Конфигураторе непривязанное поле оставляет место в группе.
+		if (type === 'InputField' && !item.dataPath && !written(item, 'DataPath')) {
+			box.classList.add('is-unbound');
+		}
 		previewItems.set(node.key, box);
 		itemDragTarget(box, item);
 		box.addEventListener('click', (event) => selectPreviewItem(event, node));
@@ -1032,18 +1065,41 @@
 	}
 
 	/** Явные RGB и параметры шрифта, доступные в схематичном превью. */
+	const formStyleColors = {
+		ToolTipBackColor: '#fff6d5',
+		FormBackColor: '#ffffff',
+		ReportHeaderBackColor: '#dce6f1',
+		ActivityColor: '#00875a',
+		ImportantColor: '#c13427',
+	};
+
+	function previewColor(value) {
+		if (value?.variant === 'rgb' && /^#[a-f\d]{6}$/i.test(value.color)) {
+			return value.color;
+		}
+		if (value?.variant === 'style') {
+			return own(formStyleColors, value.reference);
+		}
+		if (value?.variant === 'web' && /^[a-z]+$/i.test(value.reference) && CSS.supports('color', value.reference)) {
+			return value.reference;
+		}
+	}
+
 	function applyPreviewAppearance(box, item, prefix = '') {
 		const properties = item.structuredProperties;
 		if (!properties) {
 			return;
 		}
 		for (const [property, css] of [['TextColor', 'color'], ['BackColor', 'backgroundColor'], ['BorderColor', 'borderColor']]) {
-			const color = own(properties, prefix + property);
-			if (color?.variant === 'rgb' && /^#[a-f\d]{6}$/i.test(color.color)) {
-				box.style[css] = color.color;
+			const color = previewColor(own(properties, prefix + property));
+			if (color && !(box.classList.contains('is-shapeless') && css !== 'color')) {
+				box.style[css] = color;
+				if (css === 'backgroundColor') {
+					box.classList.add('has-form-background');
+				}
 				// На явном фоне группы цвет темы может сделать прозрачные кнопки нечитаемыми.
-				if (css === 'backgroundColor' && !box.style.color && box.classList.contains('pv-group')) {
-					const [r, g, b] = color.color.slice(1).match(/../g).map((hex) => {
+				if (css === 'backgroundColor' && !box.style.color && color.startsWith('#') && (box.classList.contains('pv-group') || box.classList.contains('pv-button'))) {
+					const [r, g, b] = color.slice(1).match(/../g).map((hex) => {
 						const value = parseInt(hex, 16) / 255;
 						return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 					});
@@ -1124,8 +1180,7 @@
 
 	const standardPictures = { Find: 'search', Close: 'close', Attach: 'attach', CloneListItem: 'copy', MarkToDelete: 'remove' };
 
-	function previewPicture(item) {
-		const picture = item.structuredProperties?.Picture;
+	function previewPicture(item, picture = item.structuredProperties?.Picture) {
 		const reference = picture?.reference || '';
 		const uri = picture?.variant === 'common' && own(data.pictureUris, reference);
 		const fallback = () => icon(own(standardPictures, reference) || (/копиров|copy/i.test(reference) ? 'copy' : 'picture'));
@@ -1149,8 +1204,7 @@
 		if (shape === 'None' || shape === 'WhenActive') {
 			button.classList.add(shape === 'None' ? 'is-shapeless' : 'is-hover-shape');
 		}
-		const mode = item.representation || written(item, 'Representation') || 'Auto';
-		const picture = item.structuredProperties?.Picture;
+		const { mode, picture } = buttonAppearance(item);
 		// В отдельной форме режим команды может отсутствовать в модели.
 		const onlyPicture = mode === 'Picture' || (mode === 'Auto' && picture && !item.title);
 		if (onlyPicture) {
@@ -1159,7 +1213,17 @@
 			button.textContent = title;
 		}
 		if (onlyPicture || (picture && mode !== 'Text')) {
-			const image = previewPicture(item);
+			const image = previewPicture(item, picture);
+			if (written(item, 'Type') === 'CommandBarHyperlink') {
+				button.classList.add('is-shapeless');
+				if (onlyPicture) {
+					image.addEventListener('load', () => {
+						if (image.naturalWidth === 1 && image.naturalHeight === 1) {
+							button.hidden = true;
+						}
+					});
+				}
+			}
 			if (written(item, 'PictureLocation') === 'Right') {
 				button.append(image);
 			} else {
@@ -1219,11 +1283,10 @@
 	 * @param formBarFilled Панель самой формы уже наполняется платформой.
 	 */
 	function collectCommandSources(nodes, formBarFilled) {
-		const kindOfTable = new Map();
 		const tables = (list) => {
 			for (const node of list) {
 				if (node.item.type === 'Table' && node.item.name) {
-					kindOfTable.set(String(node.item.name), tableKinds[String(node.item.dataPath || '')]);
+					tablesByName.set(node.item.name, node);
 				}
 				tables(visibleNodes(node.children));
 			}
@@ -1236,7 +1299,7 @@
 					formSourceBars.add(node.item);
 				} else if (source.indexOf('Item.') === 0) {
 					const table = source.slice('Item.'.length);
-					const kind = kindOfTable.get(table);
+					const kind = tableKind(tablesByName.get(table));
 					if (kind) {
 						tableBarKinds.set(node.item, kind);
 						tableBarNames.set(node.item, table);
@@ -1397,12 +1460,82 @@
 		return row;
 	}
 
-	/** Строка поиска и состояние просмотра платформа рисует прямо в командной панели. */
+	/** Значение свойства с учётом умолчаний платформы. */
+	function setting(item, name) {
+		return effective(item, name, written(item, name));
+	}
+
+	// Для отдельной формы подтверждаем табличную часть путями её колонок.
+	function tableKind(node) {
+		const path = node?.item.dataPath;
+		if (!path) {
+			return undefined;
+		}
+		if (own(tableKinds, path)) {
+			return own(tableKinds, path);
+		}
+		if (isDynamicListPath(path)) {
+			return 'DynamicList';
+		}
+		const [owner, section, extra] = path.split('.');
+		const attribute = content.attributes?.find((entry) => entry.name === owner);
+		const belongs = (child) => child.item.dataPath?.startsWith(path + '.')
+			|| (child.item.type === 'ColumnGroup' && child.children.some(belongs));
+		if (section && !extra && attribute?.type?.types?.some((type) => /^cfg:\w+Object\./.test(type))
+			&& node.children.some(belongs)) {
+			return 'ObjectTablePart';
+		}
+	}
+
 	function previewAddition(node) {
+		const item = node.item;
 		const box = element('div', 'pv-addition');
-		const type = node.item.type;
-		const text = type === 'SearchStringAddition' ? 'Поиск (Ctrl+F)' : typeLabel(type);
-		box.append(element('span', 'pv-addition-text', text));
+		const table = tablesByName.get(item.additionSource);
+		if (item.type === 'ViewStatusAddition') {
+			box.classList.add('pv-status');
+			const align = setting(item, 'HorizontalLocation');
+			box.style.justifyContent = align === 'Right' ? 'flex-end' : align === 'Center' ? 'center' : 'flex-start';
+			// В конструкторе нет фактических отборов. Показываем образцы по доступным полям.
+			const fields = table ? visibleNodes(table.children).filter((child) => !isBar(child.item.type) && child.item.dataPath) : [];
+			box.title = 'Пример отображения отбора';
+			for (const [index, field] of fields.entries()) {
+				const tag = element('span', 'pv-status-tag');
+				const label = element('span', '', columnTitle(field.item) || fieldLabel(field.item));
+				applyPreviewAppearance(label, item, 'Title');
+				const clear = element('span', 'pv-status-clear', '×');
+				const color = previewColor(item.structuredProperties?.ButtonColor);
+				if (color) {
+					clear.style.backgroundColor = color;
+				}
+				tag.append(label, element('span', '', ': Значение' + (index + 1)), clear);
+				box.append(tag);
+			}
+			if (!fields.length) {
+				box.append(element('span', 'pv-addition-text', item.title || typeLabel(item.type)));
+			}
+		} else if (item.type === 'SearchStringAddition') {
+			box.classList.add('pv-search');
+			box.append(element('span', 'pv-addition-text', item.title || 'Поиск (Ctrl+F)'), element('span', 'pv-search-clear', '×'));
+		} else {
+			box.classList.add('pv-search-control');
+			box.append(icon('search'), element('span', '', '▾'));
+		}
+		for (const [property, css] of [['MinWidth', 'minWidth'], ['MaxWidth', 'maxWidth']]) {
+			const value = Number(written(item, property));
+			if (value > 0 && (property !== 'MaxWidth' || written(item, 'AutoMaxWidth') !== 'true')) {
+				box.style[css] = widthPx(value);
+			}
+		}
+		const align = setting(item, 'GroupHorizontalAlign');
+		if (align && align !== 'Auto') {
+			box.style.alignSelf = { Left: 'flex-start', Center: 'center', Right: 'flex-end' }[align];
+		}
+		if (item.horizontalStretch === 'true' && !item.width) {
+			box.classList.add('is-wide');
+		}
+		if (item.enabled === false || setting(item, 'Enabled') === 'false') {
+			box.classList.add('is-disabled');
+		}
 		return box;
 	}
 
@@ -1695,6 +1828,12 @@
 			box.title = label
 				? 'Кнопку ставит платформа: в файле формы её нет'
 				: 'Кнопку со значком ставит платформа: команду по ней не назвать';
+			if (button.representation === 'Picture' && ['MoveUp', 'MoveDown'].includes(button.command)) {
+				box.classList.add('is-picture', 'pv-move');
+				box.textContent = button.command === 'MoveUp' ? '⬆' : '⬇';
+				box.title = label;
+				box.setAttribute('aria-label', label);
+			}
 			if (button.defaultButton) {
 				box.classList.add('is-default');
 			}
@@ -1725,9 +1864,28 @@
 		if (ownsFormSet(item)) {
 			return autoCommandBar;
 		}
-		const set = tableCommandBar[tableBarKinds.get(item)] || [];
-		const placed = tablePlacedCommands.get(tableBarNames.get(item));
-		return placed ? set.filter((button) => !button.command || !placed.has(button.command)) : set;
+		const kind = tableBarKinds.get(item);
+		const set = tableCommandBar[kind] || [];
+		const name = tableBarNames.get(item);
+		const table = tablesByName.get(name)?.item;
+		const placed = tablePlacedCommands.get(name);
+		// В снимке md-sparrow пара перемещения строк приходит без идентификаторов.
+		const anonymous = set.filter((entry) => !entry.command && !entry.label && entry.representation === 'Picture');
+		const moves = kind === 'ObjectTablePart' && anonymous.length === 2 ? ['MoveUp', 'MoveDown'] : [];
+		return set.map((entry) => {
+			const move = moves[anonymous.indexOf(entry)];
+			return move ? { ...entry, command: move } : entry;
+		}).filter((entry) => {
+			if (entry.command && placed?.has(entry.command)) {
+				return false;
+			}
+			const move = entry.command === 'MoveUp' || entry.command === 'MoveDown';
+			if (!table || (!move && entry.command !== 'Add')) {
+				return true;
+			}
+			return table.readOnly !== true && setting(table, 'ReadOnly') !== 'true'
+				&& setting(table, move ? 'ChangeRowOrder' : 'ChangeRowSet') !== 'false';
+		});
 	}
 
 	/**
@@ -1827,43 +1985,87 @@
 	 */
 	function previewTable(node) {
 		const box = element('div', 'pv-table');
+		box.classList.toggle('is-disabled', node.item.enabled === false || setting(node.item, 'Enabled') === 'false');
 		const location = effective(node.item, 'CommandBarLocation', written(node.item, 'CommandBarLocation'));
 		const children = visibleNodes(node.children);
-		const bars = children.filter((child) => isBar(child.item.type)
-			&& !(location === 'None' && isCommandBar(child.item.type))
-			&& (isCommandBar(child.item.type) || isTableActionPanel(child.item.type)
-				|| ['top', 'bottom'].indexOf(additionPlace(node.item, child.item.type)) >= 0));
+		const bars = children.filter(({ item }) => {
+			if (isCommandBar(item.type)) {
+				return location !== 'None';
+			}
+			if (isTableActionPanel(item.type)) {
+				return true;
+			}
+			if (!own(ADDITION_LOCATIONS, item.type) || placedAdditions.has(item)) {
+				return false;
+			}
+			const place = additionPlace(node.item, item.type);
+			return place === 'top' || place === 'bottom'
+				|| (place === 'bar' && setting(node.item, ADDITION_LOCATIONS[item.type]) !== 'CommandBar');
+		});
 		const atBottom = (child) => (isCommandBar(child.item.type)
 			? location === 'Bottom'
 			: additionPlace(node.item, child.item.type) === 'bottom');
 		// Набор панели таблицы идёт по виду её данных: панель узнаёт его по своей таблице.
-		const kind = tableKinds[String(node.item.dataPath || '')];
+		const kind = tableKind(node);
 		for (const bar of bars) {
 			if (kind && isCommandBar(bar.item.type)) {
 				tableBarKinds.set(bar.item, kind);
 				tableBarNames.set(bar.item, String(node.item.name || ''));
 			}
 		}
+		// При нижнем расположении панель замыкает блок после дополнений.
+		bars.sort((a, b) => Number(isCommandBar(b.item.type)) - Number(isCommandBar(a.item.type)));
 		for (const bar of bars.filter((child) => !atBottom(child))) {
 			box.append(previewNode(bar));
 		}
 		const columns = children.filter((child) => !isBar(child.item.type));
-		const head = element('div', 'pv-table-head');
-		for (const column of columns) {
-			head.append(tableColumnHead(column));
+		const grid = element('div', 'pv-table-grid');
+		const value = (name) => setting(node.item, name);
+		const border = previewColor(node.item.structuredProperties?.BorderColor);
+		if (border) {
+			grid.style.borderColor = border;
 		}
-		box.append(head);
-		for (let i = 0; i < 3; i += 1) {
-			const row = element('div', 'pv-table-row');
-			if (columns.length === 0) {
-				row.append(element('div', 'pv-table-cell', ' '));
-			}
+		const scroll = (mode) => mode === 'DontUse' ? 'hidden' : mode === 'UseAlways' ? 'scroll' : 'auto';
+		grid.style.overflowX = scroll(value('HorizontalScrollBar'));
+		grid.style.overflowY = scroll(value('VerticalScrollBar'));
+		grid.classList.toggle('is-striped', value('UseAlternationRowColor') === 'true');
+		grid.classList.toggle('no-vertical-lines', value('VerticalLines') === 'false');
+		grid.classList.toggle('no-horizontal-lines', value('HorizontalLines') === 'false');
+		const rows = Number(value('HeightInTableRows'));
+		const height = Number(node.item.height);
+		const rowHeight = value('HeightControlVariant') === 'UseHeightInTableRows' || (!height && rows > 0);
+		const count = rowHeight ? rows || height : height;
+		if (count > 0 && value('HeightControlVariant') !== 'UseContentHeight') {
+			grid.style.minHeight = count * (rowHeight ? 1.8 : 2.4) + 'em';
+		}
+		if (value('Header') !== 'false') {
+			const head = element('div', 'pv-table-head');
+			applyPreviewAppearance(head, node.item, 'Title');
+			head.style.minHeight = Math.max(1, Number(value('HeaderHeight')) || 1) * 2.25 + 'em';
 			for (const column of columns) {
-				row.append(tableColumnBody(column));
+				head.append(tableColumnHead(column));
 			}
-			box.append(row);
+			grid.append(head);
 		}
-		for (const bar of bars.filter(atBottom)) {
+		const body = element('div', 'pv-table-body');
+		for (const column of columns) {
+			const cell = tableColumnBody(column);
+			if (value('Header') === 'false') {
+				previewItems.set(column.key, cell);
+			}
+			body.append(cell);
+		}
+		grid.append(body);
+		if (value('Footer') === 'true') {
+			const footer = element('div', 'pv-table-footer');
+			footer.style.minHeight = Math.max(1, Number(value('FooterHeight')) || 1) * 2.25 + 'em';
+			for (const column of columns) {
+				footer.append(tableColumnBody(column));
+			}
+			grid.append(footer);
+		}
+		box.append(grid);
+		for (const bar of bars.filter(atBottom).reverse()) {
 			box.append(previewNode(bar));
 		}
 		return box;
@@ -1875,8 +2077,7 @@
 	 * Положение задано свойством таблицы. Строка поиска и управление поиском умеют стоять в
 	 * командной панели, и «авто» платформа решает именно так. Строку поиска она заводит любой
 	 * таблице, а управление поиском - только динамическому списку: у табличной части его на снимке
-	 * нет. Состояние просмотра значения «в панели» не имеет и при «авто» не рисуется: его не видно
-	 * ни на одном снимке. Командной панели это не касается, у неё своё свойство.
+	 * нет. Состояние просмотра при «авто» находится над таблицей.
 	 */
 	function additionPlace(table, type) {
 		const property = ADDITION_LOCATIONS[type];
@@ -1892,9 +2093,12 @@
 		}
 		if (value === undefined || value === 'Auto') {
 			if (!IN_COMMAND_BAR_ADDITIONS.has(type)) {
-				return '';
+				return 'top';
 			}
 			return DYNAMIC_LIST_ADDITIONS.has(type) && !isDynamicListPath(table.dataPath) ? '' : 'bar';
+		}
+		if (value === 'FormCaption' || value === 'PullFromTop') {
+			return '';
 		}
 		return value === 'Bottom' ? 'bottom' : 'top';
 	}
@@ -2035,6 +2239,7 @@
 
 	function tableHeadCell(node, text, extra) {
 		const cell = columnWidth(node.item, element('div', 'pv-table-cell' + (extra ? ' ' + extra : ''), text));
+		cell.title = text;
 		itemDragTarget(cell, node.item);
 		applyPreviewAppearance(cell, node.item, 'Title');
 		cell.addEventListener('click', (event) => selectPreviewItem(event, node));
@@ -2709,6 +2914,7 @@
 		dataPathTypes = data.dataPathTypes || {};
 		commandTitles = data.commandTitles || {};
 		autoCommandBar = data.autoCommandBar || [];
+		tableCommandBar = data.tableCommandBar || {};
 		tableKinds = data.tableKinds || {};
 		autoCommandBarKnown = Boolean(data.autoCommandBarKnown);
 		document.querySelector('.form-title').textContent = data.formTitle || data.title;
@@ -2749,6 +2955,21 @@
 
 	setUpSplitters();
 	watchPreviewWidth();
+
+	const styleKey = 'form-viewer.designerStyle';
+	const styleToggle = document.getElementById('designerStyle');
+	const preview = document.getElementById('preview');
+	styleToggle.checked = readPreference(styleKey) !== false;
+	preview.classList.toggle('is-designer', styleToggle.checked);
+	styleToggle.addEventListener('change', () => {
+		const { scrollLeft, scrollTop } = preview;
+		preview.classList.toggle('is-designer', styleToggle.checked);
+		writePreference(styleKey, styleToggle.checked);
+		// В другом шрифте меняется ширина подписей и направление тесных групп.
+		renderPreview();
+		preview.scrollLeft = scrollLeft;
+		preview.scrollTop = scrollTop;
+	});
 
 	renderTree();
 	renderPreview();
@@ -2793,7 +3014,7 @@
 			return;
 		}
 		const key = SPLIT_STORAGE_KEY + (document.title || '');
-		const saved = readSplit(key);
+		const saved = readPreference(key);
 		if (saved.x) {
 			layout.style.setProperty('--split-x', saved.x);
 		}
@@ -2829,7 +3050,7 @@
 					handle.classList.remove('is-dragging');
 					window.removeEventListener('pointermove', move);
 					window.removeEventListener('pointerup', up);
-					writeSplit(key, {
+					writePreference(key, {
 						x: layout.style.getPropertyValue('--split-x'),
 						y: layout.style.getPropertyValue('--split-y'),
 					});
@@ -2840,8 +3061,8 @@
 		}
 	}
 
-	/** Положение границ прошлого сеанса; недоступное хранилище просто означает раскладку по умолчанию. */
-	function readSplit(key) {
+	/** При недоступном хранилище используем настройки по умолчанию. */
+	function readPreference(key) {
 		try {
 			return JSON.parse(localStorage.getItem(key) || '{}');
 		} catch (error) {
@@ -2849,11 +3070,11 @@
 		}
 	}
 
-	function writeSplit(key, value) {
+	function writePreference(key, value) {
 		try {
 			localStorage.setItem(key, JSON.stringify(value));
 		} catch (error) {
-			// Хранилище может быть недоступно: раскладка просто не запомнится.
+			// Хранилище может быть недоступно: настройка просто не запомнится.
 		}
 	}
 })();
