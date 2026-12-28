@@ -38,7 +38,7 @@ export function buildSubgraph(graph: ErGraph, scope: ErScope): ErSubgraph {
 	}
 
 	const selected = new Set<string>();
-	if (scope.kind === 'all' || scope.seeds.length === 0) {
+	if (scope.kind === 'all') {
 		for (const node of graph.nodes) {
 			selected.add(node.key);
 		}

@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { BaseCommand } from './baseCommand';
 import { logger } from '../shared/logger';
 import { readTemplate } from '../features/serviceFiles/templates';
-import { serviceFilesFor, getServiceFileSpec, resolveLaunchProfileSpec, serviceFileLabel, type ServiceFileSpec } from '../features/serviceFiles/registry';
+import { serviceFilesFor, getServiceFileSpec, resolveLaunchProfileSpec, type ServiceFileSpec } from '../features/serviceFiles/registry';
 import { canRecreateServiceFile, oneScriptLaunchProfileText, recreatePicksParts, recreateServiceFile } from '../features/serviceFiles/recreate';
 import { recreateCommandOf, serviceRowOf, templateRecreationOf } from '../features/serviceFiles/serviceFilesTree';
 import { isOneScriptProject } from '../shared/workspaceProjects';
@@ -29,7 +29,6 @@ import { newEnvironmentText } from '../shared/environments';
 import { projectEnvironmentVariables } from '../features/launch/projectEnvironmentVariables';
 import { writeBuildFile } from '../features/serviceFiles/buildFile';
 import { variantPath, type ServiceFileKind } from '../features/serviceFiles/catalog';
-import { isVrunnerFile, writeVrunnerLink } from '../features/serviceFiles/vrunnerLink';
 import { OBJLIST_REL_PATH } from '../shared/pathDefaults';
 import type { CommandExecutionOptions, StructuredCommandResult } from '../shared/commandExecutionTypes';
 
@@ -497,30 +496,6 @@ export class ServiceFilesCommands extends BaseCommand {
 			return;
 		}
 		await this.ensure(picked.action);
-	}
-
-	/**
-	 * Записывает в активный профиль ссылку на файл vrunner.
-	 *
-	 * @param relPath - Путь от корня проекта
-	 */
-	async linkVrunner(relPath: unknown): Promise<void> {
-		const workspaceRoot = this.ensureWorkspace();
-		if (!workspaceRoot || typeof relPath !== 'string' || !isVrunnerFile(relPath)) {
-			return;
-		}
-		await this.vrunner.getVRunnerVersion();
-		const schema = this.vrunner.getActiveSettingsSchema();
-		const profilePath = path.join(workspaceRoot, this.vrunner.getActiveEnvFile());
-		if (!fsSync.existsSync(profilePath)) {
-			void vscode.window.showWarningMessage('Сначала создайте профиль запуска');
-			return;
-		}
-		const current = JSON.parse(await fs.readFile(profilePath, 'utf8')) as unknown;
-		const next = writeVrunnerLink(current, schema, relPath);
-		await fs.writeFile(profilePath, `${JSON.stringify(next, null, 4)}\n`, 'utf8');
-		notifyQuiet(`Выбран ${serviceFileLabel(relPath)}`);
-		this.refreshProfileStatusBar();
 	}
 
 	/**

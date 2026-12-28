@@ -2232,11 +2232,6 @@
         "category": "1С: Служебные файлы"
       },
       {
-        "command": "1c-platform-tools.serviceFiles.linkVrunner",
-        "title": "Сделать файлом сборки профиля",
-        "category": "1С: Служебные файлы"
-      },
-      {
         "command": "1c-platform-tools.serviceFiles.createBuildFile",
         "title": "Создать файл сборки",
         "category": "1С: Служебные файлы"
@@ -3040,10 +3035,6 @@
         },
         {
           "command": "1c-platform-tools.serviceFiles.ensure",
-          "when": "false"
-        },
-        {
-          "command": "1c-platform-tools.serviceFiles.linkVrunner",
           "when": "false"
         },
         {

@@ -235,9 +235,6 @@ export function registerCommands(
 		registerProjectCommand('1c-platform-tools.serviceFiles.baseSetReady', () =>
 			commands.serviceFiles.createRecommendedSet()
 		),
-		registerProjectCommand('1c-platform-tools.serviceFiles.linkVrunner', (relPath?: unknown) =>
-			commands.serviceFiles.linkVrunner(relPath)
-		),
 		registerProjectCommand('1c-platform-tools.serviceFiles.recreate', (element?: unknown) =>
 			commands.serviceFiles.recreate(element)
 		),
