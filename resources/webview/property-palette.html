@@ -69,6 +69,44 @@
 		border-top: 1px solid var(--vscode-panel-border);
 		padding-bottom: 4px;
 	}
+	.sections:not([hidden]), .tabs {
+		display: flex;
+		min-width: 0;
+	}
+	.sections {
+		padding: 0 6px;
+		flex: none;
+	}
+	.tabs { flex: 1; }
+	.tabs button, .sections select {
+		font: inherit;
+		color: inherit;
+		background: transparent;
+		border: none;
+		padding: 4px 7px;
+		cursor: pointer;
+	}
+	.tabs button {
+		flex: none;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		border-bottom: 2px solid transparent;
+	}
+	.tabs button[aria-selected="true"] {
+		border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder));
+		max-width: 100%;
+	}
+	.sections select { flex: none; width: 5em; }
+	.sections option {
+		background: var(--vscode-dropdown-background);
+		color: var(--vscode-dropdown-foreground);
+	}
+	.sections :is(button, select):hover { background: var(--vscode-list-hoverBackground); }
+	.sections :focus-visible {
+		outline: 1px solid var(--vscode-focusBorder);
+		outline-offset: -1px;
+	}
 	.group-title {
 		padding: 6px 10px 2px 10px;
 		font-size: 11px;
@@ -272,6 +310,10 @@
 		<button id="sortToggle" type="button" title="По алфавиту">А-Я</button>
 	</div>
 	<div id="header" class="header"></div>
+	<div class="sections" hidden>
+		<div class="tabs" role="tablist" aria-label="Разделы свойств"></div>
+		<select id="more" aria-label="Ещё разделы"></select>
+	</div>
 	<div id="list" class="list"><div class="empty">Ничего не выделено</div></div>
 	<div id="hint" class="hint"></div>
 	<div id="saveBar" class="save-bar">
@@ -281,6 +323,10 @@
 	<script>
 		const vscode = acquireVsCodeApi();
 		const header = document.getElementById('header');
+		const sections = document.querySelector('.sections');
+		const tabs = sections.querySelector('.tabs');
+		const more = document.getElementById('more');
+		let activeTitle;
 		const list = document.getElementById('list');
 		const hint = document.getElementById('hint');
 		const search = document.getElementById('search');
@@ -470,7 +516,74 @@
 			}
 		}
 
+		function fitTabs() {
+			if (sections.hidden) { return; }
+			const buttons = Array.from(tabs.children);
+			more.hidden = true;
+			for (const button of buttons) { button.hidden = false; }
+			const widths = buttons.map(button => button.getBoundingClientRect().width);
+			if (widths.reduce((sum, width) => sum + width, 0) <= tabs.clientWidth) { return; }
+
+			more.replaceChildren(new Option('Ещё', ''));
+			more.options[0].hidden = true;
+			more.hidden = false;
+			let remaining = tabs.clientWidth - widths[buttons.findIndex(button => button.tabIndex === 0)];
+			buttons.forEach((button, index) => {
+				if (button.tabIndex === 0) { return; }
+				if (widths[index] <= remaining) {
+					remaining -= widths[index];
+				} else {
+					button.hidden = true;
+					more.add(new Option(button.title, String(index)));
+				}
+			});
+		}
+
+		new ResizeObserver(fitTabs).observe(sections);
+		more.addEventListener('change', () => tabs.children[Number(more.value)].click());
+
+		function renderTabs(groups, active) {
+			sections.hidden = false;
+			groups.forEach((group, index) => {
+				const button = element('button', '', group.title);
+				button.title = group.title;
+				button.id = 'section-' + index;
+				button.setAttribute('role', 'tab');
+				button.setAttribute('aria-controls', 'list');
+				button.setAttribute('aria-selected', String(group === active));
+				button.tabIndex = group === active ? 0 : -1;
+				if (group === active) { list.setAttribute('aria-labelledby', button.id); }
+				button.addEventListener('click', () => {
+					if (group === active) { return; }
+					activeTitle = group.title;
+					selectedKey = undefined;
+					showHint(undefined);
+					render();
+					list.scrollTop = 0;
+					tabs.children[index].focus();
+				});
+				button.addEventListener('keydown', event => {
+					const count = groups.length;
+					const next = {
+						ArrowLeft: (index + count - 1) % count,
+						ArrowRight: (index + 1) % count,
+						Home: 0, End: count - 1
+					}[event.key];
+					if (next === undefined) { return; }
+					event.preventDefault();
+					tabs.children[next].click();
+				});
+				tabs.append(button);
+			});
+			list.setAttribute('role', 'tabpanel');
+			fitTabs();
+		}
+
 		function render() {
+			sections.hidden = true;
+			tabs.replaceChildren();
+			list.removeAttribute('role');
+			list.removeAttribute('aria-labelledby');
 			list.textContent = '';
 			header.textContent = '';
 			if (!current) {
@@ -492,6 +605,15 @@
 					.sort((a, b) => a.label.localeCompare(b.label, 'ru'));
 				if (rows.length === 0) { list.append(element('div', 'empty', 'Ничего не найдено')); return; }
 				rows.forEach((row) => list.append(renderRow(row)));
+				return;
+			}
+			const groups = current.groups.filter(group => group.rows.length);
+			if (!query && groups.length) {
+				const active = groups.find(group => group.title === activeTitle) ?? groups[0];
+				activeTitle = active.title;
+				if (groups.length > 1) { renderTabs(groups, active); }
+				else if (active.title) { list.append(element('div', 'group-title', active.title)); }
+				active.rows.forEach(row => list.append(renderRow(row)));
 				return;
 			}
 			let shown = 0;
@@ -542,7 +664,11 @@
 			const message = event.data;
 			if (!message) { return; }
 			if (message.type === 'state') {
-				if (message.focusKey) { search.value = ''; }
+				if (message.focusKey) {
+					search.value = '';
+					activeTitle = message.state?.groups.find(group =>
+						group.rows.some(row => row.key === message.focusKey))?.title;
+				}
 				reset(message.state, message.editable === true);
 				if (message.focusKey) {
 					const row = Array.from(list.querySelectorAll('.row')).find(el => el.dataset.propertyKey === message.focusKey);
