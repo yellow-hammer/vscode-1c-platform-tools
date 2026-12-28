@@ -588,6 +588,7 @@
 		const layout = groupLayout(formProperty('Group'));
 		const root = element('div', 'pv-group ' + layout + alignClass(formProperty('ChildrenAlign')));
 		markTitlesSide(root, formProperty('ChildrenAlign'));
+		applyGroupLayout(root, formProperty);
 		root.style.border = 'none';
 		const place = formCommandBarPlace();
 		const auto = (node) => node.item.type === 'AutoCommandBar';
@@ -645,6 +646,16 @@
 		// растягиваются до того же края, если у них нет собственной ширины.
 		if (root.scrollWidth > form.clientWidth) {
 			form.style.minWidth = root.scrollWidth + 'px';
+		}
+		for (const row of host.querySelectorAll('.pv-table-grid > :has(> [data-pin])')) {
+			for (const side of ['left', 'right']) {
+				const cells = Array.from(row.children).filter((cell) => cell.dataset.pin === side);
+				let offset = 0;
+				for (const cell of side === 'left' ? cells : cells.reverse()) {
+					cell.style[side] = offset + 'px';
+					offset += cell.offsetWidth;
+				}
+			}
 		}
 	}
 
@@ -727,7 +738,8 @@
 		for (const group of host.querySelectorAll('.pv-group.is-if-possible')) {
 			// Пробный перенос не даёт длинной строке раздвинуть родительскую колонку.
 			const rows = Array.from(group.children).filter((child) => child.offsetHeight);
-			const wrapped = rows.length > 1 && rows.at(-1).offsetTop > rows[0].offsetTop + 1;
+			// Разная высота и вертикальное выравнивание не означают перенос строки.
+			const wrapped = rows.some((child, i) => i > 0 && child.offsetLeft < rows[i - 1].offsetLeft + rows[i - 1].offsetWidth - 1);
 			if (wrapped || group.scrollWidth > group.clientWidth + 1) {
 				group.classList.remove('is-horizontal');
 				group.classList.add('is-vertical', 'is-folded');
@@ -997,6 +1009,83 @@
 		}
 	}
 
+	const horizontalPositions = { Left: 'flex-start', Center: 'center', Right: 'flex-end' };
+	const verticalPositions = { Top: 'flex-start', Center: 'center', Bottom: 'flex-end' };
+
+	// Оси меняются после измерения групп «горизонтально, если возможно».
+	function positionInGroup(box, item) {
+		const x = setting(item, 'GroupHorizontalAlign');
+		const y = setting(item, 'GroupVerticalAlign');
+		if (own(horizontalPositions, x)) {
+			box.dataset.groupX = x;
+		}
+		if (item.horizontalStretch === 'true') {
+			box.classList.add('is-stretched');
+		}
+		if (own(verticalPositions, y)) {
+			box.dataset.groupY = y;
+		}
+		if (item.enabled === false || setting(item, 'Enabled') === 'false') {
+			box.classList.add('is-disabled');
+		}
+		applyToolTip(box, item);
+	}
+
+	function applyToolTip(box, item) {
+		const hint = written(item, 'ToolTip');
+		const mode = setting(item, 'ToolTipRepresentation');
+		if (hint && mode !== 'None') {
+			box.title = hint;
+			const control = box.querySelector(':scope > .pv-control');
+			if (control && mode === 'Button') {
+				control.append(element('span', 'pv-tip-button', '?'));
+			} else if (control && ['ShowTop', 'ShowBottom', 'ShowLeft', 'ShowRight'].includes(mode)) {
+				const note = element('span', 'pv-tip', hint);
+				const holder = element('div', 'pv-tip-holder');
+				holder.classList.toggle('is-column', mode === 'ShowTop' || mode === 'ShowBottom');
+				control.replaceWith(holder);
+				holder.append(control);
+				if (mode === 'ShowTop' || mode === 'ShowLeft') {
+					holder.prepend(note);
+				} else {
+					holder.append(note);
+				}
+			}
+		}
+	}
+
+	function applyDimensions(box, item) {
+		const target = box.classList.contains('pv-field') ? box.querySelector(':scope > .pv-control') || box : box;
+		for (const axis of ['Width', 'Height']) {
+			const size = (n) => axis === 'Width' ? widthPx(n) : n * 1.8 + 'em';
+			const min = Number(written(item, 'Min' + axis));
+			const max = Number(written(item, 'Max' + axis));
+			if (min > 0) {
+				target.style['min' + axis] = size(min);
+			}
+			if (max > 0 && setting(item, 'AutoMax' + axis) === 'false') {
+				target.style['max' + axis] = size(max);
+			}
+		}
+		const height = Number(item.height || written(item, 'Height'));
+		if (height > 0 && item.type !== 'Table' && !isMultiline(item)) {
+			target.style.minHeight = height * 1.8 + 'em';
+		}
+	}
+
+	function alignContent(box, item) {
+		const x = written(item, 'HAlign') || setting(item, 'HorizontalAlign');
+		const y = setting(item, 'VerticalAlign');
+		if (own(horizontalPositions, x)) {
+			box.style.textAlign = x.toLowerCase();
+		}
+		if (own(verticalPositions, y)) {
+			box.style.display = 'flex';
+			box.style.flexDirection = 'column';
+			box.style.justifyContent = verticalPositions[y];
+		}
+	}
+
 	function previewNode(node) {
 		const item = node.item;
 		const type = item.type;
@@ -1024,20 +1113,36 @@
 		} else if (type === 'LabelDecoration' || type === 'LableDecoration' || type === 'PictureDecoration') {
 			box = element('div', 'pv-decoration', type === 'PictureDecoration' ? '' : item.title || '');
 			if (type === 'PictureDecoration') {
-				box.append(previewPicture(item));
+				placePicture(box, item);
 			}
 			box.title = item.title || item.name || '';
-			if (type !== 'PictureDecoration' && effective(item, 'Hyperlink', written(item, 'Hyperlink')) === 'true') {
+			if (effective(item, 'Hyperlink', written(item, 'Hyperlink')) === 'true') {
 				box.classList.add('is-hyperlink');
 			}
 		} else if (type === 'CheckBoxField') {
 			box = element('div', 'pv-field pv-checkbox');
-			const toggle = element('span', written(item, 'CheckBoxType') === 'Switcher' ? 'pv-switch' : 'pv-check');
+			const kind = setting(item, 'CheckBoxType');
+			const toggle = element('span', kind === 'Switcher' ? 'pv-switch' : kind === 'Tumbler' ? 'pv-tumbler' : 'pv-check');
+			if (kind === 'Tumbler') {
+				toggle.append(element('span', '', 'Да'), element('span', '', 'Нет'));
+				toggle.classList.toggle('is-equal', setting(item, 'EqualItemsWidth') === 'true');
+			}
+			applyPreviewAppearance(toggle, item);
 			if (!appendFieldLabel(box, item, toggle, choiceLabel(item))) {
 				box.append(toggle);
 			}
 		} else if (type === 'RadioButtonField') {
-			box = element('div', 'pv-radio', '◉ ' + choiceLabel(item));
+			const tumbler = setting(item, 'RadioButtonType') === 'Tumbler';
+			box = element('div', 'pv-radio' + (tumbler ? ' pv-tumbler' : ''));
+			const option = element('span', '', (tumbler ? '' : '◉ ') + choiceLabel(item));
+			if (Number(written(item, 'ItemWidth')) > 0) {
+				option.style.width = widthPx(written(item, 'ItemWidth'));
+			}
+			const height = Number(written(item, 'ItemHeight')) || Number(written(item, 'ItemTitleHeight'));
+			if (height > 0) {
+				option.style.minHeight = height + 'lh';
+			}
+			box.append(option);
 		} else if (type) {
 			box = previewField(node);
 		} else {
@@ -1057,6 +1162,11 @@
 		// В Конфигураторе непривязанное поле оставляет место в группе.
 		if (type === 'InputField' && !item.dataPath && !written(item, 'DataPath')) {
 			box.classList.add('is-unbound');
+		}
+		applyDimensions(box, item);
+		positionInGroup(box, item);
+		if (box.classList.contains('pv-decoration') || box.classList.contains('pv-labelfield')) {
+			alignContent(box, item);
 		}
 		previewItems.set(node.key, box);
 		itemDragTarget(box, item);
@@ -1194,6 +1304,37 @@
 		return image;
 	}
 
+	function placePicture(box, item) {
+		const empty = written(item, 'NonselectedPictureText');
+		if (empty && !item.structuredProperties?.Picture?.reference) {
+			box.textContent = empty;
+			return;
+		}
+		const image = previewPicture(item);
+		const mode = setting(item, 'PictureSize');
+		const scale = Number(written(item, 'ImageScale'));
+		box.classList.add('pv-image-box');
+		if (mode === 'Tile' && image.tagName === 'IMG') {
+			box.style.backgroundImage = 'url(' + JSON.stringify(image.src) + ')';
+			box.style.backgroundRepeat = 'repeat';
+			return;
+		}
+		if (mode === 'Stretch' || mode === 'Proportionally') {
+			image.style.width = image.style.height = '100%';
+			image.style.objectFit = mode === 'Stretch' ? 'fill' : 'contain';
+		} else if (mode === 'ByFontSize') {
+			image.style.width = image.style.height = '1em';
+		} else {
+			if (image.tagName === 'IMG') {
+				image.style.width = image.style.height = 'auto';
+			}
+			if (scale > 0 && !mode?.endsWith('IgnoreScale')) {
+				image.style.zoom = scale / 100;
+			}
+		}
+		box.append(image);
+	}
+
 	function previewButton(item, popup = false) {
 		const title = buttonLabel(item) || item.name || '';
 		const type = written(item, 'Type');
@@ -1202,6 +1343,17 @@
 		button.type = 'button';
 		button.title = title;
 		button.setAttribute('aria-label', title);
+		if (!link && setting(item, 'Shape') === 'Oval') {
+			button.style.borderRadius = '999px';
+		}
+		if (setting(item, 'Check') === 'true') {
+			button.classList.add('is-checked');
+		}
+		const lines = Number(written(item, 'TitleHeight'));
+		if (lines > 1) {
+			button.style.whiteSpace = 'normal';
+			button.style.minHeight = lines + 'lh';
+		}
 		const shape = written(item, 'ShapeRepresentation');
 		if (!link && (shape === 'None' || shape === 'WhenActive')) {
 			button.classList.add(shape === 'None' ? 'is-shapeless' : 'is-hover-shape');
@@ -1350,6 +1502,9 @@
 			}
 		};
 		for (const pair of FIELD_BUTTONS) {
+			if (pair[0] === 'ChoiceButton' && setting(item, 'ChoiceButtonRepresentation') === 'ShowInDropList') {
+				continue;
+			}
 			const value = effective(item, pair[0], written(item, pair[0]));
 			if (value === 'true') {
 				add(pair[1] === 'choice' && auto === 'calendar' ? 'calendar' : pair[1]);
@@ -1403,6 +1558,10 @@
 			applyPreviewAppearance(label, item);
 		}
 		applyPreviewAppearance(label, item, 'Title');
+		if (Number(written(item, 'TitleHeight')) > 0) {
+			label.style.minHeight = written(item, 'TitleHeight') + 'lh';
+			label.style.whiteSpace = 'normal';
+		}
 		row.classList.add('is-title-' + side);
 		const location = item.titleLocation || written(item, 'TitleLocation');
 		if (!location || location === 'Auto') {
@@ -1420,12 +1579,85 @@
 		return true;
 	}
 
+	function previewCalendar(input, item) {
+		const across = Math.max(1, Math.min(12, Number(setting(item, 'WidthInMonths')) || 1));
+		const down = Math.max(1, Math.min(12, Number(setting(item, 'HeightInMonths')) || 1));
+		input.classList.add('pv-calendar');
+		input.style.gridTemplateColumns = 'repeat(' + across + ', minmax(13em, 1fr))';
+		const today = new Date();
+		const format = new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric' });
+		for (let index = 0; index < across * down; index += 1) {
+			const date = new Date(today.getFullYear(), today.getMonth() + index, 1);
+			const month = element('div', 'pv-month');
+			month.append(element('strong', '', format.format(date)));
+			for (const day of ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']) {
+				month.append(element('span', '', day));
+			}
+			const count = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+			for (let day = 1; day <= count; day += 1) {
+				const cell = element('span', '', String(day));
+				if (day === 1) {
+					cell.style.gridColumnStart = String(date.getDay() || 7);
+				}
+				month.append(cell);
+			}
+			input.append(month);
+		}
+		if (setting(item, 'ShowMonthsPanel') === 'true') {
+			input.append(element('div', 'pv-months-panel', Array.from({ length: 12 }, (_, i) =>
+				new Date(today.getFullYear(), i, 1).toLocaleString('ru', { month: 'short' })).join(' ')));
+		}
+	}
+
+	function previewSheet(input, item) {
+		input.classList.add('pv-sheet');
+		input.classList.toggle('has-grid', setting(item, 'ShowGrid') === 'true');
+		input.classList.toggle('is-large', setting(item, 'ViewScalingMode') === 'Large');
+		if (setting(item, 'ShowHeaders') === 'true') {
+			input.classList.add('has-headers');
+			const names = setting(item, 'ShowRowAndColumnNames') !== 'false';
+			const top = element('div', 'pv-sheet-top');
+			const side = element('div', 'pv-sheet-side');
+			for (let index = 1; index <= 40; index += 1) {
+				top.append(element('span', '', names ? String(index) : ''));
+				side.append(element('span', '', names ? String(index) : ''));
+			}
+			input.append(top, side);
+		}
+	}
+
 	function previewField(node) {
 		const row = element('div', 'pv-field');
 		const control = element('div', 'pv-control');
+		const item = node.item;
 		const input = element('div', 'pv-input', '');
+		alignContent(input, item);
+		if (item.readOnly === true || setting(item, 'ReadOnly') === 'true') {
+			input.classList.add('is-readonly');
+		}
+		if (item.type === 'InputField' && written(item, 'InputHint')) {
+			input.append(element('span', 'pv-hint', written(item, 'InputHint')));
+		}
+		if (item.type === 'PictureField') {
+			placePicture(input, item);
+		}
+		if (item.type === 'CalendarField') {
+			previewCalendar(input, item);
+		}
+		if (item.type === 'SpreadSheetDocumentField') {
+			previewSheet(input, item);
+		}
+		if (item.type === 'ProgressBarField' || item.type === 'TrackBarField') {
+			input.classList.add(item.type === 'ProgressBarField' ? 'pv-progress' : 'pv-track');
+			input.classList.toggle('is-upright', setting(item, 'Orientation') === 'Vertical');
+			if (item.type === 'ProgressBarField' && setting(item, 'ShowPercent') === 'true') {
+				input.textContent = '0%';
+			}
+		}
 		if (isMultiline(node.item)) {
 			row.classList.add('is-multiline');
+			input.style.whiteSpace = setting(item, 'Wrap') === 'false' ? 'pre' : 'pre-wrap';
+			input.style.overflow = 'auto';
 			if (Number(node.item.height) > 0) {
 				input.style.minHeight = Number(node.item.height) + 'lh';
 			}
@@ -1433,7 +1665,11 @@
 		applyPreviewAppearance(input, node.item);
 		control.append(input);
 		for (const kind of fieldButtons(node.item)) {
-			control.append(fieldButton(kind));
+			const button = fieldButton(kind);
+			if (kind === 'choice' && item.structuredProperties?.ChoiceButtonPicture) {
+				button.replaceChildren(previewPicture(item, item.structuredProperties.ChoiceButtonPicture));
+			}
+			control.append(button);
 		}
 		const mark = written(node.item, 'AutoMarkIncomplete');
 		const [owner, attribute] = String(node.item.dataPath || '').split('.');
@@ -1443,12 +1679,8 @@
 			input.classList.add('is-incomplete');
 		}
 		if (node.item.horizontalStretch === 'true') {
-			row.classList.add('is-stretched');
 			if (node.item.width) {
 				control.style.minWidth = widthPx(node.item.width);
-			}
-			if (Number(written(node.item, 'MaxWidth')) > 0 && written(node.item, 'AutoMaxWidth') === 'false') {
-				control.style.maxWidth = widthPx(written(node.item, 'MaxWidth'));
 			}
 		} else if (node.item.width && !canStretch(node.item)) {
 			control.style.flex = 'none';
@@ -1470,6 +1702,7 @@
 	 */
 	function previewLabelField(node) {
 		const row = element('div', 'pv-field pv-labelfield');
+		row.classList.toggle('is-hyperlink', setting(node.item, 'Hiperlink') === 'true' || setting(node.item, 'Hyperlink') === 'true');
 		if (!appendFieldLabel(row, node.item)) {
 			row.classList.add('is-empty');
 		}
@@ -1542,15 +1775,8 @@
 				box.style[css] = widthPx(value);
 			}
 		}
-		const align = setting(item, 'GroupHorizontalAlign');
-		if (align && align !== 'Auto') {
-			box.style.alignSelf = { Left: 'flex-start', Center: 'center', Right: 'flex-end' }[align];
-		}
 		if (item.horizontalStretch === 'true' && !item.width) {
 			box.classList.add('is-wide');
-		}
-		if (item.enabled === false || setting(item, 'Enabled') === 'false') {
-			box.classList.add('is-disabled');
 		}
 		return box;
 	}
@@ -1609,7 +1835,7 @@
 		if (value === 'None') {
 			return ' is-align-none';
 		}
-		return String(value || '').indexOf('ItemsRight') === 0 ? ' is-items-right' : '';
+		return /ItemsRight|DataRight/.test(value) ? ' is-items-right' : '';
 	}
 
 	/**
@@ -1620,26 +1846,45 @@
 	 * значения с «заголовки справа»; со значением «авто» платформа ставит заголовки слева.
 	 */
 	function markTitlesSide(box, value) {
-		if (String(value || '').indexOf('TitlesRight') >= 0) {
+		if (String(value || '').includes('TitlesRight')) {
 			box.dataset.titles = 'right';
 		}
 	}
 
 	const groupSpacing = { None: 0, Half: 5, Single: 10, OneAndHalf: 15, Double: 20 };
 
+	function applyGroupLayout(box, value) {
+		const x = own(horizontalPositions, value('HorizontalAlign'));
+		const y = own(verticalPositions, value('VerticalAlign'));
+		if (x) {
+			box.style.setProperty('--pv-group-x', x);
+			box.classList.add('has-x');
+		}
+		if (y) {
+			box.style.setProperty('--pv-group-y', y);
+			box.classList.add('has-y');
+		}
+		for (const [property, axis] of [['HorizontalSpacing', 'columnGap'], ['VerticalSpacing', 'rowGap']]) {
+			const gap = own(groupSpacing, value(property));
+			if (gap !== undefined) {
+				box.style[axis] = gap + 'px';
+			}
+		}
+		const ratio = own({ Equal: 1, LeftWide: 2, LeftWidest: 3, LeftNarrow: 0.5, LeftNarrowest: 1 / 3 }, value('ChildItemsWidth'));
+		if (ratio) {
+			box.style.setProperty('--pv-first-weight', ratio);
+			box.classList.add('has-proportions');
+		}
+	}
+
 	function previewGroup(node) {
-		const group = effective(node.item, 'Group', node.item.group);
+		const group = effective(node.item, 'Group', node.item.group || written(node.item, 'Group'));
 		const layout = groupLayout(group);
 		const horizontal = layout.indexOf('is-horizontal') === 0;
 		const representation = effective(node.item, 'Representation', node.item.representation);
 		const decoration = groupDecoration(representation);
 		const box = element('div', 'pv-group ' + layout + decoration + childrenAlign(node.item));
-		for (const [property, axis] of [['HorizontalSpacing', 'columnGap'], ['VerticalSpacing', 'rowGap']]) {
-			const gap = own(groupSpacing, written(node.item, property));
-			if (gap !== undefined) {
-				box.style[axis] = gap + 'px';
-			}
-		}
+		applyGroupLayout(box, (name) => setting(node.item, name));
 		markTitlesSide(box, effective(node.item, 'ChildrenAlign', written(node.item, 'ChildrenAlign')));
 		if (effective(node.item, 'ThroughAlign', written(node.item, 'ThroughAlign')) === 'Use') {
 			box.dataset.through = 'use';
@@ -1657,8 +1902,10 @@
 		for (const child of boxes) {
 			box.append(child);
 		}
-		const showTitle = effective(node.item, 'ShowTitle', node.item.showTitle);
-		if (node.item.type !== 'UsualGroup' || !node.item.title || showTitle === 'false') {
+		const showTitle = effective(node.item, 'ShowTitle', node.item.showTitle || written(node.item, 'ShowTitle'));
+		const collapsible = setting(node.item, 'Behavior') === 'Collapsible';
+		const collapsed = collapsible && setting(node.item, 'Collapsed') === 'true';
+		if (node.item.type !== 'UsualGroup' || (!collapsible && (!node.item.title || showTitle === 'false'))) {
 			return box;
 		}
 		const framed = element('div', 'pv-groupbox');
@@ -1668,7 +1915,19 @@
 		if (effective(node.item, 'United', written(node.item, 'United')) === 'false') {
 			framed.dataset.titleLeft = 'true';
 		}
-		const title = element('div', 'pv-group-title', node.item.title);
+		const caption = collapsed && written(node.item, 'CollapsedRepresentationTitle');
+		const title = element('div', 'pv-group-title', caption || node.item.title || node.item.name);
+		if (collapsible) {
+			title.prepend(collapsed ? '▸ ' : '▾ ');
+			title.classList.toggle('is-hyperlink', setting(node.item, 'ControlRepresentation') !== 'Picture');
+			framed.classList.toggle('is-collapsed', collapsed);
+			if (collapsed) {
+				applyPreviewAppearance(title, node.item, 'HiddenStateTitle');
+			}
+		}
+		if (setting(node.item, 'ShowLeftMargin') === 'false') {
+			framed.classList.add('no-left-margin');
+		}
 		applyPreviewAppearance(title, node.item, 'Title');
 		framed.append(title);
 		framed.append(box);
@@ -1711,8 +1970,14 @@
 		const entries = [];
 		previewPagesByGroup.set(node.key, entries);
 		for (const page of pages) {
-			const tab = element('button', 'pv-tab', fieldLabel(page.item));
-			tab.title = tab.textContent;
+			const caption = fieldLabel(page.item);
+			const show = effective(page.item, 'ShowTitle', page.item.showTitle || written(page.item, 'ShowTitle'));
+			const tab = element('button', 'pv-tab', show === 'false' ? '' : caption);
+			tab.title = written(page.item, 'ToolTip') || caption;
+			tab.setAttribute('aria-label', caption);
+			if (page.item.structuredProperties?.Picture?.reference) {
+				tab.prepend(previewPicture(page.item));
+			}
 			itemDragTarget(tab, page.item);
 			applyPreviewAppearance(tab, page.item, 'Title');
 			tab.type = 'button';
@@ -1722,6 +1987,10 @@
 			});
 			strip.append(tab);
 			const panel = previewNode(page);
+			if (setting(page.item, 'ScrollOnCompress') === 'true') {
+				panel.style.overflow = 'auto';
+				panel.style.minWidth = '0';
+			}
 			entries.push({ key: page.key, tab, panel });
 			panels.append(panel);
 		}
@@ -1784,16 +2053,26 @@
 			}
 		}
 		let inSubmenu = 0;
+		const leading = [];
 		for (const child of visibleNodes(node.children)) {
-			if (effective(child.item, 'LocationInCommandBar', written(child.item, 'LocationInCommandBar')) === 'InAdditionalSubmenu') {
+			if (setting(child.item, 'OnlyInAllActions') === 'true'
+				|| effective(child.item, 'LocationInCommandBar', written(child.item, 'LocationInCommandBar')) === 'InAdditionalSubmenu') {
 				inSubmenu += 1;
 				continue;
 			}
-			if (atRightOfCommandBar(child.item)) {
+			const area = written(child.item, 'PlacementArea');
+			if (area === 'mainCmdsLeft') {
+				leading.push(previewNode(child));
+				continue;
+			}
+			if (area === 'mainCmdsRight' || atRightOfCommandBar(child.item)) {
 				right.push(previewNode(child));
 				continue;
 			}
 			box.append(previewNode(child));
+		}
+		if (leading.length) {
+			box.prepend(...leading);
 		}
 		for (const button of filled ? filled.after : []) {
 			box.append(button);
@@ -2009,7 +2288,6 @@
 	 */
 	function previewTable(node) {
 		const box = element('div', 'pv-table');
-		box.classList.toggle('is-disabled', node.item.enabled === false || setting(node.item, 'Enabled') === 'false');
 		const location = effective(node.item, 'CommandBarLocation', written(node.item, 'CommandBarLocation'));
 		const children = visibleNodes(node.children);
 		const bars = children.filter(({ item }) => {
@@ -2084,9 +2362,32 @@
 			const footer = element('div', 'pv-table-footer');
 			footer.style.minHeight = Math.max(1, Number(value('FooterHeight')) || 1) * 2.25 + 'em';
 			for (const column of columns) {
-				footer.append(tableColumnBody(column));
+				footer.append(tableColumnBody(column, true));
 			}
 			grid.append(footer);
+		}
+		const fixed = (name) => {
+			const count = Number(written(node.item, name));
+			return count >= 0 && count < 4294967295 ? count : undefined;
+		};
+		const left = fixed('FixedLeft');
+		const right = fixed('FixedRight');
+		columns.forEach(({ item }, index) => {
+			const side = setting(item, 'FixingInTable');
+			const pinLeft = left === undefined ? side === 'Left' : index < left;
+			const pinRight = right === undefined ? side === 'Right' : index >= columns.length - right;
+			if (pinLeft || pinRight) {
+				for (const row of grid.children) {
+					const cell = row.children[index];
+					if (cell) {
+						cell.dataset.pin = pinLeft ? 'left' : 'right';
+					}
+				}
+			}
+		});
+		const limit = Number(value('MaxRowsCount'));
+		if (limit > 0 && value('AutoMaxRowsCount') === 'false') {
+			body.style.maxHeight = limit * 1.8 + 'em';
 		}
 		box.append(grid);
 		for (const bar of bars.filter(atBottom).reverse()) {
@@ -2171,11 +2472,16 @@
 	}
 
 	/** Пустая ячейка строки: повторяет укладку шапки, чтобы колонки стояли в общих границах. */
-	function tableColumnBody(node) {
+	function tableColumnBody(node, footer = false) {
 		const columns = columnGroupChildren(node);
 		if (columns.length === 0) {
 			const cell = columnWidth(node.item, element('div', 'pv-table-cell', ' '));
-			applyPreviewAppearance(cell, node.item);
+			if (footer) {
+				applyPreviewAppearance(cell, node.item, 'Footer');
+				applyColumnContent(cell, node.item, 'Footer', written(node.item, 'FooterText') || '');
+			} else {
+				applyPreviewAppearance(cell, node.item);
+			}
 			itemDragTarget(cell, node.item);
 			cell.addEventListener('click', (event) => selectPreviewItem(event, node));
 			return cell;
@@ -2190,7 +2496,7 @@
 		const box = columnGroupBox(node.item);
 		const host = columnGrouping(node.item) === 'Horizontal' ? element('div', 'pv-table-colgroup-row') : box;
 		for (const column of columns) {
-			host.append(tableColumnBody(column));
+			host.append(tableColumnBody(column, footer));
 		}
 		if (host !== box) {
 			box.append(host);
@@ -2265,9 +2571,27 @@
 		return cell;
 	}
 
+	function applyColumnContent(cell, item, section, text) {
+		const visible = setting(item, 'ShowIn' + section) !== 'false';
+		cell.textContent = visible ? text : '';
+		cell.title = cell.textContent;
+		const align = setting(item, section + 'HorizontalAlign');
+		if (own(horizontalPositions, align)) {
+			cell.style.textAlign = align.toLowerCase();
+		}
+		const picture = item.structuredProperties?.[section + 'Picture'];
+		if (visible && picture?.reference) {
+			cell.prepend(previewPicture(item, picture));
+		}
+	}
+
 	function tableHeadCell(node, text, extra) {
 		const cell = columnWidth(node.item, element('div', 'pv-table-cell' + (extra ? ' ' + extra : ''), text));
-		cell.title = text;
+		applyColumnContent(cell, node.item, 'Header', text);
+		if (setting(node.item, 'AutoCellHeight') === 'true') {
+			cell.style.whiteSpace = 'normal';
+			cell.style.overflowWrap = 'anywhere';
+		}
 		itemDragTarget(cell, node.item);
 		applyPreviewAppearance(cell, node.item, 'Title');
 		cell.addEventListener('click', (event) => selectPreviewItem(event, node));

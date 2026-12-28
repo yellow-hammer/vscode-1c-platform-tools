@@ -8,6 +8,9 @@ body {
 }
 
 .page {
+	display: flex;
+	flex-direction: column;
+	height: 100vh;
 	max-width: 1600px;
 	margin: 0 auto;
 	padding: 16px 16px 56px 16px;
@@ -123,37 +126,88 @@ body {
 	margin-bottom: 10px;
 }
 
-.tab {
-	border: 1px solid var(--vscode-panel-border);
-	border-radius: 10px;
-	padding: 7px 12px;
-	cursor: pointer;
-	background: transparent;
-	color: inherit;
-	font-weight: 500;
-}
-
-.tab.active {
-	border-color: var(--vscode-button-background);
-	background: var(--vscode-list-activeSelectionBackground);
-	color: var(--vscode-list-activeSelectionForeground);
-	outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
-}
-
 .tab:focus-visible {
 	outline: 1px solid var(--vscode-focusBorder);
 	outline-offset: 1px;
 }
 
+.object-layout {
+	display: grid;
+	grid-template-columns: min(15em, 32%) minmax(0, 1fr);
+	grid-template-rows: auto minmax(0, 1fr);
+	column-gap: 12px;
+	flex: 1;
+	min-height: 0;
+}
+
+#tabs {
+	grid-row: 1 / 3;
+	flex-flow: column nowrap;
+	overflow: auto;
+	gap: 2px;
+	margin: 0;
+	padding: 3px;
+	border-right: 1px solid var(--vscode-panel-border);
+}
+
+.tab {
+	cursor: pointer;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	overflow-wrap: anywhere;
+	padding: 3px 8px;
+	border-radius: 3px;
+	border: 1px solid transparent;
+}
+
+.tab.active {
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+	outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+	border-left-color: var(--vscode-focusBorder);
+	font-weight: 600;
+}
+
+.tab:not(.active):hover {
+	background: var(--vscode-list-hoverBackground);
+	color: var(--vscode-list-hoverForeground);
+}
+
+#subtabs {
+	max-height: 24vh;
+	overflow: auto;
+	padding: 3px;
+}
+
 .content {
 	border: 1px solid var(--vscode-panel-border);
 	border-radius: 10px;
-	padding: 16px;
+	grid-area: 2 / 2;
+	overflow: auto;
+	padding: 12px;
+}
+
+@media (max-width: 720px) {
+	.page {
+		padding: 8px 6px 56px;
+	}
+	.object-layout {
+		column-gap: 4px;
+	}
+	.content .edit-row {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 3px;
+	}
+	.tab {
+		padding: 3px 4px;
+	}
 }
 
 .overview-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
 	gap: 12px;
 }
 
@@ -249,7 +303,7 @@ body {
 
 .item-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
 	gap: 10px;
 }
 
@@ -868,7 +922,7 @@ select.edit-input {
 
 .edit-data-layout {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
 	gap: 16px 32px;
 	align-items: start;
 }
@@ -1065,20 +1119,8 @@ select.edit-input {
 }
 
 /* Дерево с флажками сверху, отмеченное снизу: вкладка на высоту окна, прокрутка у каждой части своя.
-   Окно ниже наименьшей вкладки прокручивается целиком, место под панелью сохранения остаётся внизу страницы */
-body.split-view {
-	display: flex;
-	flex-direction: column;
-	height: 100vh;
-}
-body.split-view .page {
-	flex: 1 0 auto;
-	width: 100%;
-	display: flex;
-	flex-direction: column;
-}
+   При небольшой высоте прокручивается содержимое справа от меню */
 body.split-view .content {
-	flex: 1 0 auto;
 	display: flex;
 	flex-direction: column;
 }

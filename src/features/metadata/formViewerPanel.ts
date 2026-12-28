@@ -1888,7 +1888,9 @@ async function resolveFormPictures(
 	}
 	const collect = (nodes: FormItemDto[]) => {
 		for (const item of nodes) {
-			add(item.structuredProperties?.Picture);
+			for (const name of ['Picture', 'ChoiceButtonPicture', 'HeaderPicture', 'FooterPicture']) {
+				add(item.structuredProperties?.[name]);
+			}
 			if (item.items) {
 				collect(item.items);
 			}
@@ -2119,7 +2121,16 @@ const LAYOUT_PROPERTIES = [
 	'CommandSource',
 	'CommandBarLocation',
 	// Выравнивание кнопок: у автоматической панели своё свойство, у обычной своё.
-	'HorizontalAlign',
+	'HorizontalAlign', 'VerticalAlign', 'GroupHorizontalAlign', 'GroupVerticalAlign',
+	'Shape', 'Check', 'OnlyInAllActions', 'ScrollOnCompress',
+	'ToolTipRepresentation', 'ShowMonthsPanel', 'WidthInMonths', 'HeightInMonths',
+	'ShowHeaders', 'ShowGrid', 'ViewScalingMode', 'ShowRowAndColumnNames',
+	'FixingInTable', 'AutoCellHeight', 'AutoMaxRowsCount', 'MaxRowsCount',
+	'ChildItemsWidth', 'HorizontalSpacing', 'VerticalSpacing', 'ShowLeftMargin',
+	'Behavior', 'Collapsed', 'ControlRepresentation', 'AutoMaxWidth', 'AutoMaxHeight',
+	'HeaderHorizontalAlign', 'FooterHorizontalAlign', 'ShowInHeader', 'ShowInFooter',
+	'PictureSize', 'Orientation', 'ShowPercent', 'Wrap', 'ChoiceButtonRepresentation',
+	'RadioButtonType', 'CheckBoxType', 'EqualItemsWidth', 'Hiperlink',
 	'HorizontalLocation',
 	// Служебные части таблицы: строка поиска, состояние просмотра и управление поиском.
 	'SearchStringLocation',

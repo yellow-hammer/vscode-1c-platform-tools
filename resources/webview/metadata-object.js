@@ -737,24 +737,55 @@
 			.join('');
 	}
 
+	const parentTabs = new Map([
+		['characteristics', 'edit_data'],
+		['additionalIndexes', 'edit_data'],
+		['predefined', 'edit_other'],
+		['commandInterface', 'edit_main'],
+	]);
+
 	function renderTabs() {
 		if (!tabsRoot) {
 			return;
 		}
+		const subtabs = document.getElementById('subtabs');
+		const parents = new Map([...parentTabs].filter(([, parent]) => tabs.some((tab) => tab.id === parent)));
+		const section = parents.get(activeTabId) || activeTabId;
+		const children = tabs.filter((tab) => parents.get(tab.id) === section);
+		const scrollTop = tabsRoot.scrollTop;
 		tabsRoot.innerHTML = '';
-		for (const tab of tabs) {
+		subtabs.replaceChildren();
+		subtabs.classList.toggle('hidden', !children.length);
+		function addButton(root, tab, selected, title = tab.title) {
 			const button = document.createElement('button');
 			button.type = 'button';
-			button.className = 'tab' + (tab.id === activeTabId ? ' active' : '');
+			button.className = 'tab' + (selected ? ' active' : '');
+			if (selected) {
+				button.setAttribute('aria-current', 'page');
+			}
 			const countText = typeof tab.count === 'number' ? ` (${tab.count})` : '';
-			button.textContent = `${tab.title}${countText}`;
+			button.textContent = title + countText;
 			button.addEventListener('click', function () {
 				activeTabId = tab.id;
 				renderTabs();
 				renderContent();
+				contentRoot.scrollTop = 0;
+				root.querySelector('.active')?.focus({ preventScroll: true });
 			});
-			tabsRoot.appendChild(button);
+			root.appendChild(button);
 		}
+		for (const tab of tabs) {
+			if (!parents.has(tab.id)) {
+				addButton(tabsRoot, tab, tab.id === section);
+			}
+			if (children.length && tab.id === section) {
+				addButton(subtabs, tab, tab.id === activeTabId, section === 'edit_data' ? 'Свойства и состав' : 'Свойства');
+			}
+		}
+		for (const child of children) {
+			addButton(subtabs, child, child.id === activeTabId);
+		}
+		tabsRoot.scrollTop = scrollTop;
 	}
 
 	function renderContent() {

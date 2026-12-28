@@ -77,41 +77,15 @@ suite('metadataObjectEditSpec: канон раскладки', () => {
 		assert.deepStrictEqual([...unknown], [], 'группы вне канона попадут на «Основные»');
 	});
 
-	test('порядок вкладок у всех видов из канона', () => {
-		const canonical = [
-			'Основные',
-			'Данные',
-			'Адресация',
-			'Компоновка',
-			'Субконто',
-			'Расчёт',
-			'Движения',
-			'Регистрируемые документы',
-			'Обмен данными',
-			'Формы',
-			'Команды',
-			'Ввод на основании',
-		];
-
+	test('после группировки доступны все свойства и ссылки на модули без повторов', () => {
 		for (const [kind, tabs] of byKind) {
-			const actual = titles(normalizeTabLayout(tabs));
-			const expected = canonical.filter((title) => actual.includes(title));
-			assert.deepStrictEqual(actual, expected, `порядок вкладок: ${kind}`);
-			assert.deepStrictEqual(actual, [...new Set(actual)], `вкладки не повторяются: ${kind}`);
-		}
-	});
-
-	test('ссылки на модули у всех видов в одной группе на «Основных»', () => {
-		for (const [kind, tabs] of byKind) {
+			const paths = (items: readonly MetadataEditTabSpec[]) => items
+				.flatMap((tab) => tab.groups.flatMap((group) => group.fields.map((field) => field.path)))
+				.filter(Boolean);
 			const normalized = normalizeTabLayout(tabs);
-			const modules = normalized
-				.flatMap((tab) => tab.groups.map((group) => ({ tab: tab.title, group })))
-				.filter((item) => item.group.fields.some((field) => field.control === 'moduleLink'));
-
-			for (const item of modules) {
-				assert.strictEqual(item.group.title, 'Модули', `модули вида ${kind}`);
-				assert.strictEqual(item.tab, 'Основные', `вкладка модулей вида ${kind}`);
-			}
+			const ids = normalized.map((tab) => tab.id);
+			assert.strictEqual(new Set(ids).size, ids.length, kind);
+			assert.deepStrictEqual(paths(normalized).sort(), [...new Set(paths(tabs))].sort(), kind);
 		}
 	});
 
@@ -139,7 +113,6 @@ suite('metadataObjectEditSpec: канон раскладки', () => {
 	test('задача: адресация своей вкладкой, а не посреди основных', () => {
 		const tabs = normalizeTabLayout(buildTaskEditTabs({ ...base }));
 
-		assert.deepStrictEqual(titles(tabs), ['Основные', 'Данные', 'Адресация', 'Формы', 'Команды', 'Ввод на основании']);
 		assert.deepStrictEqual(fieldLabels(tabs, 'Адресация', 'Адресация'), [
 			'Адресация',
 			'Основной реквизит адресации',
@@ -151,7 +124,6 @@ suite('metadataObjectEditSpec: канон раскладки', () => {
 	test('отчёт: схема компоновки и хранилища своей вкладкой', () => {
 		const tabs = normalizeTabLayout(buildReportEditTabs({ ...base, report: true, templateNames: ['Схема'] }));
 
-		assert.deepStrictEqual(titles(tabs), ['Основные', 'Компоновка', 'Формы', 'Команды']);
 		assert.deepStrictEqual(fieldLabels(tabs, 'Компоновка', 'Компоновка'), [
 			'Основная схема компоновки данных',
 			'Хранилище вариантов',

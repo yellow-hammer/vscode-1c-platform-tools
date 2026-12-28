@@ -1542,6 +1542,10 @@ function buildTabs(
 	if (dataContext && EXCHANGE_TYPES.some((type) => type === objectType)) {
 		out.push({ id: 'exchangePlans', title: 'Обмен данными', render: 'composition' });
 	}
+	const otherIndex = out.findIndex((tab) => tab.id === 'edit_other');
+	if (otherIndex >= 0) {
+		out.push(...out.splice(otherIndex, 1));
+	}
 	return out;
 }
 
@@ -1850,7 +1854,8 @@ function buildSimpleEditableTabs(
 					props.scalarMeta ?? {},
 					sectionTitleByKey,
 					(property, value) => labelOf(valueLabels, property, value),
-					scalarRefOptionsFor(props, sections, candidates)
+					scalarRefOptionsFor(props, sections, candidates),
+					props.kind === 'subsystem' ? 'Основные' : 'Прочее'
 				)
 			: [];
 		return buildGenericEditTabs(objectTypeFromKind(props.kind ?? ''), sections, scalarGroups);
@@ -2263,7 +2268,7 @@ function buildStructureLists(
 		// видом, что остальные разделы состава
 		lists.push({
 			key: 'nestedSubsystems',
-			tab: 'edit_data',
+			tab: 'edit_other',
 			title: 'Вложенные подсистемы',
 			addLabel: '',
 			editable: false,

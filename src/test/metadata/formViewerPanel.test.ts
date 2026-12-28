@@ -101,8 +101,12 @@ suite('Просмотр формы: разметка и скрипт', () => {
 			parentElement?: Element;
 			closest(): Element { return this.dataset.dropItem ? this : this.parentElement!.closest(); }
 			getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 20 }; }
-			append(...nodes: Element[]) {
+			append(...nodes: (Element | string)[]) {
 				for (const node of nodes) {
+					// Как в DOM, children содержит только элементы, без текстовых узлов.
+					if (typeof node === 'string') {
+						continue;
+					}
 					node.parentElement = this;
 					this.children.push(node);
 				}
@@ -453,12 +457,11 @@ suite('Просмотр формы: разметка и скрипт', () => {
 /**
  * Имена свойств, которые скрипт превью читает у элемента формы.
  *
- * Скрипт берёт их либо прямым обращением к записанному свойству, либо через таблицу кнопок поля
- * и таблицу положений служебных частей.
+ * Умолчания читают effective и setting. Функция written намеренно читает только явные значения XML.
  */
 function previewProperties(script: string): string[] {
 	const direct = [
-		...script.matchAll(/(?:written|effective)\(\w+(?:\.\w+)*, '(\w+)'/g),
+		...script.matchAll(/(?:setting|effective)\(\w+(?:\.\w+)*, '(\w+)'(?=[,)])/g),
 		// Свойства самой формы приходят умолчаниями того же словаря, только видом Form.
 		...script.matchAll(/formProperty\('(\w+)'/g),
 	].map((match) => match[1]);
@@ -841,6 +844,17 @@ suite('Умолчания раскладки для превью формы', ()
 
 		assert.strictEqual(defaults.Form?.CommandBarLocation, 'Auto');
 		assert.strictEqual(defaults.Form?.AutoTitle, undefined, 'на раскладку автозаголовок не влияет');
+	});
+
+	test('палитра передаёт в предпросмотр выравнивание элемента и содержимого группы раздельно', () => {
+		const props = {
+			Group: 'HorizontalIfPossible', GroupHorizontalAlign: 'Right', GroupVerticalAlign: 'Bottom',
+			HorizontalAlign: 'Center', VerticalAlign: 'Top', ChildItemsWidth: 'LeftWide', VerticalSpacing: 'Half',
+		};
+		const defaults = layoutDefaults({
+			UsualGroup: Object.entries(props).map(([name, defaultValue]) => ({ name, kind: 'enum', defaultValue })),
+		});
+		assert.deepStrictEqual(defaults.UsualGroup, props);
 	});
 
 	test('умолчания собираются по видам элементов отдельно', () => {
