@@ -653,7 +653,7 @@
 	function stackTightLabels(host) {
 		for (const row of host.querySelectorAll('.pv-group.is-horizontal.is-nowrap:not(.is-if-possible)')) {
 			const fields = Array.from(row.children).filter((child) => child.classList.contains('pv-field'));
-			if (fields.length < 2) {
+			if (fields.length < 2 || fields.some((sibling) => sibling.classList.contains('is-stretched') && !sibling.classList.contains('is-auto-title'))) {
 				continue;
 			}
 			const column = row.closest('[data-column-width]');
@@ -918,11 +918,11 @@
 	 * у поля - «авто», и место такому полю достаётся, а группе со значением «авто» нет.
 	 */
 	function canStretch(item) {
-		if (item.width && (!isMultiline(item) || item.horizontalStretch === 'false')) {
-			return false;
-		}
 		if (item.horizontalStretch === 'true') {
 			return true;
+		}
+		if (item.width && !isMultiline(item)) {
+			return false;
 		}
 		if (item.horizontalStretch === 'false' || CONTENT_SIZED_TYPES.has(item.type)) {
 			return false;
@@ -938,7 +938,7 @@
 	 * Свободное место строки достаётся растянутым элементам, и они делят его поровну.
 	 *
 	 * Доставшуюся долю растянутое поле занимает целиком: два одинаковых растянутых поля делят строку
-	 * ровно пополам, и рамка каждого идёт во всю его половину. Элемент с записанной шириной и
+	 * ровно пополам, и рамка каждого идёт во всю его половину. Элемент с фиксированной шириной и
 	 * элемент со снятым растяжением в дележе не участвуют: их ширину задаёт файл, и стоят они подряд
 	 * от левого края, а незанятое место остаётся в конце строки.
 	 */
@@ -1047,7 +1047,7 @@
 			applyPreviewAppearance(box, item);
 		}
 		// Ширину поля берёт на себя его управляющая часть: заголовок платформа считает отдельно.
-		if (item.width && !box.classList.contains('pv-field')) {
+		if (item.width && item.horizontalStretch !== 'true' && !box.classList.contains('pv-field')) {
 			box.classList.add('is-fixed-width');
 			box.style.width = widthPx(item.width);
 			if (Number(item.width) > 1 && CONTAINER_TYPES.has(item.type)) {
@@ -1070,7 +1070,7 @@
 		FormBackColor: '#ffffff',
 		ReportHeaderBackColor: '#dce6f1',
 		ActivityColor: '#00875a',
-		ImportantColor: '#c13427',
+		ImportantColor: '#ffdf00',
 	};
 
 	function previewColor(value) {
@@ -1196,12 +1196,14 @@
 
 	function previewButton(item, popup = false) {
 		const title = buttonLabel(item) || item.name || '';
-		const button = element('button', 'pv-button');
+		const type = written(item, 'Type');
+		const link = type === 'Hyperlink' || type === 'CommandBarHyperlink';
+		const button = element('button', link ? 'pv-link' : 'pv-button');
 		button.type = 'button';
 		button.title = title;
 		button.setAttribute('aria-label', title);
 		const shape = written(item, 'ShapeRepresentation');
-		if (shape === 'None' || shape === 'WhenActive') {
+		if (!link && (shape === 'None' || shape === 'WhenActive')) {
 			button.classList.add(shape === 'None' ? 'is-shapeless' : 'is-hover-shape');
 		}
 		const { mode, picture } = buttonAppearance(item);
@@ -1215,7 +1217,6 @@
 		if (onlyPicture || (picture && mode !== 'Text')) {
 			const image = previewPicture(item, picture);
 			if (written(item, 'Type') === 'CommandBarHyperlink') {
-				button.classList.add('is-shapeless');
 				if (onlyPicture) {
 					image.addEventListener('load', () => {
 						if (image.naturalWidth === 1 && image.naturalHeight === 1) {
@@ -1434,7 +1435,22 @@
 		for (const kind of fieldButtons(node.item)) {
 			control.append(fieldButton(kind));
 		}
-		if (node.item.width && !canStretch(node.item)) {
+		const mark = written(node.item, 'AutoMarkIncomplete');
+		const [owner, attribute] = String(node.item.dataPath || '').split('.');
+		const description = attribute === 'Description' && content.attributes?.some((entry) =>
+			entry.name === owner && entry.type?.types?.some((type) => type.startsWith('cfg:CatalogObject.')));
+		if (mark === 'true' || (mark !== 'false' && description)) {
+			input.classList.add('is-incomplete');
+		}
+		if (node.item.horizontalStretch === 'true') {
+			row.classList.add('is-stretched');
+			if (node.item.width) {
+				control.style.minWidth = widthPx(node.item.width);
+			}
+			if (Number(written(node.item, 'MaxWidth')) > 0 && written(node.item, 'AutoMaxWidth') === 'false') {
+				control.style.maxWidth = widthPx(written(node.item, 'MaxWidth'));
+			}
+		} else if (node.item.width && !canStretch(node.item)) {
 			control.style.flex = 'none';
 			control.style.width = widthPx(node.item.width);
 		} else if (isMultiline(node.item) && node.item.width) {
@@ -1609,6 +1625,8 @@
 		}
 	}
 
+	const groupSpacing = { None: 0, Half: 5, Single: 10, OneAndHalf: 15, Double: 20 };
+
 	function previewGroup(node) {
 		const group = effective(node.item, 'Group', node.item.group);
 		const layout = groupLayout(group);
@@ -1616,8 +1634,11 @@
 		const representation = effective(node.item, 'Representation', node.item.representation);
 		const decoration = groupDecoration(representation);
 		const box = element('div', 'pv-group ' + layout + decoration + childrenAlign(node.item));
-		if (written(node.item, 'HorizontalSpacing') === 'None') {
-			box.style.columnGap = '0';
+		for (const [property, axis] of [['HorizontalSpacing', 'columnGap'], ['VerticalSpacing', 'rowGap']]) {
+			const gap = own(groupSpacing, written(node.item, property));
+			if (gap !== undefined) {
+				box.style[axis] = gap + 'px';
+			}
 		}
 		markTitlesSide(box, effective(node.item, 'ChildrenAlign', written(node.item, 'ChildrenAlign')));
 		if (effective(node.item, 'ThroughAlign', written(node.item, 'ThroughAlign')) === 'Use') {
@@ -1637,7 +1658,7 @@
 			box.append(child);
 		}
 		const showTitle = effective(node.item, 'ShowTitle', node.item.showTitle);
-		if (!node.item.title || showTitle === 'false' || ![' is-framed', ' is-separated'].includes(decoration)) {
+		if (node.item.type !== 'UsualGroup' || !node.item.title || showTitle === 'false') {
 			return box;
 		}
 		const framed = element('div', 'pv-groupbox');
@@ -1674,14 +1695,13 @@
 	 * Все доступные страницы занимают одну ячейку сетки. Ширину задаёт
 	 * самая широкая страница, высоту содержимого определяет открытая.
 	 *
-	 * Отображение закладок выключают свойством `PagesRepresentation`: со значением `None` платформа
-	 * рисует страницы подряд, поэтому такая группа остаётся обычной.
+	 * При PagesRepresentation=None закладок нет, выбор страницы остаётся доступен из дерева.
 	 */
 	function previewPages(node) {
 		const representation = effective(node.item, 'PagesRepresentation', written(node.item, 'PagesRepresentation'));
 		const children = visibleNodes(node.children);
 		const pages = children.filter((child) => child.item.type === 'Page');
-		if (representation === 'None' || pages.length === 0) {
+		if (pages.length === 0) {
 			return previewGroup(node);
 		}
 		const box = element('div', 'pv-pages is-' + tabsSide(representation));
@@ -1705,7 +1725,11 @@
 			entries.push({ key: page.key, tab, panel });
 			panels.append(panel);
 		}
-		box.append(strip);
+		if (representation !== 'None') {
+			box.append(strip);
+		} else {
+			box.classList.add('is-tabless');
+		}
 		panels.classList.toggle('is-stretched-down', pages.some(canStretchDown));
 		for (const child of children) {
 			if (child === pages[0]) {
@@ -2227,7 +2251,11 @@
 	 * колонки шире таблицы уводят её в горизонтальную прокрутку.
 	 */
 	function columnWidth(item, cell) {
-		if (item.width) {
+		if (item.type === 'CheckBoxField' && !item.width && item.horizontalStretch !== 'true') {
+			cell.style.flex = '0 0 2.5em';
+			cell.style.boxSizing = 'border-box';
+			cell.style.textAlign = 'center';
+		} else if (item.width && item.horizontalStretch !== 'true') {
 			// Колонке в один знак платформа отводит ровно знак: у поля такой нижней границы нет.
 			const px = Math.max(8, Number(item.width) * 8) + 'px';
 			cell.style.flex = 'none';

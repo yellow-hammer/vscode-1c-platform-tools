@@ -1628,3 +1628,47 @@ button.attribute-toggle:focus-visible { outline: 1px solid var(--vscode-focusBor
 .is-designer .pv-button.has-form-background:not(.is-shapeless, .is-hover-shape) {
 	background-image: linear-gradient(#ffffff73, transparent 65%, #0000000a);
 }
+
+/* Гиперссылка сохраняет назначение кнопки и собственный фон из формы. */
+.pv-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	align-self: flex-start;
+	width: fit-content;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--vscode-textLink-foreground);
+	font: inherit;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+.is-designer .pv-link {
+	color: #145bcc;
+}
+
+.pv-pages.is-tabless > .pv-pages-body {
+	padding: 0;
+	border: none;
+}
+
+.pv-group.is-horizontal > .pv-field.is-stretched:not(.is-multiline) {
+	flex-basis: 0;
+}
+
+.pv-group.is-horizontal:has(> .pv-field.is-title-top) > .pv-checkbox.is-title-left {
+	align-self: flex-end;
+}
+
+.pv-input.is-incomplete {
+	position: relative;
+}
+
+.pv-input.is-incomplete::after {
+	content: '';
+	position: absolute;
+	inset: auto 3px 2px;
+	border-bottom: 1px dotted var(--vscode-errorForeground, #d52323);
+}
