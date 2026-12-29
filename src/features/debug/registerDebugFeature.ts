@@ -69,10 +69,11 @@ export function adapterExitMessage(
 	return `процесс адаптера отладки завершился аварийно: ${reason}`;
 }
 
-/** Ошибки канала stdio, которые VS Code даёт при штатной остановке сессии. */
-export function isAdapterShutdownNoise(error: Error): boolean {
+/** VS Code сообщает о закрытии stdout всегда, а закрытие TCP до ответа на disconnect может быть обрывом. */
+export function isAdapterShutdownNoise(error: Error, disconnectSucceeded = false): boolean {
 	const message = error.message.toLowerCase();
 	return (
+		(disconnectSucceeded && message === 'connection closed') ||
 		message === 'read error' ||
 		message.includes('epipe') ||
 		message.includes('eof') ||
@@ -85,16 +86,22 @@ export function isAdapterShutdownNoise(error: Error): boolean {
  * молчаливое закрытие сессии: панель отладки исчезает, консоль отладки пуста, в Output ничего нет.
  * Остановку кнопкой не показываем как аварию: клиент закрывает pipe раньше ответа disconnect.
  */
-class OnecDebugAdapterTrackerFactory implements vscode.DebugAdapterTrackerFactory {
+export class OnecDebugAdapterTrackerFactory implements vscode.DebugAdapterTrackerFactory {
 	createDebugAdapterTracker(): vscode.DebugAdapterTracker {
 		let sessionStopping = false;
+		let disconnectSucceeded = false;
 		return {
+			onDidSendMessage(message: { type: string; command?: string; success?: boolean }) {
+				// Сокет может закрыться и до onWillStopSession. Ориентируемся на ответ адаптера.
+				if (message.type === 'response' && message.command === 'disconnect') {
+					disconnectSucceeded = message.success === true;
+				}
+			},
 			onWillStopSession() {
 				sessionStopping = true;
 			},
 			onError(error: Error) {
-				if (isAdapterShutdownNoise(error)) {
-					// VS Code шлёт это при любом закрытии stdout адаптера, часто раньше onWillStopSession.
+				if (isAdapterShutdownNoise(error, disconnectSucceeded)) {
 					log.debug(`канал адаптера закрыт: ${error.message}`);
 					return;
 				}
