@@ -1,0 +1,18 @@
+.command-icon { display: inline-flex; flex: 0 0 var(--ui-icon-size); }
+.command-icon svg {
+	width: var(--ui-icon-size);
+	height: var(--ui-icon-size);
+	stroke: currentColor;
+	stroke-width: 1.4;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	fill: none;
+}
+:is(.command-heading, .data-row:not(.is-selected), .pv-button:not(.is-default), .picture-picker, .row-value, .pv-commandbar-menu button:not(:hover, :focus)) .command-icon[data-tone=green] { color: var(--meta-green); }
+:is(.command-heading, .data-row:not(.is-selected), .pv-button:not(.is-default), .picture-picker, .row-value, .pv-commandbar-menu button:not(:hover, :focus)) .command-icon[data-tone=blue] { color: var(--meta-sky); }
+:is(.command-heading, .data-row:not(.is-selected), .pv-button:not(.is-default), .picture-picker, .row-value, .pv-commandbar-menu button:not(:hover, :focus)) .command-icon[data-tone=gold] { color: var(--meta-gold); }
+:is(.command-heading, .data-row:not(.is-selected), .pv-button:not(.is-default), .picture-picker, .row-value, .pv-commandbar-menu button:not(:hover, :focus)) .command-icon[data-tone=red] { color: var(--vscode-errorForeground); }
+:is(.data-row:not(.is-selected), .pv-button:not(.is-default), .picture-picker, .row-value, .pv-commandbar-menu button:not(:hover, :focus)) .command-icon path[data-tone=plain] { stroke: var(--vscode-foreground); }
+:is(.data-row:not(.is-selected), .pv-button:not(.is-default), .picture-picker, .row-value, .pv-commandbar-menu button:not(:hover, :focus)) .command-icon path[data-tone=blue] { stroke: var(--meta-sky); }
+:is(.data-row:not(.is-selected), .pv-button:not(.is-default), .picture-picker, .row-value, .pv-commandbar-menu button:not(:hover, :focus)) .command-icon path[data-tone=green] { stroke: var(--meta-green); }
+:is(.data-row:not(.is-selected), .pv-button:not(.is-default), .picture-picker, .row-value, .pv-commandbar-menu button:not(:hover, :focus)) .command-icon path[data-tone=red] { stroke: var(--vscode-errorForeground); }

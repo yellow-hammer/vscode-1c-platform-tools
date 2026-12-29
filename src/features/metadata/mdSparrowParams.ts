@@ -124,6 +124,7 @@ export type MdSparrowOp =
 	| 'cf-form-item-properties'
 	| 'cf-form-item-kinds'
 	| 'cf-form-standard-commands'
+	| 'cf-form-global-commands'
 	| 'external-artifact-properties-get'
 	| 'cf-configuration-properties-get'
 	| 'cf-list-child-objects'

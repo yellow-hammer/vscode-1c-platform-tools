@@ -533,6 +533,7 @@ const VALUE_LABELS_BY_PROPERTY: Record<string, Record<string, string>> = {
 		OneAndHalf: 'Полуторный',
 		Double: 'Двойной',
 	},
+	ButtonImportance: { Main: 'Основная', Normal: 'Обычная', Supplementary: 'Дополнительная' },
 	DisplayImportance: {
 		VeryHigh: 'Очень высокая',
 		High: 'Высокая',

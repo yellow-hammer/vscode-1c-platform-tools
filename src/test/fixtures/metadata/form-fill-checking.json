@@ -1,0 +1,67 @@
+{
+  "source": {
+    "items": [
+      {
+        "id": "3",
+        "name": "Наименование",
+        "type": "InputField",
+        "dataPath": "Объект.Description"
+      },
+      {
+        "id": "5",
+        "name": "Родитель",
+        "type": "InputField",
+        "dataPath": "Объект.Parent"
+      }
+    ],
+    "requiredPaths": [
+      "Объект.Owner",
+      "Объект.Description"
+    ]
+  },
+  "on": {
+    "items": [
+      {
+        "id": "1",
+        "name": "Логин",
+        "type": "InputField",
+        "dataPath": "ЛогинДляОтправкиSMS",
+        "properties": {
+          "AutoMarkIncomplete": "true"
+        }
+      }
+    ],
+    "requiredPaths": []
+  },
+  "off": {
+    "items": [
+      {
+        "id": "3",
+        "name": "Наименование",
+        "type": "InputField",
+        "dataPath": "Объект.Description",
+        "properties": {
+          "AutoMarkIncomplete": "false"
+        }
+      }
+    ],
+    "requiredPaths": [
+      "Объект.Owner",
+      "Объект.Description",
+      "Объект.ВидКонтрагента"
+    ]
+  },
+  "table": {
+    "items": [
+      {
+        "id": "1",
+        "name": "Подписи",
+        "type": "Table",
+        "dataPath": "Подписи"
+      }
+    ],
+    "requiredPaths": [
+      "Подписи"
+    ]
+  }
+}

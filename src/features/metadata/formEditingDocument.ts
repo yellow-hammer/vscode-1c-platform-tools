@@ -171,16 +171,23 @@ export function registerFormCompanionSaves(): vscode.Disposable {
 	});
 }
 
-export async function formReadonlyReason(runtime: MdSparrowRuntime, file: string, cwd: string): Promise<string | undefined> {
+/** Сохранённая копия BaseForm закрыта для записи независимо от правил поставщика. */
+export async function formReadonlyState(runtime: MdSparrowRuntime, file: string, cwd: string):
+	Promise<{ source: 'baseForm' | 'support'; reason: string } | undefined> {
 	const directory = path.dirname(file);
 	if (formatOfFile(file) === 'edt' && path.basename(directory) === EDT_BASE_FORM
 		&& await readOptional(path.join(path.dirname(directory), EDT_FORM))) {
-		return 'Сохранённая форма BaseForm доступна только для чтения.';
+		return { source: 'baseForm', reason: 'Сохранённая форма BaseForm доступна только для чтения.' };
 	}
 	const objectXml = formatOfFile(file) === 'edt'
 		? formOwnerFileOf(file) ?? path.join(path.dirname(file), path.basename(path.dirname(file)) + '.mdo')
 		: file;
-	return supportReadonlyReason(runtime, objectXml, cwd, 'Форма доступна только для просмотра.');
+	const reason = await supportReadonlyReason(runtime, objectXml, cwd, 'Форма доступна только для просмотра.');
+	return reason ? { source: 'support', reason } : undefined;
+}
+
+export async function formReadonlyReason(runtime: MdSparrowRuntime, file: string, cwd: string): Promise<string | undefined> {
+	return (await formReadonlyState(runtime, file, cwd))?.reason;
 }
 
 /** Путь временной формы сохраняет контекст выгрузки: язык, версию проекта EDT и данные владельца. */
