@@ -161,12 +161,16 @@ export async function showSpreadsheet(
 				sheet = undefined;
 				palette?.clear(owner);
 				const message = error instanceof Error ? error.message : 'Табличный документ не прочитан.';
-				panel.webview.html = renderSpreadsheetMessageHtml(input.title, message, dir);
+				panel.webview.html = renderSpreadsheetMessageHtml(input.title, message, dir, /\.xml$/i.test(file));
 			}
 		}
 	};
 
 	panel.webview.onDidReceiveMessage(async (message: { type?: string } & Partial<SpreadsheetCellEdit>) => {
+		if (message.type === 'source' && !sheet && /\.xml$/i.test(input.templateXmlFsPath)) {
+			await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(input.templateXmlFsPath), 'default');
+			return;
+		}
 		if (message.type === 'reload') {
 			await load();
 			return;
