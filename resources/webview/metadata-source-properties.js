@@ -6,26 +6,7 @@
 	const support = window.__SUPPORT__ || null;
 	const statusEl = document.getElementById('status');
 
-/** Плашка запрета: овсянка, суть и что делать дальше. */
-	function readonlyNotice(lead, next) {
-		const item = document.createElement('div');
-		item.className = 'warning-item warning-item-readonly';
-		const text = document.createElement('div');
-		text.className = 'warning-text';
-		const head = document.createElement('strong');
-		head.textContent = lead;
-		text.appendChild(head);
-		if (next) {
-			const hint = document.createElement('span');
-			hint.className = 'warning-next';
-			hint.textContent = next;
-			text.appendChild(hint);
-		}
-		item.appendChild(text);
-		return item;
-	}
-
-		/** Поддержка поставщика: бейдж в шапке и запрет правки при полной поддержке. */
+	/** Поддержка поставщика: бейдж в шапке и запрет правки при полной поддержке. */
 	function applySupportState() {
 		const host = document.getElementById('originBadges');
 		if (host && support && support.configurationState) {
@@ -51,20 +32,13 @@
 		if (!closed) {
 			return;
 		}
-		const notice = document.getElementById('readonlyNotice');
-		if (notice) {
-			notice.classList.remove('hidden');
-			notice.appendChild(support.editingEnabled === false
-				? readonlyNotice(
-					'Конфигурация на поддержке, возможность изменения не включена: свойства только на просмотр.',
-					'Включите возможность изменения в конфигураторе. Из дерева метаданных доступно только'
-						+ ' снятие с поддержки.'
-				)
-				: readonlyNotice(
-					'Корень конфигурации не редактируется: свойства только на просмотр.',
-					'Смените правило поддержки корня конфигурации или снимите её с поддержки.'
-				));
-		}
+
+		const reason = support.editingEnabled === false
+			? 'Конфигурация на поддержке, возможность изменения не включена: свойства только на просмотр.'
+				+ ' Включите возможность изменения в конфигураторе. Из дерева метаданных доступно только снятие с поддержки.'
+			: 'Корень конфигурации не редактируется: свойства только на просмотр.'
+				+ ' Смените правило поддержки корня конфигурации или снимите её с поддержки.';
+		webviewUi.supportNotice(document.getElementById('readonlyNotice'), reason);
 		for (const el of document.querySelectorAll('.edit-input')) {
 			el.disabled = true;
 		}
@@ -168,11 +142,13 @@
 			remove.type = 'button';
 			remove.className = 'edit-chip-remove';
 			remove.title = 'Убрать роль';
+			remove.setAttribute('aria-label', 'Убрать роль ' + name.textContent);
 			remove.textContent = '✕';
 			remove.addEventListener('click', (function (target) {
 				return function () {
 					selectedRoles = selectedRoles.filter(function (candidate) { return candidate !== target; });
 					renderRoleChips();
+					remember();
 				};
 			})(role));
 			chip.appendChild(remove);
@@ -265,8 +241,10 @@
 	document.getElementById('openSessionModule').addEventListener('click', () => {
 		vscode.postMessage({ type: 'openModule', module: 'session' });
 	});
-	document.getElementById('saveBtn').addEventListener('click', () => {
-		statusEl.textContent = 'Сохраняем...';
+	document.getElementById('saveBtn').addEventListener('click', function () {
+		if (this.disabled) { return; }
+		this.disabled = true;
+		statusEl.textContent = 'Сохранение…';
 		vscode.postMessage({ type: 'save', payload: collect() });
 	});
 
@@ -288,6 +266,7 @@
 			if (!selectedRoles.includes(picked.role)) {
 				selectedRoles.push(picked.role);
 				renderRoleChips();
+				remember();
 			}
 			return;
 		}
@@ -295,17 +274,22 @@
 		if (!msg || typeof msg !== 'object' || msg.type !== 'saved') {
 			return;
 		}
-		if (msg.ok) {
-			statusEl.textContent = 'Сохранено';
-		} else {
-			statusEl.textContent = 'Ошибка сохранения';
-		}
-		if (msg.payload) {
-			fillFromDto(msg.payload);
-		}
+		document.getElementById('saveBtn').disabled = false;
+		// Ответ подтверждает снимок отправленных полей. Пользователь уже мог изменить их.
+		statusEl.textContent = !msg.ok ? 'Ошибка сохранения'
+			: JSON.stringify(collect()) === JSON.stringify(msg.payload) ? 'Сохранено' : 'Есть несохранённые изменения';
 	});
 
-	fillFromDto(initial);
+	function remember() {
+		vscode.postMessage({ type: 'draft', payload: collect() });
+		statusEl.textContent = 'Есть несохранённые изменения';
+	}
+
+	fillFromDto(window.__SOURCE_DRAFT__ || initial);
+	if (window.__SOURCE_DRAFT__) {
+		statusEl.textContent = 'Черновик восстановлен';
+	}
+	document.addEventListener('input', remember);
 	applySupportState();
 
 	if (sourceKind === 'externalErf' || sourceKind === 'externalEpf') {

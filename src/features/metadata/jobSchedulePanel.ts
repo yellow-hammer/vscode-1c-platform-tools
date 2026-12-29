@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
+import { metadataHeaderIcon } from './metadataIcons';
+import { fillWebviewTemplate, loadWebviewTemplate, webviewUiScriptUri } from '../../shared/webviewTemplate';
 import { registerFormPanel } from '../editors/formPanels';
 import { beginOpenPanel, endOpenPanel, revealOpenPanel, trackOpenContentPanel } from '../editors/openPanels';
 import type { MdSparrowRuntime } from './mdSparrowBootstrap';
@@ -102,7 +103,9 @@ export async function openJobSchedule(
 			}
 		});
 		webview.html = fillWebviewTemplate(template, {
+			HEADER_ICON: await metadataHeaderIcon(context.extensionUri, 'ScheduledJob'),
 			CSP_SOURCE: webview.cspSource, CSS_URI: uri('metadata-object.css'),
+			UI_JS_URI: webviewUiScriptUri(webview, context.extensionUri),
 			SCHEDULE_CSS_URI: uri('job-schedule.css'), JS_URI: uri('job-schedule.js'),
 			INITIAL_JSON: JSON.stringify({ name, ...initial }).replaceAll('<', String.raw`\u003c`),
 		});

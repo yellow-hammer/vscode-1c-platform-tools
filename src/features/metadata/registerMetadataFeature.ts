@@ -43,14 +43,17 @@ import {
 } from './metadataChildMutations';
 import { askChildName, askDcsTemplate, confirmChildDelete } from './metadataChildDialogs';
 import { runMdSparrowMutation } from './mdSparrowMutationQueue';
+import { isMetadataFileDirty, metadataFileVersion } from './metadataFileChanges';
 import { stopMdSparrowResidents } from './mdSparrowRunner';
 import type { MetadataFilterViewProvider } from './metadataFilterView';
 import { MetadataSearchViewProvider } from './metadataSearchView';
 import {
 	mdObjectKindLabels,
+	readRefTypes,
 	openMetadataObjectPropertiesEditor,
 	runMdSparrowJson,
 } from './metadataObjectPropertiesPanel';
+import { childFieldsPatch, typeList } from '../properties/childNodePropertiesSpec';
 import { pickChildTypes } from '../properties/childNodeTypePicker';
 import { childNodeDtoList } from '../properties/childNodePropertiesSpec';
 import { openFormViewer, openObjectFormViewer, registerFormEditor } from './formViewerPanel';
@@ -70,6 +73,7 @@ import { ensureBslModuleFile } from './bslModuleFile';
 import type { PropertyPaletteViewProvider } from '../properties/propertyPaletteView';
 import { registerMetadataPaletteSource } from '../properties/metadataPaletteSource';
 import {
+	loadSourcePropertyDictionaries,
 	openMetadataSourcePropertiesPanel,
 	type SourcePropertiesDto,
 	type SourcePropertyDictionaries,
@@ -107,6 +111,7 @@ import {
 	objectModuleFilePath,
 	objectModuleKindsForType,
 	type MetadataTreeDataProvider,
+	metadataObjectTypeOrder,
 	type ObjectModuleKind,
 } from './metadataTreeView';
 import { notifyQuiet } from '../../shared/notify';
@@ -601,6 +606,7 @@ export function registerMetadataFeature(
 			void vscode.window.showWarningMessage('Не удалось определить схему для чтения свойств.');
 			return;
 		}
+		const source = metadataTreeProvider.getCachedTree()?.sources.find((entry) => entry.id === node.sourceId);
 		await openMetadataObjectPropertiesEditor(context, {
 			objectXmlFsPath: node.resourceUri.fsPath,
 			cfgPath: node.configurationXmlAbs,
@@ -608,6 +614,7 @@ export function registerMetadataFeature(
 			schemaFlag: schemaFlagFallback,
 			cwd: node.metadataRootAbs ?? path.dirname(node.resourceUri.fsPath),
 			objectType: node.objectType,
+			metadataTypeOrder: metadataObjectTypeOrder(source),
 			initialTabId,
 			propertyPalette: propertyPaletteProvider,
 			enqueueMutation: runMdSparrowMutation,
@@ -806,12 +813,14 @@ export function registerMetadataFeature(
 		cfRoot: string
 	): Promise<{
 		schema: string;
+		version: string;
 		dto: SourcePropertiesDto;
 		dictionaries: SourcePropertyDictionaries;
 		support: SourceSupportState | undefined;
 	}> {
 		const schema = await mdSparrowSchemaFlagFromConfigurationXml(cfgPath);
 		const runtime = await ensureMdSparrowRuntime(context);
+		const version = await metadataFileVersion(cfgPath);
 		const getRes = await runMdSparrowParamsRead(
 			runtime,
 			{ op: 'cf-configuration-properties-get', configurationXml: cfgPath, schemaVersion: schema },
@@ -833,7 +842,9 @@ export function registerMetadataFeature(
 		return {
 			schema,
 			dto,
-			dictionaries: await loadSourcePropertyDictionaries(cfgPath, cfRoot, schema),
+			version,
+			dictionaries: await loadSourcePropertyDictionaries(cfgPath, schema, (params) =>
+				runMdSparrowParamsRead(runtime, params, { cwd: cfRoot })),
 			support: await loadSourceSupportState(cfgPath, cfRoot),
 		};
 	}
@@ -863,62 +874,27 @@ export function registerMetadataFeature(
 		}
 	}
 
-	/** Перечисления и подписи значений: панель показывает словами то, что в файле кодами. */
-	async function loadSourcePropertyDictionaries(
-		cfgPath: string,
-		cfRoot: string,
-		schema: string
-	): Promise<SourcePropertyDictionaries> {
-		const empty: SourcePropertyDictionaries = { enums: {}, labels: { values: {}, byProperty: {} } };
-		try {
-			const runtime = await ensureMdSparrowRuntime(context);
-			const [enumsRes, labelsRes] = await Promise.all([
-				runMdSparrowParamsRead(
-					runtime,
-					{ op: 'cf-md-object-enums', configurationXml: cfgPath, schemaVersion: schema },
-					{ cwd: cfRoot }
-				),
-				runMdSparrowParamsRead(runtime, { op: 'cf-enum-labels' }, { cwd: cfRoot }),
-			]);
-			const enumsAll =
-				enumsRes.exitCode === 0
-					? (JSON.parse(enumsRes.stdout.trim()) as Record<string, string[]>)
-					: {};
-			const enums: Record<string, string[]> = {};
-			for (const [key, values] of Object.entries(enumsAll)) {
-				if (key.startsWith('configuration.')) {
-					enums[key.slice('configuration.'.length)] = values;
-				}
-			}
-			const labels =
-				labelsRes.exitCode === 0
-					? (JSON.parse(labelsRes.stdout.trim()) as SourcePropertyDictionaries['labels'])
-					: empty.labels;
-			const rolesRes = await runMdSparrowParamsRead(
-				runtime,
-				{ op: 'cf-list-child-objects', configurationXml: cfgPath, tag: 'Role', schemaVersion: schema },
-				{ cwd: cfRoot }
-			);
-			const roleNames =
-				rolesRes.exitCode === 0 ? (JSON.parse(rolesRes.stdout.trim()) as string[]) : [];
-			return { enums, labels, roleNames };
-		} catch {
-			return empty;
-		}
-	}
-
 	async function saveSourcePropertiesDto(
 		cfgPath: string,
 		cfRoot: string,
 		schema: string,
-		dto: SourcePropertiesDto
+		dto: SourcePropertiesDto,
+		expectedSha256: string
 	): Promise<boolean> {
 		try {
+			if (isMetadataFileDirty(cfgPath)) {
+				throw new Error('Сначала сохраните или отмените правки в файле конфигурации.');
+			}
+			if (await metadataFileVersion(cfgPath) !== expectedSha256) {
+				throw new Error('Конфигурация изменилась. Скопируйте нужные правки и откройте свойства заново.');
+			}
 			const runtime = await ensureMdSparrowRuntime(context);
 			const setRes = await runMdSparrowParamsMutation(
 				runtime,
 				{
 					op: 'cf-configuration-properties-set',
+					objectXml: cfgPath,
+					expectedSha256,
 					configurationXml: cfgPath,
 					schemaVersion: schema,
 					payloadJson: JSON.stringify(dto),
@@ -1288,22 +1264,16 @@ export function registerMetadataFeature(
 			void vscode.window.showWarningMessage(`Узел «${node.name}» не найден в свойствах объекта.`);
 			return;
 		}
-		const current = typeListOf(target.type);
-		const referenceTypes = node.owner.configurationXmlAbs
-			? await runMdSparrowJson<Record<string, unknown>>(
-				runtime, { op: 'cf-list-ref-types', configurationXml: node.owner.configurationXmlAbs, schemaVersion: schema }, cwd
-			) : undefined;
-		if (referenceTypes && !referenceTypes.ok) {
-			void vscode.window.showWarningMessage(`Не удалось прочитать ссылочные типы. ${referenceTypes.error}`.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
-		}
-		const next = await pickChildTypes(node.name, current, referenceTypes?.ok ? referenceTypes.value : {}, mdObjectKindLabels());
+		const current = typeList(target.type);
+		const referenceTypes = await readRefTypes(runtime, node.owner.configurationXmlAbs ?? '', schema, cwd);
+		const next = await pickChildTypes(node.name, current, referenceTypes, mdObjectKindLabels());
 		if (!next) {
 			return;
 		}
 		if (next.length === current.length && next.every((type, index) => type === current[index])) {
 			return;
 		}
-		target.type = { ...(target.type as Record<string, unknown> | undefined), types: next };
+		target.type = childFieldsPatch(target, { types: JSON.stringify(next) }).type;
 		const res = await runMdSparrowParamsMutation(
 			runtime,
 			{ op: 'cf-md-object-set', objectXml, schemaVersion: schema, payloadJson: JSON.stringify(dto.value) },
@@ -1341,12 +1311,6 @@ export function registerMetadataFeature(
 		return Array.isArray(list)
 			? (list.find((item) => (item as { name?: string }).name === node.name) as Record<string, unknown> | undefined)
 			: undefined;
-	}
-
-	/** Типы узла списком: пусто, когда типа у вида узла нет. */
-	function typeListOf(type: unknown): string[] {
-		const types = (type as { types?: unknown })?.types;
-		return Array.isArray(types) ? types.filter((item): item is string => typeof item === 'string') : [];
 	}
 
 	/**
@@ -2304,10 +2268,11 @@ export function registerMetadataFeature(
 				if (source?.configurationXmlAbs && source.metadataRootAbs) {
 					await runMdSparrowMutation(async () => {
 						try {
-							const { schema, dto, dictionaries, support } = await loadSourcePropertiesDto(
+							const { schema, dto, dictionaries, support, version } = await loadSourcePropertiesDto(
 								source.configurationXmlAbs!,
 								source.metadataRootAbs!
 							);
+							let savedVersion = version;
 							await openMetadataSourcePropertiesPanel(
 								context,
 								{
@@ -2319,17 +2284,20 @@ export function registerMetadataFeature(
 								},
 								dto,
 								async (nextDto) => {
-									const saved = await saveSourcePropertiesDto(
-										source.configurationXmlAbs!,
-										source.metadataRootAbs!,
-										schema,
-										nextDto
-									);
+									const saved = await runMdSparrowMutation(async () => {
+										const file = source.configurationXmlAbs!;
+										const ok = await saveSourcePropertiesDto(
+											file, source.metadataRootAbs!, schema, nextDto, savedVersion
+										);
+										if (ok) { savedVersion = await metadataFileVersion(file); }
+										return ok;
+									});
 									if (!saved) {
 										return false;
 									}
 									notifyQuiet('Свойства сохранены');
-									await metadataTreeProvider.refresh();
+									void metadataTreeProvider.refresh().catch((error: unknown) =>
+										logger.scope('metadata').warn(String(error)));
 									return true;
 								},
 								async (moduleKind) => {

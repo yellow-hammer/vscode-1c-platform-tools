@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import type { PropertyGroup } from './propertyPaletteView';
 
 const PARAMETERS = 'choiceParameters';
+const TYPE_LINK = 'linkByType';
 const LINKS = 'choiceParameterLinks';
 const FILL_VALUE = 'fillValue';
 const FILL_FROM_DATA = 'fillFromFillingValue';
@@ -35,7 +36,14 @@ interface Link {
 	mode: string;
 }
 
+interface TypeLink {
+	dataPath: string;
+	item: number;
+}
+
 export interface ChoiceProperties {
+	typeLink?: TypeLink;
+	paths?: string[];
 	generation: string;
 	parameters: Parameter[];
 	links: Link[];
@@ -51,6 +59,11 @@ export function choicePaletteGroups(model: ChoiceProperties): PropertyGroup[] {
 		rows: [
 			{ key: PARAMETERS, label: 'Параметры выбора', kind: 'list', readonly,
 				value: encode(model, 'parameters'), summary: summary(model.parameters) },
+			...(model.typeLink ? [{
+				key: TYPE_LINK, label: 'Связь по типу', kind: 'list' as const, readonly,
+				value: JSON.stringify({ link: model.typeLink, paths: model.paths }),
+				summary: typeLinkLabel(model.typeLink),
+			}] : []),
 			{ key: LINKS, label: 'Связи параметров выбора', kind: 'list', readonly,
 				value: encode(model, 'links'), summary: summary(model.links) },
 		],
@@ -75,10 +88,37 @@ function summary(rows: readonly { name: string }[]): string {
 }
 
 function encode(model: ChoiceProperties, key: 'parameters' | 'links'): string {
-	return JSON.stringify({ generation: model.generation, rows: model[key] });
+	return JSON.stringify({ generation: model.generation, rows: model[key], paths: key === 'links' ? model.paths : undefined });
+}
+
+function typeLinkLabel(link: TypeLink): string {
+	return link.dataPath ? link.dataPath + (link.item ? ' (' + link.item + ')' : '') : 'Выбрать…';
+}
+
+async function pickDataPath(previous: string, paths: readonly string[], clear = false): Promise<string | undefined> {
+	if (!paths.length && !clear) { return input('Путь к данным', previous); }
+	const items = [...new Set([previous, ...paths].filter(Boolean))].map((path) => ({
+		label: path.split('.').at(-1) ?? path, description: path, path,
+	}));
+	items.push({ label: 'Указать путь…', description: '', path: '*' });
+	if (clear && previous) { items.push({ label: 'Убрать связь', description: '', path: '' }); }
+	const picked = await vscode.window.showQuickPick(items, { title: 'Путь к данным', matchOnDescription: true });
+	return picked?.path === '*' ? (await input('Путь к данным', previous))?.trim() : picked?.path;
 }
 
 export async function editChoiceList(key: string, current: string) {
+	if (key === TYPE_LINK) {
+		const draft = JSON.parse(current) as { link: TypeLink; paths?: string[] };
+		const dataPath = await pickDataPath(draft.link.dataPath, draft.paths ?? [], true);
+		if (dataPath === undefined) { return; }
+		const index = dataPath ? await vscode.window.showInputBox({
+			title: 'Номер элемента связи', value: String(draft.link.item),
+			validateInput: (text) => /^\d+$/u.test(text) && Number(text) <= 2147483647 ? null : 'Введите целое неотрицательное число.',
+		}) : '0';
+		if (index === undefined) { return; }
+		const link = { dataPath, item: Number(index) };
+		return { value: JSON.stringify({ ...draft, link }), summary: typeLinkLabel(link) };
+	}
 	if (key === FILL_VALUE) {
 		const value = await editValue(JSON.parse(current) as ChoiceValue);
 		return value && { value: JSON.stringify(value), summary: valueLabel(value) };
@@ -96,18 +136,18 @@ export async function editChoiceList(key: string, current: string) {
 		if (!draft) {
 			return;
 		}
-		const rows = await editRows('Связи параметров выбора', draft.rows, (row) => row.dataPath, editLink);
+		const rows = await editRows('Связи параметров выбора', draft.rows, (row) => row.dataPath, (row) => editLink(row, draft.paths ?? []));
 		return rows && { value: JSON.stringify({ ...draft, rows }), summary: summary(rows) };
 	}
 	return undefined;
 }
 
-function decode<T>(value: string): { generation: string; rows: T[] } | undefined {
-	const parsed = JSON.parse(value) as { generation?: unknown; rows?: unknown } | null;
+function decode<T>(value: string): { generation: string; rows: T[]; paths?: string[] } | undefined {
+	const parsed = JSON.parse(value) as { generation?: unknown; rows?: unknown; paths?: string[] } | null;
 	if (typeof parsed?.generation !== 'string' || !Array.isArray(parsed.rows)) {
 		return;
 	}
-	return { generation: parsed.generation, rows: parsed.rows as T[] };
+	return { generation: parsed.generation, rows: parsed.rows as T[], paths: parsed.paths };
 }
 
 export function choiceEdits(
@@ -128,6 +168,7 @@ export function choiceEdits(
 	const fillValue = edits[FILL_VALUE];
 	return {
 		...before,
+		typeLink: edits[TYPE_LINK] === undefined ? before.typeLink : (JSON.parse(edits[TYPE_LINK]) as { link: TypeLink }).link,
 		parameters: parsedParameters?.rows ?? before.parameters,
 		links: parsedLinks?.rows ?? before.links,
 		fillValue: fillValue === undefined ? before.fillValue : JSON.parse(fillValue) as ChoiceValue,
@@ -136,7 +177,7 @@ export function choiceEdits(
 }
 
 export function isChoiceEdit(key: string): boolean {
-	return key === PARAMETERS || key === LINKS || key === FILL_VALUE || key === FILL_FROM_DATA;
+	return key === TYPE_LINK || key === PARAMETERS || key === LINKS || key === FILL_VALUE || key === FILL_FROM_DATA;
 }
 
 async function editRows<T extends { name: string }>(
@@ -195,12 +236,12 @@ async function editParameter(previous?: Parameter): Promise<Parameter | undefine
 	return value && { index: previous?.index ?? -1, name: name.trim(), value };
 }
 
-async function editLink(previous?: Link): Promise<Link | undefined> {
+async function editLink(previous: Link | undefined, paths: string[]): Promise<Link | undefined> {
 	const name = await input('Имя связи', previous?.name);
 	if (name === undefined) {
 		return;
 	}
-	const dataPath = await input('Путь к данным', previous?.dataPath);
+	const dataPath = await pickDataPath(previous?.dataPath ?? '', paths);
 	if (dataPath === undefined) {
 		return;
 	}

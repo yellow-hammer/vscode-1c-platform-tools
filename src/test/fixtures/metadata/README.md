@@ -84,6 +84,12 @@ cp <prometheus>/packagedef prometheus.packagedef
 `catalog` и `attributes` под ключом `props`. Из второго сохраните `kind`, `forms` и
 `templates` под ключом `structure`.
 
+## catalog-tabular-synonyms.json
+
+В БСП 3.1 выполните `md-sparrow cf-md-object-get -v=V2_20 src/cf/Catalogs/_ДемоНоменклатура.xml`.
+Сохраните имена и синонимы всех реквизитов табличной части «Представления» и реквизита «Артикул» самого справочника.
+Тест проверяет, что смена синонима «Артикула» в табличной части не затрагивает одноимённый реквизит справочника.
+
 ## role-rights.json
 
 В md-sparrow выполните `java -jar md-sparrow-*-all.jar read-json --params params.json`
@@ -155,3 +161,11 @@ cp <prometheus>/packagedef prometheus.packagedef
 `ScheduledJobs/ЗагрузкаКурсовВалют.xml` и
 `EventSubscriptions/ПриОтправкеДанныхПодчиненному/ПриОтправкеДанныхПодчиненному.mdo`.
 Сохраните значения `scheduledJob.methodName`, `eventSubscription.event` и `eventSubscription.handler`.
+
+## subsystem-appearance.json
+
+В копии БСП 3.1 у подсистемы `_ДемоАнкетирование` выберите общую картинку
+`_ДемоРазделАнкетирование48`, укажите русское пояснение «Анкеты и проведение опросов».
+Загрузите в ИБ и выгрузите конфигурацию. Выполните `md-sparrow cf-md-object-get -v=V2_20 <файл>`
+для `Subsystems/_ДемоАнкетирование.xml` и исходного `CommonAttributes/КомментарийЯзык1.xml`.
+Сохраните имя, вид, язык, картинку, пояснения и три настройки выбора.

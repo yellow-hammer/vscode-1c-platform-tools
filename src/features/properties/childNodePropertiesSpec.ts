@@ -7,7 +7,7 @@
  * @module childNodePropertiesSpec
  */
 
-import { labelOf, typeDisplayText } from '../metadata/metadataObjectEditSpec';
+import { labelOf, typeDisplayText, TYPE_DEFAULT_QUALIFIERS, TYPE_QUALIFIER_GROUPS } from '../metadata/metadataObjectEditSpec';
 import type { EnumValueLabels, MetadataEditField, MetadataEditGroup, MetadataEditTabSpec } from '../metadata/metadataObjectEditSpec';
 
 /** Узел состава в плоском виде: спека работает с ним, а не с местом в массиве DTO. */
@@ -34,6 +34,10 @@ export interface ChildNodeDto extends Record<string, unknown> {
 	typeAllowedSign?: string;
 	typeDateFractions?: string;
 	toolTip?: string;
+	multiLine?: boolean;
+	extendedEdit?: boolean;
+	format?: string;
+	editFormat?: string;
 	fillChecking?: string;
 	indexing?: string;
 	fullTextSearch?: string;
@@ -57,10 +61,14 @@ export interface ChildNodeDto extends Record<string, unknown> {
 const PALETTE_FIELDS: readonly {
 	path: string;
 	label: string;
-	control: 'text' | 'select';
+	control: 'text' | 'select' | 'check';
 	readonly?: boolean;
 }[] = [
 	{ path: 'toolTip', label: 'Подсказка', control: 'text' },
+	{ path: 'multiLine', label: 'Многострочный режим', control: 'check' },
+	{ path: 'extendedEdit', label: 'Расширенное редактирование', control: 'check' },
+	{ path: 'format', label: 'Формат', control: 'text' },
+	{ path: 'editFormat', label: 'Формат редактирования', control: 'text' },
 	{ path: 'fillChecking', label: 'Проверка заполнения', control: 'select' },
 	{ path: 'indexing', label: 'Индексирование', control: 'select' },
 	{ path: 'fullTextSearch', label: 'Полнотекстовый поиск', control: 'select' },
@@ -81,7 +89,7 @@ export function childNodePaletteFields(node: ChildNodeDto | undefined): readonly
 	}
 	return PALETTE_FIELDS.filter((field) => {
 		const value = node[field.path];
-		return typeof value === 'string' && value !== '';
+		return field.control === 'check' ? typeof value === 'boolean' : typeof value === 'string' && (value !== '' || ['format', 'editFormat', 'choiceForm'].includes(field.path));
 	}).map((field) => field.path);
 }
 
@@ -310,7 +318,7 @@ function nodeFrom(
 	}
 	for (const field of PALETTE_FIELDS) {
 		const value = found[field.path];
-		if (typeof value === 'string' && value !== '') {
+		if (field.control === 'check' ? typeof value === 'boolean' : typeof value === 'string' && (value !== '' || ['format', 'editFormat', 'choiceForm'].includes(field.path))) {
 			node[field.path] = value;
 		}
 	}
@@ -396,7 +404,7 @@ function typeText(type: unknown, kindLabels: Readonly<Record<string, string>>): 
 }
 
 /** Квалификаторы примитива в плоские поля палитры: у платформы они лежат рядом с типом. */
-function readQualifiers(type: unknown, node: ChildNodeDto): void {
+export function readQualifiers(type: unknown, node: ChildNodeDto): void {
 	const record = (type ?? {}) as Record<string, unknown>;
 	const str = record.stringQualifiers as { length?: unknown; allowedLength?: unknown } | undefined;
 	if (str) {
@@ -419,57 +427,24 @@ function readQualifiers(type: unknown, node: ChildNodeDto): void {
 }
 
 /** Поля квалификаторов по выбранному примитиву: у ссылочного типа их не бывает. */
-function qualifierFields(type: string | undefined): MetadataEditField[] {
-	if (type === 'xs:string') {
-		return [
-			{ path: 'typeLength', label: 'Длина строки', control: 'number' },
-			{
-				path: 'typeAllowedLength',
-				label: 'Допустимая длина',
-				control: 'select',
-				options: [
-					{ value: 'VARIABLE', label: 'Переменная' },
-					{ value: 'FIXED', label: 'Фиксированная' },
-				],
-			},
-		];
+export function qualifierFields(type: string | undefined): MetadataEditField[] {
+	const group = TYPE_QUALIFIER_GROUPS.find((item) => item.type === type);
+	if (!group || group.group === 'binaryDataQualifiers') {
+		return [];
 	}
-	if (type === 'xs:decimal') {
-		return [
-			{ path: 'typeDigits', label: 'Разрядность', control: 'number' },
-			{ path: 'typeFractionDigits', label: 'Разрядность дробной части', control: 'number' },
-			{
-				path: 'typeAllowedSign',
-				label: 'Неотрицательное',
-				control: 'select',
-				options: [
-					{ value: 'ANY', label: 'Любой знак' },
-					{ value: 'NONNEGATIVE', label: 'Неотрицательное' },
-				],
-			},
-		];
-	}
-	if (type === 'xs:dateTime') {
-		return [
-			{
-				path: 'typeDateFractions',
-				label: 'Состав даты',
-				control: 'select',
-				options: [
-					{ value: 'DATE', label: 'Дата' },
-					{ value: 'TIME', label: 'Время' },
-					{ value: 'DATE_TIME', label: 'Дата и время' },
-				],
-			},
-		];
-	}
-	return [];
+	return group.fields.map(({ key, label, options }) => ({
+		path: 'type' + key.charAt(0).toUpperCase() + key.slice(1),
+		label,
+		control: options ? 'select' : 'number',
+		options,
+	}));
 }
 
 /** Типы значения списком. */
-function typeList(type: unknown): string[] {
-	const types = (type as { types?: unknown })?.types;
-	return Array.isArray(types) ? types.filter((item): item is string => typeof item === 'string') : [];
+export function typeList(type: unknown): string[] {
+	const { types, typeSets } = (type ?? {}) as { types?: unknown; typeSets?: unknown };
+	return [types, typeSets].flatMap((values) => Array.isArray(values)
+		? values.filter((item): item is string => typeof item === 'string') : []);
 }
 
 /**
@@ -508,15 +483,21 @@ export function childFieldsPatch(
 	const writable = PALETTE_FIELDS.filter((field) => !field.readonly).map((field) => field.path);
 	for (const key of ['synonym', 'comment', ...writable]) {
 		if (edits[key] !== undefined) {
-			patch[key] = edits[key];
+			patch[key] = (key === 'multiLine' || key === 'extendedEdit') ? edits[key] === 'true' : edits[key];
 		}
 	}
 	const currentTypes = typeList(found.type);
 	const types = edits.types !== undefined ? parseChildTypes(edits.types)
 		: edits.typeSingle ? [edits.typeSingle] : currentTypes;
 	if (types.length > 0 && Object.keys(edits).some((key) => key.startsWith('type'))) {
-		const type: Record<string, unknown> = { ...(found.type as Record<string, unknown> | undefined), types };
-		for (const [primitive, defaults] of Object.entries(DEFAULT_QUALIFIERS)) {
+		const original = found.type as Record<string, unknown> | undefined;
+		const isSet = (value: string) => value.startsWith('cfg:DefinedType.') || value === 'cfg:AnyIBRef'
+			|| (Array.isArray(original?.typeSets) && original.typeSets.includes(value));
+		const type: Record<string, unknown> = { ...original, types: types.filter((item) => !isSet(item)) };
+		if (original?.typeSets || types.some(isSet)) {
+			type.typeSets = types.filter(isSet);
+		}
+		for (const [primitive, defaults] of Object.entries(TYPE_DEFAULT_QUALIFIERS)) {
 			if (!types.includes(primitive)) {
 				for (const qualifier of Object.keys(defaults)) {
 					delete type[qualifier];
@@ -567,13 +548,6 @@ function applyEdit(target: Record<string, unknown>, key: string, value: string |
 		target[key] = value;
 	}
 }
-
-/** Квалификаторы, которые платформа заводит новому примитиву. */
-const DEFAULT_QUALIFIERS: Readonly<Record<string, Record<string, unknown>>> = {
-	'xs:string': { stringQualifiers: { length: '10', allowedLength: 'VARIABLE' } },
-	'xs:decimal': { numberQualifiers: { digits: '10', fractionDigits: '0', allowedSign: 'ANY' } },
-	'xs:dateTime': { dateQualifiers: { dateFractions: 'DATE' } },
-};
 
 /** Значение строки списка типов в черновике палитры. */
 export function parseChildTypes(value: string): string[] {
