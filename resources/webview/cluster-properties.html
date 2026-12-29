@@ -4,39 +4,31 @@
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{{NONCE}}';">
 <style>
+{{UI_STYLES}}
 {{CHROME_STYLES}}
 	.chrome-body { grid-template-columns: minmax(0, 1fr); }
-	/* Кнопка стоит рядом с заголовком, а не улетает к правому краю пустой полосы */
-	.toolbar .title { margin-right: 10px; }
 	.main { overflow: auto; padding: 10px 16px 18px; }
 	/* Разделы идут двумя колонками, а внутри раздела подпись стоит слева от поля:
 	   так карточка держится в одном экране, как диалог свойств в консоли кластера */
-	.sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr));
+	.sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr));
 		gap: 4px 26px; align-items: start; }
 	.section { break-inside: avoid; margin-bottom: 10px; }
-	.section h2 { margin: 8px 0 6px; }
-	.field { display: grid; grid-template-columns: 210px minmax(0, 1fr); align-items: center;
+	.section h2 { border-bottom: 1px solid var(--ui-line); padding-bottom: var(--ui-space-3); margin: 0 0 var(--ui-space-4); }
+	.field { display: grid; grid-template-columns: minmax(0, min(46%, 260px)) minmax(0, 1fr); align-items: center;
 		gap: 8px; margin-bottom: 4px; }
-	.field label { font-size: 0.9em; color: var(--vscode-foreground); text-align: right;
+	.field label { margin: 0; color: var(--ui-fg);
 		overflow-wrap: anywhere; }
 	.field input, .field select { padding: 3px 6px; }
-	/* Каркас оформляет только текст, число и пароль: дате нужны те же цвета */
-	.field input[type=datetime-local] { background: var(--vscode-input-background);
-		color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
-		border-radius: 4px; font-family: inherit; font-size: inherit; }
-	/* Календарь и стрелки рисует браузер: без подсказки о теме они остаются светлыми */
-	body.vscode-dark input[type=datetime-local],
-		body.vscode-high-contrast:not(.vscode-high-contrast-light) input[type=datetime-local] { color-scheme: dark; }
-	.field.flag { grid-template-columns: 210px minmax(0, 1fr); }
-	.field.flag label { order: 1; text-align: right; }
-	.field.flag input { order: 2; width: auto; justify-self: start; }
-	.readonly { font-family: var(--vscode-editor-font-family); font-size: 0.9em;
+	.field.flag { min-height: var(--ui-row-height); }
+	.field.flag label { order: 1; cursor: pointer; }
+	.field.flag input { order: 2; justify-self: start; }
+	.readonly { font-family: var(--ui-code-font); font-size: var(--ui-compact-font-size); line-height: var(--ui-row-height);
 		color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
 	.state { padding: 14px 0; color: var(--vscode-descriptionForeground); }
 	.state.error { color: var(--fail); }
 	.state.warn { color: var(--vscode-list-warningForeground, #cca700); padding-bottom: 4px; }
 	/* Без разделов блок учётных данных занимает одну колонку, а не всю ширину */
-	.sections.single { grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); }
+	.sections.single { grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr)); }
 	.access-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
 	.access-actions .error { padding: 0; }
 
@@ -64,20 +56,26 @@
 	.combo-desc { min-width: 0; flex: 0 3 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 		font-size: 0.92em; color: var(--vscode-descriptionForeground); }
 	.combo-option.active .combo-desc, .combo-option.active .combo-name.placeholder { color: inherit; opacity: 0.8; }
+	@media (max-width: 470px) {
+		.field { grid-template-columns: minmax(0, 1fr); gap: 4px; margin-bottom: 8px; }
+		.field.flag { grid-template-columns: auto 1fr; }
+		.field.flag input { order: 0; }
+	}
 </style>
 </head>
-<body>
-<div class="chrome">
-	<div class="toolbar">
-		<span class="title" id="subtitle">Свойства объекта кластера</span>
+<body class="ui-root ui-checks">
+<div class="chrome ui-controls">
+	<div class="toolbar ui-bar">
+		<div class="ui-heading"><svg class="ui-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v7H3zM3 14h18v7H3zM6 6.5h2M6 17.5h2M16 6.5h2M16 17.5h2"/></svg><h1><span id="subtitle">Свойства объекта кластера</span></h1></div>
 		<button id="reload">Обновить</button>
 	</div>
 	<div class="chrome-body">
-		<div class="main" id="main"><div class="state">Читаю свойства…</div></div>
+		<div class="main" id="main"><div class="state" role="status">Загрузка…</div></div>
 	</div>
 	{{SAVE_BAR}}
 </div>
 <script nonce="{{NONCE}}">
+{{UI_SCRIPT}}
 {{CHROME_SCRIPT}}
 
 let sections = [];
@@ -115,6 +113,7 @@ function selectField(item, value) {
 	// Перерисовки нет: от значения зависит только панель сохранения, а пересборка
 	// полей по change крала бы фокус и ломала обход карточки по Tab
 	select.addEventListener('change', () => { draft[item.key] = select.value; renderSaveBar(); });
+	webviewUi.labelFor(label, select);
 	wrap.appendChild(label);
 	wrap.appendChild(select);
 	return wrap;
@@ -137,6 +136,7 @@ function dateField(item, value) {
 		draft[item.key] = next === '' || next.length > 16 ? next : next + ':00';
 		renderSaveBar();
 	});
+	webviewUi.labelFor(label, input);
 	wrap.appendChild(label);
 	wrap.appendChild(input);
 	return wrap;
@@ -163,6 +163,7 @@ function renderField(item) {
 			renderSaveBar();
 		});
 		if (item.hint) { wrap.title = item.hint; }
+		webviewUi.labelFor(label, input);
 		wrap.appendChild(label);
 		wrap.appendChild(input);
 		return wrap;
@@ -180,6 +181,7 @@ function renderField(item) {
 			renderSaveBar();
 		});
 		if (item.hint) { wrap.title = item.hint; }
+		webviewUi.labelFor(label, input);
 		wrap.appendChild(label);
 		wrap.appendChild(input);
 		return wrap;
@@ -407,6 +409,7 @@ function accessInput(title, value, type, onInput) {
 	input.addEventListener('keydown', (event) => {
 		if (event.key === 'Enter') { grantAccess(); }
 	});
+	webviewUi.labelFor(label, input);
 	wrap.appendChild(label);
 	wrap.appendChild(input);
 	return { wrap: wrap, input: input };
@@ -445,6 +448,8 @@ function renderAccess() {
 		focusAccess(next === NEW_SET ? 'user' : 'combo');
 	});
 	accessFocus.combo = picker.button;
+	label.id = 'access-label';
+	picker.button.setAttribute('aria-labelledby', label.id);
 	row.appendChild(label);
 	row.appendChild(picker.wrap);
 	block.appendChild(row);
@@ -532,11 +537,38 @@ function cancelAccess() {
 	focusAccess('combo');
 }
 
-document.getElementById('reload').addEventListener('click', () => post({ type: 'reload' }));
+const reload = document.getElementById('reload');
+let reloading;
+function reloadCard() {
+	reloading = JSON.parse(JSON.stringify(draft));
+	reload.disabled = true;
+	post({ type: 'reload' });
+}
+reload.addEventListener('click', () => {
+	if (saving || accessBusy) { return; }
+	if (isDirty() || pendingEdit || accessChoice !== accessInitial || Object.values(accessDraft).some(Boolean)) {
+		webviewUi.confirmAction('Обновить свойства и сбросить несохранённые изменения?', 'Обновить', reloadCard);
+	} else {
+		reloadCard();
+	}
+});
 
 window.addEventListener('message', (event) => {
 	const data = event.data;
 	if (data.type === 'model') {
+		reload.disabled = false;
+		const sent = reloading || (saving ? submitted : baseline);
+		reloading = undefined;
+		const changed = Object.keys(draft).filter((key) => draft[key] !== sent[key]);
+		// Новые правки во время чтения сохраняются поверх полученных значений.
+		if (changed.length || pendingEdit) {
+			baseline = JSON.parse(JSON.stringify(data.values));
+			for (const [key, value] of Object.entries(baseline)) {
+				if (!changed.includes(key)) { draft[key] = value; }
+			}
+			if (pendingEdit) { renderSaveBar(); } else { renderAll(); }
+			return;
+		}
 		loadError = '';
 		accessNotice = '';
 		resetAccess(data.access || null, (data.access && data.access.boundId) || '');
@@ -572,6 +604,14 @@ window.addEventListener('message', (event) => {
 		return;
 	}
 	if (data.type === 'failed') {
+		reload.disabled = false;
+		reloading = undefined;
+		if (isDirty() || pendingEdit) {
+			saveStatus = data.message;
+			saveStatusKind = 'error';
+			renderSaveBar();
+			return;
+		}
 		document.getElementById('subtitle').textContent = data.subtitle;
 		sections = [];
 		draft = {};

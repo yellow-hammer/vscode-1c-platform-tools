@@ -10,7 +10,7 @@
  * выгрузка. Ни webview, ни rac — всё это проверяется тестами.
  */
 
-import { isRacFlagOn } from './model';
+import { isEmptyRef, isRacFlagOn } from './model';
 import { appTitle, formatBytes, formatRacDateTime } from './presentation';
 import type { RacRecord } from './racOutput';
 
@@ -22,6 +22,7 @@ export type ColumnKind =
 	| 'millis'
 	| 'date'
 	| 'app'
+	| 'reference'
 	| 'infobase'
 	| 'deny';
 
@@ -54,6 +55,8 @@ export interface ActivityRow {
 	label: string;
 	/** Значения по столбцам. */
 	cells: ActivityCell[];
+	/** Данные владельца блокировки для окна подробностей. */
+	details?: { title: string; text: string }[];
 }
 
 /**
@@ -127,7 +130,7 @@ export const INFOBASE_COLUMNS: ActivityColumn[] = [
  */
 export const LOCK_COLUMNS: ActivityColumn[] = [
 	{ key: 'descr', title: 'Блокировка', kind: 'text' },
-	{ key: 'object', title: 'Объект', kind: 'text' },
+	{ key: 'object', title: 'Объект', kind: 'reference' },
 	{ key: 'locked', title: 'Установлена', kind: 'date' },
 ];
 
@@ -153,9 +156,6 @@ export function activityColumns(kind: ActivityKind): ActivityColumn[] {
 		}
 	}
 }
-
-/** Пустой идентификатор: rac помечает им отсутствующую ссылку. */
-const EMPTY_REF = '00000000-0000-0000-0000-000000000000';
 
 /**
  * Приводит длительность платформы к читаемому виду.
@@ -225,11 +225,12 @@ export function buildCell(
 			const denied = isRacFlagOn(raw);
 			return { text: denied ? 'запрещено' : '', sort: denied ? 1 : 0 };
 		}
+		case 'reference':
 		case 'infobase': {
-			if (raw === '' || raw === EMPTY_REF) {
+			if (isEmptyRef(raw)) {
 				return { text: '', sort: '' };
 			}
-			const name = infobaseNames[raw] ?? raw;
+			const name = column.kind === 'infobase' ? infobaseNames[raw] ?? raw : raw;
 			return { text: name, sort: name };
 		}
 		default:
@@ -251,26 +252,23 @@ export function buildActivityRows(
 	infobaseNames: Record<string, string> = {}
 ): ActivityRow[] {
 	const columns = activityColumns(kind);
-	return records.map((record) => ({
-		id: rowId(record, kind),
+	return records.map((record, index) => ({
+		id: rowId(record, kind, index),
+		details: kind === 'locks' ? lockDetails(record) : undefined,
 		processId: record.process ?? '',
 		label: rowLabel(record, kind),
 		cells: columns.map((column) => buildCell(column, record, infobaseNames)),
 	}));
 }
 
-/**
- * Идентификатор строки: им действия адресуют объект.
- *
- * У блокировки собственного идентификатора нет, поэтому он складывается из
- * соединения, сеанса и объекта — действий у блокировок нет, ключ нужен только
- * для отрисовки.
- *
- * @param record - Объект вывода rac
- * @param kind - Что показывает таблица
- * @returns Идентификатор строки
- */
-function rowId(record: RacRecord, kind: ActivityKind): string {
+function lockDetails(record: RacRecord): { title: string; text: string }[] {
+	return [
+		{ title: 'Сеанс', text: record.session ?? '' },
+		{ title: 'Соединение', text: record.connection ?? '' },
+	].filter(({ text }) => !isEmptyRef(text));
+}
+
+function rowId(record: RacRecord, kind: ActivityKind, index: number): string {
 	switch (kind) {
 		case 'infobases':
 			return record.infobase ?? '';
@@ -279,7 +277,9 @@ function rowId(record: RacRecord, kind: ActivityKind): string {
 		case 'connections':
 			return record.connection ?? '';
 		case 'locks':
-			return [record.connection, record.session, record.object].filter(Boolean).join(':');
+			// У двух блокировок одного сеанса могут совпасть все ссылки и время.
+			// Индекс берём до сортировки. При новой загрузке выбор сбрасывается.
+			return String(index);
 		default: {
 			const unknown: never = kind;
 			throw new Error(`Неизвестный список кластера: ${String(unknown)}`);

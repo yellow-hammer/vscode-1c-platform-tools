@@ -4,40 +4,76 @@
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{{NONCE}}';">
 <style>
+{{UI_STYLES}}
 {{CHROME_STYLES}}
-	.chrome-body { grid-template-columns: 260px minmax(0, 1fr); }
-	.main { overflow: auto; padding: 16px 22px 28px; max-width: 640px; }
-	.row { display: grid; gap: 12px; }
+	.chrome-body { grid-template-columns: minmax(220px, 28%) minmax(0, 1fr); }
+	.main { overflow: auto; padding: var(--ui-space-5) var(--ui-space-6); max-width: 820px; }
+	.main h2 { min-height: var(--ui-row-height); }
+	.side .list-item.active { box-shadow: inset 2px 0 var(--ui-focus); }
+	@media (min-width: 920px) {
+		.main { --label-width: clamp(200px, 20vw, 240px); }
+		.main > .field, .address .field {
+			display: grid;
+			grid-template-columns: var(--label-width) minmax(0, 1fr);
+			align-items: center;
+			gap: var(--ui-space-2) var(--ui-space-5);
+		}
+		.main .row.address { grid-template-columns: minmax(0, 1fr) 128px; }
+		.main .address .field:last-child { grid-template-columns: auto minmax(0, 1fr); }
+		.main .field label { margin: 0; }
+		.main .field .validation { grid-column: 2; }
+		.main .actions { margin-left: calc(var(--label-width) + var(--ui-space-5)); }
+	}
+	.side h2:not(:first-child) { border-top: 1px solid var(--line); padding-top: var(--ui-space-5); margin-top: var(--ui-space-4); }
+	.side .empty { padding: 0; font-size: var(--ui-compact-font-size); }
+	.row { display: grid; gap: var(--ui-space-5); }
 	.row.address { grid-template-columns: minmax(0, 1fr) 110px; }
-	.actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
-	.check-result { font-size: 0.88em; }
+	.validation { color: var(--ui-error); display: block; margin-top: var(--ui-space-2); }
+	.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 4px; }
+	.check-result { font-size: 0.92em; overflow-wrap: anywhere; }
 	.check-result.ok { color: var(--ok); }
 	.check-result.fail { color: var(--fail); }
 	.binding { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
-	.binding .text { min-width: 0; flex: 1; }
+	.binding .text { min-width: 0; overflow-wrap: anywhere; flex: 1; }
+	.group-switch { display: none; }
+	@media (max-width: 580px) {
+		.chrome-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+		.chrome-body .side { max-height: 48vh; overflow-y: auto; }
+		.group-switch { display: block; width: 100%; text-align: left; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+		.group-switch[aria-expanded="false"] + div { display: none; }
+		.group-switch::before { content: '▸ '; }
+		.group-switch[aria-expanded="true"]::before { content: '▾ '; }
+	}
+	@media (max-width: 400px) {
+		.row.address { grid-template-columns: minmax(0, 1fr); gap: 0; }
+	}
 </style>
 </head>
-<body>
-<div class="chrome">
-	<div class="toolbar">
-		<span class="title">Подключения к кластерам 1С</span>
+<body class="ui-root">
+<div class="chrome ui-controls">
+	<div class="toolbar ui-bar">
+		<div class="ui-heading"><svg class="ui-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v7H3zM3 14h18v7H3zM6 6.5h2M6 17.5h2M16 6.5h2M16 17.5h2"/></svg><h1>Подключения к кластерам 1С</h1></div>
 	</div>
 	<div class="chrome-body">
 		<div class="side left">
-			<h2>Подключения <button class="round" id="addConnection" title="Добавить">{{ADD_LABEL}}</button></h2>
+			<button id="groupSwitch" class="group-switch" type="button" aria-controls="groups" aria-expanded="false"></button>
+			<div id="groups">
+			<h2>Подключения <button class="round" id="addConnection" title="Добавить" aria-label="Добавить подключение">{{ADD_LABEL}}</button></h2>
 			<div id="connectionList"></div>
-			<h2>Администраторы кластера <button class="round" id="addClusterSet" title="Добавить">{{ADD_LABEL}}</button></h2>
+			<h2>Администраторы кластера <button class="round" id="addClusterSet" title="Добавить" aria-label="Добавить администратора кластера">{{ADD_LABEL}}</button></h2>
 			<div id="clusterSetList"></div>
-			<h2>Администраторы центрального сервера <button class="round" id="addAgentSet" title="Добавить">{{ADD_LABEL}}</button></h2>
+			<h2>Администраторы центрального сервера <button class="round" id="addAgentSet" title="Добавить" aria-label="Добавить администратора центрального сервера">{{ADD_LABEL}}</button></h2>
 			<div id="agentSetList"></div>
-			<h2>Администраторы ИБ <button class="round" id="addInfobaseSet" title="Добавить">{{ADD_LABEL}}</button></h2>
+			<h2>Администраторы ИБ <button class="round" id="addInfobaseSet" title="Добавить" aria-label="Добавить администратора ИБ">{{ADD_LABEL}}</button></h2>
 			<div id="infobaseSetList"></div>
+			</div>
 		</div>
 		<div class="main" id="main"></div>
 	</div>
 	{{SAVE_BAR}}
 </div>
 <script nonce="{{NONCE}}">
+{{UI_SCRIPT}}
 {{CHROME_SCRIPT}}
 
 let draft = { connections: [], sets: [], selected: { kind: '', id: '' } };
@@ -108,6 +144,7 @@ function setSelect(labelText, item, key, role) {
 		select.appendChild(option);
 	}
 	select.addEventListener('change', () => { item[key] = select.value; fieldEdited(); });
+	webviewUi.labelFor(label, select);
 	wrap.appendChild(label);
 	wrap.appendChild(select);
 	return wrap;
@@ -155,7 +192,7 @@ function renderConnectionList() {
 	const list = document.getElementById('connectionList');
 	list.textContent = '';
 	if (draft.connections.length === 0) {
-		list.appendChild(empty('Подключений пока нет'));
+		list.appendChild(empty('Добавьте подключение кнопкой ＋.'));
 		return;
 	}
 	for (const item of draft.connections) {
@@ -206,6 +243,7 @@ function caption(text) {
  * а клик из отредактированного поля приходил по уже уничтоженному элементу.
  */
 function fieldEdited() {
+	updateGroupSwitch();
 	renderConnectionList();
 	renderSetGroups();
 	renderSaveBar();
@@ -270,6 +308,7 @@ function versionField(item) {
 		option.value = version;
 		list.appendChild(option);
 	}
+	webviewUi.labelFor(label, input);
 	wrap.appendChild(label);
 	wrap.appendChild(input);
 	wrap.appendChild(list);
@@ -289,6 +328,7 @@ function passwordField(item) {
 		item.password = input.value;
 		fieldEdited();
 	});
+	webviewUi.labelFor(label, input);
 	wrap.appendChild(label);
 	wrap.appendChild(input);
 	return wrap;
@@ -308,19 +348,47 @@ function checkActions(label, message) {
 	if (checkResult) {
 		const result = document.createElement('div');
 		result.className = 'check-result ' + (checkResult.pending ? '' : (checkResult.ok ? 'ok' : 'fail'));
+		result.setAttribute('role', 'status');
 		result.textContent = checkResult.message;
 		actions.appendChild(result);
 	}
 	return actions;
 }
 
+// Проверку и запись выполняет расширение. При отказе подсвечиваем обязательные поля текущей записи.
+function requiredField(label, value, onChange, instruction) {
+	const wrap = liveField(label, value, onChange);
+	const input = wrap.querySelector('input');
+	input.required = true;
+	input.pattern = '.*\\S.*';
+	const message = document.createElement('span');
+	message.className = 'validation';
+	message.id = input.id + '-error';
+	input.addEventListener('invalid', () => {
+		input.setAttribute('aria-invalid', 'true');
+		input.setAttribute('aria-describedby', message.id);
+		message.textContent = instruction;
+		wrap.appendChild(message);
+	});
+	input.addEventListener('input', () => {
+		if (!input.value.trim()) { return; }
+		input.removeAttribute('aria-invalid');
+		input.removeAttribute('aria-describedby');
+		message.remove();
+	});
+	return wrap;
+}
+
 function renderConnection(main, item) {
 	main.appendChild(caption('Сервер'));
-	main.appendChild(liveField('Название', item.name, (value) => { item.name = value; fieldEdited(); }));
+	main.appendChild(requiredField('Название', item.name, (value) => { item.name = value; fieldEdited(); }, 'Введите название подключения.'));
 
 	const address = document.createElement('div');
 	address.className = 'row address';
-	address.appendChild(liveField('Сервер администрирования (ras)', item.host, (value) => { item.host = value; fieldEdited(); }));
+	address.appendChild(requiredField('Сервер администрирования (ras)', item.host, (value) => {
+		item.host = value;
+		fieldEdited();
+	}, 'Введите имя сервера или его IP-адрес.'));
 	address.appendChild(liveField('Порт', item.port, (value) => {
 		const parsed = parseInt(value, 10);
 		item.port = isNaN(parsed) ? defaultPort : parsed;
@@ -397,7 +465,8 @@ function renderBindingRows(main, captionText, bindLabel, bindMessage, rows, empt
 		const remove = document.createElement('button');
 		remove.className = 'icon danger';
 		remove.textContent = '✕';
-		remove.title = 'Снять';
+		remove.title = 'Снять привязку ' + row.text;
+		remove.setAttribute('aria-label', remove.title);
 		remove.addEventListener('click', () => post(row.message));
 		line.appendChild(text);
 		line.appendChild(remove);
@@ -405,7 +474,18 @@ function renderBindingRows(main, captionText, bindLabel, bindMessage, rows, empt
 	}
 }
 
+const groupSwitch = document.getElementById('groupSwitch');
+groupSwitch.addEventListener('click', () => {
+	groupSwitch.setAttribute('aria-expanded', String(groupSwitch.getAttribute('aria-expanded') !== 'true'));
+});
+function updateGroupSwitch() {
+	const item = selectedConnection() || selectedSet();
+	groupSwitch.textContent = item ? item.name || 'Без названия' : 'Выберите подключение или набор';
+	groupSwitch.title = groupSwitch.textContent;
+}
 function renderMain() {
+	updateGroupSwitch();
+	groupSwitch.setAttribute('aria-expanded', String(!selectedConnection() && !selectedSet()));
 	const main = document.getElementById('main');
 	main.textContent = '';
 	const connection = selectedConnection();
@@ -418,7 +498,7 @@ function renderMain() {
 		renderSet(main, set);
 		return;
 	}
-	main.appendChild(empty('Выберите подключение или набор учётных данных слева.'));
+	main.appendChild(empty('Выберите подключение или набор учётных данных.'));
 }
 
 function renderSetGroups() {
@@ -524,6 +604,11 @@ window.addEventListener('message', (event) => {
 		saveStatus = data.message;
 		saveStatusKind = 'error';
 		renderSaveBar();
+		const item = selectedConnection();
+		if (item && !isBlankConnection(item)) {
+			for (const input of document.querySelectorAll('.main input[required]')) { input.checkValidity(); }
+			document.querySelector('.main [aria-invalid=true]')?.focus();
+		}
 		return;
 	}
 	if (data.type === 'checkResult') {

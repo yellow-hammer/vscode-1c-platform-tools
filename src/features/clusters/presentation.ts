@@ -19,6 +19,7 @@ import type {
 	ServerInfo,
 	SessionInfo,
 } from './model';
+import { isEmptyRef } from './model';
 
 /** Подпись узла: заголовок и уточнение справа. */
 export interface NodePresentation {
@@ -327,9 +328,9 @@ export function lockPresentation(lock: LockInfo): NodePresentation {
 		tooltip: [
 			lock.descr || 'Блокировка',
 			`Установлена: ${formatRacDateTime(lock.locked) || 'нет данных'}`,
-			`Соединение: ${lock.connectionId || 'нет данных'}`,
-			`Сеанс: ${lock.sessionId || 'нет данных'}`,
-			`Объект: ${lock.object || 'нет данных'}`,
+			`Соединение: ${isEmptyRef(lock.connectionId) ? 'нет данных' : lock.connectionId}`,
+			`Сеанс: ${isEmptyRef(lock.sessionId) ? 'нет данных' : lock.sessionId}`,
+			`Объект: ${isEmptyRef(lock.object) ? 'нет данных' : lock.object}`,
 		],
 	};
 }
