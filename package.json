@@ -5953,8 +5953,8 @@
     "cross-spawn": "^7.1.2",
     "cytoscape": "^3.35.1",
     "cytoscape-elk": "^2.4.0",
-    "fast-xml-parser": "^5.12.1",
-    "glob": "^15.0.11",
+    "fast-xml-parser": "^5.12.2",
+    "glob": "^15.0.15",
     "jsonc-parser": "^3.3.1",
     "ws": "^8.22.0",
     "yauzl": "^3.4.0"
