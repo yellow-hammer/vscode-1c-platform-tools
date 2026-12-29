@@ -34,7 +34,7 @@ import { resolveConfigPath, reportsXunitFromEnv, extractJUnitPathFromReportsXuni
 import { locateSyntaxCheckFiles, parseSyntaxCheckFindings, toSyntaxCheckErrors, SyntaxCheckFinding } from '../features/diagnostics/syntaxCheckJUnit';
 import { resolveMetadataInRoots } from '../features/tools/terminalLinks';
 import { resolveProjectLayout, type SourceRoot } from '../shared/projectLayout';
-import { readRunSummary, formatRunSummary, RunReportFormat } from '../features/testing/runReportSummary';
+import { damagedReportsProblem, readRunSummary, formatRunSummary, isRunGreen, RunReportFormat } from '../features/testing/runReportSummary';
 import { allureJavaHome, ensureAllure } from '../shared/allureComponent';
 import { formatLaunchPreface } from '../features/testing/launchPreface';
 import { openMutationReport, runMutationTesting } from '../features/testing/mutatos/mutatosCommand';
@@ -233,7 +233,7 @@ export class TestCommands extends BaseCommand {
 	 * тестов из jUnit-отчёта.
 	 *
 	 * Код возврата vrunner не отражает результат тестов, поэтому: упавшие
-	 * тесты, отсутствующий или устаревший отчёт дают success: false. Сводка
+	 * тесты, отсутствующий, устаревший или оборванный отчёт дают success: false. Сводка
 	 * добавляется в stdout и в поле tests.
 	 */
 	private async withRunReport(
@@ -264,11 +264,11 @@ export class TestCommands extends BaseCommand {
 					.filter(Boolean).join(NL),
 			};
 		}
-		const testsGreen = stats.failed === 0 && stats.errors === 0 && stats.total > 0;
 		return {
 			...result,
-			success: result.success && testsGreen,
+			success: result.success && isRunGreen(stats),
 			stdout: [result.stdout, formatRunSummary(stats)].filter(Boolean).join(NL),
+			stderr: [result.stderr, damagedReportsProblem(stats)].filter(Boolean).join(NL),
 			tests: stats,
 		};
 	}

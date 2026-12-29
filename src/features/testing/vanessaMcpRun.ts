@@ -2,7 +2,7 @@ import type { CancellationToken } from 'vscode';
 import type { StructuredCommandResult } from '../../shared/commandExecutionTypes';
 import type { JUnitCase } from './parsers/junitParser';
 import type { ReportTarget } from './projectTestConfig';
-import { formatRunSummary, readRunReport } from './runReportSummary';
+import { damagedReportsProblem, formatRunSummary, readRunReport } from './runReportSummary';
 import { waitForSessionRun } from './vanessaPanelSession';
 import { parseSessionOutput } from './vanessaSession';
 
@@ -57,7 +57,7 @@ export async function finishVanessaRun(
 		}
 		// В отличие от статуса VA, общий файл отчёта не содержит runId.
 		const item = fresh?.cases[0];
-		if (fresh?.cases.length !== 1 || item?.name !== scenario || (item.status === 'passed') !== result.success) {
+		if (fresh?.cases.length !== 1 || fresh.stats.damagedReports || item?.name !== scenario || (item.status === 'passed') !== result.success) {
 			const selected: JUnitCase = {
 				name: scenario, suiteName: '', className: '', timeMs: last.durationMs,
 				status: result.success ? 'passed' : 'failed', message: last.error?.message,
@@ -66,10 +66,11 @@ export async function finishVanessaRun(
 		}
 	}
 	const stats = fresh?.stats;
-	if (!result.success && stats && !stats.failed && !stats.errors) {
+	const damaged = stats && damagedReportsProblem(stats);
+	if (!result.success && stats && !stats.failed && !stats.errors && !damaged) {
 		throw new Error(`Отчёт противоречит результату прогона VA ${runId}.`);
 	}
-	if (stats && (stats.failed || stats.errors) && result.success) {
+	if (stats && (stats.failed || stats.errors || damaged) && result.success) {
 		result.success = false;
 		result.exitCode = 1;
 	}
@@ -77,6 +78,7 @@ export async function finishVanessaRun(
 		result: {
 			...result, data,
 			...(stats ? { stdout: [result.stdout, formatRunSummary(stats)].filter(Boolean).join('\n'), tests: stats } : {}),
+			...(damaged ? { stderr: [result.stderr, damaged].filter(Boolean).join('\n') } : {}),
 		},
 		cases: fresh?.cases ?? [], cancelled,
 	};

@@ -2,7 +2,8 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { readRunSummary, formatRunSummary } from '../../features/testing/runReportSummary';
+import { readRunSummary, formatRunSummary, damagedReportsProblem, isRunGreen } from '../../features/testing/runReportSummary';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 const JUNIT_MIXED = `<?xml version="1.0" encoding="UTF-8"?>
 <testsuites>
@@ -64,12 +65,42 @@ suite('runReportSummary', () => {
 		assert.strictEqual(stats, undefined);
 	});
 
-	test('повреждённый xml не валит сводку по остальным', async () => {
-		fs.writeFileSync(path.join(dir, 'broken.xml'), '<не xml', 'utf8');
+	test('оборванный отчёт рядом с целым: прогон не зелёный, файл назван', async () => {
+		const full = fs.readFileSync(fixturePath('yaxunit/reports/ssl31.xml'), 'utf8').trimEnd();
+		const broken = path.join(dir, 'b.xml');
+		fs.writeFileSync(path.join(dir, 'a.xml'), JUNIT_GREEN, 'utf8');
+		// Обрыв внутри тега, между закрытыми testcase и пустой файл
+		for (const end of [full.indexOf('<failure') + 5, full.indexOf('<testcase name="УмножениеЧисел"'), 0]) {
+			fs.writeFileSync(broken, full.slice(0, end), 'utf8');
+			const stats = await readRunSummary(dir, Date.now() - 60_000);
+			assert.ok(stats);
+			assert.strictEqual(stats.total, 1, 'в счётчиках только целый отчёт');
+			assert.deepStrictEqual(stats.damagedReports, [broken]);
+			assert.strictEqual(isRunGreen(stats), false);
+			assert.ok(damagedReportsProblem(stats)?.includes(broken));
+		}
+	});
+
+	test('единственный оборванный отчёт назван, а не считается отсутствующим', async () => {
+		const file = path.join(dir, 'report.json');
+		const full = fs.readFileSync(fixturePath('vanessa-session/cucumber-file.json'), 'utf8').trimEnd();
+		fs.writeFileSync(file, full.slice(0, -1), 'utf8');
+		const stats = await readRunSummary(dir, Date.now() - 60_000, 'cucumber');
+		assert.deepStrictEqual(stats?.damagedReports, [file]);
+		assert.strictEqual(stats?.total, 0);
+	});
+
+	test('оборванный файл прошлого прогона и посторонний файл прогон не портят', async () => {
+		const old = path.join(dir, 'old.xml');
+		fs.writeFileSync(old, '<testsuites><testsuite', 'utf8');
+		const time = (Date.now() - 3_600_000) / 1000;
+		fs.utimesSync(old, time, time);
+		fs.writeFileSync(path.join(dir, 'посторонний.xml'), '<settings/>', 'utf8');
 		fs.writeFileSync(path.join(dir, 'ok.xml'), JUNIT_GREEN, 'utf8');
 		const stats = await readRunSummary(dir, Date.now() - 60_000);
 		assert.ok(stats);
-		assert.strictEqual(stats.total, 1);
+		assert.strictEqual(stats.damagedReports, undefined);
+		assert.strictEqual(isRunGreen(stats), true);
 	});
 
 	test('cucumber: сводка из каталога *.json', async () => {

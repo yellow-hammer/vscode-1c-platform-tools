@@ -124,6 +124,8 @@ export interface TestRunStats {
 	reportPath: string;
 	/** Имена упавших тестов (с ограничением количества). */
 	failedTests: string[];
+	/** Файлы отчёта прогона, которые не прочитаны; их тестов в счётчиках нет. */
+	damagedReports?: string[];
 }
 
 /**

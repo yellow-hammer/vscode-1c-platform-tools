@@ -23,7 +23,7 @@ import { createVRunnerTask } from '../tasks/vrunnerTask';
 import { getOneScriptTestsCommandName } from '../tools/commandNames';
 import { oneScriptRunnerProgram, type OneScriptRunner } from './adapters/onescriptAdapter';
 import { formatLaunchPreface } from './launchPreface';
-import { formatRunSummary, readRunSummary } from './runReportSummary';
+import { damagedReportsProblem, formatRunSummary, readRunSummary } from './runReportSummary';
 
 const log = logger.scope('testing');
 
@@ -200,12 +200,13 @@ async function runAndReport(
 	}
 
 	const stats = await readRunSummary(call.report, startedAt);
-	const green = exitCode === 0 && stats !== undefined && stats.failed === 0 && stats.errors === 0;
+	const damaged = stats && damagedReportsProblem(stats);
+	const green = exitCode === 0 && stats !== undefined && stats.failed === 0 && stats.errors === 0 && !damaged;
 	if (opts?.wait !== true) {
 		if (green) {
 			notifyQuiet(`${title}: тестов ${stats.total}, все прошли`);
 		} else {
-			notifyQuietFailure(stats ? `${title}: упало ${stats.failed + stats.errors} из ${stats.total}` : `${title}: отчёта нет, код ${exitCode}`);
+			notifyQuietFailure(damaged ? `${title}: отчёт не прочитан, код ${exitCode}` : stats ? `${title}: упало ${stats.failed + stats.errors} из ${stats.total}` : `${title}: отчёта нет, код ${exitCode}`);
 		}
 		return;
 	}
@@ -213,7 +214,7 @@ async function runAndReport(
 		success: green,
 		exitCode,
 		stdout: [preface, stats ? formatRunSummary(stats) : output].filter((part) => part !== '').join('\n'),
-		stderr: stats ? '' : `Отчёт прогона не найден (ожидался: ${call.report}); код возврата ${exitCode}.`,
+		stderr: stats ? damaged ?? '' : `Отчёт прогона не найден (ожидался: ${call.report}); код возврата ${exitCode}.`,
 		artifact: stats ? call.report : undefined,
 		...(stats ? { tests: stats } : {}),
 	};

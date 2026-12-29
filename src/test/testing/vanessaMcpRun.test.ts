@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { TestingController } from '../../features/testing/testController';
@@ -103,6 +104,30 @@ suite('VA из MCP в Test Results', () => {
 		assert.deepEqual(events.filter(e => e.startsWith('ошибка ')), [`ошибка ${scenario}`, `ошибка ${scenario} повторно`]);
 		assert.ok(!events.some(text => text.startsWith('успех ')));
 		assert.equal(events.at(-1), 'конец');
+	});
+
+	test('оборванный файл отчёта делает прогон файла неуспешным', async () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'va-report-'));
+		try {
+			const content = fs.readFileSync(report.path, 'utf8').trimEnd();
+			const broken = path.join(dir, 'b.json');
+			fs.writeFileSync(path.join(dir, 'a.json'), content, 'utf8');
+			fs.writeFileSync(broken, content.slice(0, -1), 'utf8');
+			const request = { root, file, report: { ...report, path: dir }, startedAtMs: 0, wait: true };
+			const result = await testing.observeVanessaRun({ ...request, ...statusOf('run-passed.txt') });
+			assert.equal(result.success, false);
+			assert.ok(result.stderr.includes(broken));
+			assert.equal(result.tests?.passed, 2);
+			// Упавший сценарий мог остаться в оборванном файле: это не противоречие отчёта и статуса
+			const failed = await testing.observeVanessaRun({ ...request, ...statusOf('run-failed.txt') });
+			assert.equal(failed.success, false);
+			assert.ok(failed.stderr.includes(broken));
+			// Итог одного сценария подтверждает сама VA
+			const single = await testing.observeVanessaRun({ ...request, scenario, ...statusOf('run-passed.txt') });
+			assert.equal(single.success, true);
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
 	});
 
 	test('упавший сценарий не зеленеет из-за отчёта прошлого запуска', async () => {

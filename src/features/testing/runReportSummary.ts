@@ -9,6 +9,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { XMLValidator } from 'fast-xml-parser';
 import { parseJUnitXml, JUnitCase } from './parsers/junitParser';
 import { parseCucumberJson } from './parsers/cucumberParser';
 import type { TestRunStats } from '../../shared/commandExecutionTypes';
@@ -42,10 +43,32 @@ async function collectReportFiles(reportPath: string, extension: string): Promis
 }
 
 /**
+ * Дописан ли файл отчёта до конца.
+ *
+ * Разбор jUnit терпим к незакрытым тегам: файл, оборванный между тестами,
+ * он читает как целый и теряет остальные результаты.
+ *
+ * @param content - Содержимое файла без BOM
+ * @param format - Формат отчёта
+ */
+function isWellFormed(content: string, format: RunReportFormat): boolean {
+	if (format === 'junit') {
+		return XMLValidator.validate(content) === true;
+	}
+	try {
+		JSON.parse(content);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Читает jUnit-отчёт прогона и строит сводку.
  *
  * Файлы старше notBeforeMs игнорируются: отчёт предыдущего прогона не должен
- * выдаваться за результат текущего.
+ * выдаваться за результат текущего. Свежие файлы, которые не прочитаны,
+ * перечислены в damagedReports.
  *
  * @param reportPath - Файл отчёта или каталог с *.xml
  * @param notBeforeMs - Время старта прогона (Date.now() перед запуском)
@@ -67,21 +90,35 @@ export async function readRunReport(
 ): Promise<{ cases: JUnitCase[]; stats: TestRunStats } | undefined> {
 	const files = await collectReportFiles(reportPath, format === 'cucumber' ? '.json' : '.xml');
 	const cases: JUnitCase[] = [];
+	const damaged: string[] = [];
 	let freshFiles = 0;
 	for (const file of files) {
+		let content: string;
 		try {
 			const stat = await fs.stat(file);
 			if (stat.mtimeMs < notBeforeMs) {
 				continue;
 			}
-			const content = await fs.readFile(file, 'utf8');
+			content = (await fs.readFile(file, 'utf8')).replace(/^\uFEFF/, '');
+		} catch (error) {
+			// Файл, исчезнувший после чтения каталога, отчётом прогона не был
+			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+				damaged.push(file);
+			}
+			continue;
+		}
+		if (!isWellFormed(content, format)) {
+			damaged.push(file);
+			continue;
+		}
+		try {
 			cases.push(...(format === 'cucumber' ? parseCucumberJson(content) : parseJUnitXml(content)));
 			freshFiles++;
 		} catch {
-			// нечитаемый или повреждённый файл сводку не пополняет
+			// Целый файл другого содержания: в каталоге отчётов бывают посторонние файлы
 		}
 	}
-	if (freshFiles === 0) {
+	if (freshFiles === 0 && damaged.length === 0) {
 		return undefined;
 	}
 
@@ -96,8 +133,30 @@ export async function readRunReport(
 			.filter((c) => c.status === 'failed' || c.status === 'error')
 			.slice(0, MAX_FAILED_IN_SUMMARY)
 			.map((c) => (c.suiteName && c.suiteName !== c.name ? `${c.suiteName}: ${c.name}` : c.name)),
+		...(damaged.length > 0 ? { damagedReports: damaged } : {}),
 	};
 	return { cases, stats };
+}
+
+/**
+ * Прошёл ли прогон: тесты есть, упавших нет, все файлы отчёта прочитаны.
+ *
+ * @param stats - Сводка прогона
+ */
+export function isRunGreen(stats: TestRunStats): boolean {
+	return stats.total > 0 && stats.failed === 0 && stats.errors === 0 && damagedReportsProblem(stats) === undefined;
+}
+
+/**
+ * Почему результат прогона неполный.
+ *
+ * @param stats - Сводка прогона
+ * @returns Текст с файлами; undefined, если прочитаны все
+ */
+export function damagedReportsProblem(stats: TestRunStats): string | undefined {
+	return stats.damagedReports?.length
+		? `Не прочитаны файлы отчёта: ${stats.damagedReports.join(', ')}. Результат тестов из них неизвестен.`
+		: undefined;
 }
 
 /**
