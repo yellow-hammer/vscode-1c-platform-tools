@@ -142,6 +142,16 @@ export function entitySetOf(resource: string): string | undefined {
 }
 
 /**
+ * Ресурс указывает на один элемент: путь заканчивается ключом в скобках.
+ *
+ * @param resource - Ресурс запроса
+ */
+export function hasElementKey(resource: string): boolean {
+	const resourcePath = resource.split('?')[0].trim();
+	return /\(.*[^\s()].*\)$/.test(reencode(resourcePath, (value) => value));
+}
+
+/**
  * Запрос читает выборку из набора целиком: набор без ключа элемента и без `top`.
  *
  * @param resource - Ресурс запроса
