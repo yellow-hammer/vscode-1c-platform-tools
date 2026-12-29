@@ -123,10 +123,18 @@ function updateCounts(): void {
 	}
 	const n = state.subgraph.nodes.length;
 	const e = state.subgraph.edges.length;
-	if (state.truncated) {
-		el.textContent = `${n} объектов, ${e} связей (усечено из ${state.fullNodeCount})`;
-	} else {
-		el.textContent = `${n} объектов, ${e} связей`;
+	const nodes = state.truncated ? `Объекты ${n} из ${state.fullNodeCount}` : `Объекты ${n}`;
+	el.textContent = `${nodes} · Связи ${e}`;
+	const full = document.querySelector<HTMLButtonElement>('#er-export-full');
+	if (full) {
+		full.hidden = !state.truncated;
+		full.title = 'Выгрузить всю выборку в Mermaid или Draw.io. Объектов: ' + state.fullNodeCount;
+	}
+	const button = document.querySelector<HTMLButtonElement>('#er-export');
+	if (button) {
+		const coverage = state.truncated ? `${n} из ${state.fullNodeCount}` : String(n);
+		button.textContent = state.truncated ? `Экспорт (${coverage})` : 'Экспорт';
+		button.title = `Объектов в файле: ${coverage}. Связей: ${e}. Глубина: ${state.scope.hops}`;
 	}
 }
 
@@ -138,7 +146,7 @@ function humanScopeLabel(scope: ErScope): string {
 		return `подсистема: ${scope.label}`;
 	}
 	if (scope.kind === 'selection') {
-		return scope.seeds.length === 0 ? 'конструктор: пусто' : `конструктор: ${scope.seeds.length} объектов`;
+		return scope.seeds.length === 0 ? 'Конструктор' : `Конструктор · выбрано ${scope.seeds.length}`;
 	}
 	return 'весь граф';
 }
@@ -155,6 +163,7 @@ function refreshHopsButtons(): void {
 	document.querySelectorAll<HTMLButtonElement>('.er-hops-btn').forEach((btn) => {
 		const val = Number(btn.dataset['hops'] ?? -1);
 		btn.classList.toggle('er-hops-btn--active', val === hops);
+		btn.setAttribute('aria-pressed', String(val === hops));
 	});
 }
 
@@ -302,7 +311,8 @@ function refreshChips(): void {
 		remove.type = 'button';
 		remove.className = 'er-chip-remove';
 		remove.textContent = '×';
-		remove.title = 'Убрать объект со схемы';
+		remove.title = 'Убрать со схемы ' + seedKey;
+		remove.setAttribute('aria-label', remove.title);
 		remove.addEventListener('click', (e) => {
 			e.stopPropagation();
 			removeSeed(seedKey);
@@ -509,6 +519,10 @@ function rebuildCanvas(): void {
 		});
 		applySeedClasses(state.cy, seeds);
 		bindCanvasEvents(state.cy);
+	}
+	const seed = state.scope.seeds[0];
+	if (seed && window.innerWidth <= 480 && state.cy.zoom() < 0.6) {
+		focusNodeInCanvas(seed);
 	}
 	updateCounts();
 }
@@ -775,6 +789,11 @@ function bindToolbar(): void {
 		state.currentFormat = (event.target as HTMLSelectElement).value as ErExportFormat;
 	});
 	document.querySelector<HTMLButtonElement>('#er-export')?.addEventListener('click', exportCurrent);
+	document.querySelector<HTMLButtonElement>('#er-export-full')?.addEventListener('click', () => {
+		if (state.graphReady && state.truncated) {
+			vscode.postMessage({ type: 'exportFull' });
+		}
+	});
 	document.querySelector<HTMLButtonElement>('#er-add-object')?.addEventListener('click', () => {
 		vscode.postMessage({ type: 'pickAndAddObject' });
 	});
@@ -800,21 +819,23 @@ function bindToolbar(): void {
 		requestScope({ ...state.scope, relationKinds: [] });
 	});
 	document.querySelector<HTMLButtonElement>('#er-side-close')?.addEventListener('click', hideSidePanel);
-	document.querySelector<HTMLButtonElement>('#er-filter-toggle')?.addEventListener('click', () => {
-		const sidebar = document.querySelector<HTMLElement>('#er-filter-sidebar');
-		const btn = document.querySelector<HTMLButtonElement>('#er-filter-toggle');
-		if (!sidebar) {
-			return;
-		}
-		sidebar.hidden = !sidebar.hidden;
-		btn?.setAttribute('aria-expanded', String(!sidebar.hidden));
-	});
-	document.querySelector<HTMLButtonElement>('#er-filter-close')?.addEventListener('click', () => {
-		const sidebar = document.querySelector<HTMLElement>('#er-filter-sidebar');
-		if (sidebar) {
-			sidebar.hidden = true;
-		}
-	});
+	const filterToggle = document.querySelector<HTMLButtonElement>('#er-filter-toggle');
+	const sidebar = document.querySelector<HTMLElement>('#er-filter-sidebar');
+	const filterClose = document.querySelector<HTMLButtonElement>('#er-filter-close');
+	if (filterToggle && sidebar) {
+		const showFilters = (show: boolean): void => {
+			sidebar.hidden = !show;
+			filterToggle.setAttribute('aria-expanded', String(show));
+			(show ? filterClose : filterToggle)?.focus();
+		};
+		filterToggle.addEventListener('click', () => showFilters(sidebar.hidden));
+		filterClose?.addEventListener('click', () => showFilters(false));
+		sidebar.addEventListener('keydown', (event) => {
+			if (event.key === 'Escape') {
+				showFilters(false);
+			}
+		});
+	}
 
 	document.querySelector<HTMLInputElement>('#er-show-type')?.addEventListener('change', (e) => {
 		state.nodeLabelOptions = {
@@ -845,6 +866,14 @@ function bindToolbar(): void {
 
 	const pickerBtn = document.querySelector<HTMLButtonElement>('#er-label-picker-btn');
 	const pickerPanel = document.querySelector<HTMLDivElement>('#er-label-picker-panel');
+	const picker = document.querySelector<HTMLDivElement>('#er-label-picker');
+	picker?.addEventListener('keydown', (event) => {
+		if (event.key === 'Escape' && pickerPanel && !pickerPanel.hidden) {
+			pickerPanel.hidden = true;
+			pickerBtn?.setAttribute('aria-expanded', 'false');
+			pickerBtn?.focus();
+		}
+	});
 	pickerBtn?.addEventListener('click', () => {
 		if (!pickerPanel) {
 			return;
@@ -853,7 +882,6 @@ function bindToolbar(): void {
 		pickerBtn.setAttribute('aria-expanded', String(!pickerPanel.hidden));
 	});
 	document.addEventListener('click', (e) => {
-		const picker = document.querySelector<HTMLDivElement>('#er-label-picker');
 		if (pickerPanel && !pickerPanel.hidden && picker && !picker.contains(e.target as Node)) {
 			pickerPanel.hidden = true;
 			pickerBtn?.setAttribute('aria-expanded', 'false');

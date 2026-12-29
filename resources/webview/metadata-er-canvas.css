@@ -1,3 +1,5 @@
+@import url("./shared/ui.css");
+
 /* ── Сброс и базис ──────────────────────────────────────────────────────── */
 
 /* Гарантируем что hidden-атрибут всегда скрывает элемент, даже если у него display: flex/grid */
@@ -25,32 +27,22 @@ body {
 .er-header {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
-	padding: 6px 12px 6px;
-	border-bottom: 1px solid var(--vscode-panel-border);
+	gap: var(--ui-space-3);
+	padding: var(--ui-space-5) var(--ui-space-6) var(--ui-space-4);
+	border-bottom: 1px solid var(--ui-line);
 }
 
-/* Строка заголовка */
 .er-title-row {
 	display: flex;
-	align-items: baseline;
-	gap: 10px;
-	min-height: 22px;
+	align-items: center;
+	gap: var(--ui-space-5);
+	flex-wrap: wrap;
 }
-
-.er-title-text {
-	font-size: 13px;
-	font-weight: 600;
-}
-
-.er-scope-label {
-	font-size: 12px;
-	color: var(--vscode-descriptionForeground);
-}
+.er-scope-label:empty { display: none; }
 
 .er-loading-indicator {
-	font-size: 11px;
-	color: var(--vscode-progressBar-background, #0e70c0);
+	font-size: var(--ui-compact-font-size);
+	color: var(--ui-link);
 	animation: er-blink 1.2s linear infinite;
 }
 
@@ -64,7 +56,7 @@ body {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
-	gap: 0;
+	gap: 0 var(--ui-space-2);
 	min-height: 28px;
 }
 
@@ -72,7 +64,7 @@ body {
 .er-zone {
 	display: flex;
 	align-items: center;
-	gap: 5px;
+	gap: var(--ui-space-2);
 	padding: 2px 8px 2px 0;
 }
 
@@ -155,11 +147,11 @@ body {
 }
 
 .er-combo-item-key {
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 }
 
 .er-combo-item-syn {
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 }
 
@@ -187,22 +179,29 @@ body {
 
 .er-combo-empty {
 	padding: 8px 10px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 }
 
 /* ── Зона глубины ────────────────────────────────────────────────────────── */
 .er-depth-label {
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 	white-space: nowrap;
 }
 
-.er-hops-btn--active {
-	background: var(--vscode-button-background) !important;
-	color: var(--vscode-button-foreground) !important;
-	border-color: var(--vscode-button-background) !important;
+.er-hops-btn.er-hops-btn--active {
+	background: color-mix(in srgb, var(--ui-primary-bg) 16%, var(--ui-bg));
+	color: color-mix(in srgb, var(--ui-link) 60%, var(--ui-bright));
+	border-color: var(--ui-active-border);
+	box-shadow: inset 0 -2px var(--ui-active-border);
 }
+.er-hops-btn:not(.er-hops-btn--active) {
+	color: var(--ui-caption);
+	border-color: var(--ui-contrast-border);
+	background: transparent;
+}
+.er-hops-btn:not(.er-hops-btn--active):hover { background: var(--ui-hover-bg); }
 
 .er-hops-input {
 	width: 46px;
@@ -216,66 +215,29 @@ body {
 }
 
 /* ── Общие элементы тулбара ──────────────────────────────────────────────── */
-.er-input {
-	background: var(--vscode-input-background);
-	color: var(--vscode-input-foreground);
-	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
-	padding: 2px 6px;
-	font-family: inherit;
-	font-size: inherit;
-}
-
-/* Раскрытый список рисует браузер: фон ему нужен непрозрачный, а схема тёмная в тёмных темах */
-select.er-input,
-select.er-input option {
-	background: var(--vscode-dropdown-background);
-	color: var(--vscode-dropdown-foreground);
-}
-
-select.er-input {
-	border-color: var(--vscode-dropdown-border, var(--vscode-input-border, var(--vscode-panel-border)));
-}
-
-body.vscode-dark,
-body.vscode-high-contrast:not(.vscode-high-contrast-light) {
-	color-scheme: dark;
-}
-
 .er-input-compact {
 	min-width: 80px;
 	max-width: 140px;
 }
 
-.er-btn {
-	background: var(--vscode-button-secondaryBackground, var(--vscode-button-background));
-	color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground));
-	border: 1px solid var(--vscode-button-border, transparent);
-	padding: 3px 9px;
-	cursor: pointer;
-	font-family: inherit;
-	font-size: inherit;
-	min-height: 24px;
-	white-space: nowrap;
-}
-
-.er-btn:hover {
-	background: var(--vscode-button-secondaryHoverBackground, var(--vscode-button-hoverBackground));
-}
-
-.er-btn-primary {
-	background: var(--vscode-button-background);
-	color: var(--vscode-button-foreground);
-	border-color: transparent;
-}
-
-.er-btn-primary:hover {
-	background: var(--vscode-button-hoverBackground);
-}
+.er-btn { white-space: nowrap; }
 
 .er-btn-icon {
 	padding: 3px 7px;
-	min-width: 26px;
+	min-width: var(--ui-control-height);
 }
+.er-btn-icon svg {
+	display: block;
+	width: var(--ui-icon-size);
+	height: var(--ui-icon-size);
+	margin: auto;
+	fill: none;
+	stroke: currentColor;
+	stroke-linejoin: round;
+	stroke-linecap: round;
+	stroke-width: 1.4;
+}
+#er-filter-toggle[aria-expanded=true] { color: var(--ui-link); border-color: var(--ui-active-border); }
 
 .er-layout-label {
 	display: inline-flex;
@@ -286,7 +248,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	cursor: pointer;
 	white-space: nowrap;
 	color: var(--vscode-foreground);
@@ -333,7 +295,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 }
 
 .er-chips-label {
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 	white-space: nowrap;
 }
@@ -346,15 +308,17 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	min-width: 0;
 }
 
+#er-fit { display: inline-flex; align-items: center; gap: var(--ui-space-2); }
 .er-chip {
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
 	padding: 1px 4px 1px 8px;
-	background: var(--vscode-badge-background, var(--vscode-button-secondaryBackground));
-	color: var(--vscode-badge-foreground, var(--vscode-button-secondaryForeground));
-	border-radius: 10px;
-	font-size: 11px;
+	background: var(--ui-head);
+	color: var(--ui-fg);
+	border: 1px solid var(--ui-line);
+	border-radius: var(--ui-radius-md);
+	font-size: var(--ui-compact-font-size);
 	max-width: 280px;
 }
 
@@ -365,6 +329,8 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 }
 
 .er-chip-remove {
+	min-width: var(--ui-row-height);
+	min-height: var(--ui-row-height);
 	background: transparent;
 	border: 0;
 	color: inherit;
@@ -372,12 +338,12 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	line-height: 1;
 	padding: 0 3px;
 	cursor: pointer;
-	border-radius: 50%;
+	border-radius: var(--ui-radius-sm);
 	flex-shrink: 0;
 }
 
 .er-chip-remove:hover {
-	background: rgba(255, 255, 255, 0.18);
+	background: color-mix(in srgb, currentColor 18%, transparent);
 }
 
 .er-link-btn {
@@ -385,7 +351,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	border: 0;
 	color: var(--vscode-textLink-foreground);
 	cursor: pointer;
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	padding: 0;
 	text-decoration: underline;
 	font-family: inherit;
@@ -414,7 +380,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	border-right: 1px solid var(--vscode-panel-border);
 	box-shadow: 3px 0 8px rgba(0, 0, 0, 0.18);
 	background: var(--vscode-sideBar-background, var(--vscode-editor-background));
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 }
 
 .er-filter-sidebar[hidden] {
@@ -432,7 +398,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 }
 
 .er-filter-sidebar-label {
-	font-size: 10px;
+	font-size: var(--ui-compact-font-size);
 	font-weight: 600;
 	text-transform: uppercase;
 	letter-spacing: 0.4px;
@@ -462,7 +428,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 
 .er-filter-hint {
 	color: var(--vscode-descriptionForeground);
-	font-size: 10px;
+	font-size: var(--ui-compact-font-size);
 	font-style: italic;
 	font-weight: 400;
 	text-transform: none;
@@ -479,7 +445,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 }
 
 .er-filter-group-header {
-	font-size: 9px;
+	font-size: var(--ui-compact-font-size);
 	font-weight: 700;
 	text-transform: uppercase;
 	letter-spacing: 0.5px;
@@ -498,7 +464,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	align-items: center;
 	gap: 6px;
 	cursor: pointer;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	padding: 2px 4px;
 	border-radius: 2px;
 }
@@ -519,7 +485,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 }
 
 .er-filter-count {
-	font-size: 10px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 	flex-shrink: 0;
 	min-width: 1.5em;
@@ -570,7 +536,8 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	right: 0;
 	top: 0;
 	bottom: 0;
-	width: 300px;
+	width: min(300px, 100%);
+	box-sizing: border-box;
 	z-index: 10;
 	border-left: 1px solid var(--vscode-panel-border);
 	display: flex;
@@ -594,7 +561,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 
 .er-side-title {
 	font-weight: 600;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -621,7 +588,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	display: flex;
 	flex-direction: column;
 	gap: 5px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 }
 
 .er-side-row {
@@ -639,7 +606,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 }
 
 .er-side-row--path #er-side-path {
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 	word-break: break-all;
 }
@@ -657,15 +624,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	margin: 4px 0;
 }
 
-.er-side-actions button {
-	background: var(--vscode-button-secondaryBackground, var(--vscode-button-background));
-	color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground));
-	border: 1px solid var(--vscode-button-border, transparent);
-	padding: 2px 7px;
-	cursor: pointer;
-	font-size: 11px;
-	font-family: inherit;
-}
 
 .er-side-edges {
 	border-top: 1px solid var(--vscode-panel-border);
@@ -688,7 +646,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	background: var(--vscode-list-hoverBackground, transparent);
 	border-radius: 2px;
 	cursor: pointer;
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 }
 
 .er-side-list li:hover {
@@ -698,7 +656,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 
 .er-edge-kind {
 	color: var(--vscode-descriptionForeground);
-	font-size: 10px;
+	font-size: var(--ui-compact-font-size);
 }
 
 .er-side-list li:hover .er-edge-kind {
@@ -714,7 +672,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	gap: 8px;
 	padding: 3px 12px;
 	border-top: 1px solid var(--vscode-panel-border);
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 }
 
@@ -723,4 +681,22 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	max-width: 65%;
+}
+
+@media (max-width: 640px) {
+	.er-title-row, .er-zone-view { flex-wrap: wrap; gap: var(--ui-space-2); }
+	.er-sep { display: none; }
+	.er-zone-view { width: 100%; }
+	.er-layout-label { flex: 1 1 88px; min-width: 0; }
+	.er-zone-view .er-btn { padding-inline: var(--ui-space-2); }
+	.er-layout-label select { min-width: 0; padding-inline: var(--ui-space-2); }
+	.er-layout-label + button { margin-right: auto; }
+	.er-zone { padding-right: 0; }
+	.er-zone-search { max-width: none; flex-basis: 100%; }
+	.er-header { flex: none; padding: var(--ui-space-4) var(--ui-space-5); }
+	.er-body { min-height: 160px; }
+	.er-chip { max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.er-loading-indicator { animation: none; }
 }
