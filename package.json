@@ -5956,7 +5956,7 @@
     "fast-xml-parser": "^5.12.2",
     "glob": "^15.0.15",
     "jsonc-parser": "^3.3.1",
-    "ws": "^8.22.0",
+    "ws": "^8.23.4",
     "yauzl": "^3.4.0"
   },
   "devDependencies": {
