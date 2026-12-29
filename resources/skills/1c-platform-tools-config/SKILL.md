@@ -1,25 +1,26 @@
 ---
 name: 1c-platform-tools-config
-description: Конфигурации запуска и служебные файлы (env.json и env-профили, launch.json, .gitignore, .gitattributes). Используй, когда пользователь просит открыть или создать env.json, переключить профиль запуска, запустить 1С с параметрами, создать .gitignore, .gitattributes или другие служебные файлы проекта.
+description: Профили запуска 1С и служебные файлы 1CPT. Используй для создания, выбора и изменения профиля vanessa-runner 3 (autumn-properties*.json, секция vrunner) или 2 (env*.json), окружений .env и файлов tools/vrunner*.json, launch.json, .gitignore и .gitattributes.
 ---
 
 # Конфигурации запуска и служебные файлы
 
-Профиль — файл настроек vanessa-runner в корне проекта. Активный хранится в состоянии проекта, в git не входит, виден в строке состояния и подставляется во все команды vanessa-runner.
+Профиль задаёт настройки vanessa-runner. Выбор хранится в состоянии проекта, виден в строке состояния и не попадает в Git.
 
 - vanessa-runner 2.x: `env.json` — базовый, `env.<id>.json` — именованный (`env.dev.json`);
 - vanessa-runner 3.x: `autumn-properties.json` и `autumn-properties.<id>.json`;
-- `tools/vrunner.json` и `tools/vrunner.<id>.json` той же схемы тоже профили. `env_selectProfile` принимает путь `tools/vrunner.json`;
-- инициализация данных передаёт `tools/vrunner.init.json` целиком. Файла нет — команда отказывает;
-- `env.local.json` — личные перекрытия, профилем не считается. Плоский объект с флагами `--ibconnection`, `--db-user`, `--db-pwd`, `--v8version`, `--additional`. Допустимы обёртки `default` (2.x) и `vrunner` (3.x).
+- Файлы `tools/vrunner*.json` соответствующей схемы ищи среди `profiles`. Файл может также подключаться по ссылке из другого профиля.
+- Инициализация данных использует свой файл из настройки `vrunner.path.initSettings`, по умолчанию `tools/vrunner.init.json`.
+- `env.local.json` задаёт личные перекрытия для обеих схем. Плоский объект с флагами `--ibconnection`, `--db-user`, `--db-pwd`, `--v8version`, `--additional`. Допустимы обёртки `default` (2.x) и `vrunner` (3.x).
+- Для личных настроек runner 3 без явного `--settings` проверь VRUNNER_SETTINGS, затем `vrunner.settings` в `autumn-properties.json`. Так может подключаться `autumn-properties.local.json`. Оба файла с суффиксом `local` исключены из профилей независимо от регистра. Имя `default` зарезервировано для базового профиля.
 
-Приоритет строки подключения: временные параметры, затем `env.local.json`, затем профиль. Временные параметры — адрес ИБ, пользователь, пароль, версия платформы, дополнительные аргументы — действуют на все команды vanessa-runner. В значениях работает `${gitBranch}`: `feature/RS-123` становится `feature-RS-123`, так делают отдельную базу на ветку (`"--ibconnection": "/F./build/${gitBranch}"`).
+Для обычного профиля проверь сначала временные параметры, затем `env.local.json`, потом сам профиль. При подстановке `${gitBranch}` значение `feature/RS-123` становится `feature-RS-123`. Например, `/F./build/${gitBranch}` даёт отдельную базу на ветку.
 
 ## Смена профиля
 
 Перед операцией, которая зависит от окружения, вызови `env_status`. В ответе: `activeProfileId`, `settingsFile`, `settingsFileExists`, `settingsFiles` (найденные файлы настроек профиля), `settingsSchema` (`v2` или `v3`), `profiles` (`id`, `fileName`, `label`), `activeEnvironment`, `environment` (`files`, `variables` — имена без значений), `environments` (`id`, `files`), `launchProblem` (почему запуск не начнётся), `overrides`, `localOverrides`, `localOverridesFile`, `gitBranch`, `effectiveIbConnection` (уже с подстановкой ветки, перекрытиями и переменными окружения), `vrunnerVersion`, `odata`, `projectKind` (`designer`, `edt`, `onec`, `onescript`), `pipelines` (`id`, `name`, `description`). Пароль замаскирован. У проекта OneScript профиль один — `autumn-properties.json`, если он есть.
 
-Если пользователь назвал профиль («запусти тесты под test», «переключись на storage») — переключи его и дальше работай уже с ним. Если не назвал — не переключай, оставайся на активном. Разовый прогон под другим файлом настроек, без смены активного профиля, — параметр `settingsFile` у команды vanessa-runner.
+Для одного запуска с другим профилем найди его файл в `profiles` и передай `settingsFile`, если команда его принимает. В `pipelines_run` передай `profile` и проверь переопределения шагов. Меняй активный профиль через `env_selectProfile` только по просьбе переключиться. После смены проверь `activeProfileId` и `effectiveIbConnection` без раскрытия пароля.
 
 `env_selectProfile` и Execute Command `1c-platform-tools.env.selectProfile` принимают id (`dev`), имя файла (`env.dev.json`, `autumn-properties.ci.json`, `tools/vrunner.json`) или подпись (`По умолчанию`). У MCP это параметр `profile`, у Execute Command — строка-аргумент. Без имени агентный вызов окно не открывает и возвращает ошибку со списком `available`. Успех: «Активирован профиль «id» (файл fileName).» Неизвестный профиль: «Профиль запуска «…» не найден. Доступные профили: …».
 
@@ -47,9 +48,9 @@ description: Конфигурации запуска и служебные фа�
 
 `env_editSettingsFile` и `env_openProfileEditor` открывают файл и исход не возвращают. Для создания отдельного файла используй `wait: false`. Команда открывает существующий файл или создаёт отсутствующий. При создании `serviceFiles_createEnvJson` предлагает выбрать секции `vanessa`, `xunit`, `syntax-check` в редакторе.
 
-Явный `settingsFile` у команды vanessa-runner отменяет перекрытия активного профиля и не отменяет `ibConnection`. Явный `ibConnection` убирает из перекрытий подключение, пользователя и пароль и передаётся в команду. В stdout это строки `[контекст]`: «Перекрытия активного профиля не применены: в вызове задан settingsFile.», «Из перекрытий профиля исключено подключение к ИБ: в вызове задана явная строка подключения.» и «Подключение из вызова: …». Если перекрытия применены, та же приставка показывает, какие именно.
+Явный `settingsFile` снимает временные и локальные перекрытия активного профиля. Отдельно проверь ссылку `$vrunnerFile` (v2) или `vrunner.serviceFile` (v3) у активного профиля. Подключение из этого файла может попасть в команду даже при другом `settingsFile`. Сопоставь его с целевой ИБ до запуска. Если адрес известен и схема позволяет, передай `ibConnection` явно. Он имеет приоритет и исключает подключение, пользователя и пароль из перекрытий. Сверь строки `[контекст]` без раскрытия секретов.
 
-`1c-platform-tools.env.createProfile` агенту недоступен: «Команда открывает окна VS Code и недоступна агенту. Имя профиля запрашивается в окне VS Code; профиль создаётся пользователем или файлом env.<id>.json.» Создай файл `env.<id>.json` сам.
+`1c-platform-tools.env.createProfile` требует окна. При создании профиля файлом сверь `settingsSchema` и регистр имени. Для dev создай свободный `env.dev.json` в v2 или `autumn-properties.dev.json` в v3 по образцу той же схемы. Сохрани остальные профили и проверь, что dev появился в `env_status`.
 
 `1c-platform-tools.env.setOverrides` агенту недоступен: «Команда открывает окна VS Code и недоступна агенту. Временные параметры задаются в окнах VS Code; для агента передавайте settingsFile или ibConnection в вызове.» Другую версию платформы или другую базу на один запуск передавай `settingsFile` или `ibConnection` в `run_enterprise`, `run_designer` или команду тестов.
 
@@ -59,7 +60,7 @@ description: Конфигурации запуска и служебные фа�
 
 ## Что лежит в файлах
 
-- `env.json` — подключение, платформа, секции команд.
+- `env.json` (v2) или `autumn-properties.json` (v3) содержит подключение, платформу и секции команд.
 - `.gitignore` — `/build/`, `/oscript_modules/`, `env.local.json`, `lastUploadedCommit.txt`, бинарники конфигурации.
 - `.gitattributes` — текст и переводы строк для исходников 1С, бинарные cf и epf.
 - `lastUploadedCommit.txt` хранит SHA для загрузки изменений конфигурации в vanessa-runner 2.x.
