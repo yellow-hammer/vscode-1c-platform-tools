@@ -331,7 +331,7 @@ interface Wiring {
 	body: El;
 }
 
-function wiring(): Wiring {
+function wiring(supportLocked = false): Wiring {
 	const documentListeners: Record<string, Listener[]> = {};
 	const body = new El('BODY');
 	const all = (): El[] => {
@@ -373,11 +373,13 @@ function wiring(): Wiring {
 		'document',
 		'window',
 		'editBusy',
+		'supportLocked',
 		between(RULES_START, EVENTS_END) + '\nreturn { dragZone, tableDropZone, whenIdle, finishDrag, rerenderSoon, dragging: () => Boolean(dragNow) };'
 	) as (
 		doc: unknown,
 		win: unknown,
-		editBusy: () => boolean
+		editBusy: () => boolean,
+		locked: boolean
 	) => {
 		dragZone: Wiring['dragZone'];
 		tableDropZone: Wiring['tableDropZone'];
@@ -386,7 +388,7 @@ function wiring(): Wiring {
 		rerenderSoon: Wiring['rerenderSoon'];
 		dragging: () => boolean;
 	};
-	const made = factory(documentStub, windowStub, () => busy);
+	const made = factory(documentStub, windowStub, () => busy, supportLocked);
 	return {
 		dragZone: made.dragZone,
 		tableDropZone: made.tableDropZone,
@@ -459,6 +461,17 @@ function lists(w: Wiring) {
 }
 
 describe('Перетаскивание: обвязка событий документа (мини-DOM)', () => {
+	test('при запрете изменения на поддержке нельзя перенести строку', () => {
+		const w = wiring(true);
+		const made = lists(w);
+		const dataTransfer = transfer();
+		const start = w.fire('dragstart', made.sourceRows[1], { dataTransfer });
+		assert.ok(start.defaultPrevented);
+		assert.equal(w.dragging(), false);
+		w.fire('drop', made.targetRows[1], { dataTransfer });
+		assert.deepEqual(made.dropped, []);
+	});
+
 	test('пять слушателей у документа и ни одного у строк и списков; зона — атрибут контейнера', () => {
 		const w = wiring();
 		assert.deepEqual(Object.keys(w.documentListeners).sort(), ['dragend', 'dragleave', 'dragover', 'dragstart', 'drop']);

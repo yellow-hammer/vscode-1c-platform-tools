@@ -1053,6 +1053,17 @@
         "category": "1С: Метаданные"
       },
       {
+        "command": "1c-platform-tools.metadata.editModuleQuery",
+        "title": "Открыть конструктор запроса",
+        "shortTitle": "Конструктор запроса…",
+        "icon": {
+          "light": "resources/1c-icon.svg",
+          "dark": "resources/1c-icon.svg"
+        },
+        "category": "1С: Метаданные",
+        "enablement": "resourceScheme == file && resourceExtname =~ /\\.bsl$/i && !editorReadonly"
+      },
+      {
         "command": "1c-platform-tools.metadata.revealInTree",
         "title": "Показать в дереве",
         "category": "1С: Метаданные",
@@ -4831,6 +4842,11 @@
         }
       ],
       "editor/context": [
+        {
+          "command": "1c-platform-tools.metadata.editModuleQuery",
+          "when": "resourceScheme == file && resourceExtname =~ /\\.bsl$/i && !editorReadonly",
+          "group": "1c_metadata@2"
+        },
         {
           "command": "1c-platform-tools.artifacts.decompileConfigurationFromEditor",
           "when": "1c-platform-tools.is1CProject == true && resourceExtname == '.cf'",

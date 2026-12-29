@@ -56,6 +56,7 @@ import {
 import { childFieldsPatch, typeList } from '../properties/childNodePropertiesSpec';
 import { pickChildTypes } from '../properties/childNodeTypePicker';
 import { childNodeDtoList } from '../properties/childNodePropertiesSpec';
+import { editModuleQuery } from './moduleQuery';
 import { openFormViewer, openObjectFormViewer, registerFormEditor } from './formViewerPanel';
 import {
 	configurationModuleFile,
@@ -1533,6 +1534,7 @@ export function registerMetadataFeature(
 			}
 			return vscode.commands.executeCommand('1c-platform-tools.tasks.runOscript', item.label);
 		}),
+		registerMetadataCommand('1c-platform-tools.metadata.editModuleQuery', () => editModuleQuery(context)),
 		registerMetadataCommand('1c-platform-tools.metadata.revealInTree', async (uri?: vscode.Uri) => {
 			await revealMetadataObjectInTree(uri ?? vscode.window.activeTextEditor?.document.uri);
 		}),

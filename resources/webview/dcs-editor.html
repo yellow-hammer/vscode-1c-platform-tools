@@ -2,29 +2,37 @@
 <html lang="ru">
 <head>
 	<meta charset="UTF-8">
-	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src {{CSP_SOURCE}}; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>Схема компоновки данных</title>
 	<link rel="stylesheet" href="{{BASE_CSS_URI}}">
 	<link rel="stylesheet" href="{{CSS_URI}}">
 </head>
-<body>
+<body class="ui-root">
 	<div class="page" id="page">
 		<header class="page-header">
 			<div class="header-main">
+				<div class="metadata-heading">
+					<span class="metadata-symbol symbol-dcs" aria-hidden="true">{{HEADER_ICON}}</span>
+					<h1 class="title">{{TITLE}}</h1>
+				</div>
 				<div class="kind-badge">Схема компоновки данных</div>
-				<h1 class="title">{{TITLE}}</h1>
+				<span class="origin-badge origin-badge-locked" id="locked" hidden>На поддержке: изменение запрещено</span>
 			</div>
-			<button type="button" class="ghost-btn" id="validateBtn">Проверить схему</button>
+			<button type="button" class="ghost-btn" id="applyListBtn" hidden>Применить</button>
 		</header>
-		<nav id="tabs" class="tabs"></nav>
+		<nav class="ui-tabstrip" aria-label="Разделы схемы">
+			<div id="tabs" class="ui-tabs" aria-label="Разделы схемы"></div>
+			<select class="ui-input" aria-label="Ещё" title="Ещё" hidden></select>
+		</nav>
 		<!-- Живая область - обёртка, а не сама плашка: скрытая плашка (display: none) выпадает из дерева доступности, и её показ диктор не озвучил бы -->
 		<div id="noticeLive" role="status" aria-live="polite"><div id="notice" class="dcs-notice hidden"></div></div>
 		<section class="content" id="content"></section>
 		<footer class="save-bar" id="saveBar">
-			<span id="status" class="save-status"></span>
+			<span id="status" role="status" class="save-status"></span>
 		</footer>
 	</div>
+	<div id="supportNotice" class="warnings support-notice" role="status" hidden>{{SUPPORT_REASON}}</div>
 	<!-- Уровень 1 стека диалогов; вложенные уровни скрипт собирает по этому же образцу -->
 	<div id="dialogBackdrop" class="dcs-dialog-backdrop hidden">
 		<div class="dcs-dialog" id="dialogBox" role="dialog" aria-modal="true" aria-labelledby="dialogTitle" tabindex="-1">
@@ -39,7 +47,9 @@
 	</div>
 	<script nonce="{{NONCE}}">
 		window.__INITIAL_DATA__ = {{INITIAL_JSON}};
+		window.__METADATA_ICONS__ = {{TREE_ICONS}};
 	</script>
+	<script nonce="{{NONCE}}" src="{{UI_JS_URI}}"></script>
 	<script nonce="{{NONCE}}" src="{{HIGHLIGHT_JS_URI}}"></script>
 	<script nonce="{{NONCE}}" src="{{DIALOGS_JS_URI}}"></script>
 	<script nonce="{{NONCE}}" src="{{COMPLETE_JS_URI}}"></script>

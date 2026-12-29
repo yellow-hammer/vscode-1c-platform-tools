@@ -232,6 +232,16 @@
 			.filter(Boolean);
 	}
 
+	/** Сокращаем только простые пути полей. Выражения и вложенные реквизиты остаются целыми. */
+	function fieldPaths(part, qualified) {
+		const aliases = new Set(aliasesOf(part).map(upper));
+		return part.fields.map(({ expr }) => {
+			const path = text(expr).trim();
+			const match = /^([\p{L}_][\p{L}\p{N}_]*)\.([\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*)$/u.exec(path);
+			return !qualified && match && aliases.has(upper(match[1])) ? match[2] : path;
+		});
+	}
+
 	function findSource(part, alias) {
 		const want = upper(alias);
 		return sourcesOf(part).find((entry) => upper(entry.alias) === want) || null;
@@ -5461,6 +5471,7 @@
 			columnName: columnName,
 			columnNames: columnNames,
 			sourcesOf: sourcesOf,
+			fieldPaths: fieldPaths,
 			aliasOf: aliasOf,
 			aliasesOf: aliasesOf,
 			findSource: findSource,

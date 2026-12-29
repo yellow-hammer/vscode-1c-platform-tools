@@ -452,15 +452,35 @@ describe('Связи наборов: флажок «Список парамет�
 		);
 	});
 
+	test('доступность списка параметров следует за вводом и учитывает запрет изменения поставщика', () => {
+		const bind = new Function(
+			'core', 'link', 'parameterInput', 'listBox', 'linkListFlagOffered', 'LINK_LIST_FLAG_REASON',
+			between(dialog, 'let listChoice =', 'if (linkListFlagLegacy(link))')
+		);
+		for (const supportLocked of [false, true]) {
+			const parameter = Object.assign(new EventTarget(), { value: 'Склад' });
+			const input = { checked: true, disabled: supportLocked, setAttribute() {}, removeAttribute() {} };
+			bind({ supportLocked }, link('Склад', true), parameter, { input }, rules.linkListFlagOffered, rules.LINK_LIST_FLAG_REASON);
+			assert.equal(input.disabled, supportLocked);
+			assert.equal(input.checked, true);
+			if (supportLocked) { continue; }
+			parameter.value = '';
+			parameter.dispatchEvent(new Event('input'));
+			assert.equal(input.disabled, true);
+			assert.equal(input.checked, false);
+			parameter.value = 'Склад';
+			parameter.dispatchEvent(new Event('input'));
+			assert.equal(input.disabled, false);
+			assert.equal(input.checked, true);
+		}
+	});
+
 	test('подключение: таблица, флажок и payload окна — через правила', () => {
 		assert.ok(renderLinks.includes("cell(tr, link.parameterListAllowed ? '✓' : '', 'dcs-cell-check');"), 'таблица различает «не задано» и «нет»');
 		assert.ok(renderLinks.includes('linkListFlagPlate(links)'), 'плашки о флажке без параметра нет');
 		assert.ok(renderLinks.includes('if (linkListFlagLegacy(link)) {'), 'строка со старым «да» без параметра не помечена');
 		assert.ok(between(SCRIPT, 'function checkbox(', 'function checkRow(').includes('input.checked = Boolean(checked);'), 'флажок различает «не задано» и «нет»');
 		assert.ok(dialog.includes("checkbox('Список параметров', original.parameterListAllowed)"), 'окно строит флажок не из записанного значения');
-		assert.ok(dialog.includes('linkListFlagOffered(link, parameterInput.value)'), 'доступность флажка не по правилу');
-		assert.ok(dialog.includes("parameterInput.addEventListener('input', syncListBox)"), 'флажок не следит за полем «Параметр»');
-		assert.ok(/listBox\.input\.disabled = !offered;/.test(dialog), 'флажок без параметра доступен');
 		assert.ok(/if \(linkListFlagLegacy\(link\)\) \{[\s\S]*?listBox\.input\.setAttribute\('aria-describedby'/.test(dialog), 'причина у старого «да» не связана с флажком');
 		const add = between(dialog, 'if (!link) {', "send('dcs/add-link'");
 		assert.ok(add.includes('linkListFlagNew(listBox.input.checked, parameter)'), 'новая связь собирает флажок не по правилу');
@@ -857,7 +877,7 @@ describe('Плашка «Проверка схемы»: предупрежден
 	// Правила связей и заглушка list нужны, чтобы плашка назвала связь номером таблицы
 	const notice = load<ValidationNotice>(
 		'function validationNoticeLines(',
-		'let validateQueued = false;',
+		'if (formListMode) {',
 		['validationNoticeLines', 'validationNoticeTone', 'setLinks'],
 		between(SCRIPT, 'const LINK_REQUIRED_REASON =', 'function renderLinks(') +
 			"\nlet testLinks = [];\nfunction list(key) { return key === 'dataSetLinks' ? testLinks : []; }\nfunction setLinks(links) { testLinks = links; }\n"

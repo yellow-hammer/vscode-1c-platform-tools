@@ -131,6 +131,7 @@ interface EditApi {
 	subModel(outer: Model, statement?: Statement): Model;
 	emptyStatement(): Statement;
 	partAt(model: Model, address: Address): Part;
+	fieldPaths(part: Part, qualified: boolean): string[];
 	sourcesOf(part: Part): Array<{ source: Source; alias: string; depth: number; path: number[] }>;
 	aliasesOf(part: Part): string[];
 	columnNames(part: Part): Array<string | null>;
@@ -475,6 +476,15 @@ describe('Конструктор запроса: источники', () => {
 		);
 		const source = E.sourcesOf(model.statements[0].parts[0])[1].source;
 		assert.equal(source.virtualTable, 'Обороты', 'признак ВТ — как у разбора');
+	});
+
+	test('краткие имена скрывают только источник поля и сохраняют текст запроса', () => {
+		const model = parsed('ВЫБРАТЬ Валюты.Код, Валюты.Ссылка.Наименование, СТРОКА(Валюты.Код) КАК Текст ИЗ Справочник.Валюты КАК Валюты');
+		const part = model.statements[0].parts[0];
+		const before = JSON.stringify(model);
+		assert.deepEqual(Array.from(E.fieldPaths(part, false)), ['Код', 'Ссылка.Наименование', 'СТРОКА(Валюты.Код)']);
+		assert.deepEqual(Array.from(E.fieldPaths(part, true)), ['Валюты.Код', 'Валюты.Ссылка.Наименование', 'СТРОКА(Валюты.Код)']);
+		assert.equal(JSON.stringify(model), before);
 	});
 
 	test('временная таблица пакета и вложенный запрос: алиас — имя ВТ и ВложенныйЗапрос', () => {

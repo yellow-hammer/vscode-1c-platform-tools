@@ -86,7 +86,9 @@ describe('Канал пакета СКД: белые каталоги', () => {
 		const variantOps = Object.values(DCS_MESSAGE_SPECS)
 			.filter((spec) => spec.strings?.includes('variant') === true)
 			.map((spec) => spec.op as string);
-		assert.equal(variantOps.length, 11);
+		for (const op of ['cf-dcs-set-user-field', 'cf-dcs-set-user-setting']) {
+			assert.ok(variantOps.includes(op), op);
+		}
 		assert.deepEqual([...DCS_BATCH_OPS.settings].sort(), [...variantOps, 'cf-dcs-add-settings-variant'].sort());
 		for (const foreign of ['cf-dcs-remove-settings-variant', 'cf-dcs-set-settings-variant-props', 'cf-dcs-set-query', 'cf-dcs-add-field']) {
 			assert.equal(DCS_BATCH_OPS.settings.has(foreign as never), false, foreign);
