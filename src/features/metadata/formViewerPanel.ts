@@ -29,7 +29,7 @@ import { registerFormPanel } from '../editors/formPanels';
 import { edtRootOf, findConfigurationXmlAbove } from './dcsTargets';
 import { pickDumpFormat } from './dumpFormatPick';
 import {
-	affectsFormDocument, applyFormChanges, createBlankFormPrototype, formReadonlyReason,
+	affectsFormDocument, applyFormChanges, beginFormEditing, canDiscardFormChanges, createBlankFormPrototype, discardFormChanges, formReadonlyReason,
 	isFormDocumentDirty, registerFormCompanionSaves, saveFormDocument, withFormSnapshot, type FormCompanionChange,
 } from './formEditingDocument';
 import { ensureMdObjectKindLabels, mdObjectKindLabels } from './metadataObjectPropertiesPanel';
@@ -405,6 +405,7 @@ async function resolveFormEditor(
 		}
 		return model;
 	};
+	await beginFormEditing(document);
 	const readBuffer = () => withFormSnapshot(document, document.getText(), read);
 	let contentVersion = document.version;
 	const readConfiguration = (op: 'cf-configuration-properties-get' | 'cf-list-ref-types' | 'cf-list-all-child-objects') =>
@@ -464,7 +465,7 @@ async function resolveFormEditor(
 			...titles, readonlyReason,
 			containerKinds: catalog && [...new Set(catalog.flatMap((kind) => kind.parents ?? []))],
 			itemKindLabels: catalog && Object.fromEntries(catalog.map(({ type, label }) => [type, label])),
-			dirty: isFormDocumentDirty(document), version: contentVersion,
+			dirty: isFormDocumentDirty(document), canDiscard: canDiscardFormChanges(document), version: contentVersion,
 			typeLabels: Object.fromEntries(allDataTypes(content, titles).map((value) => [value, formTypeLabel(value, kinds)])),
 			interfaceGroupLabels: FORM_INTERFACE_GROUP_LABELS,
 			events: formEventChoices(content.events, eventContextFor()),
@@ -502,7 +503,11 @@ async function resolveFormEditor(
 		contentVersion = document.version;
 		return result.answers;
 	};
-	const saveDocument = () => saveFormDocument(document);
+	const saveDocument = async () => {
+		await saveFormDocument(document);
+		// После автосохранения буфер уже чистый, повторного события сохранения не будет.
+		publish();
+	};
 	const applyRootProperties = (
 		edits: Readonly<Record<string, string>>, save: boolean | undefined, targetVersion: number, onApplied: () => void
 	) => runMdSparrowMutation(async () => {
@@ -923,6 +928,8 @@ async function resolveFormEditor(
 	const changes = vscode.workspace.onDidChangeTextDocument((event) => {
 		if (event.document === document && event.contentChanges.length > 0) {
 			refresh();
+		} else if (affectsFormDocument(document, event.document)) {
+			publish();
 		}
 	});
 	const saves = vscode.workspace.onDidSaveTextDocument((saved) => {
@@ -1000,6 +1007,26 @@ async function resolveFormEditor(
 				return mutate(operations, version);
 			};
 			switch (message?.type) {
+				case 'discard': {
+					if (readonlyReason || !canDiscardFormChanges(document)) {
+						publish();
+						return;
+					}
+					const discarded = await discardFormChanges(document, isOpen, async (filePath) => {
+						const action = 'Отменить изменения';
+						const answer = await vscode.window.showWarningMessage(
+							'Вернуть форму к последнему сохранению?',
+							{ modal: true, detail: 'Отменятся только несохранённые правки этого файла, включая правки в текстовом редакторе.\n\n' + filePath },
+							action,
+						);
+						return answer === action;
+					});
+					if (discarded) {
+						await refreshDocument();
+						updateSelection({ kind: 'form' });
+					}
+					return;
+				}
 				case 'editCommandInterface': {
 					if (!content.commandInterface || readonlyReason) {
 						return;
@@ -1928,6 +1955,7 @@ interface FormViewerViewModel {
 	containerKinds?: string[];
 	itemKindLabels?: Record<string, string>;
 	dirty?: boolean;
+	canDiscard?: boolean;
 	version?: number;
 	typeLabels?: Record<string, string>;
 	events?: FormEventChoice[];

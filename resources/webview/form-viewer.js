@@ -29,7 +29,7 @@
 	let pendingMenu;
 	const editable = () => !data.readonlyReason && !busy && !stale;
 	// Умолчания раскладки: в файле лежит только изменённое, поэтому пустое свойство берём отсюда.
-	const layoutDefaults = data.layoutDefaults || {};
+	let layoutDefaults = data.layoutDefaults || {};
 	// Без заголовка платформа подписывает поле синонимом реквизита, а не именем элемента.
 	let dataPathTitles = data.dataPathTitles || {};
 	// Типы реквизитов объекта: в модели формы их нет, они приходят из структуры объекта-владельца.
@@ -410,6 +410,8 @@
 			}
 		}
 		updatePreviewSelection();
+		// Вкладки одной ширины могут иметь разную высоту.
+		applyZoom(preview, preview.querySelector('.pv-form'));
 		updateActions();
 		vscode.postMessage({ type: showPalette ? 'showProperties' : 'select', selection, version: data.version });
 	}
@@ -574,6 +576,7 @@
 	}
 
 	function renderPreview() {
+		stopGlide();
 		selectedPreviewItem = undefined;
 		previewItems.clear();
 		previewPagesByGroup.clear();
@@ -582,10 +585,11 @@
 		const nodes = visibleNodes(tree);
 		if (nodes.length === 0) {
 			host.append(element('div', 'empty-note', 'Форма пуста'));
+			applyZoom(host, null);
 			return;
 		}
 		// Сама форма - такой же контейнер: у неё есть и группировка, и выравнивание дочерних элементов.
-		const layout = groupLayout(formProperty('Group'));
+		const layout = groupLayout(formProperty('Group') || content.group);
 		const root = element('div', 'pv-group ' + layout + alignClass(formProperty('ChildrenAlign')));
 		markTitlesSide(root, formProperty('ChildrenAlign'));
 		applyGroupLayout(root, formProperty);
@@ -631,13 +635,21 @@
 		for (const bar of place === 'bottom' ? bars : []) {
 			form.append(previewNode(bar));
 		}
-		host.append(form);
+		const viewport = element('div', 'pv-viewport');
+		viewport.append(form);
+		host.append(viewport);
 		updatePreviewSelection();
 		stackTightLabels(host);
 		layoutPreview(host, form, root);
 	}
 
 	function layoutPreview(host, form, root) {
+		const viewport = form.parentElement;
+		viewport.style.width = '';
+		viewport.style.height = '';
+		viewport.style.margin = '';
+		form.style.transform = '';
+		form.style.width = '';
 		form.style.minWidth = '';
 		foldTightGroups(host);
 		alignGroupTitles(host);
@@ -646,7 +658,15 @@
 		// растягиваются до того же края, если у них нет собственной ширины.
 		if (root.scrollWidth > form.clientWidth) {
 			form.style.minWidth = root.scrollWidth + 'px';
+			// После расширения полотна условные группы могут снова поместиться в одну строку.
+			if (host.querySelector('.pv-group.is-folded')) {
+				foldTightGroups(host);
+				alignGroupTitles(host);
+				alignLabelColumns(host);
+			}
 		}
+		form.style.width = form.offsetWidth + 'px';
+		applyZoom(host, form);
 		for (const row of host.querySelectorAll('.pv-table-grid > :has(> [data-pin])')) {
 			for (const side of ['left', 'right']) {
 				const cells = Array.from(row.children).filter((cell) => cell.dataset.pin === side);
@@ -1656,6 +1676,9 @@
 		}
 		if (isMultiline(node.item)) {
 			row.classList.add('is-multiline');
+			if (stretchValue(item) === 'auto' && item.width) {
+				row.classList.add('is-auto-width');
+			}
 			input.style.whiteSpace = setting(item, 'Wrap') === 'false' ? 'pre' : 'pre-wrap';
 			input.style.overflow = 'auto';
 			if (Number(node.item.height) > 0) {
@@ -1680,7 +1703,7 @@
 		}
 		if (node.item.horizontalStretch === 'true') {
 			if (node.item.width) {
-				control.style.minWidth = widthPx(node.item.width);
+				control.style.setProperty('--pv-field-width', widthPx(node.item.width));
 			}
 		} else if (node.item.width && !canStretch(node.item)) {
 			control.style.flex = 'none';
@@ -1809,6 +1832,8 @@
 	 * а разбирается с ней `foldTightGroups` после укладки.
 	 */
 	function groupLayout(group) {
+		const value = String(group || '').trim();
+		group = value.charAt(0).toUpperCase() + value.slice(1);
 		if (group === 'AlwaysHorizontal') {
 			return 'is-horizontal is-nowrap';
 		}
@@ -1877,9 +1902,28 @@
 		}
 	}
 
+	// Пустые служебные группы не занимают места в строке. Передаём растяжение
+	// через неоформленные обёртки, только если они не делят ширину с соседями.
+	function inheritGroupStretch(group, children, boxes, transparent) {
+		const occupied = boxes.filter((box) => !box.classList.contains('is-empty-group'));
+		if (occupied.length !== 1) {
+			return;
+		}
+		const child = occupied[0];
+		const item = children[boxes.indexOf(child)].item;
+		const fill = child.dataset.stretchContent && !child.dataset.groupX && !group.classList.contains('has-x');
+		if (fill && item.width) {
+			child.classList.add('is-fill-slot');
+		}
+		if (transparent && (item.horizontalStretch === 'true' || fill)) {
+			group.dataset.stretchContent = 'true';
+		}
+	}
+
 	function previewGroup(node) {
-		const group = effective(node.item, 'Group', node.item.group || written(node.item, 'Group'));
-		const layout = groupLayout(group);
+		// Палитра берёт текущее значение из properties. Поле group бывает заполнено старым значением.
+		const group = effective(node.item, 'Group', written(node.item, 'Group') || node.item.group);
+		const layout = groupLayout(group || (node.item.type === 'UsualGroup' ? 'HorizontalIfPossible' : 'Vertical'));
 		const horizontal = layout.indexOf('is-horizontal') === 0;
 		const representation = effective(node.item, 'Representation', node.item.representation);
 		const decoration = groupDecoration(representation);
@@ -1894,6 +1938,7 @@
 		if (node.item.type === 'UsualGroup' && boxes.every((child) => child.classList.contains('is-empty-group'))) {
 			box.classList.add('is-empty-group');
 		}
+		inheritGroupStretch(box, children, boxes, node.item.type === 'UsualGroup' && representation === 'None');
 		if (horizontal) {
 			stretchRow(children, boxes);
 		} else {
@@ -2547,7 +2592,7 @@
 	}
 
 	function columnGrouping(item) {
-		return effective(item, 'Group', written(item, 'Group'));
+		return effective(item, 'Group', written(item, 'Group') || item.group);
 	}
 
 	/**
@@ -3139,6 +3184,7 @@
 			deleteData: [dataTab, chosenData],
 			placeAttribute: [state.dataTab === 'attributes' || (state.dataTab === 'commands' && data.containerKinds),
 				binding || chosenData && state.dataTab === 'commands'],
+			discardForm: [true, data.canDiscard],
 			saveForm: [true, data.dirty],
 		};
 		for (const button of document.querySelectorAll('#dataBody .row-event-action')) {
@@ -3192,6 +3238,7 @@
 		event.currentTarget.setAttribute('aria-pressed', String(showServiceItems));
 		renderTree();
 	});
+	document.getElementById('discardForm').addEventListener('click', () => run({ type: 'discard' }));
 	document.getElementById('saveForm').addEventListener('click', () => vscode.postMessage({ type: 'save' }));
 	document.getElementById('tabModule').addEventListener('click', () => vscode.postMessage({ type: 'openModule' }));
 
@@ -3259,6 +3306,7 @@
 			return;
 		}
 		data = message.model;
+		layoutDefaults = data.layoutDefaults || {};
 		content = data.content || {};
 		error.classList.add('hidden');
 		stale = false;
@@ -3306,11 +3354,228 @@
 	vscode.postMessage({ type: 'ready' });
 
 	setUpSplitters();
-	watchPreviewWidth();
 
+	const zoomSlider = document.getElementById('previewZoom');
+	const zoomReset = document.getElementById('zoomReset');
+	const zoomFit = document.getElementById('zoomFit');
 	const styleKey = 'form-viewer.designerStyle';
 	const styleToggle = document.getElementById('designerStyle');
 	const preview = document.getElementById('preview');
+	const savedZoom = readPreference('form-viewer.zoom');
+	let zoomPercent = Number.isFinite(savedZoom) ? savedZoom : 100;
+	let glide = 0;
+	setUpBoard(preview);
+
+	// Размеры полотна задают прокрутку. Сама форма сохраняет исходную раскладку.
+	function applyZoom(host, form) {
+		let scale = 1;
+		let minimum = 1;
+		if (form && form.offsetWidth) {
+			const viewport = form.parentElement;
+			const width = Math.max(form.offsetWidth, form.scrollWidth);
+			const height = Math.max(1, form.offsetHeight, form.scrollHeight);
+			const style = getComputedStyle(host);
+			const paddingX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+			const paddingY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+			const availableHeight = host.offsetHeight - paddingY;
+			minimum = Math.max(1, Math.min(100, Math.floor(100 * availableHeight / height)));
+			if (width * minimum / 100 > host.offsetWidth - paddingX) {
+				// Измеряем доступную высоту с горизонтальной полосой прокрутки.
+				viewport.style.width = Math.ceil(width) + 'px';
+				minimum = Math.max(1, Math.min(100, Math.floor(100 * (host.clientHeight - paddingY) / height)));
+			}
+			if (zoomPercent) {
+				scale = Math.max(minimum, zoomPercent) / 100;
+			} else {
+				// Явная подгонка по ширине доступна и для очень широких форм.
+				scale = Math.min(1, Math.max(1, host.offsetWidth - paddingX) / width);
+				if (height * scale > availableHeight) {
+					viewport.style.height = Math.ceil(height * scale) + 'px';
+					scale = Math.min(scale, Math.max(1, host.clientWidth - paddingX) / width);
+				}
+			}
+			form.dataset.scale = String(scale);
+			form.style.transform = 'scale(' + scale + ')';
+			viewport.style.width = Math.ceil(width * scale) + 'px';
+			const scaledHeight = Math.ceil(height * scale);
+			viewport.style.height = scaledHeight + 'px';
+			// Центрируем только при наличии свободного места, сохраняя доступ к верхнему краю.
+			const gap = Math.max(0, availableHeight - scaledHeight);
+			const top = Math.min(gap, Math.max(0, (host.offsetHeight - scaledHeight) / 2 - parseFloat(style.paddingTop)));
+			viewport.style.margin = zoomPercent ? '' : top + 'px auto 0';
+		}
+		const actual = Math.round(scale * 100);
+		zoomSlider.min = String(minimum);
+		zoomSlider.value = String(actual);
+		const label = actual + '%';
+		zoomReset.textContent = label;
+		zoomSlider.setAttribute('aria-valuetext', zoomPercent ? label : 'По ширине, ' + label);
+		zoomFit.setAttribute('aria-pressed', String(!zoomPercent));
+	}
+
+	function changeZoom(value, pointer) {
+		stopGlide();
+		zoomPercent = value;
+		const form = preview.querySelector('.pv-form');
+		if (form) {
+			const rect = form.getBoundingClientRect();
+			const oldScale = Number(form.dataset.scale);
+			const x = (pointer?.clientX ?? rect.left + preview.scrollLeft) - rect.left;
+			const y = (pointer?.clientY ?? rect.top + preview.scrollTop) - rect.top;
+			const left = preview.scrollLeft;
+			const top = preview.scrollTop;
+			applyZoom(preview, form);
+			const delta = Number(form.dataset.scale) / oldScale - 1;
+			if (pointer) {
+				// При выходе из режима «По ширине» исчезают поля вокруг формы.
+				const next = form.getBoundingClientRect();
+				preview.scrollLeft += rect.left - next.left + x * delta;
+				preview.scrollTop += rect.top - next.top + y * delta;
+			} else {
+				preview.scrollLeft = value ? left + x * delta : 0;
+				preview.scrollTop = top + y * delta;
+			}
+		} else {
+			applyZoom(preview, null);
+		}
+		writePreference('form-viewer.zoom', value);
+	}
+	zoomSlider.addEventListener('input', () => changeZoom(Number(zoomSlider.value)));
+	zoomReset.addEventListener('click', () => changeZoom(100));
+	zoomFit.addEventListener('click', () => changeZoom(0));
+	preview.addEventListener('wheel', (event) => {
+		stopGlide();
+		if (!event.ctrlKey || !event.deltaY) {
+			return;
+		}
+		event.preventDefault();
+		const step = event.deltaY < 0 ? 5 : -5;
+		const current = Math.round(Number(preview.querySelector('.pv-form')?.dataset.scale || 1) * 100);
+		const next = Math.min(Number(zoomSlider.max), Math.max(Number(zoomSlider.min), current + step));
+		if (step > 0 ? next > current : next < current) {
+			changeZoom(next, event);
+		}
+	}, { passive: false });
+
+	function stopGlide() {
+		if (glide) {
+			cancelAnimationFrame(glide);
+			glide = 0;
+		}
+	}
+
+	function startGlide(host, vx, vy) {
+		let last = performance.now();
+		let x = host.scrollLeft;
+		let y = host.scrollTop;
+		function frame(now) {
+			const elapsed = Math.max(0, now - last);
+			last = now;
+			const decay = Math.exp(-elapsed / 180);
+			x += vx * 180 * (1 - decay);
+			y += vy * 180 * (1 - decay);
+			host.scrollLeft = x;
+			host.scrollTop = y;
+			vx *= decay;
+			vy *= decay;
+			glide = Math.hypot(vx, vy) > 0.04 ? requestAnimationFrame(frame) : 0;
+		}
+		glide = requestAnimationFrame(frame);
+	}
+
+	function setUpBoard(host) {
+		let press;
+		let moved = false;
+		window.addEventListener('keydown', (event) => {
+			if (event.key === 'Control') {
+				host.classList.add('is-board');
+			}
+		});
+		window.addEventListener('keyup', (event) => {
+			if (event.key === 'Control') {
+				host.classList.remove('is-board');
+				finish(event);
+			}
+		});
+		host.addEventListener('pointerdown', (event) => {
+			stopGlide();
+			moved = false;
+			if (!event.ctrlKey || event.button !== 0 || !event.isPrimary) {
+				return;
+			}
+			const rect = host.getBoundingClientRect();
+			if (event.clientX >= rect.left + host.clientWidth || event.clientY >= rect.top + host.clientHeight) {
+				return;
+			}
+			host.classList.add('is-board');
+			press = {
+				id: event.pointerId, x: event.clientX, y: event.clientY, left: host.scrollLeft, top: host.scrollTop,
+				time: event.timeStamp, dx: 0, dy: 0, vx: 0, vy: 0,
+			};
+		}, true);
+		host.addEventListener('dragstart', (event) => {
+			if (press || event.ctrlKey) {
+				event.preventDefault();
+				event.stopPropagation();
+			}
+		}, true);
+		window.addEventListener('pointermove', (event) => {
+			if (!press || press.id !== event.pointerId) {
+				return;
+			}
+			if (!(event.buttons & 1)) {
+				finish(event);
+				return;
+			}
+			const dx = event.clientX - press.x;
+			const dy = event.clientY - press.y;
+			if (!moved) {
+				if (Math.hypot(dx, dy) < 5) {
+					return;
+				}
+				moved = true;
+				host.setPointerCapture(press.id);
+				host.classList.add('is-panning');
+			}
+			const dt = Math.max(12, event.timeStamp - press.time);
+			const velocity = (distance) => Math.max(-3, Math.min(3, distance / dt));
+			press.vx = velocity(press.dx - dx);
+			press.vy = velocity(press.dy - dy);
+			press.dx = dx;
+			press.dy = dy;
+			press.time = event.timeStamp;
+			host.scrollLeft = press.left - dx;
+			host.scrollTop = press.top - dy;
+		});
+		function finish(event) {
+			if (event.type === 'blur') {
+				stopGlide();
+				host.classList.remove('is-board');
+			}
+			if (press && (event.type === 'blur' || event.type === 'keyup' || event.pointerId === press.id)) {
+				if (moved && (event.type === 'pointerup' || event.type === 'keyup') && event.timeStamp - press.time < 90) {
+					startGlide(host, press.vx, press.vy);
+				}
+				if (host.hasPointerCapture(press.id)) {
+					host.releasePointerCapture(press.id);
+				}
+				press = undefined;
+				host.classList.remove('is-panning');
+			}
+		}
+		window.addEventListener('pointerup', finish, true);
+		window.addEventListener('pointercancel', finish, true);
+		window.addEventListener('blur', finish);
+		host.addEventListener('lostpointercapture', finish);
+		// Chromium отправляет click после pointerup даже после перетаскивания.
+		host.addEventListener('click', (event) => {
+			if (moved && event.detail > 0) {
+				event.preventDefault();
+				event.stopImmediatePropagation();
+			}
+		}, true);
+	}
+
 	styleToggle.checked = readPreference(styleKey) !== false;
 	preview.classList.toggle('is-designer', styleToggle.checked);
 	styleToggle.addEventListener('change', () => {
@@ -3326,26 +3591,26 @@
 	renderTree();
 	renderPreview();
 	renderData();
+	watchPreviewWidth();
 
 	/**
-	 * Пересчёт укладки при смене ширины просмотра.
+	 * Пересчёт укладки и минимального масштаба при изменении размеров панели.
 	 *
 	 * От ширины зависит, влезает ли группа «горизонтальная, если возможно» в строку, а ширину меняют
-	 * и границы панелей, и само окно. Следим за шириной, а не за каждым событием: свои же правки
-	 * укладки высоту меняют, ширину нет, поэтому пересчёт себя не вызывает.
+	 * и границы панелей, и само окно. Внешние размеры панели не зависят от появления полос прокрутки.
 	 */
 	function watchPreviewWidth() {
 		const host = document.getElementById('preview');
 		if (!host || typeof ResizeObserver !== 'function') {
 			return;
 		}
-		let known = 0;
+		let known = '';
 		new ResizeObserver(() => {
-			const width = Math.round(host.clientWidth);
-			if (width === known) {
+			const size = host.offsetWidth + ':' + host.offsetHeight;
+			if (size === known) {
 				return;
 			}
-			known = width;
+			known = size;
 			const form = host.querySelector('.pv-form');
 			const root = form?.querySelector(':scope > .pv-group');
 			if (root) {

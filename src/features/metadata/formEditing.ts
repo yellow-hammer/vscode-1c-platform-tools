@@ -63,7 +63,7 @@ export type FormRequest = { version?: number } & (
 	| { type: 'openHandler'; handler: string }
 	| { type: 'editEvent'; selection: FormSelection; eventKey?: string; action?: 'create' | 'assign' }
 	| { type: 'editCommandInterface'; edit: FormInterfaceAction }
-	| { type: 'openModule' | 'save' | 'saveRequested' | 'ready' }
+	| { type: 'openModule' | 'discard' | 'save' | 'saveRequested' | 'ready' }
 );
 
 export function canContain(item: FormItemDto | undefined, catalog?: readonly FormItemKindOption[]): boolean {

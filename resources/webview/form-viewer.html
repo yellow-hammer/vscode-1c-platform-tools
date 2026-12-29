@@ -43,6 +43,13 @@
 			<section class="pane pane-preview">
 				<div class="pane-title preview-title">
 					<span>Форма</span>
+					<div class="preview-tools">
+						<div class="preview-scale">
+							<input type="range" id="previewZoom" min="5" max="150" step="1" value="100" aria-label="Масштаб формы" title="Масштаб — Ctrl + колесо. Перемещение — Ctrl + левая кнопка мыши">
+							<button type="button" id="zoomReset" title="Вернуть 100%">100%</button>
+							<button type="button" id="zoomFit" aria-pressed="false">По ширине</button>
+						</div>
+					</div>
 					<label><input type="checkbox" id="designerStyle" checked>Стиль Конфигуратора</label>
 				</div>
 				<div class="pane-body" id="preview"></div>
@@ -71,6 +78,7 @@
 			<button class="form-tab is-active" type="button" id="tabForm">Форма</button>
 			<button class="form-tab" type="button" id="tabModule">Модуль</button>
 			<div class="form-actions form-document-actions">
+				<button type="button" id="discardForm" title="Вернуть форму к последнему сохранению" disabled>Отменить изменения</button>
 				<button type="button" id="saveForm" disabled>Сохранить</button>
 			</div>
 		</footer>

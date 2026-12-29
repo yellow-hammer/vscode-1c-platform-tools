@@ -90,10 +90,10 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		return fs.readFileSync(path.join(webviewRoot, name), 'utf8');
 	}
 
-	test('перенос из дерева и превью учитывает расположение колонок и запрещает перенос в потомка', () => {
+	function renderForm(content: { items: FormItemDto[] }) {
 		class Element extends EventTarget {
 			className = '';
-			classList = { contains: (name: string) => this.className.split(' ').includes(name), add() {}, remove() {}, toggle() {} };
+			classList = { contains: (name: string) => this.className.split(' ').includes(name), add: (name: string) => { this.className += ' ' + name; }, remove() {}, toggle() {} };
 			style = {};
 			dataset: Record<string, string> = {};
 			draggable = false;
@@ -121,9 +121,6 @@ suite('Просмотр формы: разметка и скрипт', () => {
 			}
 		}
 
-		const content = currencyListForm();
-		const [attached, , table] = content.items;
-		const [first, second] = table.items!.filter(canChangeStructure);
 		const hosts = Object.fromEntries([...read('form-viewer.html').matchAll(/id="(\w+)"/g)].map(([, id]) => [id, new Element()]));
 		const document = Object.assign(new Element(), {
 			createElement: () => new Element(),
@@ -135,8 +132,46 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		script(window, document, () => ({ postMessage: (message: unknown) => messages.push(message) }),
 			(node: Element) => ({ display: node.classList.contains('pv-table-head') ? 'flex' : 'block', flexDirection: 'row' }));
 
+		return { hosts, messages, window };
+	}
+
+	test('явная группировка из палитры определяет раскладку вложенной группы', () => {
+		for (const [mode, expected] of [
+			['Vertical', 'is-vertical'], ['Horizontal', 'is-horizontal'],
+			['HorizontalIfPossible', 'is-horizontal is-nowrap is-if-possible'], ['AlwaysHorizontal', 'is-horizontal is-nowrap'],
+		]) {
+			const group: FormItemDto = {
+				id: '23', type: 'UsualGroup', name: 'Группа', group: 'Vertical', properties: { Group: mode },
+				items: [{ id: '24', type: 'Button', title: 'Открыть' }, { id: '25', type: 'Button', title: 'Закрыть' }],
+			};
+			const { hosts } = renderForm({ items: [group] });
+			assert.equal(hosts.preview.find(group)?.className, 'pv-group ' + expected);
+		}
+	});
+
+	test('растяжение проходит через одиночную группу без оформления, но не через соседние колонки', () => {
+		const content: FormItemDto = { type: 'UsualGroup', id: '3', horizontalStretch: 'true', items: [{ type: 'Button', id: '4' }] };
+		const inner: FormItemDto = {
+			type: 'UsualGroup', id: '2', width: '77', horizontalStretch: 'false', representation: 'None',
+			items: [content, { type: 'UsualGroup', id: '5' }, { type: 'Button', id: '6', visible: false }],
+		};
+		const outer: FormItemDto = { type: 'UsualGroup', id: '1', group: 'AlwaysHorizontal', width: '100', items: [inner] };
+		const fills = () => renderForm({ items: [outer] }).hosts.preview.find(inner)?.classList.contains('is-fill-slot');
+		assert.equal(fills(), true);
+		content.horizontalStretch = 'false';
+		assert.equal(fills(), false);
+		content.horizontalStretch = 'true';
+		outer.items!.push({ type: 'Button', id: '7' });
+		assert.equal(fills(), false);
+	});
+
+	test('перенос из дерева и превью учитывает расположение колонок и запрещает перенос в потомка', () => {
+		const content = currencyListForm();
+		const [attached, , table] = content.items;
+		const [first, second] = table.items!.filter(canChangeStructure);
+		const { hosts, messages, window } = renderForm(content);
 		const { preview, formElementItems } = hosts;
-		function move(source: Element | undefined, to: FormItemDto, clientX: number, clientY: number) {
+		function move(source: ReturnType<typeof preview.find>, to: FormItemDto, clientX: number, clientY: number) {
 			assert.ok(source?.draggable);
 			const start = Object.assign(new Event('dragstart'), { dataTransfer: { setData() {} } });
 			source.dispatchEvent(start);
@@ -406,10 +441,9 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		assert.ok(down.includes("value === 'true'"), 'умолчание вида до раздачи высоты не доходит');
 		// Со значением «авто» высоту набирает содержимое: контейнер тянется вслед за вложенным.
 		assert.ok(down.includes('CONTAINER_TYPES'), 'группа над таблицей высоту не передаёт');
-		assert.ok(
-			/\.pv-form[^{]*\{[^}]*min-height:\s*100%/.test(css),
-			'без высоты формы растянутой таблице нечего занимать'
-		);
+		assert.ok(script.includes("root.style.flex = '1 1 auto'"), 'корень передаёт свободную высоту элементам');
+		assert.doesNotMatch(css, /\.pv-form[^{]*\{[^}]*min-height:\s*100%/, 'форма не должна растягиваться до высоты окна');
+		assert.ok(script.includes("form.style.transform = 'scale('"), 'обе оси формы масштабируются вместе');
 	});
 
 	test('сторону заголовка в колонке задаёт имя значения выравнивания', () => {

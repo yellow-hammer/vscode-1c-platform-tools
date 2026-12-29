@@ -301,12 +301,14 @@ body.vscode-high-contrast {
 
 /* Сама форма: командная панель стоит над содержимым или под ним, содержимое лежит между ними. */
 /* Форма занимает просмотр целиком: иначе растянутой таблице нечего было бы занимать по высоте. */
+.pv-viewport { overflow: clip; }
+
 .pv-form {
+	transform-origin: top left;
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
 	min-width: 0;
-	min-height: 100%;
 	box-sizing: border-box;
 }
 
@@ -380,6 +382,16 @@ body.vscode-high-contrast {
 /* После сворачивания группы ось растяжения меняется вместе с направлением. */
 .pv-group.is-horizontal > .is-fixed-width {
 	flex: none;
+}
+
+/* Ширина обёртки остаётся исходной шириной. Свободное место достаётся
+   её единственному растягиваемому содержимому, без сжатия соседних колонок. */
+.pv-group.is-horizontal > .is-fixed-width.is-fill-slot {
+	flex-grow: 1;
+}
+
+.pv-group.is-vertical > .is-fixed-width.is-fill-slot {
+	min-width: 100%;
 }
 
 .pv-button.is-fixed-width {
@@ -601,6 +613,11 @@ body.vscode-high-contrast {
 	flex: 1 1 5em;
 }
 
+/* При автоматическом растяжении поля свободное место строки отдаём таблице. */
+.is-fill-slot .pv-group.is-horizontal:has(> .pv-table.is-stretched) > .pv-field.is-multiline.is-auto-width {
+	flex-grow: 0;
+}
+
 .pv-checkbox {
 	min-height: 24px;
 }
@@ -689,8 +706,14 @@ body.vscode-high-contrast {
 .pv-control {
 	display: flex;
 	flex: 1;
-	min-width: 60px;
+	min-width: var(--pv-field-width, 60px);
 	align-items: stretch;
+}
+
+/* Горизонтальная группа сначала сжимает поля до MinWidth, затем переносит их.
+   Явный MinWidth задан на самом контроле и имеет приоритет. */
+.pv-group.is-horizontal:not(.is-nowrap) > .pv-field.is-stretched > .pv-control {
+	min-width: 60px;
 }
 
 .pv-input {
@@ -1651,6 +1674,10 @@ button.attribute-toggle:focus-visible { outline: 1px solid var(--vscode-focusBor
 	border: none;
 }
 
+/* При переносе растягиваемые блоки должны делить доступную строку.
+   Размер содержимого таблицы не определяет, сколько места нужно её внешней рамке. */
+.pv-group.is-horizontal:not(.is-nowrap) > .is-stretched:not(.is-fixed-width),
+.pv-group.is-horizontal.is-if-possible > .is-stretched:not(.is-fixed-width),
 .pv-group.is-horizontal > .pv-field.is-stretched:not(.is-multiline) {
 	flex-basis: 0;
 }
@@ -1747,3 +1774,30 @@ button.attribute-toggle:focus-visible { outline: 1px solid var(--vscode-focusBor
 .pv-tab :is(.item-icon, .pv-picture) { margin-right: 4px; vertical-align: middle; }
 .pv-button.is-checked { box-shadow: inset 0 0 0 2px currentColor; }
 .pv-button.is-checked::before { content: '✓ '; }
+
+.preview-tools, .preview-scale {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.preview-tools { margin-left: auto; gap: 14px; flex-wrap: wrap; }
+.preview-scale input { width: clamp(72px, 12vw, 150px); cursor: pointer; }
+.preview-scale button {
+	color: inherit;
+	font: 12px var(--vscode-font-family, sans-serif);
+	border: 1px solid transparent;
+	background: transparent;
+	border-radius: 3px;
+	padding: 2px 5px;
+	cursor: pointer;
+}
+#zoomReset { min-width: 5ch; font-variant-numeric: tabular-nums; }
+.preview-scale button:hover { background: var(--vscode-toolbar-hoverBackground); }
+.preview-scale button[aria-pressed="true"] { border-color: var(--vscode-focusBorder); }
+.preview-scale button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+#preview.is-board, #preview.is-board * {
+	cursor: grab;
+	user-select: none;
+	-webkit-user-drag: none;
+}
+#preview.is-panning, #preview.is-panning * { cursor: grabbing; }
