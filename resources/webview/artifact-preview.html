@@ -4,32 +4,36 @@
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src {{CSP_SOURCE}}; style-src 'unsafe-inline'; script-src 'nonce-{{NONCE}}';">
 <style>
-	body { padding: 32px; color: var(--vscode-foreground); font-family: var(--vscode-font-family); }
-	header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
-	header img { width: 48px; height: 48px; }
+{{UI_STYLES}}
+	body { padding: var(--ui-space-6); margin: 0; }
+	header { padding-bottom: var(--ui-space-5); border-bottom: 1px solid var(--ui-line); flex-wrap: wrap; }
+	header img { width: var(--ui-icon-size); height: var(--ui-icon-size); }
 	body.vscode-dark .light, body.vscode-high-contrast:not(.vscode-high-contrast-light) .light,
 		body:not(.vscode-dark):not(.vscode-high-contrast) .dark, body.vscode-high-contrast-light .dark { display: none; }
-	h1 { margin: 0; font-size: 1.5em; font-weight: 600; word-break: break-all; }
-	.kind { color: var(--vscode-descriptionForeground); margin-top: 4px; }
-	dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 24px; margin: 0 0 24px; }
-	dt { color: var(--vscode-descriptionForeground); }
-	dd { margin: 0; word-break: break-all; }
+	dl {
+		display: grid;
+		grid-template-columns: minmax(7em, max-content) minmax(0, 1fr);
+		max-width: 60em;
+		margin: var(--ui-space-4) 0 var(--ui-space-6);
+	}
+	dt, dd { border-bottom: 1px solid var(--ui-edge); padding: var(--ui-space-3) var(--ui-space-4); }
+	dt { color: var(--ui-caption); background: var(--ui-head); }
+	dd { margin: 0; overflow-wrap: anywhere; user-select: text; font-variant-numeric: tabular-nums; }
 	.missing { color: var(--vscode-errorForeground); margin-bottom: 24px; }
 	.actions { display: flex; flex-wrap: wrap; gap: 8px; }
-	button { padding: 4px 14px; border: 1px solid var(--vscode-button-border, transparent); border-radius: 2px; cursor: pointer; font: inherit;
-		color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
-	button:hover { background: var(--vscode-button-hoverBackground); }
-	button.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
-	button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
+	@media (max-width: 380px) {
+		body { padding: var(--ui-space-5); }
+		dl { grid-template-columns: 1fr; }
+		dt { border: 0; padding-bottom: 0; font-size: var(--ui-compact-font-size); }
+		dd { padding-top: var(--ui-space-1); }
+	}
 </style>
 </head>
-<body>
-<header>
+<body class="ui-root ui-controls">
+<header class="ui-heading">
 	{{ICONS}}
-	<div>
-		<h1>{{TITLE}}</h1>
-		<div class="kind">{{KIND}}</div>
-	</div>
+	<h1>{{TITLE}}</h1>
+	<span class="ui-kind">{{KIND}}</span>
 </header>
 {{MISSING}}
 <dl>{{ROWS}}</dl>
