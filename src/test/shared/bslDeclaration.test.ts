@@ -3,7 +3,7 @@ import { declaredMethodName, declaresMethod, isMethodDeclaration } from '../../s
 import { findHandlerLine } from '../../features/metadata/formViewerPanel';
 import { adjustBreakpointLine } from '../../features/debug/bslBreakpoints';
 
-suite('объявление процедуры и функции', () => {
+suite('объявления BSL', () => {
 	test('асинхронное объявление распознаётся на обоих языках', () => {
 		assert.strictEqual(declaredMethodName('Асинх Процедура ПриОткрытии(Отказ)'), 'ПриОткрытии');
 		assert.strictEqual(declaredMethodName('	Async Function Получить(Ключ) Экспорт'), 'Получить');
@@ -42,5 +42,16 @@ suite('объявление процедуры и функции', () => {
 		];
 
 		assert.strictEqual(adjustBreakpointLine(lines, 2), 3);
+	});
+
+	test('точка останова переносится с объявления переменной на присваивание', () => {
+		for (const keyword of ['Перем', 'Var', 'VAR']) {
+			const lines = ['Procedure Test()', `\t${keyword} X;`, '\tX = 1;', 'EndProcedure'];
+			assert.strictEqual(adjustBreakpointLine(lines, 2), 3, keyword);
+		}
+	});
+
+	test('точка останова остаётся на присваивании переменной с именем Variable', () => {
+		assert.strictEqual(adjustBreakpointLine(['Variable = 1;', 'X = 2;'], 1), 1);
 	});
 });
