@@ -14,6 +14,7 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { saveEditorText } from '../editors/saveDocument';
 import { logger } from '../../shared/logger';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 import { runWithProject } from '../../shared/workspaceProjects';
@@ -120,7 +121,9 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 		// Профили проекта зависят от версии vanessa-runner
 		await runWithProject(root, () => VRunnerManager.getInstance().getVRunnerVersion());
 
+		let writing = false;
 		const post = (): void => {
+			if (writing) { return; }
 			void webviewPanel.webview.postMessage({ type: 'model', model: this.buildModel(document) });
 		};
 
@@ -154,7 +157,16 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 					void webviewPanel.webview.postMessage({ type: 'saveFailed' });
 					return;
 				}
-				await this.save(document, message.data);
+				writing = true;
+				try {
+					await this.save(document, message.data);
+				} catch (error) {
+					log.error('Ошибка записи файла: ' + String(error));
+					void webviewPanel.webview.postMessage({ type: 'saveFailed', message: 'Не удалось сохранить файл. Проверьте доступ и повторите запись.' });
+					return;
+				} finally {
+					writing = false;
+				}
 				void webviewPanel.webview.postMessage({ type: 'saved' });
 				post();
 				// Дерево команд показывает сохранённое: обновляем сразу, не дожидаясь наблюдателя за файлами
@@ -211,13 +223,7 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 	 */
 	private async save(document: vscode.TextDocument, pipelines: Pipeline[]): Promise<void> {
 		const next = serializePipelines(normalizePipelines({ pipelines }));
-		if (next === document.getText()) {
-			return;
-		}
-		const edit = new vscode.WorkspaceEdit();
-		edit.replace(document.uri, new vscode.Range(0, 0, document.lineCount, 0), next);
-		await vscode.workspace.applyEdit(edit);
-		await document.save();
+		await saveEditorText(document, next);
 	}
 }
 

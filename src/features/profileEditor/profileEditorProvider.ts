@@ -10,6 +10,7 @@
  */
 
 import * as vscode from 'vscode';
+import { saveDocument } from '../editors/saveDocument';
 import * as jsonc from 'jsonc-parser';
 import { SettingsSchema } from '../../shared/envProfiles';
 import { loadEditorSections, EditorSection, OptionGroup, CatalogOption } from './optionsCatalog';
@@ -65,6 +66,8 @@ type WebviewMessage =
 	| { type: 'pickSection' }
 	| { type: 'openJson' };
 
+type ProfileEdit = Extract<WebviewMessage, { type: 'set' | 'remove' }>;
+
 export class ProfileEditorProvider implements vscode.CustomTextEditorProvider {
 	constructor(
 		private readonly extensionPath: string,
@@ -86,8 +89,10 @@ export class ProfileEditorProvider implements vscode.CustomTextEditorProvider {
 		webviewPanel.webview.options = { enableScripts: true };
 		webviewPanel.webview.html = await buildHtml(this.extensionUri);
 
-		const postModel = (): void => {
-			void webviewPanel.webview.postMessage({ type: 'model', model: this.buildModel(document) });
+		let writing = false;
+		const postModel = (request?: WebviewMessage): void => {
+			if (writing) { return; }
+			void webviewPanel.webview.postMessage({ type: 'model', model: this.buildModel(document), request });
 		};
 
 		const changeSubscription = vscode.workspace.onDidChangeTextDocument((event) => {
@@ -97,27 +102,45 @@ export class ProfileEditorProvider implements vscode.CustomTextEditorProvider {
 		});
 		webviewPanel.onDidDispose(() => changeSubscription.dispose());
 
-		webviewPanel.webview.onDidReceiveMessage(async (message: WebviewMessage) => {
+		const resolveEdit = async (message: Exclude<WebviewMessage, { type: 'openJson' }>): Promise<ProfileEdit | undefined> => {
 			switch (message.type) {
-				case 'openJson':
-					await vscode.commands.executeCommand('vscode.openWith', document.uri, 'default');
-					return;
 				case 'set':
-					await this.setValue(document, message.sectionId, message.key, message.value);
-					return;
 				case 'remove':
-					await this.setValue(document, message.sectionId, message.key, undefined);
-					return;
-				case 'pick':
-					await this.pickValue(document, message.sectionId, message.key);
-					return;
+					return message;
+				case 'pick': {
+					const value = await pickerFor(message.key)?.pick();
+					return value === undefined ? undefined : { ...message, type: 'set', value };
+				}
 				case 'pickAdd':
-					await this.pickAndAddOption(document, message.sectionId);
-					return;
+					return this.pickOption(document, message.sectionId);
 				case 'pickSection':
-					await this.pickAndAddSection(document);
-					return;
+					return this.pickSection(document);
 			}
+		};
+
+		// Смещения JSONC вычисляются по тексту после предыдущей операции.
+		let tail = Promise.resolve();
+		webviewPanel.webview.onDidReceiveMessage((message: WebviewMessage) => {
+			if (message.type === 'openJson') {
+				return vscode.commands.executeCommand('vscode.openWith', document.uri, 'default');
+			}
+			tail = tail.then(async () => {
+				let request: ProfileEdit | undefined;
+				try {
+					// Для повтора нужна выбранная правка, повторный подбор может дать другое значение.
+					request = await resolveEdit(message);
+					if (!request) { return; }
+					writing = true;
+					await this.setValue(document, request.sectionId, request.key, request.type === 'set' ? request.value : undefined);
+				} catch {
+					void webviewPanel.webview.postMessage({ type: 'saveFailed', request: request ?? message });
+					return;
+				} finally {
+					writing = false;
+				}
+				postModel(request);
+			});
+			return tail;
 		});
 
 		postModel();
@@ -125,14 +148,6 @@ export class ProfileEditorProvider implements vscode.CustomTextEditorProvider {
 
 	private sectionsFor(document: vscode.TextDocument): { sections: EditorSection[]; groups: OptionGroup[] } {
 		return loadEditorSections(this.extensionPath, detectSchema(document));
-	}
-
-	/** Подставляет подобранное значение в параметр; отказ пользователя ничего не меняет. */
-	private async pickValue(document: vscode.TextDocument, sectionId: string, key: string): Promise<void> {
-		const value = await pickerFor(key)?.pick();
-		if (value !== undefined) {
-			await this.setValue(document, sectionId, key, value);
-		}
 	}
 
 	private async setValue(
@@ -149,7 +164,7 @@ export class ProfileEditorProvider implements vscode.CustomTextEditorProvider {
 	}
 
 	/** Нативный QuickPick: добавить параметр из каталога в секцию. */
-	private async pickAndAddOption(document: vscode.TextDocument, sectionId: string): Promise<void> {
+	private async pickOption(document: vscode.TextDocument, sectionId: string): Promise<ProfileEdit | undefined> {
 		const { sections, groups } = this.sectionsFor(document);
 		const section = sections.find((candidate) => candidate.id === sectionId);
 		if (!section) {
@@ -185,11 +200,11 @@ export class ProfileEditorProvider implements vscode.CustomTextEditorProvider {
 		if (!picked?.option) {
 			return;
 		}
-		await this.setValue(document, sectionId, picked.option.key, initialValue(picked.option));
+		return { type: 'set', sectionId, key: picked.option.key, value: initialValue(picked.option) };
 	}
 
 	/** Нативный QuickPick: добавить секцию команды и сразу первый параметр в неё. */
-	private async pickAndAddSection(document: vscode.TextDocument): Promise<void> {
+	private async pickSection(document: vscode.TextDocument): Promise<ProfileEdit | undefined> {
 		const { sections } = this.sectionsFor(document);
 		const commandSections = sections.filter((section) => !section.isMain && section.advertised);
 		const picked = await vscode.window.showQuickPick(
@@ -204,7 +219,7 @@ export class ProfileEditorProvider implements vscode.CustomTextEditorProvider {
 		if (!picked) {
 			return;
 		}
-		await this.pickAndAddOption(document, picked.section.id);
+		return this.pickOption(document, picked.section.id);
 	}
 
 	/** Собирает модель формы: заданные значения документа + метаданные каталога. */
@@ -359,8 +374,7 @@ async function applyJsoncEdits(document: vscode.TextDocument, edits: jsonc.Edit[
 		const end = document.positionAt(edit.offset + edit.length);
 		workspaceEdit.replace(document.uri, new vscode.Range(start, end), edit.content);
 	}
-	await vscode.workspace.applyEdit(workspaceEdit);
-	await document.save();
+	await saveDocument(document, workspaceEdit);
 }
 
 /** HTML формы: рендер модели в инлайн-скрипте, правки уходят в extension. */
