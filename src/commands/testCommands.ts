@@ -350,6 +350,7 @@ export class TestCommands extends BaseCommand {
 	async runSyntaxCheck(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
 		const commandName = getSyntaxCheckCommandName();
 		await this.ensureSyntaxCheckReportDir(opts);
+		const startedAtMs = Date.now();
 		const result = await this.runIntent(
 			{ kind: 'validate.syntaxCheck' },
 			opts, commandName.title, undefined, commandName.id,
@@ -359,7 +360,22 @@ export class TestCommands extends BaseCommand {
 			return result;
 		}
 
-		const errors = await this.readSyntaxCheckErrors(opts);
+		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const reportPath = workspaceRoot && await this.syntaxCheckJUnitPath(opts, workspaceRoot);
+		if (!workspaceRoot || !reportPath) {
+			return result;
+		}
+		const errors = await this.readSyntaxCheckErrors(reportPath, workspaceRoot, startedAtMs);
+		if (!errors) {
+			// Без пояснения пустой errors читался бы как «ошибок нет»
+			return {
+				...result,
+				stderr: [
+					result.stderr,
+					`Отчёт синтаксического контроля не найден, не обновился или повреждён (ожидался: ${reportPath}); список ошибок неизвестен.`,
+				].filter(Boolean).join(NL),
+			};
+		}
 		return errors.length > 0 ? { ...result, errors } : result;
 	}
 
@@ -406,40 +422,30 @@ export class TestCommands extends BaseCommand {
 	/**
 	 * Читает ошибки синтаксического контроля из jUnit-отчёта.
 	 *
-	 * Путь к отчёту берётся из секции syntax-check профиля. Отчёта нет:
-	 * проверка могла упасть до записи, тогда остаётся stdout.
+	 * Проверка могла упасть до записи отчёта. Файл старше запуска остался от
+	 * прошлой проверки: его ошибки могли уже исправить.
 	 *
 	 * Адрес файла ищется по корням раскладки правилами формата каждого корня:
 	 * в проекте EDT модуль лежит в src и без Ext.
 	 *
-	 * @param opts — опции выполнения (нужны для выбора файла настроек)
-	 * @returns список ошибок (пустой, если отчёта нет или он не разобрался)
+	 * @param reportPath - Абсолютный путь отчёта
+	 * @param workspaceRoot - Корень проекта
+	 * @param startedAtMs - Время старта проверки
+	 * @returns Список ошибок; undefined, если отчёта этой проверки нет или он не разобрался
 	 */
 	private async readSyntaxCheckErrors(
-		opts?: CommandExecutionOptions
-	): Promise<SyntaxCheckError[]> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
-		if (!workspaceRoot) {
-			return [];
-		}
-
-		const reportPath = await this.syntaxCheckJUnitPath(opts, workspaceRoot);
-		if (!reportPath) {
-			return [];
-		}
-
-		let xml: string;
-		try {
-			xml = await fs.readFile(reportPath, 'utf8');
-		} catch {
-			return [];
-		}
-
+		reportPath: string,
+		workspaceRoot: string,
+		startedAtMs: number
+	): Promise<SyntaxCheckError[] | undefined> {
 		let findings: SyntaxCheckFinding[];
 		try {
-			findings = parseSyntaxCheckFindings(xml);
+			if ((await fs.stat(reportPath)).mtimeMs < startedAtMs) {
+				return undefined;
+			}
+			findings = parseSyntaxCheckFindings(await fs.readFile(reportPath, 'utf8'));
 		} catch {
-			return [];
+			return undefined;
 		}
 
 		const roots = await this.syntaxCheckRoots(workspaceRoot);
