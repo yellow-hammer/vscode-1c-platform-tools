@@ -18,3 +18,11 @@
 ```bash
 gh api repos/yellow-hammer/onec-debug-adapter/releases/latest | jq --tab '[.assets[].name]' > src/test/fixtures/debug/adapter-assets.json
 ```
+
+# Завершение отладки по TCP
+
+`disconnect.json` содержит ответ `onec-debug-adapter` (`19b5c94`) в VS Code 1.151.1.
+Для повторения запустите адаптер с `--debug true --port 4711 --persistent true`,
+укажите `"debugServer": 4711` в профиле `attach` и отключитесь от сеанса.
+В `DebugAdapterTracker.onDidSendMessage` сохраните ответ на `disconnect`.
+Номера запроса и ответа в файле заменены на 1 и 2.
