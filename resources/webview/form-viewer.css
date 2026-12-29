@@ -391,6 +391,9 @@ body.vscode-high-contrast {
 	flex-grow: 1;
 }
 
+/* В вертикальной колонке ширина страниц с растягиваемым содержимым
+   ограничена снизу шириной колонки, если выравнивание не задано явно. */
+.pv-group.is-vertical:not(.has-x) > .pv-pages.is-fixed-width.has-flexible-page:not([data-group-x]),
 .pv-group.is-vertical > .is-fixed-width.is-fill-slot {
 	min-width: 100%;
 }
@@ -612,6 +615,19 @@ body.vscode-high-contrast {
 
 .pv-group.is-horizontal > .pv-field.is-multiline.is-stretched {
 	flex: 1 1 5em;
+}
+
+.pv-field.is-multiline.is-auto-width {
+	max-width: var(--pv-multiline-width);
+}
+
+/* Для пробной строки используем ширину из формы до сжатия полей. */
+.pv-group.is-horizontal.is-if-possible > .pv-field.is-multiline.is-auto-width {
+	flex-basis: var(--pv-multiline-width, auto);
+}
+
+.pv-group.is-folded > .pv-field.is-multiline.is-auto-width {
+	max-width: none;
 }
 
 /* При автоматическом растяжении поля свободное место строки отдаём таблице. */

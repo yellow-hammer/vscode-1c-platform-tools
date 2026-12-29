@@ -1176,7 +1176,10 @@
 			applyPreviewAppearance(box, item);
 		}
 		// Ширину поля берёт на себя его управляющая часть: заголовок платформа считает отдельно.
-		if (item.width && item.horizontalStretch !== 'true' && !box.classList.contains('pv-field')) {
+		if (item.width && item.horizontalStretch === 'true' && type === 'UsualGroup') {
+			// Ширина задаёт исходный размер в строке, свободное место распределяет flex-grow.
+			box.style.width = widthPx(item.width);
+		} else if (item.width && item.horizontalStretch !== 'true' && !box.classList.contains('pv-field')) {
 			box.classList.add('is-fixed-width');
 			box.style.width = widthPx(item.width);
 			if (Number(item.width) > 1 && CONTAINER_TYPES.has(item.type)) {
@@ -1713,7 +1716,7 @@
 			control.style.flex = 'none';
 			control.style.width = widthPx(node.item.width);
 		} else if (isMultiline(node.item) && node.item.width) {
-			row.style.maxWidth = widthPx(node.item.width);
+			row.style.setProperty('--pv-multiline-width', widthPx(node.item.width));
 		}
 		if (!appendFieldLabel(row, node.item, control)) {
 			row.append(control);
@@ -2013,6 +2016,9 @@
 			return previewGroup(node);
 		}
 		const box = element('div', 'pv-pages is-' + tabsSide(representation));
+		if (pages.some((page) => visibleNodes(page.children).some((child) => canStretch(child.item)))) {
+			box.classList.add('has-flexible-page');
+		}
 		const strip = element('div', 'pv-tabs');
 		const body = element('div', 'pv-pages-body');
 		const panels = element('div', 'pv-page-stack');
@@ -3496,7 +3502,7 @@
 			}
 		});
 		window.addEventListener('keyup', (event) => {
-			if (event.key === 'Control') {
+			if (event.key === 'Control' && !press?.middle) {
 				host.classList.remove('is-board');
 				finish(event);
 			}
@@ -3504,15 +3510,22 @@
 		host.addEventListener('pointerdown', (event) => {
 			stopGlide();
 			moved = false;
-			if (!event.ctrlKey || event.button !== 0 || !event.isPrimary) {
+			const middle = event.button === 1;
+			if (!event.isPrimary || (!middle && !(event.ctrlKey && event.button === 0))) {
 				return;
 			}
 			const rect = host.getBoundingClientRect();
 			if (event.clientX >= rect.left + host.clientWidth || event.clientY >= rect.top + host.clientHeight) {
 				return;
 			}
+			if (middle) {
+				// Отключаем штатную автопрокрутку Chromium при нажатии колёсика.
+				event.preventDefault();
+				host.setPointerCapture(event.pointerId);
+			}
 			host.classList.add('is-board');
 			press = {
+				middle,
 				id: event.pointerId, x: event.clientX, y: event.clientY, left: host.scrollLeft, top: host.scrollTop,
 				time: event.timeStamp, dx: 0, dy: 0, vx: 0, vy: 0,
 			};
@@ -3527,7 +3540,7 @@
 			if (!press || press.id !== event.pointerId) {
 				return;
 			}
-			if (!(event.buttons & 1)) {
+			if (!(event.buttons & (press.middle ? 4 : 1))) {
 				finish(event);
 				return;
 			}
@@ -3562,6 +3575,9 @@
 				}
 				if (host.hasPointerCapture(press.id)) {
 					host.releasePointerCapture(press.id);
+				}
+				if (press.middle && !event.ctrlKey) {
+					host.classList.remove('is-board');
 				}
 				press = undefined;
 				host.classList.remove('is-panning');

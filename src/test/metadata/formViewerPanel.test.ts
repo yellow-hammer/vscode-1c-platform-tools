@@ -94,7 +94,11 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		class Element extends EventTarget {
 			className = '';
 			classList = { contains: (name: string) => this.className.split(' ').includes(name), add: (name: string) => { this.className += ' ' + name; }, remove() {}, toggle() {} };
-			style = {};
+			style = {
+				width: '',
+				values: new Map<string, string>(),
+				setProperty(name: string, value: string) { this.values.set(name, value); },
+			};
 			dataset: Record<string, string> = {};
 			draggable = false;
 			children: Element[] = [];
@@ -116,6 +120,7 @@ suite('Просмотр формы: разметка и скрипт', () => {
 			scrollIntoView() {}
 			setAttribute() {}
 			removeAttribute() {}
+			toggleAttribute() {}
 			find(item: FormItemDto): Element | undefined {
 				return this.dataset.dropItem === item.id ? this : this.children.map(child => child.find(item)).find(Boolean);
 			}
@@ -163,6 +168,34 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		content.horizontalStretch = 'true';
 		outer.items!.push({ type: 'Button', id: '7' });
 		assert.equal(fills(), false);
+	});
+
+	test('растягиваемая группа сохраняет исходную ширину, а поле передаёт ширину для проверки переноса', () => {
+		const field: FormItemDto = {
+			type: 'InputField', id: '3', width: '80', horizontalStretch: 'auto', properties: { MultiLine: 'true' },
+		};
+		const group: FormItemDto = {
+			type: 'UsualGroup', id: '2', group: 'HorizontalIfPossible', width: '81', horizontalStretch: 'true',
+			items: [field, { type: 'Button', id: '4', title: 'Отправить' }],
+		};
+		const { hosts } = renderForm({ items: [group] });
+		const box = hosts.preview.find(group);
+		assert.equal(box?.style.width, '648px');
+		assert.equal(box?.classList.contains('is-fixed-width'), false);
+		assert.equal(hosts.preview.find(field)?.style.values.get('--pv-multiline-width'), '640px');
+	});
+
+	test('ширина панели страниц учитывает растяжение видимого содержимого', () => {
+		const child: FormItemDto = { type: 'InputField', id: '4', horizontalStretch: 'true' };
+		const pages: FormItemDto = {
+			type: 'Pages', id: '2', width: '75', horizontalStretch: 'false',
+			items: [{ type: 'Page', id: '3', items: [child] }],
+		};
+		const group: FormItemDto = { type: 'UsualGroup', group: 'Vertical', id: '1', items: [pages] };
+		const flexible = () => renderForm({ items: [group] }).hosts.preview.find(pages)?.classList.contains('has-flexible-page');
+		assert.equal(flexible(), true);
+		child.visible = false;
+		assert.equal(flexible(), false);
 	});
 
 	test('перенос из дерева и превью учитывает расположение колонок и запрещает перенос в потомка', () => {
