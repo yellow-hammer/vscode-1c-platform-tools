@@ -1,4 +1,7 @@
 import * as vscode from 'vscode';
+import { logger } from '../../shared/logger';
+
+const log = logger.scope('debugTargets');
 
 class DebugTargetItem {
 	Id: string = '';
@@ -70,6 +73,7 @@ async function connectDebugTarget(item?: DebugTargetItem): Promise<void> {
 
 	const session = vscode.debug.activeDebugSession;
 	if (!session) {
+		debugTargetsProvider.updateItems([]);
 		void vscode.window.showInformationMessage('Нет активной сессии отладки 1С.');
 		return;
 	}
@@ -77,10 +81,18 @@ async function connectDebugTarget(item?: DebugTargetItem): Promise<void> {
 	let items: DebugTargetItem[] = [];
 	try {
 		const response = (await session.customRequest('DebugTargetsRequest')) as DebugTargetsResponse;
+		if (vscode.debug.activeDebugSession !== session) { return; }
 		items = response.Items ?? [];
 		debugTargetsProvider.updateItems(items);
-	} catch {
-		// сессия уже отсоединена — оставляем список пустым
+	} catch (error) {
+		if (vscode.debug.activeDebugSession !== session) {
+			if (!vscode.debug.activeDebugSession) { debugTargetsProvider.updateItems([]); }
+			return;
+		}
+		log.warn('Не удалось получить цели отладки: ' + String(error));
+		const retry = await vscode.window.showWarningMessage('Не удалось получить цели отладки.', 'Повторить');
+		if (retry && vscode.debug.activeDebugSession === session) { await connectDebugTarget(); }
+		return;
 	}
 
 	if (items.length === 0) {
