@@ -581,6 +581,7 @@
 		previewItems.clear();
 		previewPagesByGroup.clear();
 		const host = document.getElementById('preview');
+		const { scrollLeft, scrollTop } = host;
 		host.textContent = '';
 		const nodes = visibleNodes(tree);
 		if (nodes.length === 0) {
@@ -640,10 +641,10 @@
 		host.append(viewport);
 		updatePreviewSelection();
 		stackTightLabels(host);
-		layoutPreview(host, form, root);
+		layoutPreview(host, form, root, { scrollLeft, scrollTop });
 	}
 
-	function layoutPreview(host, form, root) {
+	function layoutPreview(host, form, root, { scrollLeft, scrollTop } = host) {
 		const viewport = form.parentElement;
 		viewport.style.width = '';
 		viewport.style.height = '';
@@ -677,6 +678,9 @@
 				}
 			}
 		}
+		// Восстанавливаем позицию после измерения и масштабирования нового полотна.
+		host.scrollLeft = scrollLeft;
+		host.scrollTop = scrollTop;
 	}
 
 	// В узкой строке с несколькими полями переносим автоматические подписи над полями.
@@ -3579,13 +3583,10 @@
 	styleToggle.checked = readPreference(styleKey) !== false;
 	preview.classList.toggle('is-designer', styleToggle.checked);
 	styleToggle.addEventListener('change', () => {
-		const { scrollLeft, scrollTop } = preview;
 		preview.classList.toggle('is-designer', styleToggle.checked);
 		writePreference(styleKey, styleToggle.checked);
 		// В другом шрифте меняется ширина подписей и направление тесных групп.
 		renderPreview();
-		preview.scrollLeft = scrollLeft;
-		preview.scrollTop = scrollTop;
 	});
 
 	renderTree();

@@ -107,6 +107,7 @@ body.vscode-high-contrast {
 }
 
 .pane-preview .pane-body {
+	overflow-anchor: none;
 	background: var(--vscode-editor-background);
 	padding: 10px 12px;
 }
