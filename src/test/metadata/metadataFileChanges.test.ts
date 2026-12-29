@@ -34,8 +34,17 @@ interface Watched {
 	next(timeoutMs?: number): Promise<void>;
 }
 
+const directories: string[] = [];
+const watches: MetadataFileWatch[] = [];
+
+function temporaryDirectory(prefix: string): string {
+	const directory = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+	directories.push(directory);
+	return directory;
+}
+
 async function watched(): Promise<Watched> {
-	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'metadata-file-changes-'));
+	const directory = temporaryDirectory('metadata-file-changes-');
 	const file = path.join(directory, 'Валюты.xml');
 	fs.copyFileSync(FIXTURE, file);
 	const watch = watchMetadataFile(file, await metadataFileVersion(file), SETTLE_MS);
@@ -45,10 +54,7 @@ async function watched(): Promise<Watched> {
 		fired += 1;
 		waiter?.();
 	});
-	cleanups.push(() => {
-		watch.dispose();
-		fs.rmSync(directory, { recursive: true, force: true });
-	});
+	watches.push(watch);
 	return {
 		file,
 		watch,
@@ -69,18 +75,22 @@ function sleep(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const cleanups: Array<() => void> = [];
-
 suite('изменения файлов описаний', () => {
 	teardown(() => {
-		for (const cleanup of cleanups.splice(0)) {
-			cleanup();
+		for (const watch of watches.splice(0)) {
+			watch.dispose();
 		}
 	});
 
+	suiteTeardown(async () => {
+		// В Windows локальная история VS Code может ещё читать файл после завершения save().
+		await Promise.all(directories.splice(0).map(directory =>
+			fs.promises.rm(directory, { recursive: true, force: true, maxRetries: 5 })
+		));
+	});
+
 	test('запись по координатам требует прежний макет на диске и чистый буфер', async () => {
-		const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'template-version-'));
-		cleanups.push(() => fs.rmSync(directory, { recursive: true, force: true }));
+		const directory = temporaryDirectory('template-version-');
 		const file = path.join(directory, 'Template.xml');
 		const fixtures = path.resolve(__dirname, '../../../src/test/fixtures/dcs');
 		fs.copyFileSync(path.join(fixtures, 'Template.xml'), file);
