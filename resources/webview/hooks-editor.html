@@ -4,52 +4,78 @@
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{{NONCE}}';">
 <style>
+{{UI_STYLES}}
 {{CHROME_STYLES}}
-	.chrome-body { grid-template-columns: 280px minmax(0, 1fr); }
-	.main { overflow: auto; padding: 14px 18px 30px; }
-	.command-id { font-family: var(--vscode-editor-font-family); font-size: 0.8em;
-		color: var(--vscode-descriptionForeground); margin-bottom: 16px; }
-	.phase { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 12px; margin-bottom: 14px;
-		border-left: 4px solid var(--phase); }
-	.phase h3 { font-size: 0.95em; margin: 0 0 3px; display: flex; align-items: center; gap: 8px; }
-	.phase h3 button { margin-left: auto; }
-	.phase .note { font-size: 0.8em; color: var(--vscode-descriptionForeground); margin-bottom: 10px; }
-	.step { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
-	.step .order { width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0; margin-top: 5px;
-		background: var(--vscode-badge-background); color: var(--vscode-badge-foreground);
-		display: flex; align-items: center; justify-content: center; font-size: 0.72em; }
-	.step .grow { flex: 1; min-width: 0; }
-	.step .options { display: flex; gap: 14px; align-items: center; margin-top: 5px; font-size: 0.82em;
-		color: var(--vscode-descriptionForeground); }
+	.chrome-body { grid-template-columns: minmax(210px, 26%) minmax(0, 1fr); }
+	.main { overflow: auto; padding: var(--ui-space-5) var(--ui-space-6); }
+	.main > * { max-width: 760px; }
+	.command-id { font-family: var(--ui-code-font); font-size: var(--ui-compact-font-size); overflow-wrap: anywhere;
+		color: var(--ui-muted); margin-bottom: var(--ui-space-5); }
+	.phase { border-inline-start: 3px solid var(--phase); padding: 0 0 var(--ui-space-2) var(--ui-space-5);
+		margin-block: var(--ui-space-5); }
+	.phase[data-phase=pre] { --phase: var(--ui-success); }
+	.phase[data-phase=post] { --phase: var(--vscode-charts-blue, var(--ui-link)); }
+	.phase[data-phase=onError] { --phase: var(--ui-error); }
+	.phase h3 { font-size: 1em; font-weight: 600; color: var(--ui-bright); flex-wrap: wrap;
+		margin: 0 0 var(--ui-space-2); display: flex; align-items: center; gap: var(--ui-space-4); }
+	.phase h3 button { font-weight: 400; color: var(--ui-fg); background: transparent; border-color: var(--ui-contrast-border); }
+	.phase h3 button:hover { background: var(--ui-hover-bg); }
+	.phase h3 button:first-of-type { margin-left: auto; }
+	.phase .note { font-size: var(--ui-compact-font-size); color: var(--ui-caption); margin-bottom: var(--ui-space-3); }
+	.phase h3 .ui-count { color: var(--ui-caption); }
+	.side .list-item:not(.active) .ui-symbol { color: var(--ui-link); }
+	.side .list-item.active { box-shadow: inset 2px 0 var(--ui-active-border); }
+	.step { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto;
+		gap: var(--ui-space-2); align-items: center; }
+	.step + .step { margin-top: var(--ui-space-4); }
+	.step .order { text-align: center; color: var(--ui-muted); font-variant-numeric: tabular-nums; }
+	.step .options { grid-column: 2 / -1; grid-row: 2; display: flex; flex-wrap: wrap; gap: 6px 12px;
+		align-items: center; font-size: var(--ui-compact-font-size); color: var(--ui-caption); }
+	.step .actions { grid-area: 1 / 3; display: flex; gap: var(--ui-space-2); }
 	.step .options label { display: flex; gap: 5px; align-items: center; cursor: pointer; }
 	.step .options input[type=number] { width: 74px; }
 	.step .options input[type=checkbox] { width: auto; }
-	.dry-run { margin: 8px 0 0; padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; font-size: 0.82em;
-		font-family: var(--vscode-editor-font-family); background: var(--vscode-textCodeBlock-background, #00000030);
+	.dry-run { margin: 8px 0 0; padding: 8px 10px; border-radius: var(--ui-radius-md); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.92em;
+		font-family: var(--vscode-editor-font-family); background: var(--vscode-textCodeBlock-background, var(--ui-head));
 		border-left: 3px solid var(--ok); }
 	.dry-run.failed { border-left-color: var(--fail); }
+	.step input[type=text] { font-family: var(--ui-code-font); }
+	@media (max-width: 500px) {
+		.main { padding: 12px; }
+		.phase { padding-inline-start: var(--ui-space-4); }
+		.phase h3 { gap: var(--ui-space-2); }
+		.phase h3 button { padding-inline: var(--ui-space-2); }
+	}
+	@media (max-width: 400px) {
+		.step input[type=text] { grid-column: 2 / -1; }
+		.step .options { display: contents; }
+		.step .options label:first-child { grid-column: 2 / -1; }
+		.step .options label:last-child { grid-column: 2; flex-wrap: wrap; }
+		.step .actions { grid-row: 3; }
+	}
 </style>
 </head>
-<body>
-<div class="chrome">
-	<div class="toolbar">
-		<span class="title" id="title"></span>
+<body class="ui-root">
+<div class="chrome ui-controls">
+	<div class="toolbar ui-bar">
+		<div class="ui-heading"><svg class="ui-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h12a6 6 0 1 1 0 12H5m4-5-5 5 5 5"/></svg><h1>Хуки</h1><span class="ui-kind">Обработчики команд</span></div>
 		<button id="jsonButton" title="Открыть файл как обычный JSON">{{JSON_LABEL}}</button>
 	</div>
 	<div class="chrome-body">
 		<div class="side left">
-			<h2>Команды с хуками <button class="round" id="addButton" title="Добавить команду" disabled>{{ADD_LABEL}}</button></h2>
+			<h2>Команды с хуками <span id="commandCount" class="ui-count"></span><button class="round" id="addButton" title="Добавить команду" aria-label="Добавить команду" disabled>{{ADD_LABEL}}</button></h2>
 			<div id="list"></div>
 		</div>
-		<div class="main" id="details"></div>
+		<div class="main"><h2 id="title"></h2><div id="details"></div></div>
 	</div>
 	{{SAVE_BAR}}
 </div>
 <script nonce="{{NONCE}}">
+{{UI_SCRIPT}}
 const PHASES = [
-	{ id: 'pre', title: 'До команды', note: 'Выполняется перед запуском команды. Ошибка шага отменяет команду.', color: '#4EC9B0' },
-	{ id: 'post', title: 'После команды', note: 'Выполняется после успешного завершения команды.', color: '#569CD6' },
-	{ id: 'onError', title: 'При ошибке', note: 'Выполняется, если команда завершилась с ошибкой.', color: 'var(--fail)' },
+	{ id: 'pre', title: 'До команды', note: 'Выполняется перед запуском команды. Ошибка шага отменяет команду.' },
+	{ id: 'post', title: 'После команды', note: 'Выполняется после успешного завершения команды.' },
+	{ id: 'onError', title: 'При ошибке', note: 'Выполняется, если команда завершилась с ошибкой.' },
 ];
 
 let catalog = [];
@@ -59,6 +85,7 @@ let draft = {};
 let selectedCommand;
 /** Итог проверки фазы: показывается под шагами той команды, которую проверяли */
 let dryRunOutput;
+let pendingCheck;
 
 {{CHROME_SCRIPT}}
 
@@ -67,9 +94,10 @@ window.addEventListener('message', (event) => {
 	if (data.type === 'model') {
 		catalog = data.model.catalog;
 		modelError = data.model.error;
-		const dirty = isDirty();
+		const dirty = isDirty() || pendingEdit;
 		baseline = cloneHooks(data.model.hooks);
 		if (!dirty) { draft = cloneHooks(baseline); }
+		if (dirty && !modelError) { renderSaveBar(); return; }
 		if (!modelError && saveStatusKind === 'error') {
 			saveStatus = '';
 			saveStatusKind = '';
@@ -83,13 +111,18 @@ window.addEventListener('message', (event) => {
 		return;
 	}
 	if (data.type === 'saved') {
+		if (pendingCheck) {
+			post(pendingCheck);
+			pendingCheck = undefined;
+		}
 		saveStatus = {{SAVED_LABEL}};
 		saveStatusKind = 'ok';
-		renderAll();
+		renderSaveBar();
 		return;
 	}
 	if (data.type === 'saveFailed') {
-		saveStatus = 'Не сохранено: сначала исправьте файл';
+		pendingCheck = undefined;
+		saveStatus = data.message || 'Не сохранено: сначала исправьте файл';
 		saveStatusKind = 'error';
 		renderAll();
 		return;
@@ -105,6 +138,7 @@ window.addEventListener('message', (event) => {
 		if (!draft[data.commandId]) { draft[data.commandId] = cloneHookEntry({ pre: [{ command: '' }] }); }
 		selectedCommand = data.commandId;
 		commit();
+		focusStep(PHASES[0], 0);
 	}
 });
 
@@ -156,6 +190,7 @@ function removeCommand(commandId) {
 		selectedCommand = ids.length ? ids[0] : undefined;
 	}
 	commit();
+	(document.querySelector('#list .choose[aria-pressed=true]') || document.getElementById('addButton')).focus();
 }
 
 /**
@@ -182,6 +217,7 @@ function renderAll() {
 }
 
 function renderList(ids) {
+	document.getElementById('commandCount').textContent = ids.length;
 	const host = document.getElementById('list');
 	host.textContent = '';
 	if (ids.length === 0) {
@@ -191,6 +227,7 @@ function renderList(ids) {
 	for (const commandId of ids) {
 		host.appendChild(listItem({
 			title: commandTitle(commandId),
+			icon: document.querySelector('.ui-heading .ui-symbol'),
 			subtitle: describe(draft[commandId]) || commandId,
 			active: commandId === selectedCommand,
 			onSelect: () => { selectedCommand = commandId; renderAll(); },
@@ -214,6 +251,7 @@ function renderDetails() {
 	if (modelError) {
 		const error = document.createElement('div');
 		error.className = 'error';
+		error.setAttribute('role', 'alert');
 		error.textContent = modelError;
 		host.appendChild(error);
 		return;
@@ -237,24 +275,39 @@ function renderDetails() {
 function renderPhase(phase, hookEntry) {
 	const block = document.createElement('div');
 	block.className = 'phase';
-	block.style.setProperty('--phase', phase.color);
+	block.dataset.phase = phase.id;
+	block.setAttribute('role', 'group');
+	block.setAttribute('aria-label', phase.title);
 
 	const caption = document.createElement('h3');
 	caption.textContent = phase.title;
+	const count = document.createElement('span');
+	count.className = 'ui-count';
+	count.textContent = (hookEntry[phase.id] || []).length;
+	caption.appendChild(count);
 	const check = document.createElement('button');
 	check.textContent = 'Проверить';
 	check.title = 'Выполнить шаги этой фазы, не запуская саму команду';
 	check.addEventListener('click', () => {
-		if (isDirty() || pendingEdit) { save(); }
-		post({ type: 'dryRun', commandId: selectedCommand, phase: phase.id });
+		if (saving) { return; }
+		const request = { type: 'dryRun', commandId: selectedCommand, phase: phase.id };
+		if (isDirty() || pendingEdit) {
+			pendingCheck = request;
+			save();
+		} else {
+			post(request);
+		}
 	});
 	caption.appendChild(check);
 
 	const add = document.createElement('button');
+	add.className = 'add-step';
 	add.textContent = '＋ Шаг';
+	add.title = 'Добавить шаг';
 	add.addEventListener('click', () => {
 		setPhaseSteps(hookEntry, phase.id, [...(hookEntry[phase.id] || []), { command: '' }]);
 		commit();
+		focusStep(phase, hookEntry[phase.id].length - 1);
 	});
 	caption.appendChild(add);
 	block.appendChild(caption);
@@ -280,23 +333,30 @@ function renderPhase(phase, hookEntry) {
 	return block;
 }
 
+function focusStep(phase, index) {
+	const block = document.querySelector('[data-phase="' + phase.id + '"]');
+	const inputs = block.querySelectorAll('.step input[type=text]');
+	(inputs[Math.min(index, inputs.length - 1)] || block.querySelector('.add-step')).focus();
+}
+
 function renderStep(phase, hookEntry, step, index) {
 	const row = document.createElement('div');
 	row.className = 'step';
+	row.setAttribute('role', 'group');
+	row.setAttribute('aria-label', 'Шаг ' + (index + 1));
 
 	const order = document.createElement('span');
 	order.className = 'order';
 	order.textContent = index + 1;
 	row.appendChild(order);
 
-	const grow = document.createElement('div');
-	grow.className = 'grow';
 	const input = document.createElement('input');
 	input.type = 'text';
+	input.setAttribute('aria-label', phase.title + ', команда ' + (index + 1));
 	input.value = step.command || '';
 	input.placeholder = 'Командная строка, например npm run build';
 	input.addEventListener('input', () => { step.command = input.value; fieldEdited(); });
-	grow.appendChild(input);
+	row.appendChild(input);
 
 	const options = document.createElement('div');
 	options.className = 'options';
@@ -327,18 +387,25 @@ function renderStep(phase, hookEntry, step, index) {
 	timeoutLabel.appendChild(timeoutInput);
 	options.appendChild(timeoutLabel);
 
-	grow.appendChild(options);
-	row.appendChild(grow);
-
-	row.appendChild(iconButton('↑', 'Выше', () => move(phase, hookEntry, index, -1)));
-	row.appendChild(iconButton('↓', 'Ниже', () => move(phase, hookEntry, index, 1)));
-	const remove = iconButton('✕', 'Удалить шаг', () => {
+	row.appendChild(options);
+	const up = iconButton('Выше', () => move(phase, hookEntry, index, -1));
+	const down = iconButton('Ниже', () => move(phase, hookEntry, index, 1));
+	up.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path stroke="currentColor" fill="none" d="M8 14V2m-5 5 5-5 5 5"/></svg>';
+	down.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path stroke="currentColor" fill="none" d="M8 2v12m-5-5 5 5 5-5"/></svg>';
+	up.disabled = index === 0;
+	down.disabled = index === hookEntry[phase.id].length - 1;
+	const remove = iconButton('Удалить шаг', () => webviewUi.confirmRemoval('Шаг ' + (index + 1), () => {
 		hookEntry[phase.id].splice(index, 1);
 		if (hookEntry[phase.id].length === 0) { clearPhaseSteps(hookEntry, phase.id); }
 		commit();
-	});
+		focusStep(phase, index);
+	}));
+	webviewUi.removeButton(remove, 'Удалить шаг');
 	remove.classList.add('danger');
-	row.appendChild(remove);
+	const actions = document.createElement('div');
+	actions.className = 'actions';
+	actions.append(up, down, remove);
+	row.appendChild(actions);
 	return row;
 }
 
@@ -349,13 +416,14 @@ function move(phase, hookEntry, index, delta) {
 	const [step] = steps.splice(index, 1);
 	steps.splice(target, 0, step);
 	commit();
+	focusStep(phase, target);
 }
 
-function iconButton(text, title, onClick) {
+function iconButton(title, onClick) {
 	const button = document.createElement('button');
 	button.className = 'icon';
-	button.textContent = text;
 	button.title = title;
+	button.setAttribute('aria-label', title);
 	button.addEventListener('click', onClick);
 	return button;
 }

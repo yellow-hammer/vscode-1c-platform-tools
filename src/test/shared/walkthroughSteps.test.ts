@@ -100,7 +100,9 @@ suite('walkthrough: шаги', () => {
 	});
 
 	test('списки шага становятся списками, а не строками со звёздочкой', () => {
-		const html = simpleMarkdownToHtml('Можно:\n* **создать** проект;\n- открыть папку.\nДальше текст.');
+		const markdown = 'Можно:\n* **создать** проект;\n- открыть папку.\nДальше текст.';
+		const html = simpleMarkdownToHtml(markdown);
+		assert.strictEqual(simpleMarkdownToHtml(markdown.replaceAll('\n', '\r\n')), html);
 		assert.strictEqual(
 			html,
 			'Можно:<ul><li><strong>создать</strong> проект;</li><li>открыть папку.</li></ul>Дальше текст.'

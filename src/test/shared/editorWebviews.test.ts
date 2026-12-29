@@ -1,6 +1,7 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
+import { chromeScript } from '../../features/editors/webviewChrome';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
 const WEBVIEW = path.join('resources', 'webview');
@@ -41,7 +42,6 @@ const EDITORS = [
  * поэтому общими с остальными редакторами проверяются оформление и подписи.
  */
 const PROFILE_EDITOR = path.join('src', 'features', 'profileEditor', 'profileEditorProvider.ts');
-const PROFILE_PAGE = path.join(WEBVIEW, 'profile-editor.html');
 
 const CHROME = path.join('src', 'features', 'editors', 'webviewChrome.ts');
 
@@ -55,7 +55,7 @@ function parts(relPath: string): { html: string; script: string } {
 	const text = source(relPath);
 	const scriptStart = text.indexOf('<script nonce=');
 	const scriptBody = text.slice(text.indexOf('>', scriptStart) + 1, text.indexOf('</script>', scriptStart));
-	return { html: text.slice(text.indexOf('<body>'), scriptStart), script: scriptBody };
+	return { html: text.slice(text.indexOf('<body'), scriptStart), script: scriptBody };
 }
 
 /** Имена, которые определяет общий каркас. */
@@ -78,7 +78,80 @@ const NOT_FUNCTIONS = new Set([
 	'scale', 'translate', 'url', 'var',
 ]);
 
+suite('общие вкладки WebView', () => {
+	test('стрелки продолжают переключать вкладки после перерисовки кнопок', () => {
+		const tabs = new Function(source(path.join(WEBVIEW, 'shared', 'ui.js')) + '\nreturn webviewUi.tabs;')();
+		let focused = 0;
+		let selected = 0;
+		const strip = {
+			children: [] as ReturnType<typeof button>[],
+			querySelector: () => strip.children[selected],
+			onkeydown: (_event: unknown) => {},
+			setAttribute() {},
+		};
+		function button(index: number) {
+			return {
+				isConnected: true,
+				matches: () => true,
+				setAttribute() {},
+				focus() { if (this.isConnected) { focused = index; } },
+				click() {
+					selected = index;
+					render();
+				},
+			};
+		}
+		function render() {
+			// Как в СКД, при обновлении счётчиков заменяются и сами кнопки.
+			for (const item of strip.children) { item.isConnected = false; }
+			strip.children = [0, 1, 2].map(button);
+			tabs(strip, strip.children[selected]);
+		}
+		render();
+		for (const [key, expected] of [['ArrowRight', 1], ['ArrowRight', 2], ['ArrowLeft', 1]] as const) {
+			strip.onkeydown({ key, target: strip.children[focused], preventDefault() {} });
+			assert.strictEqual(selected, expected);
+			assert.strictEqual(focused, selected);
+		}
+	});
+});
+
 suite('редакторы служебных файлов: общий каркас', () => {
+	test('запись учитывает активное поле, ждёт ответа и допускает повтор после отказа', () => {
+		const messages: unknown[] = [];
+		const events = new EventTarget();
+		const save = new EventTarget();
+		const cancel = new EventTarget();
+		const controls = {
+			saveButton: save, cancelButton: cancel, saveStatus: {},
+			saveBar: { setAttribute() {}, classList: { toggle() {} } },
+		};
+		const document = {
+			getElementById: (id: keyof typeof controls) => controls[id],
+			activeElement: { blur: () => { draft.name = 'после ввода'; } },
+		};
+		const draft = { name: 'до ввода' };
+		const run = new Function('acquireVsCodeApi', 'document', 'window', 'draft', `
+			const baseline = { ...draft };
+			function renderAll() { renderSaveBar(); }
+			${chromeScript()}
+			pendingEdit = true;
+		`);
+		run(() => ({ postMessage: (message: unknown) => messages.push(structuredClone(message)) }), document, events, draft);
+		const receive = (type: string) => events.dispatchEvent(new MessageEvent('message', { data: { type } }));
+		save.dispatchEvent(new Event('click'));
+		receive('saveRequested');
+		assert.deepStrictEqual(messages, [{ type: 'save', data: { name: 'после ввода' } }]);
+		receive('saveFailed');
+		receive('saveRequested');
+		assert.strictEqual(messages.length, 2);
+		assert.deepStrictEqual(messages[1], messages[0]);
+		receive('saveFailed');
+		cancel.dispatchEvent(new Event('click'));
+		receive('saveRequested');
+		assert.strictEqual(messages.length, 2);
+	});
+
 	test('форма не обращается к элементам, которых нет в разметке', () => {
 		const ids = chromeIds();
 		for (const editor of EDITORS) {
@@ -121,7 +194,6 @@ suite('редакторы служебных файлов: общий карка
 		const text = source(PROFILE_EDITOR);
 		assert.ok(text.includes('chromeStyles()'), 'редактор профиля не использует общий CSS');
 		assert.ok(text.includes('CHROME_LABELS.json'), 'подпись JSON задана мимо каркаса');
-		assert.ok(source(PROFILE_PAGE).includes('class="toolbar"'), 'нет общей панели действий');
 	});
 
 	test('панель сохранения одна на всех и подписи берутся из каркаса', () => {
@@ -149,6 +221,6 @@ suite('редакторы служебных файлов: общий карка
 				`${editor.name}: кнопка удаления вернулась в панель действий`
 			);
 		}
-		assert.ok(source(CHROME).includes('options.onRemove'), 'в каркасе нет крестика удаления в строке списка');
+		assert.ok(source(CHROME).includes('options.onRemove'), 'в списке недоступно удаление');
 	});
 });

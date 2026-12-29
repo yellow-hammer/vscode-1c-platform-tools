@@ -8,7 +8,7 @@
 	<link rel="stylesheet" href="{{CSS_URI}}">
 	<link rel="stylesheet" href="{{SCHEDULE_CSS_URI}}">
 </head>
-<body>
+<body class="ui-root ui-checks">
 	<main class="page">
 		<header class="page-header">
 			<div class="header-main">
@@ -16,16 +16,27 @@
 					<span class="kind-badge">Расписание</span>
 					<span id="locked" class="origin-badge origin-badge-locked" hidden>На поддержке: изменение запрещено</span>
 				</div>
-				<h1 class="title" id="name"></h1>
+				<div class="metadata-heading">
+					<span class="metadata-symbol symbol-job" aria-hidden="true">{{HEADER_ICON}}</span>
+					<h1 class="title" id="name"></h1>
+				</div>
 			</div>
 		</header>
-		<section class="warnings warning-text" id="warnings" hidden>
-			<strong></strong><span class="warning-next"></span>
-		</section>
 		<section class="external-change hidden" id="external" role="alert">
 			<span class="external-change-text">Файл расписания изменился.</span>
 			<button type="button" class="primary-btn" id="reload">Перечитать</button>
 		</section>
+		<nav class="schedule-nav" aria-label="Расписание">
+			<select id="scheduleGroup" aria-label="Перейти к разделу">
+				<option value="">Раздел…</option>
+				<option value="general">Общее</option>
+				<option value="daily">Дневное</option>
+				<option value="weekly">Недельное</option>
+				<option value="monthly">Месячное</option>
+				<option value="intervals">Детальное</option>
+			</select>
+			<span id="summary"></span>
+		</nav>
 		<form id="schedule">
 			<fieldset class="content">
 				<div>
@@ -63,6 +74,7 @@
 			</footer>
 		</form>
 	</main>
+	<section role="status" class="warnings support-notice" id="warnings" hidden></section>
 	<template id="field">
 		<div class="edit-row">
 			<label class="edit-label"></label>
@@ -70,6 +82,7 @@
 		</div>
 	</template>
 	<script type="application/json" id="initial">{{INITIAL_JSON}}</script>
+	<script src="{{UI_JS_URI}}"></script>
 	<script src="{{JS_URI}}"></script>
 </body>
 </html>

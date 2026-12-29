@@ -1,0 +1,44 @@
+{
+  "items": [
+    {
+      "type": "Table",
+      "name": "Список",
+      "id": "3",
+      "dataPath": "Список",
+      "properties": {
+        "CommandBarLocation": "None"
+      },
+      "items": [
+        {
+          "type": "AutoCommandBar",
+          "name": "СписокКоманднаяПанель",
+          "id": "5",
+          "attached": true,
+          "properties": {
+            "Autofill": "false"
+          },
+          "items": [
+            {
+              "type": "Button",
+              "name": "СписокСоздатьПоПараметру",
+              "id": "28",
+              "properties": {
+                "Type": "CommandBarButton",
+                "CommandName": "Form.Item.Список.StandardCommand.CreateByParameter"
+              }
+            },
+            {
+              "type": "Button",
+              "name": "СписокОбновить",
+              "id": "30",
+              "properties": {
+                "Type": "CommandBarButton",
+                "CommandName": "Form.Item.Список.StandardCommand.Refresh"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

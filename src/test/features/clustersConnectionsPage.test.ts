@@ -32,7 +32,15 @@ class StubElement {
 		this.children.push(child);
 	}
 
+	querySelector(tag: string): StubElement | undefined {
+		return this.children.find((child) => child.tagName === tag);
+	}
+
 	setAttribute(): void {}
+
+	removeAttribute(): void {}
+
+	remove(): void {}
 
 	addEventListener(type: string, listener: Listener): void {
 		const list = this.listeners.get(type) ?? [];
@@ -67,6 +75,7 @@ function loadPage(): PageHarness {
 	const scriptEnd = html.indexOf('</script>', scriptStart);
 	const script = html
 		.slice(scriptStart, scriptEnd)
+		.replace('{{UI_SCRIPT}}', () => fs.readFileSync(path.join(root, 'resources', 'webview', 'shared', 'ui.js'), 'utf8'))
 		.replace('{{CHROME_SCRIPT}}', chromeScript())
 		.replace('{{DEFAULT_RAS_PORT}}', '1545')
 		.replace('{{SET_COLORS}}', JSON.stringify({ cluster: '#1', agent: '#2', infobase: '#3' }))

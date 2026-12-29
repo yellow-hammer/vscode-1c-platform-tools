@@ -15,6 +15,8 @@ import { projectConfiguration } from '../../../shared/projectConfiguration';
 import { sameProjectRoot } from '../../../shared/workspaceProjects';
 import { clearMdSparrowJarCache } from '../mdSparrowBootstrap';
 import { MdSparrowOutdatedError } from '../mdSparrowErrors';
+import { exportMermaid } from './erExporters/mermaidExporter';
+import { exportDrawio } from './erExporters/drawioExporter';
 import { supportedErFormats } from './erExporters/exporterRegistry';
 import { buildSubgraph, listObjectTypes, listRelationKinds } from './erFilters';
 import { loadErGraph } from './erGraphService';
@@ -92,11 +94,13 @@ interface CanvasInstance {
 	graph: ErGraph;
 	/** Граф проекта {@link root} загружается, загружен или не загрузился */
 	graphState: 'loading' | 'loaded' | 'failed';
+	ready: boolean;
+	loadError?: string;
 	scope: ErScope;
 }
 
 /** Сообщения webview о графе на экране: до загрузки графа проекта панели они относятся к прежнему. */
-const GRAPH_MESSAGES = new Set(['openObject', 'exportContent', 'requestScope', 'pickAndAddObject']);
+const GRAPH_MESSAGES = new Set(['openObject', 'exportFull', 'exportContent', 'requestScope', 'pickAndAddObject']);
 
 let activeCanvas: CanvasInstance | undefined;
 
@@ -147,6 +151,7 @@ export async function openErCanvasPanel(params: OpenErCanvasParams): Promise<voi
 		root: workspaceRoot,
 		graph: emptyGraph(workspaceRoot),
 		graphState: 'loading',
+		ready: false,
 		scope: initialScope,
 	};
 	activeCanvas = instance;
@@ -159,8 +164,6 @@ export async function openErCanvasPanel(params: OpenErCanvasParams): Promise<voi
 
 	// Панель показывается мгновенно с пустым состоянием — граф грузится в фоне
 	const nonce = randomUUID();
-	panel.webview.html = await loadCanvasHtml(panel.webview, context.extensionUri, init, nonce);
-
 	panel.webview.onDidReceiveMessage(
 		(message: InboundMessage) => {
 			void handleMessage(message, instance);
@@ -168,6 +171,8 @@ export async function openErCanvasPanel(params: OpenErCanvasParams): Promise<voi
 		undefined,
 		context.subscriptions
 	);
+
+	panel.webview.html = await loadCanvasHtml(panel.webview, context.extensionUri, init, nonce);
 
 	// Загружаем граф в фоне — webview видит статус в своей footer-строке
 	void loadAndInitCanvas(instance, context, loadGraph);
@@ -194,24 +199,13 @@ async function loadAndInitCanvas(
 		}
 		instance.graph = graph;
 		instance.graphState = 'loaded';
-		const subgraphResult = computeSubgraphForRender(graph, instance.scope);
-		await instance.panel.webview.postMessage({
-			type: 'graphReady',
-			payload: {
-				subgraph: subgraphResult.subgraph,
-				scope: subgraphResult.scope,
-				truncated: subgraphResult.truncated,
-				fullNodeCount: subgraphResult.fullNodeCount,
-				availableObjectTypes: listObjectTypes(graph),
-				availableRelationKinds: listRelationKinds(graph),
-				catalog: buildCatalog(graph),
-			},
-		});
+		if (instance.ready) { await sendGraph(instance); }
 	} catch (e) {
 		if (!sameProjectRoot(instance.root, root)) {
 			return;
 		}
 		const message = e instanceof Error ? e.message : String(e);
+		instance.loadError = message;
 		log.error(`не удалось загрузить граф: ${message}`);
 		await instance.panel.webview.postMessage({
 			type: 'loadError',
@@ -286,6 +280,23 @@ function computeSubgraphForRender(
 	};
 }
 
+async function sendGraph(instance: CanvasInstance): Promise<void> {
+	const { graph } = instance;
+	const subgraphResult = computeSubgraphForRender(graph, instance.scope);
+	await instance.panel.webview.postMessage({
+		type: 'graphReady',
+		payload: {
+			subgraph: subgraphResult.subgraph,
+			scope: subgraphResult.scope,
+			truncated: subgraphResult.truncated,
+			fullNodeCount: subgraphResult.fullNodeCount,
+			availableObjectTypes: listObjectTypes(graph),
+			availableRelationKinds: listRelationKinds(graph),
+			catalog: buildCatalog(graph),
+		},
+	});
+}
+
 function buildCatalog(graph: ErGraph): CatalogEntry[] {
 	return graph.nodes
 		.map((node) => ({
@@ -299,7 +310,8 @@ function buildCatalog(graph: ErGraph): CatalogEntry[] {
 
 async function postScopeChange(instance: CanvasInstance, scope: ErScope): Promise<void> {
 	const result = computeSubgraphForRender(instance.graph, scope);
-	instance.scope = result.scope;
+	// Для выгрузки нужна запрошенная глубина до ограничения числа узлов на экране.
+	instance.scope = scope;
 	await instance.panel.webview.postMessage({
 		type: 'setSubgraph',
 		payload: {
@@ -328,6 +340,13 @@ async function handleMessage(message: InboundMessage, instance: CanvasInstance):
 		return;
 	}
 	if (message.type === 'ready') {
+		// Кэш может вернуть граф ещё до установки обработчиков в webview.
+		instance.ready = true;
+		if (instance.graphState === 'loaded') {
+			await sendGraph(instance);
+		} else if (instance.graphState === 'failed') {
+			await instance.panel.webview.postMessage({ type: 'loadError', payload: { message: instance.loadError } });
+		}
 		return;
 	}
 	if (message.type === 'log') {
@@ -356,6 +375,25 @@ async function handleMessage(message: InboundMessage, instance: CanvasInstance):
 		} catch (e) {
 			const msg = e instanceof Error ? e.message : String(e);
 			void vscode.window.showErrorMessage(`Не удалось открыть ${payload.relativePath}: ${msg}`);
+		}
+		return;
+	}
+	if (message.type === 'exportFull') {
+		const { graph, scope, root, exportDirRel } = instance;
+		const format = await vscode.window.showQuickPick(['Mermaid', 'Draw.io'], {
+			title: 'Экспорт всех объектов выборки',
+		});
+		if (!format || instance.graph !== graph) { return; }
+		try {
+			const request = { subgraph: buildSubgraph(graph, scope), scope, generatedAtIso: new Date().toISOString() };
+			const result = format === 'Mermaid' ? exportMermaid(request) : exportDrawio(request);
+			if (typeof result.content !== 'string') { throw new Error('Ожидался текст диаграммы.'); }
+			await saveExport({
+				format: format === 'Mermaid' ? 'mermaid' : 'drawio', fileExtension: result.fileExtension,
+				content: result.content, base64: false, scopeLabel: scope.label || scope.kind,
+			}, root, exportDirRel);
+		} catch (error) {
+			void vscode.window.showErrorMessage(exportErrorMessage(error));
 		}
 		return;
 	}

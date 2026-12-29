@@ -1,71 +1,101 @@
 <!DOCTYPE html>
-<html>
+<html lang="ru">
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<style>
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src {{CSP_SOURCE}}; style-src 'nonce-{{UI_NONCE}}'; script-src 'nonce-{{UI_NONCE}}';">
+	<style nonce="{{UI_NONCE}}">
+{{UI_STYLES}}
 		* { box-sizing: border-box; }
-		body { margin: 0; font-family: var(--vscode-font-family); color: var(--vscode-foreground); line-height: 1.5; background: var(--vscode-editor-background); }
+		body { margin: 0; padding: 0; font: var(--ui-font-size)/var(--ui-line-height) var(--ui-font); color: var(--ui-fg); background: var(--ui-bg); }
 		.layout { display: flex; min-height: 100vh; }
-		.left { flex: 2 1 0; min-width: 0; padding: 1.5em 1.5em 2em; overflow-y: auto; }
+		.left { flex: 2 1 0; min-width: 0; padding: var(--ui-space-6); overflow-y: auto; }
+		@media (min-width: 1100px) { .left { flex-basis: 12em; } }
 		.right { flex: 3 1 0; min-width: 340px; padding: 1.5em; background: var(--vscode-sideBar-background);
 			border-left: 1px solid var(--vscode-widget-border, var(--vscode-panel-border)); }
-		.nav { display: flex; flex-direction: column; gap: 0.25em; margin-bottom: 1.5em; }
+		.intro { color: var(--ui-caption); margin: var(--ui-space-4) 0 var(--ui-space-5); }
+		.nav {
+			display: grid;
+			grid-template-columns: repeat(auto-fit, minmax(min(100%, 15em), 1fr));
+			gap: var(--ui-space-1) var(--ui-space-3);
+			padding-block: var(--ui-space-4);
+			margin-bottom: var(--ui-space-6);
+			border-block: 1px solid var(--ui-line);
+		}
 		.nav-step {
 			display: flex; align-items: center; gap: 0.6em;
-			padding: 0.5em 0.75em; border: none; border-radius: 6px;
+			padding: var(--ui-space-2) var(--ui-space-4); border: none; border-radius: var(--ui-radius-md); min-height: var(--ui-row-height);
 			background: transparent; color: var(--vscode-foreground);
-			cursor: pointer; text-align: left; font-size: 0.9em;
+			cursor: pointer; text-align: left; font: inherit;
 		}
 		.nav-step:hover { background: var(--vscode-list-hoverBackground); }
-		.nav-step.active { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground);
+		.nav-step.active { background: var(--ui-selection-bg); color: var(--ui-selection-fg);
 			outline: 1px dotted var(--vscode-contrastActiveBorder, transparent); outline-offset: -1px; }
 		.nav-num {
-			width: 1.4em; height: 1.4em; display: flex; align-items: center; justify-content: center;
-			background: var(--vscode-badge-background); color: var(--vscode-badge-foreground);
-			border-radius: 50%; font-size: 0.85em; font-weight: 600; flex-shrink: 0;
+			flex: none;
+			min-width: 1.6em;
+			line-height: 1.6;
+			border-radius: var(--ui-radius-md);
+			background: var(--ui-head);
+			color: var(--ui-caption);
+			box-shadow: inset 0 0 0 1px var(--ui-line);
+			text-align: center;
+			font-size: var(--ui-compact-font-size);
+			font-variant-numeric: tabular-nums;
 		}
-		.nav-step.active .nav-num { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-		.nav-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-		.step-content h2 { font-size: 1.25em; margin: 0 0 0.5em; }
+		.nav-step.active .nav-num { background: var(--ui-primary-bg); color: var(--ui-primary-fg); box-shadow: none; }
+		.nav-step.active { box-shadow: inset 2px 0 var(--ui-active-border); }
+		.nav-title { overflow-wrap: anywhere; }
+		.step-content h2 { font-size: 1.08em; color: var(--ui-bright); font-weight: 600; margin: 0 0 var(--ui-space-4); }
 		.step-content .lead { color: var(--vscode-descriptionForeground); margin: 0 0 0.75em; }
 		.step-content .extended { margin-bottom: 1em; color: var(--vscode-foreground); font-size: 0.95em; }
 		.step-content .extended strong { font-weight: 600; }
 		.step-content .extended ul { margin: 0.3em 0; padding-left: 1.4em; }
 		.step-content .extended code { background: var(--vscode-textCodeBlock-background); padding: 0.1em 0.3em; border-radius: 3px; font-size: 0.9em; }
-		.commands { display: flex; flex-direction: column; align-items: flex-start; gap: 0.7em; margin-top: 0.75em; }
-		.cmd-btn {
-			background: var(--vscode-button-background); color: var(--vscode-button-foreground);
-			border: 1px solid var(--vscode-button-border, transparent); padding: 0.45em 0.9em; border-radius: 4px;
-			cursor: pointer; font-size: 0.9em;
+		.commands {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: flex-start;
+			gap: var(--ui-space-4);
+			margin-top: var(--ui-space-5);
 		}
-		.cmd-btn:hover { opacity: 0.92; }
+		.cmd { max-width: 100%; }
 		.cmd-tip { margin-top: 0.25em; color: var(--vscode-descriptionForeground); font-size: 0.85em; }
 		.cmd-keys { color: var(--vscode-foreground); }
 		.media img {
-			width: 100%; height: auto; border-radius: 6px; cursor: zoom-in;
+			width: 100%; height: auto; border-radius: var(--ui-radius-md); cursor: zoom-in;
 			border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
 		}
-		.right .media { margin-top: 0; }
+		.right .media { position: sticky; top: var(--ui-space-6); }
+		.step-picker { display: none; }
+		@media (max-width: 768px) {
+			.left .nav { display: none; }
+			.step-picker { display: block; width: 100%; margin-block: var(--ui-space-3); }
+			.layout { flex-direction: column; }
+			.left, .right { flex: auto; min-width: 0; padding: var(--ui-space-5); overflow-wrap: anywhere; }
+			.right { border-left: none; border-top: 1px solid var(--ui-border); }
+		}
 		.zoom { position: fixed; inset: 0; z-index: 10; overflow: auto; cursor: zoom-out; background: rgba(0, 0, 0, 0.85); }
 		.zoom[hidden] { display: none; }
 		.zoom img { display: block; margin: auto; max-width: none; max-height: none; }
 	</style>
 </head>
-<body>
+<body class="ui-root">
 	<div class="layout">
 		<div class="left">
-			<h1 style="font-size:1.35em;margin:0 0 0.5em">{{WALKTHROUGH_TITLE}}</h1>
-			<p style="color:var(--vscode-descriptionForeground);margin:0 0 1.5em">{{WALKTHROUGH_DESCRIPTION}}</p>
-			<div class="nav">{{STEPS_NAV}}</div>
+			<div class="ui-heading"><svg class="ui-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5q5-2 9 1 4-3 9-1v14q-5-2-9 1-4-3-9-1zM12 6v14"/></svg><h1>{{WALKTHROUGH_TITLE}}</h1></div>
+			<p class="intro">{{WALKTHROUGH_DESCRIPTION}}</p>
+			<select class="step-picker" aria-label="Шаг"></select>
+			<nav class="nav" aria-label="Шаги">{{STEPS_NAV}}</nav>
 			{{STEPS_CONTENT}}
 		</div>
 		<div class="right">
 			<div class="media" id="right-media"></div>
 		</div>
 	</div>
-	<div class="zoom" id="zoom" hidden title="Закрыть"><img alt="" /></div>
-	<script>
+	<div class="zoom" id="zoom" hidden role="button" tabindex="0" aria-label="Закрыть" title="Закрыть"><img alt="" /></div>
+	<script nonce="{{UI_NONCE}}">
+		{{UI_SCRIPT}}
 		(function() {
 			const vscode = acquireVsCodeApi();
 			const steps = document.querySelectorAll('.step-content');
@@ -75,9 +105,15 @@
 
 			const zoom = document.getElementById('zoom');
 
+			const picker = document.querySelector('.step-picker');
+			document.querySelectorAll('.nav-step').forEach((button, index) => {
+				picker.add(new Option((index + 1) + '. ' + button.textContent.trim(), String(index)));
+			});
+			picker.addEventListener('change', () => showStep(picker.selectedIndex));
 			function showStep(i) {
-				steps.forEach((s, idx) => { s.style.display = idx === i ? 'block' : 'none'; });
-				document.querySelectorAll('.nav-step').forEach((b, idx) => { b.classList.toggle('active', idx === i); });
+				picker.selectedIndex = i;
+				steps.forEach((s, idx) => { s.hidden = idx !== i; });
+				document.querySelectorAll('.nav-step').forEach((b, idx) => { b.classList.toggle('active', idx === i); b.setAttribute('aria-current', idx === i ? 'step' : 'false'); });
 				rightMedia.replaceChildren();
 				rightMedia.parentElement.hidden = !imageNames[i];
 				if (imageNames[i]) {
@@ -85,17 +121,26 @@
 					img.src = imagesBase + '/' + imageNames[i];
 					img.alt = 'Шаг ' + (i + 1);
 					img.title = 'Открыть в полном размере';
+					img.setAttribute('role', 'button');
+					webviewUi.activateByKey(img);
 					img.addEventListener('click', () => {
 						zoom.querySelector('img').src = img.src;
 						zoom.hidden = false;
+						document.querySelector('.layout').inert = true;
+						zoom.focus();
 					});
 					rightMedia.appendChild(img);
 				}
 				vscode.setState({ step: i });
 			}
-			zoom.addEventListener('click', () => { zoom.hidden = true; });
+			webviewUi.activateByKey(zoom);
+			zoom.addEventListener('click', () => {
+				zoom.hidden = true;
+				document.querySelector('.layout').inert = false;
+				rightMedia.querySelector('img')?.focus();
+			});
 			document.addEventListener('keydown', (event) => {
-				if (event.key === 'Escape') { zoom.hidden = true; }
+				if (event.key === 'Escape' && !zoom.hidden) { zoom.click(); }
 			});
 			document.querySelectorAll('.nav-step').forEach((btn, i) => {
 				btn.addEventListener('click', () => showStep(i));

@@ -17,7 +17,26 @@
 			JSON.stringify(value) !== JSON.stringify(original[key])));
 	}
 
+	const jump = byId('scheduleGroup');
+	jump.onchange = () => {
+		if (!jump.value) { return; }
+		const group = byId(jump.value).closest('section');
+		jump.value = '';
+		group.scrollIntoView({ block: 'start' });
+		const target = group.querySelector('input:enabled, button:enabled') || group.querySelector('h2');
+		if (target.tagName === 'H2') { target.tabIndex = -1; }
+		target.focus({ preventScroll: true });
+	};
+
 	function update(error = '') {
+		const dates = [draft.beginDate, draft.endDate].map((date) => date && date !== emptyDate ? date : '');
+		const summary = [];
+		if (dates[0]) { summary.push('с ' + dates[0]); }
+		if (dates[1]) { summary.push('по ' + dates[1]); }
+		if (draft.daysRepeatPeriod) { summary.push('период ' + draft.daysRepeatPeriod + ' дн.'); }
+		summary.push('интервалов ' + draft.dailySchedules.length);
+		byId('summary').textContent = summary.join(' · ');
+		jump.querySelector('[value="intervals"]').hidden = Boolean(initial.reason) && !draft.dailySchedules.length;
 		const dirty = Object.keys(changes()).length > 0;
 		fields.disabled = busy || Boolean(initial.reason);
 		byId('external').classList.toggle('hidden', !stale);
@@ -25,7 +44,7 @@
 		byId('saveBar').classList.toggle('hidden', !dirty && !error && !busy);
 		byId('save').disabled = busy || stale || !dirty;
 		byId('reset').disabled = busy;
-		byId('status').textContent = error || (busy ? '' : 'Есть несохранённые изменения');
+		byId('status').textContent = error || (busy ? 'Сохранение…' : 'Есть несохранённые изменения');
 		byId('status').classList.toggle('save-status-error', Boolean(error));
 	}
 
@@ -61,7 +80,9 @@
 			row.classList.add('ordinal');
 			row.append(direction);
 		}
+		input.addEventListener('invalid', () => input.setAttribute('aria-invalid', 'true'));
 		row.addEventListener('input', () => {
+			if (input.validity.valid) { input.removeAttribute('aria-invalid'); }
 			const value = input.value;
 			if (type === 'number') {
 				data[key] = input.valueAsNumber * (direction ? Number(direction.value) : 1);
@@ -110,12 +131,13 @@
 			const remove = document.createElement('button');
 			remove.type = 'button';
 			remove.className = 'ghost-btn';
-			remove.textContent = 'Удалить';
-			remove.onclick = () => {
+			webviewUi.removeButton(remove, 'Удалить интервал');
+			remove.onclick = () => webviewUi.confirmRemoval('Интервал ' + (draft.dailySchedules.indexOf(data) + 1), () => {
 				draft.dailySchedules.splice(draft.dailySchedules.indexOf(data), 1);
 				group.remove();
 				update();
-			};
+				byId('add').focus();
+			});
 			group.append(remove);
 		}
 		byId('intervals').append(group);
@@ -125,10 +147,7 @@
 	function render() {
 		draft = structuredClone(original);
 		byId('name').textContent = initial.name;
-		byId('locked').hidden = byId('warnings').hidden = !initial.reason;
-		const split = initial.reason?.indexOf('. ') ?? -1;
-		byId('warnings').querySelector('strong').textContent = split < 0 ? initial.reason ?? '' : initial.reason.slice(0, split + 1);
-		byId('warnings').querySelector('span').textContent = split < 0 ? '' : initial.reason.slice(split + 2);
+		webviewUi.supportNotice(byId('warnings'), initial.reason, byId('locked'));
 		for (const id of ['general', 'daily', 'weekly', 'monthly', 'intervals']) {
 			byId(id).replaceChildren();
 		}

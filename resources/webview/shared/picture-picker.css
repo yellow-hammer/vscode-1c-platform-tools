@@ -1,0 +1,104 @@
+@import url("./command-pictures.css");
+
+dialog.picture-picker {
+	width: min(460px, calc(100vw - 12px));
+	height: min(490px, calc(100vh - 12px));
+	max-width: none;
+	max-height: none;
+	padding: var(--ui-space-4);
+	box-sizing: border-box;
+	color: var(--ui-fg);
+	background: var(--ui-surface);
+	border: 1px solid var(--ui-border);
+	border-radius: var(--ui-radius-md);
+	font: inherit;
+	--ui-icon-size: 18px;
+}
+.picture-picker[open] {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ui-space-3);
+}
+.picture-picker::backdrop { background: color-mix(in srgb, var(--ui-bg) 65%, transparent); }
+.picture-picker button {
+	font: inherit;
+	cursor: pointer;
+}
+.picture-picker .picture-sources, .picture-picker .picture-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ui-space-2);
+}
+.picture-picker .picture-sources { font-weight: 600; }
+.picture-picker .picture-sources button, .picture-picker .picture-grid button {
+	background: transparent;
+	color: inherit;
+	border: 1px solid transparent;
+	min-width: 0;
+	padding: 0 var(--ui-space-2);
+}
+.picture-picker .picture-sources button {
+	border-bottom-width: 2px;
+	height: var(--ui-control-height);
+	font-weight: normal;
+	color: var(--ui-muted);
+}
+.picture-picker .picture-sources button[aria-pressed=true] {
+	border-bottom-color: var(--ui-focus);
+	color: var(--ui-fg);
+	font-weight: 600;
+}
+.picture-picker .picture-grid {
+	flex: 1;
+	min-height: 36px;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
+	grid-auto-rows: 36px;
+	gap: var(--ui-space-1);
+	align-content: start;
+	overflow-y: auto;
+	background: var(--ui-bg);
+	padding: var(--ui-space-2);
+	border: 1px solid var(--ui-border);
+	border-radius: var(--ui-radius-sm);
+}
+.picture-picker .picture-grid:not(:has(button)) { display: block; color: var(--ui-muted); padding: var(--ui-space-4); }
+.picture-picker .picture-grid button {
+	position: relative;
+	display: grid;
+	place-content: center;
+	border-radius: var(--ui-radius-sm);
+	font-size: var(--ui-compact-font-size);
+}
+.picture-picker .picture-grid img { width: 24px; height: 24px; object-fit: contain; }
+.picture-picker .picture-grid img.picture-strip { object-fit: cover; object-position: left; }
+body:is(.vscode-dark, .vscode-high-contrast:not(.vscode-high-contrast-light))
+:is(.picture-picker .picture-grid, .row-value.with-preview, .picture-caption) img {
+	filter: brightness(1.35) contrast(0.85);
+}
+.picture-picker .picture-grid button[aria-pressed=true] {
+	background: color-mix(in srgb, var(--ui-selection-bg) 45%, transparent);
+	border-color: var(--ui-active-border);
+}
+.picture-picker .picture-grid button[aria-pressed=true]::after {
+	content: "✓";
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	color: var(--ui-primary-fg);
+	background: var(--ui-primary-bg);
+	font-size: 10px;
+	line-height: 11px;
+	width: 11px;
+}
+.picture-picker :is(.picture-grid, .picture-sources) button:hover { background-color: var(--ui-hover-bg); }
+.picture-picker button:focus-visible { outline: 1px solid var(--ui-focus); outline-offset: -3px; }
+.picture-picker .picture-detail {
+	min-height: 1.4em;
+	max-height: 3em;
+	overflow-y: auto;
+	overflow-wrap: anywhere;
+}
+.picture-picker .picture-actions { justify-content: flex-end; }
+.picture-picker .picture-actions [hidden] { display: none; }
+.picture-picker .picture-actions .ui-button { padding-inline: var(--ui-space-3); }

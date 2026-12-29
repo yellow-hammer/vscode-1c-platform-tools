@@ -1,0 +1,77 @@
+/* Только инструментальные области редакторов метаданных. */
+.ui-root {
+	--meta-bright: var(--ui-bright);
+	--meta-head: var(--ui-head);
+	--meta-edge: var(--ui-edge);
+	--meta-line: var(--ui-line);
+	--meta-control-line: var(--ui-control-line);
+	--meta-muted: var(--ui-caption);
+	--meta-sky: color-mix(in srgb, var(--vscode-symbolIcon-fieldForeground, var(--ui-link)) 70%, var(--meta-bright));
+	--meta-green: color-mix(in srgb, var(--ui-success) 67%, var(--meta-sky));
+	--meta-violet: color-mix(in srgb, var(--vscode-charts-purple, var(--ui-link)) 72%, var(--meta-bright));
+	--meta-gold: color-mix(in srgb, var(--vscode-symbolIcon-enumeratorForeground, var(--ui-warning)) 72%, var(--meta-bright));
+}
+
+.metadata-heading {
+	order: -1;
+	display: flex;
+	align-items: center;
+	gap: var(--ui-space-4);
+	min-width: 0;
+	color: var(--meta-bright);
+}
+.metadata-heading h1 {
+	font-size: 1.35em;
+	font-weight: 600;
+	letter-spacing: -0.015em;
+	line-height: 1.25;
+	overflow-wrap: anywhere;
+	margin: 0;
+}
+.metadata-symbol { flex: none; color: var(--ui-link); }
+.metadata-symbol svg { display: block; width: 1.65em; height: 1.65em; }
+.metadata-symbol [fill]:not([fill="none"]) { fill: currentColor; }
+.metadata-symbol [stroke="#FFFFFF"] { stroke: none; }
+.metadata-symbol [stroke="#5F6368"] { stroke: currentColor; }
+.symbol-dcs { color: var(--meta-violet); }
+.symbol-job { color: var(--meta-gold); }
+.symbol-form { color: var(--meta-green); }
+
+.ui-root .ui-tabstrip { margin-bottom: 0; }
+.ui-root .ui-tabstrip .ui-tabs > button { min-height: 34px; }
+.ui-root .ui-tabstrip select.ui-input {
+	background-color: var(--ui-bg);
+	border-color: var(--ui-contrast-border);
+	color: var(--meta-muted);
+}
+.ui-root .ui-tabstrip select.ui-input:hover { background-color: var(--ui-hover-bg); }
+
+.metadata-type-icon {
+	width: var(--ui-icon-size);
+	height: var(--ui-icon-size);
+	flex: none;
+	fill: none;
+	stroke: currentColor;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 1.4;
+	color: var(--meta-sky);
+}
+
+.metadata-type-icon[data-kind="number"] { color: var(--meta-green); }
+.metadata-type-icon[data-kind="boolean"],
+.metadata-type-icon[data-kind="defined"] { color: var(--meta-violet); }
+.metadata-type-icon[data-kind="catalog"],
+.metadata-type-icon[data-kind="enum"] { color: var(--meta-gold); }
+.metadata-type-icon[data-kind="date"] { color: var(--vscode-charts-orange, var(--meta-gold)); }
+.metadata-type-icon[data-kind="multiple"] { color: var(--vscode-charts-red, var(--meta-violet)); }
+.metadata-type-icon[data-kind="table"] { color: var(--ui-link); }
+.is-selected .metadata-type-icon { color: inherit; }
+
+.ui-root:is(.vscode-high-contrast, .vscode-high-contrast-light) {
+	--meta-sky: currentColor;
+	--meta-green: currentColor;
+	--meta-gold: currentColor;
+	--meta-violet: currentColor;
+}
+:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.metadata-symbol, .metadata-type-icon) { color: inherit; }

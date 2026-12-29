@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}';">
 <title>Новогоднее настроение</title>
 <style nonce="{{NONCE}}">
-	:root { color-scheme: dark; }
+{{UI_STYLES}}
 	body { margin: 0; overflow: hidden; }
 	main {
 		position: fixed;
@@ -22,14 +22,23 @@
 		inset-inline: 4%;
 		margin: 0;
 		color: #ffe1a0;
-		font: 600 clamp(13px, 3.8vmin, 30px)/1.2 "Cascadia Mono", Consolas, monospace;
+		font: 600 clamp(var(--ui-font-size), 3.8vmin, 30px)/1.2 var(--ui-code-font), monospace;
 		text-align: center;
 		letter-spacing: .18em;
 		text-shadow: 0 0 12px #ffce7c90, 0 2px 12px #050910;
 	}
+	body:is(.vscode-high-contrast, .vscode-high-contrast-light) h1 {
+		color: var(--ui-fg);
+		background: var(--ui-bg);
+		width: fit-content;
+		margin-inline: auto;
+		padding: var(--ui-space-2) var(--ui-space-4);
+		border: 1px solid var(--ui-contrast-border);
+		text-shadow: none;
+	}
 </style>
 </head>
-<body>
+<body class="ui-root">
 <main>
 	<canvas role="img" aria-label="На фоне падающего снега вращается символьная ёлка с гирляндой, звездой и подарками."></canvas>
 	<h1 aria-label="С Новым годом!"><span aria-hidden="true"></span></h1>

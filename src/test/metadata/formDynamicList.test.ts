@@ -16,9 +16,16 @@ suite('Динамический список формы', () => {
 		assert.equal(dynamicListGroup({ mainTable: 'Catalog.Валюты' }, kinds).rows[0].summary, 'Справочник.Валюты');
 		assert.equal(dynamicListTableName('Справочник.Валюты', kinds, true), 'Catalog.Валюты');
 	});
+	test('дерево сохраняет длину строкового реквизита владельца формы', () => {
+		// В БСП у справочника _ДемоНоменклатура реквизит Артикул имеет длину 20.
+		const article = { types: ['xs:string'], stringQualifiers: { length: '20' } };
+		const [root] = formDataTree([{ name: 'Объект', main: true }], [], {}, { 'Объект.Артикул': article }, {});
+		assert.deepEqual(root.children.find((node) => node.path === 'Объект.Артикул')?.type, article);
+	});
+
 	test('пути списка с запросом образуют дерево из колонок результата', () => {
 		const [list] = formDataTree([{ name: 'Список', dynamicList: { customQuery: true, queryText: 'запрос' } }], [],
-			{}, { 'Список.Code': [], 'Список.Курс': [] }, {}, () => ['Курс', 'Код']);
+			{}, { 'Список.Code': {}, 'Список.Курс': {} }, {}, () => ['Курс', 'Код']);
 		assert.deepEqual(list.children.map(({ path }) => path), ['Список.Курс', 'Список.Код']);
 	});
 
@@ -67,16 +74,22 @@ suite('Динамический список формы', () => {
 			assert.match(form.getText(), /Список/);
 			assert.strictEqual(await fs.readFile(formFile, 'utf8'), '<Form/>');
 			assert.strictEqual(await fs.readFile(saved, 'utf8'), '<Settings/>');
-			await vscode.commands.executeCommand('undo');
+			// В фоновом окне показ уже открытой формы оставляет фокус в панели вывода задач.
+			await vscode.commands.executeCommand('workbench.action.closePanel');
+			await vscode.window.showTextDocument(form);
+			assert.strictEqual(vscode.window.activeTextEditor?.document, form);
+			await vscode.commands.executeCommand('default:undo');
 			assert.strictEqual(form.getText(), '<Form/>');
 			await assert.rejects(() => fs.stat(saved), { code: 'ENOENT' });
-			await vscode.commands.executeCommand('redo');
+			await vscode.commands.executeCommand('default:redo');
 			assert.match(form.getText(), /Список/);
 			assert.strictEqual(await fs.readFile(saved, 'utf8'), '<Settings/>');
-			await vscode.commands.executeCommand('undo');
+			await vscode.commands.executeCommand('default:undo');
+			assert.strictEqual(form.getText(), '<Form/>');
+			await assert.rejects(() => fs.stat(saved), { code: 'ENOENT' });
 		} finally {
 			await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
-			await fs.rm(directory, { recursive: true, force: true });
+			await fs.rm(directory, { recursive: true, force: true, maxRetries: 5 });
 		}
 	});
 });

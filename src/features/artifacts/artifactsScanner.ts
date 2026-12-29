@@ -118,17 +118,31 @@ function sourceArtifact(
 function sourcesOf(scanRoot: ProjectScanRoot, layout: ProjectLayout): Artifact[] {
 	const root = scanRoot.root;
 	const configurations = [layout.configuration, ...layout.others].filter((source): source is SourceRoot => source !== undefined);
-	const extensions = [...layout.extensions, ...layout.testExtensions];
+	// Раскладка включает нетестовые расширения подпроектов в основное решение.
+	// Исключения для вложенных папок рабочей области остаются в силе.
+	const children = new Set(layout.subProjects.map(directoryKey));
+	const solution = { root, excludeDirs: scanRoot.excludeDirs.filter((dir) => !children.has(directoryKey(dir))) };
+	const extensions = new Map<string, SourceRoot>();
+	for (const source of layout.extensions) {
+		if (!isOutsideScanRoot(solution, source.dir, [])) {
+			extensions.set(directoryKey(source.dir), source);
+		}
+	}
+	for (const source of layout.testExtensions) {
+		if (!isOutsideScanRoot(scanRoot, source.dir, [])) {
+			extensions.set(directoryKey(source.dir), source);
+		}
+	}
 	const externals = [...layout.processors, ...layout.reports, ...layout.testProcessors];
 	const ofRoot = (type: ArtifactType, source: SourceRoot) =>
 		sourceArtifact(root, type, source.dir, source.name, source.format, sourceEntry(source));
 	return [
-		...configurations.map((source) => ofRoot('configuration', source)),
-		...extensions.map((source) => ofRoot('extension', source)),
-		...externals.map((source) =>
+		...configurations.filter((source) => !isOutsideScanRoot(scanRoot, source.dir, [])).map((source) => ofRoot('configuration', source)),
+		...[...extensions.values()].map((source) => ofRoot('extension', source)),
+		...externals.filter((source) => !isOutsideScanRoot(scanRoot, externalDirectory(source), [])).map((source) =>
 			sourceArtifact(root, source.kind, externalDirectory(source), source.name, source.format, externalEntry(source))
 		),
-	].filter((artifact) => !isOutsideScanRoot(scanRoot, artifact.uri.fsPath, []));
+	];
 }
 
 async function binariesIn(

@@ -23,6 +23,26 @@ suite('редактор пайплайнов: сохранение', () => {
 		mock.method(VRunnerManager.getInstance(), 'getVRunnerVersion', async () => undefined);
 	});
 
+	test('отказ VS Code применить правку не подтверждает сохранение', async () => {
+		mock.method(vscode.workspace, 'applyEdit', async () => false);
+		const messages = await save('');
+		assert.ok(messages.includes('saveFailed'));
+		assert.ok(!messages.includes('saved'));
+		assert.strictEqual(fs.readFileSync(file, 'utf8'), '');
+	});
+
+	test('после отказа записи обычное сохранение не возвращает отменённую правку', async () => {
+		const original = `{"pipelines":[${OWN}]}`;
+		const messages = await save(original, true);
+		assert.ok(messages.includes('saveFailed'));
+		const doc = await vscode.workspace.openTextDocument(file);
+		assert.strictEqual(doc.getText(), original);
+		if (doc.isDirty) {
+			assert.ok(await doc.save());
+		}
+		assert.strictEqual(fs.readFileSync(file, 'utf8'), original);
+	});
+
 	teardown(() => {
 		dispose();
 		mock.restoreAll();
@@ -30,7 +50,7 @@ suite('редактор пайплайнов: сохранение', () => {
 	});
 
 	/** Открывает файл в редакторе и сохраняет форму. Возвращает типы ответов форме. */
-	async function save(text: string): Promise<string[]> {
+	async function save(text: string, failSave = false): Promise<string[]> {
 		fs.writeFileSync(file, text, 'utf8');
 		const posted: string[] = [];
 		const onDispose: (() => void)[] = [];
@@ -53,7 +73,9 @@ suite('редактор пайплайнов: сохранение', () => {
 		} as unknown as vscode.WebviewPanel;
 		dispose = () => onDispose.forEach((handler) => handler());
 		const provider = new PipelineEditorProvider(vscode.Uri.file(path.resolve(__dirname, '../../..')));
-		await provider.resolveCustomTextEditor(await vscode.workspace.openTextDocument(file), panel);
+		const doc = await vscode.workspace.openTextDocument(file);
+		const session = failSave ? Object.create(doc, { save: { value: async () => false } }) as vscode.TextDocument : doc;
+		await provider.resolveCustomTextEditor(session, panel);
 		assert.ok(receive, 'редактор не слушает форму');
 		await receive({ type: 'save', data: [NEW] });
 		return posted;

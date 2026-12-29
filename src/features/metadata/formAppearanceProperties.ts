@@ -1,5 +1,6 @@
 /** Редакторы составных свойств оформления из словаря md-sparrow. */
 import * as vscode from 'vscode';
+import { picturePreview, type ChoosePicture, type PictureSource } from './metadataPicture';
 
 export type FormAppearanceKind = 'color' | 'font' | 'picture';
 
@@ -40,6 +41,18 @@ const VARIANTS: Record<FormAppearanceKind, Record<string, string>> = {
 	},
 };
 
+export const COMMAND_PICTURES = Object.keys(VARIANTS.picture);
+
+export function commandPictureReference(value: string | undefined): string | undefined {
+	if (!value) { return value; }
+	const change = formAppearanceChange('picture', COMMAND_PICTURES, value);
+	if (!('structuredValue' in change) || !change.structuredValue.reference) {
+		throw new Error('Не указано имя картинки.');
+	}
+	const { variant, reference } = change.structuredValue;
+	return (variant === 'common' ? 'CommonPicture.' : 'StdPicture.') + reference;
+}
+
 const FONT_FLAGS = [
 	{ name: 'bold', label: 'Полужирный' },
 	{ name: 'italic', label: 'Курсив' },
@@ -78,12 +91,19 @@ export function formAppearanceSummary(
 	}
 	const parts: string[] = [];
 	if (value.reference) {
-		parts.push(value.reference);
+		parts.push(kind === 'font' && value.variant === 'system' && value.reference === 'DefaultGUIFont'
+			? 'Шрифт диалогов и меню' : value.reference);
 	} else if (value.variant === 'absolute' && value.faceName) {
 		parts.push(value.faceName);
 	}
 	if (value.height !== undefined) {
 		parts.push(`${value.height} пт`);
+	}
+	if (value.scale !== undefined) {
+		parts.push(`${value.scale}%`);
+	}
+	if (value.lineHeight !== undefined) {
+		parts.push(`высота строки ${value.lineHeight}`);
 	}
 	for (const { name, label } of FONT_FLAGS) {
 		if (value[name]) {
@@ -107,17 +127,27 @@ export function formAppearanceChange(
 	return { structuredValue: structured };
 }
 
-/** Открывает штатный выбор VS Code. Результат возвращается в черновик палитры. */
+/** Выбор оформления меняет только черновик палитры. */
 export async function pickFormAppearanceProperty(
 	kind: FormAppearanceKind,
 	label: string,
 	values: readonly string[] | undefined,
 	fields: readonly string[] | undefined,
 	value: string,
-	edt: boolean
-): Promise<{ value: string; summary: string } | undefined> {
+	edt: boolean,
+	choose: ChoosePicture,
+	pictureSource?: PictureSource
+): Promise<{ value: string; summary: string; preview?: string } | undefined> {
 	const current = value ? JSON.parse(value) as FormStructuredProperty : undefined;
 	const variants = formAppearanceVariants(kind, values);
+	if (kind === 'picture') {
+		const next = await choose({ source: pictureSource, current, variants, allowName: true });
+		if (!next) { return undefined; }
+		if (!next.reference) { return { value: '', summary: DEFAULT_VALUE }; }
+		const preview = next.variant === 'common' && pictureSource
+			? await picturePreview(pictureSource.configurationXml, 'CommonPicture.' + next.reference) : undefined;
+		return { value: JSON.stringify(next), summary: formAppearanceSummary(kind, next), preview };
+	}
 	const choice = await vscode.window.showQuickPick([
 		{ variant: '', label: DEFAULT_VALUE },
 		...variants.map((variant) => ({
@@ -136,11 +166,8 @@ export async function pickFormAppearanceProperty(
 	let next: FormStructuredProperty | undefined;
 	if (kind === 'font') {
 		next = await pickFont(choice.variant, label, new Set(fields ?? []), edt, existing);
-	} else if (kind === 'color') {
-		next = await pickColor(choice.variant, label, existing);
 	} else {
-		const reference = await pickReference(label, VARIANTS.picture[choice.variant], existing?.reference);
-		next = reference === undefined ? undefined : { variant: choice.variant, reference };
+		next = await pickColor(choice.variant, label, existing);
 	}
 	return next ? { value: JSON.stringify(next), summary: formAppearanceSummary(kind, next) } : undefined;
 }

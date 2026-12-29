@@ -12,6 +12,8 @@ import type { MdSparrowOp, MdSparrowParams } from './mdSparrowParams';
 /** Сообщение webview; состав полей зависит от типа сообщения. */
 export interface DcsPanelMessage {
 	type?: string;
+	/** Адрес щелчка внутри полной группы ограничений или списка. В CLI не передаётся. */
+	flag?: { key: string; checked: boolean };
 	dataSet?: string;
 	text?: string;
 	dataPath?: string;
@@ -97,6 +99,8 @@ export const DCS_MESSAGE_SPECS: Record<string, DcsMessageSpec> = {
 	'dcs/remove-structure-item': { op: 'cf-dcs-remove-structure-item', strings: ['variant'], payload: true },
 	'dcs/move-structure-item': { op: 'cf-dcs-move-structure-item', strings: ['variant'], payload: true },
 	'dcs/set-group-fields': { op: 'cf-dcs-set-group-fields', strings: ['variant'], payload: true },
+	'dcs/set-user-field': { op: 'cf-dcs-set-user-field', strings: ['variant'], payload: true },
+	'dcs/set-user-setting': { op: 'cf-dcs-set-user-setting', strings: ['variant'], payload: true },
 	'dcs/set-selection': { op: 'cf-dcs-set-selection', strings: ['variant'], payload: true },
 	'dcs/set-order': { op: 'cf-dcs-set-order', strings: ['variant'], payload: true },
 	'dcs/set-filter': { op: 'cf-dcs-set-filter', strings: ['variant'], payload: true },

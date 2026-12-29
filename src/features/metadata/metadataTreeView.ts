@@ -7,6 +7,7 @@ import { CONVENTIONAL_PATHS } from '../../shared/projectPaths';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
+import { type MetadataNodeKind, metadataNodeKindIcon, metadataObjectTypeIconFileName, metadataSvgIcon, normalizeMetadataObjectType } from './metadataIcons';
 import { logger } from '../../shared/logger';
 import { edtProjectsDir, edtWorkspaceDir, isEdtProjectRegistered } from '../edt/edtRunner';
 import {
@@ -87,36 +88,6 @@ interface MdObjectStructureDto {
 	readonly tables?: string[];
 	readonly cubes?: string[];
 	readonly functions?: string[];
-}
-
-const METADATA_OBJECT_TYPE_ALIASES: Record<string, string> = {
-	BusinessProcesses: 'BusinessProcess',
-	Catalogs: 'Catalog',
-	Documents: 'Document',
-	DocumentJournals: 'DocumentJournal',
-	Enums: 'Enum',
-	Reports: 'Report',
-	DataProcessors: 'DataProcessor',
-	ChartsOfCharacteristicTypes: 'ChartOfCharacteristicTypes',
-	ChartsOfAccounts: 'ChartOfAccounts',
-	ChartsOfCalculationTypes: 'ChartOfCalculationTypes',
-	InformationRegisters: 'InformationRegister',
-	AccumulationRegisters: 'AccumulationRegister',
-	AccountingRegisters: 'AccountingRegister',
-	CalculationRegisters: 'CalculationRegister',
-	Tasks: 'Task',
-	ExternalDataSources: 'ExternalDataSource',
-	ExchangePlans: 'ExchangePlan',
-	FilterCriteria: 'FilterCriterion',
-	SettingsStorages: 'SettingsStorage',
-	WebServices: 'WebService',
-	HTTPServices: 'HTTPService',
-	IntegrationServices: 'IntegrationService',
-	Queues: 'Queue',
-};
-
-function normalizeMetadataObjectType(objectType: string): string {
-	return METADATA_OBJECT_TYPE_ALIASES[objectType] ?? objectType;
 }
 
 /** Общая форма — сама объект, не узел «Формы» у справочника. */
@@ -557,8 +528,6 @@ export class MetadataLeafTreeItem extends vscode.TreeItem {
 			normalizedObjectType,
 			extensionUri,
 			objectBelonging,
-			groupId,
-			subgroupId,
 			support
 		);
 		const hint = isAdopted(objectBelonging)
@@ -732,27 +701,6 @@ type MetadataSectionKind =
 	| 'tables'
 	| 'cubes'
 	| 'functions';
-type MetadataNodeKind =
-	| 'attribute'
-	| 'tabularSection'
-	| 'tabularAttribute'
-	| 'form'
-	| 'command'
-	| 'template'
-	| 'operation'
-	| 'urlTemplate'
-	| 'channel'
-	| 'value'
-	| 'column'
-	| 'accountingFlag'
-	| 'extDimensionAccountingFlag'
-	| 'dimension'
-	| 'resource'
-	| 'recalculation'
-	| 'addressingAttribute'
-	| 'table'
-	| 'cube'
-	| 'function';
 
 interface MetadataSectionSpec {
 	readonly kind: MetadataSectionKind;
@@ -994,52 +942,6 @@ function metadataSectionIcon(
 	return metadataSvgIcon(extensionUri, iconBySectionKind[sectionKind] ?? 'common.svg');
 }
 
-function metadataSvgIcon(
-	extensionUri: vscode.Uri,
-	fileName: string
-): { light: vscode.Uri; dark: vscode.Uri } {
-	const lightFsPath = path.join(extensionUri.fsPath, 'resources', 'metadata-tree-icons', fileName);
-	const darkFsPath = path.join(
-		extensionUri.fsPath,
-		'resources',
-		'metadata-tree-icons',
-		'dark',
-		fileName
-	);
-	const lightUri = vscode.Uri.file(lightFsPath);
-	const darkUri = fs.existsSync(darkFsPath) ? vscode.Uri.file(darkFsPath) : lightUri;
-	return { light: lightUri, dark: darkUri };
-}
-
-function metadataNodeKindIcon(
-	nodeKind: MetadataNodeKind,
-	extensionUri: vscode.Uri
-): vscode.ThemeIcon | { light: vscode.Uri; dark: vscode.Uri } {
-	const iconByNodeKind: Record<MetadataNodeKind, string> = {
-		attribute: 'attribute.svg',
-		tabularSection: 'tabularSection.svg',
-		tabularAttribute: 'attribute.svg',
-		form: 'form.svg',
-		command: 'command.svg',
-		template: 'template.svg',
-		operation: 'operation.svg',
-		urlTemplate: 'urlTemplate.svg',
-		channel: 'wsLink.svg',
-		value: 'attribute.svg',
-		column: 'column.svg',
-		accountingFlag: 'accountingFlag.svg',
-		extDimensionAccountingFlag: 'extDimensionAccountingFlag.svg',
-		dimension: 'dimension.svg',
-		resource: 'resource.svg',
-		recalculation: 'sequence.svg',
-		addressingAttribute: 'attribute.svg',
-		table: 'tabularSection.svg',
-		cube: 'catalog.svg',
-		function: 'command.svg',
-	};
-	return metadataSvgIcon(extensionUri, iconByNodeKind[nodeKind] ?? 'common.svg');
-}
-
 function sectionSpecsForObjectType(objectType: string): readonly MetadataSectionSpec[] {
 	const normalizedObjectType = normalizeMetadataObjectType(objectType);
 	if (OBJECT_SECTION_NON_EXPANDABLE_TYPES.has(normalizedObjectType)) {
@@ -1085,61 +987,6 @@ function objectStructureItemsForSection(dto: MdObjectStructureDto, source: Metad
 			return dto[source] ?? [];
 	}
 }
-
-const METADATA_OBJECT_TYPE_ICON_BY_TYPE: Record<string, string> = {
-	Subsystem: 'subsystem.svg',
-	CommonModule: 'commonModule.svg',
-	SessionParameter: 'sessionParameter.svg',
-	Role: 'role.svg',
-	CommonAttribute: 'attribute.svg',
-	FilterCriterion: 'filterCriteria.svg',
-	ExchangePlan: 'exchangePlan.svg',
-	EventSubscription: 'eventSubscription.svg',
-	ScheduledJob: 'scheduledJob.svg',
-	Queue: 'queue.svg',
-	FunctionalOption: 'functionalOption.svg',
-	FunctionalOptionsParameter: 'functionalOptionsParameter.svg',
-	DefinedType: 'enum.svg',
-	CommonCommand: 'command.svg',
-	CommandGroup: 'command.svg',
-	CommonForm: 'form.svg',
-	CommonTemplate: 'template.svg',
-	CommonPicture: 'picture.svg',
-	XDTOPackage: 'ws.svg',
-	WebService: 'ws.svg',
-	HTTPService: 'http.svg',
-	WSReference: 'wsLink.svg',
-	Interface: 'form.svg',
-	WebSocketClient: 'wsLink.svg',
-	IntegrationService: 'wsLink.svg',
-	Bot: 'wsLink.svg',
-	StyleItem: 'style.svg',
-	Style: 'style.svg',
-	Language: 'subsystem.svg',
-	PaletteColor: 'style.svg',
-	SettingsStorage: 'externalDataSource.svg',
-	Constant: 'constant.svg',
-	Catalog: 'catalog.svg',
-	Document: 'document.svg',
-	DocumentNumerator: 'documentNumerator.svg',
-	Sequence: 'sequence.svg',
-	DocumentJournal: 'documentJournal.svg',
-	Enum: 'enum.svg',
-	Report: 'report.svg',
-	DataProcessor: 'dataProcessor.svg',
-	ChartOfCharacteristicTypes: 'chartsOfCharacteristicType.svg',
-	ChartOfAccounts: 'chartsOfAccount.svg',
-	ChartOfCalculationTypes: 'chartsOfCalculationType.svg',
-	InformationRegister: 'informationRegister.svg',
-	AccumulationRegister: 'accumulationRegister.svg',
-	AccountingRegister: 'accountingRegister.svg',
-	CalculationRegister: 'calculationRegister.svg',
-	BusinessProcess: 'businessProcess.svg',
-	Task: 'task.svg',
-	ExternalDataSource: 'externalDataSource.svg',
-	ExternalReport: 'report.svg',
-	ExternalDataProcessor: 'dataProcessor.svg',
-};
 
 const METADATA_CONTAINER_OBJECT_TYPE_BY_ID: Record<string, string> = {
 	subsystems: 'Subsystem',
@@ -1213,15 +1060,6 @@ const METADATA_CONTAINER_OBJECT_TYPE_BY_ID: Record<string, string> = {
 	externalDataSources: 'ExternalDataSource',
 };
 
-function metadataObjectTypeIconFileName(
-	objectType: string,
-	_groupId?: string,
-	_subgroupId?: string
-): string {
-	const normalizedObjectType = normalizeMetadataObjectType(objectType);
-	return METADATA_OBJECT_TYPE_ICON_BY_TYPE[normalizedObjectType] ?? 'common.svg';
-}
-
 function preferredObjectType(
 	groupOrSubgroupId: string,
 	items: readonly { objectType: string }[]
@@ -1230,15 +1068,28 @@ function preferredObjectType(
 	return candidate ? normalizeMetadataObjectType(candidate) : undefined;
 }
 
+/** Порядок видов в дереве источника до применения фильтров панели. */
+export function metadataObjectTypeOrder(source: MetadataSourceDto | undefined): string[] {
+	const types = new Set<string>();
+	for (const group of source?.groups ?? []) {
+		// В «Общих» и «Документах» подгруппы предшествуют листьям.
+		for (const node of [...(group.subgroups ?? []), group]) {
+			const type = preferredObjectType(node.id, node.items);
+			if (type) {
+				types.add(type);
+			}
+		}
+	}
+	return [...types];
+}
+
 function metadataObjectTypeIcon(
 	objectType: string,
 	extensionUri: vscode.Uri,
 	objectBelonging: string | undefined,
-	groupId?: string,
-	subgroupId?: string,
 	support?: string
 ): vscode.ThemeIcon | { light: vscode.Uri; dark: vscode.Uri } {
-	const icon = metadataSvgIcon(extensionUri, metadataObjectTypeIconFileName(objectType, groupId, subgroupId));
+	const icon = metadataSvgIcon(extensionUri, metadataObjectTypeIconFileName(objectType));
 	if (isAdopted(objectBelonging)) {
 		return adoptedIcon(icon);
 	}
@@ -1253,7 +1104,7 @@ function metadataGroupIcon(
 ): vscode.ThemeIcon | { light: vscode.Uri; dark: vscode.Uri } {
 	// Если в группе уже есть листья, иконка группы должна совпадать с их объектной иконкой.
 	if (representativeObjectType) {
-		const fileName = metadataObjectTypeIconFileName(representativeObjectType, groupOrSubgroupId, groupOrSubgroupId);
+		const fileName = metadataObjectTypeIconFileName(representativeObjectType);
 		return metadataSvgIcon(extensionUri, fileName);
 	}
 

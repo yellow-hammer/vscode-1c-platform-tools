@@ -48,6 +48,8 @@ const EXPECTED_APPLY_OPS = [
 	'cf-dcs-remove-structure-item',
 	'cf-dcs-move-structure-item',
 	'cf-dcs-set-group-fields',
+	'cf-dcs-set-user-field',
+	'cf-dcs-set-user-setting',
 	'cf-dcs-set-selection',
 	'cf-dcs-set-order',
 	'cf-dcs-set-filter',

@@ -4,12 +4,13 @@
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{{NONCE}}';">
 <style>
+{{UI_STYLES}}
 {{CHROME_STYLES}}
 	/* Боковые колонки сужаются раньше полотна: ему остаётся не меньше 320 px */
 	.chrome-body { grid-template-columns: minmax(160px, 236px) minmax(320px, 1fr) minmax(200px, 288px); }
 	/* В узком окне колонки встают друг под другом, чтобы полотну осталась ширина */
 	@media (max-width: 760px) {
-		.chrome-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(220px, 1fr) auto; }
+		.chrome-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(90px, 1.4fr) minmax(0, 1.3fr); }
 		.side.left { max-height: 28vh; border-right: none; border-bottom: 1px solid var(--line); }
 		.side.right { max-height: 36vh; border-left: none; border-top: 1px solid var(--line); }
 	}
@@ -19,16 +20,18 @@
 	.side.right .inspector { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
 	.side.right .pipelines { border-top: 1px solid var(--line); padding: 10px 12px 12px;
 		max-height: 45%; overflow: auto; flex-shrink: 0; }
+	.pipelines .list-item.active { box-shadow: inset 2px 0 var(--ui-active-border); }
 
-	.card { display: flex; gap: 9px; align-items: flex-start; padding: 7px 8px; border-radius: 6px; cursor: pointer;
+	.side.left { padding-inline: var(--ui-space-4); }
+	.card { display: flex; font: inherit; color: inherit; width: 100%; background: transparent; text-align: left; gap: var(--ui-space-3); align-items: flex-start; padding: var(--ui-space-2) var(--ui-space-1); border-radius: var(--ui-radius-sm); cursor: pointer;
 		border: 1px solid transparent; }
 	.card:hover { background: var(--vscode-list-hoverBackground); border-color: var(--line); }
-	.card .glyph { width: 20px; height: 20px; border-radius: 5px; flex-shrink: 0; display: flex; align-items: center;
-		justify-content: center; font-size: 0.75em; color: #16181d; font-weight: 700; }
-	.card .text { min-width: 0; }
-	.card .sub { font-family: var(--vscode-editor-font-family); font-size: 0.72em; color: var(--vscode-descriptionForeground);
-		overflow-wrap: anywhere; margin-top: 2px; }
-	.group-caption { font-size: 0.68em; text-transform: uppercase; letter-spacing: 0.06em;
+	.card .glyph { width: 18px; height: 18px; border-radius: var(--ui-radius-sm); flex-shrink: 0; display: flex; align-items: center;
+		justify-content: center; font-size: 0.92em; color: #16181d; font-weight: 700; }
+	.card .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+	.card .sub { font-size: var(--ui-compact-font-size); color: var(--ui-muted); margin-top: var(--ui-space-1); text-wrap: balance; }
+	#palette .sub { font-family: var(--ui-code-font); }
+	.group-caption { font-size: var(--ui-compact-font-size); font-weight: 600;
 		color: var(--vscode-descriptionForeground); margin: 12px 0 2px; padding-left: 2px; }
 
 	.stage { position: relative; overflow: hidden; }
@@ -44,28 +47,31 @@
 	svg.links path.line.error { stroke: var(--fail); }
 	svg.links path.line.always { stroke: var(--vscode-descriptionForeground); stroke-dasharray: 6 4; }
 	svg.links path.line.selected { stroke-width: 3.5; filter: drop-shadow(0 0 4px currentColor); }
-	.zoom { position: absolute; right: 14px; bottom: 14px; z-index: 3; display: flex; flex-direction: column; gap: 4px; }
+	.zoom { position: absolute; right: 14px; bottom: 14px; z-index: 3; display: flex; flex-direction: column; gap: 4px;
+		background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-radius-md); }
+	@media (max-width: 760px) {
+		.zoom { right: var(--ui-space-4); bottom: var(--ui-space-4); flex-direction: row; }
+	}
 
-	.node { position: absolute; width: 208px; border-radius: 9px;
+	.node { position: absolute; width: 208px; border-radius: var(--ui-radius-md);
 		background: color-mix(in srgb, var(--accent) 10%, var(--vscode-editorWidget-background, #252526));
-		border: 1px solid var(--line); box-shadow: 0 3px 10px #0005; cursor: grab; user-select: none; overflow: visible;
+		border: 1px solid var(--line); cursor: grab; user-select: none; overflow: visible;
 		transition: box-shadow 0.12s ease, border-color 0.12s ease; }
 	.node::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
-		border-radius: 9px 0 0 9px; background: var(--accent); }
-	.node:hover { box-shadow: 0 5px 16px #0007; }
+		border-radius: var(--ui-radius-md) 0 0 var(--ui-radius-md); background: var(--accent); }
+	.node:hover { border-color: var(--accent); }
 	/* Цвет основной кнопки непрозрачен во всех темах; в контрастной тёмной кнопка чёрная, там рамка активного элемента */
 	body { --pick: var(--vscode-button-background); }
 	body.vscode-high-contrast { --pick: var(--vscode-contrastActiveBorder); }
-	.node.selected { border-color: var(--pick); box-shadow: 0 0 0 1px var(--pick), 0 5px 16px #0007; }
+	.node.selected { border-color: var(--pick); box-shadow: 0 0 0 1px var(--pick); }
 	.node.disabled { opacity: 0.45; }
 	.node.blank { border-style: dashed; }
-	.node .head { display: flex; gap: 7px; align-items: center; padding: 7px 10px 4px 13px; font-size: 0.7em;
-		text-transform: uppercase; letter-spacing: 0.05em; color: var(--vscode-descriptionForeground); }
+	.node .head { display: flex; gap: 7px; align-items: center; padding: 7px 10px 4px 13px; font-size: 0.85em; color: var(--vscode-descriptionForeground); }
 	.node .head .glyph { width: 16px; height: 16px; border-radius: 4px; background: var(--accent); color: #16181d;
 		display: flex; align-items: center; justify-content: center; font-size: 0.85em; font-weight: 700; }
 	.node .head .badge { margin-left: auto; font-size: 0.95em; }
 	.node .title { padding: 0 10px 9px 13px; font-size: 0.93em; line-height: 1.32; overflow-wrap: anywhere; }
-	.node .sub { font-family: var(--vscode-editor-font-family); font-size: 0.72em; color: var(--vscode-descriptionForeground);
+	.node .sub { font-family: var(--vscode-editor-font-family); font-size: 0.92em; color: var(--vscode-descriptionForeground);
 		margin-top: 3px; overflow-wrap: anywhere; }
 	.node.running { border-color: var(--vscode-charts-blue, #3794ff); animation: pulse 1.1s ease-in-out infinite; }
 	.node.ok { border-color: var(--ok); }
@@ -75,7 +81,7 @@
 		50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 12%, transparent), 0 3px 10px #0005; }
 	}
 
-	.port { position: absolute; width: 11px; height: 11px; border-radius: 50%; box-sizing: border-box;
+	.port { position: absolute; width: 11px; height: 11px; padding: 0; border-radius: 50%; box-sizing: border-box;
 		border: 2px solid var(--vscode-editorWidget-background, #252526); transition: transform 0.1s ease; }
 	.port.in { left: -6px; top: 50%; margin-top: -5.5px; background: var(--vscode-descriptionForeground); }
 	.port.out { right: -6px; cursor: crosshair; }
@@ -83,7 +89,7 @@
 	.port.out.error { background: var(--fail); top: 72%; margin-top: -5.5px; }
 	.port.out:hover { transform: scale(1.45); }
 
-	.report { position: absolute; right: 14px; top: 56px; width: 320px; max-height: 60%; overflow: auto; z-index: 4;
+	.report { position: absolute; right: 14px; top: 56px; width: min(320px, calc(100% - 28px)); box-sizing: border-box; max-height: 60%; overflow: auto; z-index: 4;
 		background: var(--vscode-editorWidget-background, #252526); border: 1px solid var(--line); border-radius: 8px;
 		box-shadow: 0 6px 18px #0007; padding: 10px 12px; font-size: 0.88em; }
 	.report.hidden { display: none; }
@@ -100,15 +106,15 @@
 		font-size: 0.85em; line-height: 1.45; }
 	.node.invalid { border-color: var(--fail); border-style: dashed; }
 
-	.legend { display: flex; gap: 12px; font-size: 0.75em; color: var(--vscode-descriptionForeground); margin-top: 10px; }
+	.legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.92em; color: var(--vscode-descriptionForeground); margin-top: 10px; }
 	.legend span { display: flex; gap: 5px; align-items: center; }
 	.legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 </style>
 </head>
-<body>
-<div class="chrome">
-	<div class="toolbar">
-		<span class="title" id="title"></span>
+<body class="ui-root">
+<div class="chrome ui-controls">
+	<div class="toolbar ui-bar">
+		<div class="ui-heading"><svg class="ui-symbol success" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 3h7v7H2zM15 14h7v7h-7zM5 10v8h10"/></svg><h1><span id="title"></span></h1><span class="ui-kind">Пайплайны</span></div>
 		<button class="primary" id="runButton">▶ Запустить</button>
 		<button id="layoutButton" title="Разложить блоки по потоку">Разложить</button>
 		<button id="reportButton" title="Отчёт последнего прогона">Отчёт</button>
@@ -120,7 +126,7 @@
 				<h2>Действия</h2>
 				<div id="actions"></div>
 				<h2>Команды 1С</h2>
-				<input type="text" id="paletteFilter" placeholder="Поиск команды…">
+				<div class="ui-find"><input type="text" id="paletteFilter" aria-label="Поиск команды" placeholder="Поиск команды…"></div>
 				<div id="palette"></div>
 			</div>
 		</div>
@@ -144,15 +150,15 @@
 			</div>
 			<div class="report hidden" id="report"></div>
 			<div class="zoom">
-				<button class="round" id="zoomIn" title="Приблизить">＋</button>
-				<button class="round" id="zoomOut" title="Отдалить">−</button>
-				<button class="round" id="fitButton" title="Вписать в экран">⤢</button>
+				<button class="round" id="zoomIn" title="Приблизить" aria-label="Приблизить">＋</button>
+				<button class="round" id="zoomOut" title="Отдалить" aria-label="Отдалить">−</button>
+				<button class="round" id="fitButton" title="Вписать в экран" aria-label="Вписать в экран"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4M5 5h6v6H5z"/></svg></button>
 			</div>
 		</div>
 		<div class="side right">
 			<div class="inspector" id="inspector"></div>
 			<div class="pipelines">
-				<h2>Пайплайны <button class="round" id="addPipeline" title="Добавить пайплайн" disabled>{{ADD_LABEL}}</button></h2>
+				<h2>Пайплайны <button class="round" id="addPipeline" title="Добавить пайплайн" aria-label="Добавить пайплайн" disabled>{{ADD_LABEL}}</button></h2>
 				<div id="list"></div>
 			</div>
 		</div>
@@ -160,6 +166,7 @@
 	{{SAVE_BAR}}
 </div>
 <script nonce="{{NONCE}}">
+{{UI_SCRIPT}}
 {{CHROME_SCRIPT}}
 const NODE_WIDTH = 208;
 const FALLBACK_HEIGHT = 66;
@@ -222,11 +229,22 @@ let selectedPipelineId;
 let selectedNodeId;
 let selectedEdgeIndex = -1;
 let view = { x: 40, y: 40, scale: 1 };
+let autoFit = true;
 let runStatus = new Map();
 let sizes = new Map();
 let drag;
 let linking;
 let pendingRun;
+// Черновик живёт с конкретным узлом и исчезает вместе с ним при отмене или удалении.
+const invalidOptions = new WeakMap();
+function optionsProblem() {
+	for (const pipeline of draft) {
+		const node = pipeline.nodes.find((item) => invalidOptions.has(item));
+		if (node) { return pipeline.name + ' · ' + nodeTitle(node) + '. Исправьте JSON параметров.'; }
+	}
+	return '';
+}
+validation.problem = optionsProblem;
 /** Отчёт последнего прогона: показывается по кнопке и сам после завершения */
 let lastReport;
 let reportVisible = false;
@@ -235,27 +253,37 @@ const canvas = document.getElementById('canvas');
 const world = document.getElementById('world');
 const links = document.getElementById('links');
 
+// Подстраиваем начальный вид под ширину редактора до первого ручного перемещения или масштабирования.
+window.addEventListener('resize', () => {
+	if (autoFit && !drag && !linking) { fitToView(true); }
+});
+
 window.addEventListener('message', (event) => {
 	const data = event.data;
 	if (data.type === 'model') {
 		catalog = data.model.catalog;
+		// Палитра зависит от каталога и поиска. Пересоздание при добавлении узла сбрасывает фокус.
+		renderActions();
+		renderPalette();
 		profiles = data.model.profiles;
 		environments = data.model.environments;
 		modelError = data.model.error;
-		const dirty = isDirty();
+		const dirty = isDirty() || pendingEdit;
 		baseline = data.model.pipelines;
 		if (!dirty) { draft = JSON.parse(JSON.stringify(baseline)); }
+		if (dirty && !modelError) { renderSaveBar(); return; }
 		if (!modelError && saveStatusKind === 'error') {
 			saveStatus = '';
 			saveStatusKind = '';
 		}
 		renderAll();
+		if (autoFit) { fitToView(true); }
 		return;
 	}
 	if (data.type === 'saved') {
 		saveStatus = 'Сохранено';
 		saveStatusKind = 'ok';
-		renderAll();
+		renderSaveBar();
 		// Запуск ждал записи файла: цепочка читается с диска
 		if (pendingRun) {
 			post({ type: 'run', pipelineId: pendingRun });
@@ -265,7 +293,7 @@ window.addEventListener('message', (event) => {
 	}
 	if (data.type === 'saveFailed') {
 		pendingRun = undefined;
-		saveStatus = 'Не сохранено: сначала исправьте файл';
+		saveStatus = data.message || 'Не сохранено: сначала исправьте файл';
 		saveStatusKind = 'error';
 		renderAll();
 		return;
@@ -295,9 +323,9 @@ document.getElementById('addPipeline').addEventListener('click', () => {
 document.getElementById('paletteFilter').addEventListener('input', renderPalette);
 document.getElementById('runButton').addEventListener('click', () => {
 	const pipeline = current();
-	if (!pipeline) { return; }
+	if (!pipeline || saving || optionsProblem() || modelError) { return; }
 	// Запускается то, что записано в файле: несохранённые правки сначала уходят на диск
-	if (isDirty()) {
+	if (isDirty() || pendingEdit) {
 		pendingRun = pipeline.id;
 		save();
 		return;
@@ -320,6 +348,7 @@ function removePipeline(pipelineId) {
 		selectedNodeId = undefined;
 	}
 	commit();
+	(document.querySelector('#list .choose[aria-pressed=true]') || document.getElementById('addPipeline')).focus();
 }
 
 
@@ -340,10 +369,8 @@ function renderAll() {
 		document.getElementById(id).style.display = hasPipeline ? '' : 'none';
 	}
 	renderPipelineList();
-	renderActions();
-	renderPalette();
-	renderStage();
-	renderInspector();
+	document.getElementById('runButton').disabled = Boolean(modelError || optionsProblem());
+	renderStage();	renderInspector();
 	renderSaveBar();
 }
 
@@ -358,8 +385,8 @@ function fieldEdited() {
 	const pipeline = current();
 	document.getElementById('title').textContent = pipeline ? pipeline.name : 'Пайплайны';
 	renderPipelineList();
-	renderStage();
-	renderSaveBar();
+	document.getElementById('runButton').disabled = Boolean(modelError || optionsProblem());
+	renderStage();	renderSaveBar();
 }
 
 function renderPipelineList() {
@@ -401,7 +428,7 @@ function stepsWord(count) {
 }
 
 function card(kind, title, subtitle, onAdd, accent) {
-	const item = document.createElement('div');
+	const item = document.createElement('button');
 	item.className = 'card';
 	item.title = 'Добавить блок на полотно';
 	const glyph = document.createElement('span');
@@ -416,7 +443,12 @@ function card(kind, title, subtitle, onAdd, accent) {
 	if (subtitle) {
 		const sub = document.createElement('div');
 		sub.className = 'sub';
-		sub.textContent = subtitle;
+		// В узкой палитре переносим длинное имя по границам слов, сохраняя текст для копирования.
+		const parts = kind === 'command' ? subtitle.split(/(?<=\.)|(?<=[a-z])(?=[A-Z])/) : [subtitle];
+		for (const part of parts) {
+			if (sub.hasChildNodes()) { sub.appendChild(document.createElement('wbr')); }
+			sub.append(part);
+		}
 		text.appendChild(sub);
 	}
 	item.appendChild(glyph);
@@ -450,7 +482,7 @@ function renderPalette() {
 	}
 
 	if (groups.size === 0) {
-		host.appendChild(hint('Ничего не нашлось'));
+		host.appendChild(hint('Команды не найдены. Измените или очистите поиск.'));
 		return;
 	}
 	for (const [group, entries] of groups) {
@@ -459,8 +491,12 @@ function renderPalette() {
 		caption.textContent = group;
 		host.appendChild(caption);
 		for (const entry of entries) {
-			host.appendChild(card('command', entry.title || entry.id, entry.id,
-				() => addNode({ type: 'command', command: entry.id }), colorForGroup(group)));
+			const shortId = entry.id.replace(/^1c-platform-tools\./, '');
+			const hasTitle = entry.title && entry.title !== entry.id;
+			const button = card('command', hasTitle ? entry.title : shortId, hasTitle ? shortId : '',
+				() => addNode({ type: 'command', command: entry.id }), colorForGroup(group));
+			button.title += ' · ' + entry.id;
+			host.appendChild(button);
 		}
 	}
 }
@@ -494,6 +530,7 @@ function viewCenter() {
 
 /** Двигает полотно так, чтобы блок оказался в видимой части */
 function revealNode(node) {
+	autoFit = false;
 	const rect = canvas.getBoundingClientRect();
 	const size = sizeOf(node);
 	const left = view.x + (node.x || 0) * view.scale;
@@ -740,6 +777,7 @@ window.addEventListener('pointermove', (event) => {
 		return;
 	}
 	if (!drag) { return; }
+	autoFit = false;
 	if (drag.pan) {
 		view.x = drag.originX + (event.clientX - drag.startX);
 		view.y = drag.originY + (event.clientY - drag.startY);
@@ -796,6 +834,7 @@ function zoomBy(factor) {
 }
 
 function zoomAt(factor, clientX, clientY) {
+	autoFit = false;
 	const before = toWorld(clientX, clientY);
 	view.scale = Math.min(2.2, Math.max(0.25, view.scale * factor));
 	const after = toWorld(clientX, clientY);
@@ -806,7 +845,7 @@ function zoomAt(factor, clientX, clientY) {
 
 window.addEventListener('keydown', (event) => {
 	// В поле ввода клавиши правят текст, а не полотно
-	if (event.target instanceof Element && event.target.closest('input, textarea, select')) { return; }
+	if (event.target instanceof Element && event.target.closest('input, textarea, select, dialog')) { return; }
 	if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') {
 		event.preventDefault();
 		if (selectedNodeId) { duplicateNode(selectedNodeId); }
@@ -816,9 +855,14 @@ window.addEventListener('keydown', (event) => {
 	const pipeline = current();
 	if (!pipeline) { return; }
 	if (selectedEdgeIndex >= 0) {
-		pipeline.edges.splice(selectedEdgeIndex, 1);
-		selectedEdgeIndex = -1;
-		commit();
+		const edge = pipeline.edges[selectedEdgeIndex];
+		webviewUi.confirmRemoval('Связь', () => {
+			const index = pipeline.edges.indexOf(edge);
+			if (index < 0 || current() !== pipeline) { return; }
+			pipeline.edges.splice(index, 1);
+			selectedEdgeIndex = -1;
+			commit();
+		});
 		return;
 	}
 	if (selectedNodeId) { removeNode(selectedNodeId); }
@@ -841,11 +885,15 @@ function duplicateNode(nodeId) {
 
 function removeNode(nodeId) {
 	const pipeline = current();
-	if (!pipeline) { return; }
-	pipeline.nodes = pipeline.nodes.filter((node) => node.id !== nodeId);
-	pipeline.edges = pipeline.edges.filter((edge) => edge.from !== nodeId && edge.to !== nodeId);
-	selectedNodeId = undefined;
-	commit();
+	const target = pipeline?.nodes.find((node) => node.id === nodeId);
+	if (!target) { return; }
+	webviewUi.confirmRemoval(nodeTitle(target), () => {
+		if (current() !== pipeline || !pipeline.nodes.includes(target)) { return; }
+		pipeline.nodes = pipeline.nodes.filter((node) => node.id !== nodeId);
+		pipeline.edges = pipeline.edges.filter((edge) => edge.from !== nodeId && edge.to !== nodeId);
+		selectedNodeId = undefined;
+		commit();
+	});
 }
 
 function toWorld(clientX, clientY) {
@@ -888,7 +936,8 @@ function autoLayout() {
 	}
 }
 
-function fitToView() {
+function fitToView(automatic = false) {
+	autoFit = true;
 	const pipeline = current();
 	if (!pipeline || pipeline.nodes.length === 0) { view = { x: 40, y: 40, scale: 1 }; applyTransform(); return; }
 	const rect = canvas.getBoundingClientRect();
@@ -896,10 +945,13 @@ function fitToView() {
 	const minY = Math.min(...pipeline.nodes.map((node) => node.y || 0));
 	const maxX = Math.max(...pipeline.nodes.map((node) => (node.x || 0) + sizeOf(node).width));
 	const maxY = Math.max(...pipeline.nodes.map((node) => (node.y || 0) + sizeOf(node).height));
-	const scale = Math.min(1, (rect.width - 90) / (maxX - minX || 1), (rect.height - 110) / (maxY - minY || 1));
+	const margin = Math.min(24, rect.width / 12);
+	const scale = Math.min(1, (rect.width - 2 * margin) / (maxX - minX || 1), (rect.height - 2 * margin) / (maxY - minY || 1));
+	// Длинная цепочка остаётся читаемой. Уменьшить её целиком можно кнопкой «Вписать в экран».
+	if (automatic && scale < 0.75) { return; }
 	view.scale = Math.max(0.25, scale);
-	view.x = 45 - minX * view.scale;
-	view.y = 60 - minY * view.scale;
+	view.x = margin - minX * view.scale;
+	view.y = margin - minY * view.scale;
 	applyTransform();
 }
 
@@ -989,6 +1041,7 @@ function launchSelect(labelText, value, options) {
 		option.selected = optionValue === value;
 		select.appendChild(option);
 	}
+	webviewUi.labelFor(label, select);
 	row.appendChild(label);
 	row.appendChild(select);
 	return { row, select };
@@ -1034,6 +1087,41 @@ function environmentField(owner, forNode) {
 		commit();
 	});
 	return row;
+}
+
+function optionsField(node) {
+	const raw = invalidOptions.get(node) ?? (node.options ? JSON.stringify(node.options) : '');
+	const wrap = liveField('Параметры вызова (JSON)', raw, (value) => {
+		const text = value.trim();
+		invalidOptions.delete(node);
+		if (!text) {
+			delete node.options;
+		} else {
+			let parsed;
+			try { parsed = JSON.parse(text); } catch { /* Ошибка показана под полем. */ }
+			if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+				node.options = parsed;
+			} else {
+				invalidOptions.set(node, value);
+			}
+		}
+		validateOptions();
+		fieldEdited();
+	}, 'textarea');
+	const input = wrap.querySelector('textarea');
+	const problem = document.createElement('div');
+	problem.id = 'optionsError';
+	problem.className = 'error';
+	problem.setAttribute('role', 'alert');
+	problem.textContent = 'Введите объект JSON или очистите поле.';
+	input.setAttribute('aria-describedby', problem.id);
+	wrap.appendChild(problem);
+	function validateOptions() {
+		problem.hidden = !invalidOptions.has(node);
+		input.setAttribute('aria-invalid', String(!problem.hidden));
+	}
+	validateOptions();
+	return wrap;
 }
 
 function renderInspector() {
@@ -1121,15 +1209,7 @@ function renderInspector() {
 		host.appendChild(hint('В запуске от агента такой блок завершается ошибкой: подтвердить некому.'));
 	} else {
 		host.appendChild(commandField(node));
-		host.appendChild(liveField('Параметры вызова (JSON)', node.options ? JSON.stringify(node.options) : '', (value) => {
-			const text = value.trim();
-			if (text === '') { delete node.options; fieldEdited(); return; }
-			try {
-				const parsed = JSON.parse(text);
-				if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) { node.options = parsed; }
-			} catch (error) { /* оставляем прежние параметры: файл не должен ломаться из-за опечатки */ }
-			fieldEdited();
-		}, 'textarea'));
+		host.appendChild(optionsField(node));
 		const entry = catalog.find((item) => item.id === node.command);
 		if (entry && !entry.supportsWait) {
 			host.appendChild(hint('Команда не возвращает исход: для цепочки такой блок всегда успешен.'));
@@ -1174,7 +1254,7 @@ function renderInspector() {
 	duplicate.addEventListener('click', () => duplicateNode(node.id));
 	const remove = document.createElement('button');
 	remove.className = 'danger';
-	remove.textContent = 'Удалить блок';
+	webviewUi.removeButton(remove, 'Удалить блок');
 	remove.addEventListener('click', () => removeNode(node.id));
 	buttons.appendChild(duplicate);
 	buttons.appendChild(remove);
@@ -1208,6 +1288,7 @@ function edgeRow(edge) {
 		if (select.value === 'success') { delete edge.on; } else { edge.on = select.value; }
 		fieldEdited();
 	});
+	webviewUi.labelFor(label, select);
 	row.appendChild(label);
 	row.appendChild(select);
 	return row;
@@ -1227,6 +1308,7 @@ function commandField(node) {
 		select.appendChild(option);
 	}
 	select.addEventListener('change', () => { node.command = select.value; commit(); });
+	webviewUi.labelFor(label, select);
 	wrap.appendChild(label);
 	wrap.appendChild(select);
 	return wrap;
@@ -1255,6 +1337,7 @@ function renderReport() {
 	const close = document.createElement('button');
 	close.className = 'icon';
 	close.textContent = '✕';
+	close.setAttribute('aria-label', 'Закрыть отчёт');
 	close.title = 'Закрыть отчёт';
 	close.addEventListener('click', () => { reportVisible = false; renderReport(); });
 	caption.appendChild(close);

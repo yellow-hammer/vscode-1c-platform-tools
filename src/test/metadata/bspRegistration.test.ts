@@ -26,7 +26,7 @@ suite('регистрация БСП в объектном модуле', () => 
 		} finally {
 			window.showInputBox = showInputBox;
 			await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-			await fs.rm(root, { recursive: true, force: true });
+			await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
 		}
 	});
 

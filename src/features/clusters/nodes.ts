@@ -362,11 +362,12 @@ export class LockNode extends ClusterTreeNode {
 	constructor(
 		readonly connection: ClusterConnection,
 		readonly clusterId: string,
-		readonly lock: LockInfo
+		readonly lock: LockInfo,
+		groupKey: string,
+		index: number
 	) {
 		super(lock.descr || 'Блокировка', TreeItemCollapsibleState.None);
-		this.cacheKey =
-			`conn:${connection.id}/cluster:${clusterId}/lock:${lock.connectionId}:${lock.sessionId}:${lock.object}`;
+		this.cacheKey = `${groupKey}/lock:${index}`;
 		this.contextValue = 'clusterLock';
 		this.iconPath = new ThemeIcon('lock');
 		this.applyPresentation(lockPresentation(lock));

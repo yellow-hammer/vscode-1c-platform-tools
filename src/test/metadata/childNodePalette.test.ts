@@ -4,6 +4,7 @@ import {
 	childNodePaletteFields,
 	childNodeTabs,
 	findChildNode,
+	findTabularAttribute,
 } from '../../features/properties/childNodePropertiesSpec';
 
 /** Объект со свойствами реквизита, как их отдаёт md-sparrow. */
@@ -30,6 +31,23 @@ function objectDto(): Record<string, unknown> {
 }
 
 suite('свойства палитры у узла состава', () => {
+	test('многострочный режим меняется независимо у реквизита и одноимённой колонки', () => {
+		const comment = { name: 'Комментарий', type: { types: ['xs:string'] }, multiLine: false };
+		const original = {
+			attributes: [comment],
+			tabularSections: [{ name: 'ПартнерыИКонтактныеЛица', attributes: [{ ...comment, multiLine: true }] }],
+		};
+		const before = findChildNode(original, 'attributes', comment.name);
+		assert.ok(childNodePaletteFields(before).includes('multiLine'));
+		const enabled = applyChildNodeEdits(original, 'attributes', comment.name, { multiLine: 'true' })!;
+		const after = applyChildNodeEdits(enabled, 'attributes', comment.name,
+			{ multiLine: 'false' }, 'ПартнерыИКонтактныеЛица')!;
+		assert.strictEqual(findChildNode(after, 'attributes', comment.name)?.multiLine, true);
+		assert.strictEqual(findTabularAttribute(after, 'ПартнерыИКонтактныеЛица', comment.name)?.multiLine, false);
+		assert.strictEqual(original.attributes[0].multiLine, false);
+		assert.ok(!childNodePaletteFields(findChildNode(after, 'tabularSections', 'ПартнерыИКонтактныеЛица')).includes('multiLine'));
+	});
+
 	test('читаются вместе с узлом', () => {
 		const node = findChildNode(objectDto(), 'attributes', 'Владелец');
 		assert.strictEqual(node?.indexing, 'INDEX');

@@ -532,7 +532,7 @@ export class TodoPanelTreeDataProvider implements vscode.TreeDataProvider<TodoNo
 		item.contextValue = 'todoEntry';
 		item.description = isTable ? `${pathStr}  ${locationStr}` : locationStr;
 		item.iconPath = getIconForTag(e.tag);
-		item.tooltip = `${pathStr}, строка ${e.line}`;
+		item.tooltip = `${lineContent}\n${pathStr}, строка ${e.line}`;
 		item.command = {
 			command: '1c-platform-tools.todo.openLocation',
 			title: 'Перейти',

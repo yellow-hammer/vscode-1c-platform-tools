@@ -12,7 +12,7 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 	const {
 		actionsCell, actionSelect, browseSelect, BUSY, cell, checkbox, checkRow, clearReplyFocus, closeDialog,
 		completionCatalog, confirmRemove, dataTable, DCS_ZERO_DATE, dropIndex, el, emptyNote, fieldTree, fieldTreeKey,
-		FOCUSABLE, focusKey, focusKeyed, formRow, groupTitle, iconButton, itemAtPos, itemsDropSlot, itemsIndentSlot,
+		FOCUSABLE, flagEdits, focusKey, focusKeyed, formRow, groupTitle, iconButton, itemAtPos, itemsDropSlot, itemsIndentSlot,
 		itemsInsert, itemsLevel, itemsMove, itemsOutdentSlot, keyed, list, listDropSlot, listToolbar, nameEl, numberInput,
 		openDialog, openWideDialog, pushDialog, renderContent, replyFocus, requestDescriptions, rowRemovalFocus, selectInput,
 		send, setHint, setIconState, setStatus, setTransferState, STANDARD_PERIOD_LABELS, tableDropZone, textInput,
@@ -132,7 +132,7 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 		body.id = 'dcsNodePanel';
 		panels.forEach((panel, index) => {
 			const active = panel.id === uiState.panel;
-			const button = el('button', 'tab' + (active ? ' active' : ''), panel.title);
+			const button = el('button', 'tab' + (active ? ' active' : ''), listSettings && panel.id === 'order' ? 'Порядок' : panel.title);
 			button.type = 'button';
 			button.id = 'dcsNodeTab-' + panel.id;
 			button.setAttribute('role', 'tab');
@@ -650,7 +650,7 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 			checkTd.setAttribute('role', 'gridcell');
 			const box = el('input', 'edit-check');
 			box.type = 'checkbox';
-			box.checked = row.item.use !== false;
+			box.checked = flagEdits.value(spec.stateKey, rowKey, row.item.use !== false);
 			box.setAttribute('aria-label', 'Использовать: ' + spec.useLabel(row));
 			keyed(box, focusKey(['setuse', spec.id, rowKey]));
 			box.addEventListener('change', () => {
@@ -825,6 +825,28 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 		if (typeof tr.scrollIntoView === 'function') {
 			tr.scrollIntoView({ block: 'nearest' });
 		}
+	}
+
+	/** У выбранных полей, отбора и сортировки хост заменяет весь список, у оформления только одну строку. */
+	function changeUse(variant, path, section, pos, checked) {
+		const appearance = section === 'conditionalAppearance';
+		const id = listStateKey(variant, path, section) + (appearance ? ':' + pos[0] : '');
+		return flagEdits.change(id, posKey(pos), checked, () => {
+			const node = nodeAt(core.variantCache[variant], path);
+			const items = cloneItems(sectionItems(node?.[section]));
+			const item = itemAtPos(items, pos);
+			if (!item) {
+				core.announceCompletion('Строка не найдена. Проверьте настройки варианта.');
+				return null;
+			}
+			if (checked) { delete item.use; } else { item.use = false; }
+			if (appearance) {
+				const index = pos[0];
+				return { type: 'dcs/set-appearance-item', fields: { variant, payload: { path, index, item: items[index] } } };
+			}
+			const type = { selection: 'dcs/set-selection', filter: 'dcs/set-filter', order: 'dcs/set-order' }[section];
+			return { type, fields: { variant, payload: { path, items } } };
+		});
 	}
 
 	/** Правка списка панели одним сообщением; занятость показывается в строке состояния. */
@@ -1333,16 +1355,7 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 					},
 					rowLabel: (row) => selRowLabel(row.item),
 					useLabel: (row) => (row.item.kind === 'folder' && row.item.title ? 'Папка «' + row.item.title + '»' : selItemName(row.item)),
-					onUse: (row, checked) => {
-						const next = cloneItems(items);
-						const ref = selItemAt(next, row.pos);
-						if (checked) {
-							delete ref.use;
-						} else {
-							ref.use = false;
-						}
-						return sendItems(next);
-					},
+					onUse: (row, checked) => changeUse(variantName, path, 'selection', row.pos, checked),
 					editable: (row) => row.item.kind === 'field' || row.item.kind === 'folder',
 					onEdit: edit,
 					onDelete: remove,
@@ -1657,15 +1670,7 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 					},
 					rowLabel: (row) => orderRowLabel(row.item),
 					useLabel: (row) => (row.item.kind === 'auto' ? '<Авто>' : row.item.field || ''),
-					onUse: (row, checked) => {
-						const next = cloneItems(items);
-						if (checked) {
-							delete next[row.pos[0]].use;
-						} else {
-							next[row.pos[0]].use = false;
-						}
-						return sendItems(next);
-					},
+					onUse: (row, checked) => changeUse(variantName, path, 'order', row.pos, checked),
 					editable: (row) => row.item.kind === 'field',
 					onEdit: (row) => openOrderFieldDialog(variantName, path, items, row.item, row.pos[0]),
 					onDelete: remove,
@@ -1805,12 +1810,13 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 		return values.length === 1 && valueModeOf(values[0]) !== 'ro';
 	}
 
-	/** Бейдж пользовательской настройки: режим и представление показываются, но не правятся. */
-	function userSettingBadge(item) {
+	/** Идентификатор настройки берём из схемы. Во вложенном диалоге правки остаются в черновике. */
+	function userSettingBadge(item, variantName) {
 		if (!item.userSettingID && !item.viewMode && !item.userSettingPresentation) {
 			return null;
 		}
-		const badge = el('span', 'dcs-us-badge', 'ПН');
+		const canEdit = variantName && item.userSettingID;
+		const badge = el(canEdit ? 'button' : 'span', 'dcs-us-badge', 'ПН');
 		const parts = [];
 		if (item.viewMode) {
 			parts.push('режим: ' + viewModeLabel(item.viewMode));
@@ -1818,7 +1824,27 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 		if (item.userSettingPresentation) {
 			parts.push('представление: ' + item.userSettingPresentation);
 		}
-		badge.title = 'Пользовательская настройка' + (parts.length > 0 ? ' (' + parts.join('; ') + ')' : '') + '. Здесь не редактируется.';
+		badge.title = 'Пользовательская настройка' + (parts.length > 0 ? ' (' + parts.join('; ') + ')' : '') + '.';
+		if (canEdit) {
+			badge.type = 'button';
+			badge.setAttribute('aria-label', badge.title);
+			badge.addEventListener('click', (event) => {
+				event.stopPropagation();
+				const mode = selectInput(Object.keys(VIEW_MODE_LABELS).map((value) =>
+					({ value, label: viewModeLabel(value) })), item.viewMode || 'QuickAccess');
+				const title = textInput(item.userSettingPresentation || '');
+				openDialog('Пользовательская настройка', 'Сохранить', (body) => {
+					formRow(body, 'Режим', mode);
+					formRow(body, 'Представление', title);
+				}, () => {
+					const payload = { userSettingID: item.userSettingID };
+					if (mode.value !== (item.viewMode || 'QuickAccess')) { payload.viewMode = mode.value; }
+					if (title.value !== (item.userSettingPresentation || '')) { payload.userSettingPresentation = title.value; }
+					if (Object.keys(payload).length === 1) { closeDialog(); return; }
+					if (!send('dcs/set-user-setting', { variant: variantName, payload })) { return BUSY; }
+				});
+			});
+		}
 		return badge;
 	}
 
@@ -2877,7 +2903,7 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 						const item = row.item;
 						const nameTd = cell(tr, item.kind === 'group' ? 'Группа ' + filterGroupTypeLabel(item.groupType) : item.left || '');
 						nameTd.style.paddingLeft = 8 + row.depth * 18 + 'px';
-						const badge = userSettingBadge(item);
+						const badge = userSettingBadge(item, variantName);
 						if (badge) {
 							nameTd.appendChild(badge);
 						}
@@ -2887,16 +2913,7 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 					},
 					rowLabel: (row) => filterRowLabel(row.item),
 					useLabel: (row) => (row.item.kind === 'group' ? 'Группа ' + filterGroupTypeLabel(row.item.groupType) : filterItemSummary(row.item)),
-					onUse: (row, checked) => {
-						const next = cloneItems(ctx.items);
-						const ref = selItemAt(next, row.pos);
-						if (checked) {
-							delete ref.use;
-						} else {
-							ref.use = false;
-						}
-						return ctx.commit(next);
-					},
+					onUse: (row, checked) => changeUse(variantName, path, 'filter', row.pos, checked),
 					editable: () => true,
 					onEdit: (row) => ctx.edit(row.pos),
 					onDelete: remove,
@@ -3092,6 +3109,13 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 		if (patch.remove) {
 			payload.remove = true;
 		}
+		if (patch.use !== undefined && patch.value === undefined && !patch.remove) {
+			const id = listStateKey(variantName, path, section) + ':' + parameter;
+			return flagEdits.change(id, 'use', patch.use, () => ({
+				type: 'dcs/set-parameter-value',
+				fields: { variant: variantName, payload },
+			}));
+		}
 		if (!send('dcs/set-parameter-value', { variant: variantName, payload: payload })) {
 			setStatus(BUSY, true);
 			return false;
@@ -3173,7 +3197,7 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 		const checkTd = el('td', 'dcs-cell-check');
 		const box = el('input', 'edit-check');
 		box.type = 'checkbox';
-		box.checked = record ? record.use !== false : false;
+		box.checked = flagEdits.value(listStateKey(variantName, path, 'data') + ':' + row.name, 'use', record ? record.use !== false : false);
 		// У колонки нет заголовка, поэтому в имени флажка параметр. Ключ по параметру: фокус переживёт перерисовку
 		box.setAttribute('aria-label', 'Использовать: ' + row.name);
 		keyed(box, focusKey(['dparam', 'use', row.name]));
@@ -3192,7 +3216,7 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 			nameTd.appendChild(el('span', 'dcs-ro-note', ' (недоступен)'));
 		}
 		if (record) {
-			const badge = userSettingBadge(record);
+			const badge = userSettingBadge(record, variantName);
 			if (badge) {
 				nameTd.appendChild(badge);
 			}
@@ -3304,7 +3328,7 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 
 	/**
 	 * Словарь правимых параметров вывода: имя → тип значения и контрол; остальные только для чтения.
-	 * Под-параметры «ТипДиаграммы.*» только для чтения: md-sparrow переносит их при правке дословно
+	 * Подпараметры диаграммы редактируются отдельно, при смене её типа сохраняются
 	 * (keepsItems). ТипДиаграммы добавляется в корне и у диаграммы: там его пишет платформа.
 	 */
 	const OUTPUT_PARAMS = {
@@ -3568,6 +3592,51 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 		return named(input);
 	}
 
+	const chartLabels = {
+		None: 'Нет', Series: 'Серия', Value: 'Значение', Percent: 'Процент', Point: 'Точка', Size: 'Размер',
+		All: 'Все', Minimum: 'Минимум', Maximum: 'Максимум',
+		Left: 'Слева', Right: 'Справа', Top: 'Сверху', Bottom: 'Снизу', true: 'Да', false: 'Нет',
+	};
+	const chartOptions = {
+		'v8ui:ChartLabelType': 'None Series Value Percent SeriesPercent SeriesValue SeriesValuePercent ValuePercent Point PointPercent PointValue PointValuePercent SeriesPoint SeriesPointPercent SeriesPointValue SeriesPointValuePercent ValueSize SeriesSize SeriesValueSize SeriesPointSize SeriesPointValueSize PointSize PointValueSize',
+		'v8ui:AutoSeriesSeparation': 'None All Minimum Maximum',
+		'dcsset:DataCompositionChartLegendPlacement': 'None Left Right Top Bottom',
+		'xs:boolean': 'true false',
+	};
+
+	function chartParameter(host, row, path, variant) {
+		const value = row.value?.[0];
+		const name = row.parameter;
+		const label = name.split('.').at(-1).replace(/([а-яё])([А-ЯЁ])/gu, '$1 $2').toLowerCase();
+		const title = label.charAt(0).toUpperCase() + label.slice(1);
+		const raw = value && valueRaw(value);
+		const options = chartOptions[value?.type]?.split(' ');
+		const decimal = value?.type === 'xs:decimal' && ['ТипДиаграммы.НатяжениеСглаживания', 'ТипДиаграммы.БазовоеЗначение'].includes(name);
+		if (!value || row.value.length !== 1 || value.nil || !name.startsWith('ТипДиаграммы.')
+			|| (!decimal && !options?.includes(raw))) {
+			host.appendChild(el('div', 'dcs-ro-note', title + ': ' + valuesSummary(row.value || [])));
+			return;
+		}
+		const input = decimal ? textInput(raw) : selectInput(options.map((option) => ({
+			value: option,
+			label: option.split(/(?=[A-Z])/u).map((part) => chartLabels[part] || part).join(', '),
+		})), raw);
+		input.setAttribute('aria-label', title);
+		keyed(input, focusKey(['outp', 'value', name]));
+		input.addEventListener('change', () => {
+			const decoded = decimal ? input.value.trim().replace(',', '.') : input.value;
+			if (decimal && !/^[+-]?\d+(?:\.\d+)?$/u.test(decoded)) {
+				setStatus('Введите число.', true);
+				input.value = raw;
+				return;
+			}
+			if (decoded !== raw && !sendParameterValue(variant, 'output', path, name, { value: { type: value.type, decoded } })) {
+				input.value = raw;
+			}
+		});
+		formRow(host, title, input);
+	}
+
 	function renderOutputPanel(host, node, path, variantName) {
 		const kind = path.length === 0 ? 'root' : node.kind;
 		const level = outputLevelOf(node, path);
@@ -3643,7 +3712,7 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 		const checkTd = el('td', 'dcs-cell-check');
 		const box = el('input', 'edit-check');
 		box.type = 'checkbox';
-		box.checked = record.use !== false;
+		box.checked = flagEdits.value(listStateKey(variantName, path, 'output') + ':' + name, 'use', record.use !== false);
 		// Причина блокировки дублируется в aria-description: одного title экранный диктор не читает
 		box.setAttribute('aria-label', outputUseLabel(name));
 		keyed(box, focusKey(['outp', 'use', name]));
@@ -3661,7 +3730,7 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 		checkTd.appendChild(box);
 		tr.appendChild(checkTd);
 		const nameTd = cell(tr, name);
-		const badge = userSettingBadge(record);
+		const badge = userSettingBadge(record, variantName);
 		if (badge) {
 			nameTd.appendChild(badge);
 		}
@@ -3682,13 +3751,9 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 			valueTd.appendChild(outputValueControl(dict, values, path, variantName, name));
 		}
 		if (composite && dict && dict.keepsItems && !unkept) {
-			valueTd.appendChild(
-				el(
-					'div',
-					'dcs-ro-note',
-					'Подпараметры (' + paramItemsSummary(record.items) + ') только для просмотра, при смене значения сохраняются'
-				)
-			);
+			for (const item of record.items) {
+				chartParameter(valueTd, item, path, variantName);
+			}
 		}
 		tr.appendChild(valueTd);
 		if (outputRemovable(record, level)) {
@@ -3850,19 +3915,13 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 				const checkTd = el('td', 'dcs-cell-check');
 				const box = el('input', 'edit-check');
 				box.type = 'checkbox';
-				box.checked = item.use !== false;
+				const id = listStateKey(variantName, path, 'conditionalAppearance') + ':' + index;
+				box.checked = flagEdits.value(id, posKey([index]), item.use !== false);
 				// У колонки флажков нет заголовка, поэтому в имени элемент оформления. Ключ по номеру, как у кнопок строки
 				box.setAttribute('aria-label', 'Использовать: ' + (item.presentation || appearanceSummary(item.appearance) || 'элемент ' + (index + 1)));
 				keyed(box, focusKey(['appr', 'use', String(index)]));
 				box.addEventListener('change', () => {
-					const next = cloneItems([item])[0];
-					if (box.checked) {
-						delete next.use;
-					} else {
-						next.use = false;
-					}
-					if (!send('dcs/set-appearance-item', { variant: variantName, payload: { path: path, index: index, item: next } })) {
-						setStatus(BUSY, true);
+					if (!changeUse(variantName, path, 'conditionalAppearance', [index], box.checked)) {
 						box.checked = !box.checked;
 					}
 				});
@@ -3872,7 +3931,7 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 				cell(tr, filterSummary(item.filter));
 				cell(tr, caFieldsSummary(item.fields));
 				const presTd = cell(tr, item.presentation || '');
-				const badge = userSettingBadge(item);
+				const badge = userSettingBadge(item, variantName);
 				if (badge) {
 					presTd.appendChild(badge);
 				}
@@ -4728,11 +4787,46 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 		);
 	}
 
-	// ---------- панель «Пользовательские поля» (только показ) ----------
+	// ---------- панель «Пользовательские поля» ----------
+	const expandedUserFields = new Set();
 
-	function renderUserFieldsPanel(host, node) {
-		host.appendChild(el('div', 'dcs-plate', 'Пользовательские поля доступны только для просмотра.'));
+	function openUserField(variantName, items, item) {
+		let number = 1;
+		while (items.some((field) => field.dataPath === 'ПользовательскиеПоля.Поле' + number)) { number++; }
+		const path = item?.dataPath || 'ПользовательскиеПоля.Поле' + number;
+		const title = textInput(item?.title || '');
+		const detail = el('textarea', 'edit-input');
+		const total = el('textarea', 'edit-input');
+		detail.value = item?.detailExpression || '';
+		total.value = item?.totalExpression || '';
+		detail.rows = total.rows = 4;
+		openDialog('Поле-выражение', 'Сохранить', (body) => {
+			formRow(body, 'Путь', el('span', 'dcs-ro-note', path));
+			formRow(body, 'Заголовок', title);
+			formRow(body, 'Детальные записи', detail);
+			formRow(body, 'Итоговые записи', total);
+		}, () => {
+			if (!item && !title.value.trim()) { return 'Введите заголовок.'; }
+			if (!detail.value.trim() && (!item || !total.value.trim())) { return 'Введите выражение детальных записей.'; }
+			const payload = { dataPath: path };
+			if (!item) { payload.create = true; }
+			if (title.value.trim() !== (item?.title || '')) {
+				if (!title.value.trim()) { return 'Введите заголовок.'; }
+				payload.title = title.value.trim();
+			}
+			if (detail.value !== (item?.detailExpression || '')) { payload.detailExpression = detail.value; }
+			if (total.value !== (item?.totalExpression || '')) { payload.totalExpression = total.value; }
+			if (Object.keys(payload).length === 1) { closeDialog(); return; }
+			if (!send('dcs/set-user-field', { variant: variantName, payload })) { return BUSY; }
+		});
+	}
+
+	function renderUserFieldsPanel(host, node, path, variantName) {
 		const items = Array.isArray(node.userFields) ? node.userFields : [];
+		listToolbar(host, [{
+			icon: 'add', name: 'Добавить поле-выражение', key: focusKey(['nodetool', 'userFields', 'add']),
+			onClick: () => openUserField(variantName, items),
+		}]);
 		if (items.length === 0) {
 			emptyNote(host, 'Пользовательских полей нет.');
 			return;
@@ -4740,6 +4834,13 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 		for (const field of items) {
 			const details = document.createElement('details');
 			details.className = 'dcs-userfield';
+			const fieldKey = listStateKey(variantName, path, 'userFields') + '\n' + field.dataPath;
+			details.open = expandedUserFields.has(fieldKey);
+			details.addEventListener('toggle', () => {
+				if (!details.isConnected) { return; }
+				if (details.open) { expandedUserFields.add(fieldKey); }
+				else { expandedUserFields.delete(fieldKey); }
+			});
 			const summary = document.createElement('summary');
 			summary.appendChild(el('span', 'dcs-kind', field.kind === 'case' ? 'Поле-выбор' : 'Поле-выражение'));
 			summary.appendChild(nameEl('span', 'dcs-userfield-path', field.dataPath || ''));
@@ -4749,8 +4850,39 @@ window.DcsEditorSettingsPanels = function (core, settingsTab) {
 			details.appendChild(summary);
 			const bodyEl = el('div', 'dcs-userfield-body');
 			if (field.kind === 'case') {
-				bodyEl.appendChild(el('div', 'dcs-ro-note', 'Ветвей выбора: ' + (field.casesCount || 0) + '. Выражения ветвей правятся в конфигураторе.'));
+				for (const [index, branch] of (field.cases || []).entries()) {
+					const active = document.createElement('input');
+					active.type = 'checkbox';
+					const id = focusKey([fieldKey, index]);
+					keyed(active, focusKey([id, 'use']));
+					active.checked = flagEdits.value(id, 'use', branch.use !== false);
+					const condition = filterSummary(branch.filter?.items || []) || 'Иначе';
+					const row = el('label', 'dcs-userfield-label');
+					row.append(active, document.createTextNode(' ' + condition));
+					bodyEl.appendChild(row);
+					const edit = { dataPath: field.dataPath, branch: index };
+					active.addEventListener('change', () => {
+						const accepted = flagEdits.change(id, 'use', active.checked, () => ({
+							type: 'dcs/set-user-field', fields: { variant: variantName, payload: edit },
+						}));
+						if (!accepted) { active.checked = flagEdits.value(id, 'use', branch.use !== false); }
+					});
+					const input = keyed(textInput(branch.presentation || ''), focusKey([id, 'presentation']));
+					input.placeholder = 'Представление';
+					input.setAttribute('aria-label', 'Представление ' + condition);
+					input.addEventListener('change', () => {
+						if (!send('dcs/set-user-field', { variant: variantName, payload: { ...edit, presentation: input.value } })) {
+							input.value = branch.presentation || '';
+							setStatus(BUSY, true);
+						}
+					});
+					const value = branch.value && valueSummary(branch.value);
+					formRow(bodyEl, value || 'Значение не задано', input);
+				}
+				if (!field.cases?.length) { emptyNote(bodyEl, 'Нет доступных ветвей выбора.'); }
 			} else {
+				bodyEl.appendChild(iconButton({ icon: 'edit', name: 'Изменить', className: 'struct-btn',
+					onClick: () => openUserField(variantName, items, field) }));
 				bodyEl.appendChild(el('div', 'dcs-userfield-label', 'Детальные записи'));
 				bodyEl.appendChild(el('pre', 'dcs-userfield-expr', field.detailExpression || ''));
 				bodyEl.appendChild(el('div', 'dcs-userfield-label', 'Итоговые записи'));

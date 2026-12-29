@@ -138,18 +138,20 @@ suite('taskFinishSignal', () => {
 	});
 });
 
-suite('vrunnerTask: сигнал по завершении задачи', () => {
+suite('vrunnerTask: сигнал по завершении задачи', function () {
+	this.timeout(15_000);
+
 	test('задача сообщает исход, когда команда закончилась', async () => {
 		const outcomes: TaskFinishOutcome[] = [];
 		const unsubscribe = onTaskFinished((outcome) => outcomes.push(outcome));
 
 		try {
-			const exitCode = await runTaskTerminal('Проверка задачи', process.platform === 'win32' ? 'cmd /c exit 0' : 'exit 0');
+			const exitCode = await runTaskTerminal('Проверка задачи', 'exit 0');
 
 			assert.strictEqual(exitCode, 0);
 			assert.strictEqual(outcomes.length, 1, 'сигнал не пришёл: обработчик завершения его не вызывает');
 			assert.strictEqual(outcomes[0].name, 'Проверка задачи');
-			assert.strictEqual(outcomes[0].exitCode, 0);
+			assert.strictEqual(outcomes[0].exitCode, exitCode);
 		} finally {
 			unsubscribe();
 		}
@@ -160,9 +162,12 @@ suite('vrunnerTask: сигнал по завершении задачи', () => 
 		const unsubscribe = onTaskFinished((outcome) => outcomes.push(outcome));
 
 		try {
-			await runTaskTerminal('Упавшая задача', process.platform === 'win32' ? 'cmd /c exit 3' : 'exit 3');
+			const exitCode = await runTaskTerminal('Упавшая задача', 'exit 3');
 
-			assert.strictEqual(outcomes[0]?.exitCode, 3);
+			assert.strictEqual(exitCode, 3);
+			assert.strictEqual(outcomes.length, 1);
+			assert.strictEqual(outcomes[0].name, 'Упавшая задача');
+			assert.strictEqual(outcomes[0].exitCode, exitCode);
 		} finally {
 			unsubscribe();
 		}

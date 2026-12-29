@@ -4,28 +4,31 @@
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{{NONCE}}';">
 <style>
+{{UI_STYLES}}
 {{CHROME_STYLES}}
 	.page { flex: 1; min-height: 0; overflow: auto; }
-	.page-inner { max-width: 760px; margin: 0 auto; padding: 14px 20px 40px; }
-	.toolbar input { flex: 1; max-width: 320px; }
-	.subtitle { color: var(--vscode-descriptionForeground); font-size: 0.85em; }
-
-	h2 { font-size: 1em; font-weight: 600; margin: 26px 0 4px; text-transform: none; letter-spacing: 0; color: inherit; }
-	h2 .count { color: var(--vscode-descriptionForeground); font-weight: 400; }
-	.group-title { font-size: 0.8em; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--vscode-descriptionForeground); margin: 18px 0 2px; }
-
-	.row { padding: 10px 0 8px; border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-panel-border)); }
+	.page-inner { max-width: 1080px; padding: var(--ui-space-6); }
+	.toolbar .ui-find { flex: 1 1 11em; max-width: 300px; }
+	@media (max-width: 500px) { .toolbar .ui-find { flex-basis: 100%; max-width: none; } }
+	.group-title { font-size: 1em; font-weight: 600; color: var(--ui-bright); margin: var(--ui-space-6) 0 var(--ui-space-2); }
+	.group-title:first-child { margin-top: 0; }
+	.row { padding: var(--ui-space-3) 0 var(--ui-space-4); border-bottom: 1px solid var(--ui-edge); }
+	.row:focus-within .key { color: var(--ui-bright); }
+	@media (min-width: 800px) {
+		.row-top .key { width: 210px; min-width: 0; }
+		.row .desc { margin-inline: 222px 36px; }
+		.control > input[type=text] { flex: 1 1 12em; min-width: 0; }
+	}
 	.row-top { display: flex; gap: 12px; align-items: center; }
-	.key { font-family: var(--vscode-editor-font-family); font-size: 0.95em; min-width: 200px; flex-shrink: 0; }
-	.key .badge { font-family: var(--vscode-font-family); font-size: 0.75em; color: var(--vscode-descriptionForeground); border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border)); border-radius: 8px; padding: 0 6px; margin-left: 6px; }
+	.key { font-family: var(--ui-code-font); color: color-mix(in srgb, var(--ui-link) 75%, var(--ui-bright));
+		font-size: 0.95em; min-width: 200px; max-width: 45%; flex-shrink: 0; overflow-wrap: anywhere; }
+	.key .badge { font-family: var(--vscode-font-family); font-size: 0.92em; color: var(--vscode-descriptionForeground); border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border)); border-radius: 8px; padding: 0 6px; margin-left: 6px; }
 	.control { flex: 1; min-width: 0; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 	.control input[type=text], .control select, .control textarea { width: 100%; }
 	.control:has(> .pick) { display: flex; gap: 6px; align-items: center; }
 	.control > .pick { flex: none; }
 	.control label.radio { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; white-space: nowrap; }
-	.remove { background: none; color: var(--vscode-descriptionForeground); padding: 0 4px; font-size: 1.05em; flex-shrink: 0; }
-	.remove:hover { color: var(--vscode-errorForeground); background: none; }
-	.desc { color: var(--vscode-descriptionForeground); font-size: 0.85em; margin-top: 4px; line-height: 1.45; overflow-wrap: break-word; }
+	.desc { color: var(--ui-muted); font-size: var(--ui-compact-font-size); margin-top: var(--ui-space-2); overflow-wrap: anywhere; }
 
 	details.other, details.command { margin-top: 18px; }
 	details summary { cursor: pointer; font-weight: 600; padding: 6px 0; user-select: none; }
@@ -34,14 +37,20 @@
 	.error { color: var(--vscode-errorForeground); padding: 24px 0; }
 	.empty { color: var(--vscode-descriptionForeground); padding: 18px 0; }
 	.invalid { color: var(--vscode-errorForeground); font-size: 0.85em; }
+	.control:has(> .pick) input { flex: 1 1 12em; }
+	@media (max-width: 580px) {
+		.row-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+		.key { min-width: 0; max-width: none; }
+		.control { grid-column: 1 / -1; grid-row: 2; }
+		.control label.radio { white-space: normal; }
+	}
 </style>
 </head>
-<body>
-<div class="chrome">
-	<div class="toolbar">
-		<span class="title" id="title"></span>
-		<span class="subtitle" id="subtitle"></span>
-		<input type="text" id="filter" placeholder="Поиск параметра…">
+<body class="ui-root">
+<div class="chrome ui-controls">
+	<div class="toolbar ui-bar">
+		<div class="ui-heading"><svg class="ui-symbol violet" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h5m4 0h9M3 12h10m4 0h4M3 18h4m4 0h10M8 4h4v4H8zM13 10h4v4h-4zM7 16h4v4H7z"/></svg><h1><span id="title"></span></h1><span class="ui-kind"><span id="subtitle"></span></span></div>
+		<div class="ui-find"><input type="text" id="filter" aria-label="Поиск параметра" placeholder="Поиск параметра…"></div>
 		<button class="primary" id="addMain">{{ADD_LABEL}} Параметр</button>
 		<button id="addSection" title="Задать параметры для конкретной команды vanessa-runner">{{ADD_LABEL}} Команда…</button>
 		<button id="openJson" title="Открыть файл как обычный JSON">{{JSON_LABEL}}</button>
@@ -50,16 +59,41 @@
 		<div class="page-inner" id="content"></div>
 	</div>
 	<div class="save-bar" id="saveBar">
-		<span class="status" id="saveStatus">Правки сохраняются сразу: файл меняется точечно, комментарии остаются на месте</span>
+		<span class="status" id="saveStatus" role="status">Изменения сохраняются сразу.</span><button id="retry" hidden>Повторить</button>
 	</div>
 </div>
 <script nonce="{{NONCE}}">
+{{UI_SCRIPT}}
 const vscodeApi = acquireVsCodeApi();
 let model;
 let numberErrorCount = 0;
+const disclosure = new Map();
+const localInputs = new Map();
+const status = document.getElementById('saveStatus');
+const retry = document.getElementById('retry');
+let failed;
+retry.onclick = () => {
+	if (failed) { post(failed); }
+};
 
 window.addEventListener('message', (event) => {
-	if (event.data.type === 'model') { model = event.data.model; render(); }
+	if (event.data.type === 'saveFailed') {
+		failed = event.data.request;
+		status.textContent = 'Не удалось сохранить профиль. Проверьте доступ к файлу.';
+		retry.hidden = !failed;
+	}
+	if (event.data.type === 'model') {
+		model = event.data.model;
+		const done = event.data.request;
+		if (done) {
+			if (failed && failed.sectionId === done.sectionId && failed.key === done.key) {
+				failed = undefined;
+				retry.hidden = true;
+			}
+			if (!failed) { status.textContent = 'Изменения сохраняются сразу.'; }
+		}
+		render();
+	}
 });
 document.getElementById('openJson').addEventListener('click', () => post({ type: 'openJson' }));
 document.getElementById('addSection').addEventListener('click', () => post({ type: 'pickSection' }));
@@ -97,7 +131,7 @@ function control(sectionId, entry) {
 			radio.type = 'radio';
 			radio.name = sectionId + '/' + entry.key;
 			radio.checked = String(entry.value) === value;
-			radio.addEventListener('change', () => send(typeof raw === 'number' ? raw : value));
+			radio.addEventListener('change', () => send(raw));
 			label.appendChild(radio);
 			label.append((entry.enumLabels && entry.enumLabels[value]) ? entry.enumLabels[value] + ' (' + value + ')' : value);
 			wrap.appendChild(label);
@@ -112,7 +146,7 @@ function control(sectionId, entry) {
 			optionEl.selected = String(entry.value) === value;
 			select.appendChild(optionEl);
 		}
-		select.addEventListener('change', () => send(select.value));
+		select.addEventListener('change', () => send(entry.enum[select.selectedIndex]));
 		wrap.appendChild(select);
 	} else if (entry.type === 'array') {
 		const area = document.createElement('textarea');
@@ -134,13 +168,13 @@ function control(sectionId, entry) {
 			problem.id = 'numberError' + ++numberErrorCount;
 			problem.className = 'invalid';
 			problem.setAttribute('aria-live', 'polite');
-			problem.textContent = 'Не сохранено: введите число';
+			problem.textContent = entry.type === 'integer' ? 'Введите целое число.' : 'Введите число.';
 			problem.hidden = true;
 			input.addEventListener('change', () => {
 				const text = input.value.trim();
 				const value = Number(text);
 				// Number('') даёт 0, а NaN по пути в расширение становится null: в файл они попасть не должны
-				const valid = text !== '' && Number.isFinite(value);
+				const valid = text !== '' && Number.isFinite(value) && (entry.type !== 'integer' || Number.isInteger(value));
 				problem.hidden = valid;
 				if (!valid) {
 					input.setAttribute('aria-invalid', 'true');
@@ -171,9 +205,10 @@ function control(sectionId, entry) {
 function renderRow(sectionId, entry) {
 	const row = document.createElement('div');
 	row.className = 'row';
+	row.dataset.field = JSON.stringify([sectionId, entry.key]);
 	const top = document.createElement('div');
 	top.className = 'row-top';
-	const key = document.createElement('div');
+	const key = document.createElement('label');
 	key.className = 'key';
 	key.textContent = entry.key;
 	if (!entry.known) {
@@ -183,19 +218,44 @@ function renderRow(sectionId, entry) {
 		key.appendChild(badge);
 	}
 	top.appendChild(key);
-	top.appendChild(control(sectionId, entry));
+	const editor = control(sectionId, entry);
+	top.appendChild(editor);
 	const remove = document.createElement('button');
 	remove.className = 'remove';
-	remove.textContent = '✕';
-	remove.title = 'Удалить параметр из файла';
-	remove.addEventListener('click', () => post({ type: 'remove', sectionId, key: entry.key }));
+	webviewUi.removeButton(remove, 'Удалить параметр ' + entry.key);
+	remove.addEventListener('click', () => webviewUi.confirmRemoval(entry.key, () => {
+		post({ type: 'remove', sectionId, key: entry.key });
+	}));
 	top.appendChild(remove);
 	row.appendChild(top);
 	const desc = document.createElement('div');
 	desc.className = 'desc';
 	desc.textContent = entry.description;
 	row.appendChild(desc);
+	const input = editor.querySelector('input,textarea,select');
+	if (input.type === 'radio') {
+		editor.setAttribute('role', 'radiogroup');
+		editor.setAttribute('aria-label', entry.key);
+	} else {
+		webviewUi.labelFor(key, input, desc);
+	}
+		if (localInputs.has(row.dataset.field)) {
+		input.value = localInputs.get(row.dataset.field);
+	}
+	if (input.type === 'text' || input.tagName === 'TEXTAREA') {
+		input.addEventListener('input', () => localInputs.set(row.dataset.field, input.value));
+		input.addEventListener('change', () => {
+			if (!input.hasAttribute('aria-invalid')) { localInputs.delete(row.dataset.field); }
+		});
+	}
 	return row;
+}
+
+function rememberGroup(details, id, open) {
+	details.open = disclosure.get(id) ?? open;
+	details.addEventListener('toggle', () => {
+		if (details.isConnected && !document.getElementById('filter').value) { disclosure.set(id, details.open); }
+	});
 }
 
 function addButton(sectionId, label) {
@@ -210,10 +270,16 @@ function addButton(sectionId, label) {
 
 function render() {
 	const content = document.getElementById('content');
+	const active = document.activeElement;
+	const previous = active?.closest('[data-field]');
+	const focusIndex = previous ? [...previous.querySelectorAll('input,textarea,select,button')].indexOf(active) : -1;
+	const selection = focusIndex >= 0 && active.selectionStart != null ? [active.selectionStart, active.selectionEnd] : undefined;
 	content.textContent = '';
 	if (!model) { return; }
 	document.getElementById('title').textContent = model.fileName;
-	document.getElementById('subtitle').textContent = model.schemaLabel;
+	const suffix = ' · ' + model.fileName;
+	document.getElementById('subtitle').textContent = model.schemaLabel.endsWith(suffix)
+		? model.schemaLabel.slice(0, -suffix.length) : model.schemaLabel;
 	document.getElementById('addSection').style.display = model.canAddSection ? '' : 'none';
 	if (model.error) {
 		const error = document.createElement('div');
@@ -241,7 +307,7 @@ function render() {
 			if (visible.length === 0 && !filter) {
 				const empty = document.createElement('div');
 				empty.className = 'empty';
-				empty.textContent = 'Параметров пока нет.';
+				empty.textContent = 'Добавьте параметр или команду.';
 				content.appendChild(empty);
 			}
 			for (const groupId of order) {
@@ -250,7 +316,7 @@ function render() {
 				if (groupId === 'other' && !filter) {
 					const details = document.createElement('details');
 					details.className = 'other';
-					details.open = false;
+					rememberGroup(details, 'other', false);
 					const summary = document.createElement('summary');
 					summary.innerHTML = 'Прочее <span class="count">· ' + entries.length + '</span>';
 					details.appendChild(summary);
@@ -267,7 +333,7 @@ function render() {
 		} else {
 			const details = document.createElement('details');
 			details.className = 'command';
-			details.open = Boolean(filter) || true;
+			if (filter) { details.open = true; } else { rememberGroup(details, 'command/' + section.id, true); }
 			const summary = document.createElement('summary');
 			const count = document.createElement('span');
 			count.className = 'count';
@@ -281,6 +347,19 @@ function render() {
 			details.appendChild(document.createElement('div'));
 			content.appendChild(details);
 		}
+	}
+	if (focusIndex >= 0) {
+		const next = [...content.querySelectorAll('[data-field]')].find((row) => row.dataset.field === previous.dataset.field);
+		const field = next?.querySelectorAll('input,textarea,select,button')[focusIndex];
+		field?.focus({ preventScroll: true });
+		if (selection) { field?.setSelectionRange(...selection); }
+	}
+	if (filter && !content.childElementCount) {
+		const empty = document.createElement('div');
+		empty.className = 'empty';
+		empty.setAttribute('role', 'status');
+		empty.textContent = 'Совпадений нет. Измените запрос или очистите поиск.';
+		content.appendChild(empty);
 	}
 }
 </script>

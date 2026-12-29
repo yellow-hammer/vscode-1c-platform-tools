@@ -122,6 +122,7 @@ export interface ErPickAndAddObjectMessage {
 export type WebviewToHostMessage =
 	| ErReadyMessage
 	| ErOpenObjectMessage
+	| { readonly type: 'exportFull' }
 	| ErExportContentMessage
 	| ErLogMessage
 	| ErRequestScopeMessage

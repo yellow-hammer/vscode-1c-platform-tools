@@ -1053,6 +1053,17 @@
         "category": "1С: Метаданные"
       },
       {
+        "command": "1c-platform-tools.metadata.editModuleQuery",
+        "title": "Открыть конструктор запроса",
+        "shortTitle": "Конструктор запроса…",
+        "icon": {
+          "light": "resources/1c-icon.svg",
+          "dark": "resources/1c-icon.svg"
+        },
+        "category": "1С: Метаданные",
+        "enablement": "resourceScheme == file && resourceExtname =~ /\\.bsl$/i && !editorReadonly"
+      },
+      {
         "command": "1c-platform-tools.metadata.revealInTree",
         "title": "Показать в дереве",
         "category": "1С: Метаданные",
@@ -4832,6 +4843,11 @@
       ],
       "editor/context": [
         {
+          "command": "1c-platform-tools.metadata.editModuleQuery",
+          "when": "resourceScheme == file && resourceExtname =~ /\\.bsl$/i && !editorReadonly",
+          "group": "1c_metadata@2"
+        },
+        {
           "command": "1c-platform-tools.artifacts.decompileConfigurationFromEditor",
           "when": "1c-platform-tools.is1CProject == true && resourceExtname == '.cf'",
           "group": "1c_artifacts@1"
@@ -4971,7 +4987,7 @@
         "command": "1c-platform-tools.editors.save",
         "key": "ctrl+s",
         "mac": "cmd+s",
-        "when": "1c-platform-tools.propertiesPaletteFocused || focusedView == '1c-platform-tools-properties-palette' || activeCustomEditorId == '1c-platform-tools.formEditor' || activeCustomEditorId == '1c-platform-tools.pipelineEditor' || activeCustomEditorId == '1c-platform-tools.hooksEditor' || activeWebviewPanelId == '1cMetadataObjectProperties' || activeWebviewPanelId == '1cJobSchedule' || activeWebviewPanelId == '1cMetadataSourceProperties' || activeWebviewPanelId == '1cClusterObjectProperties' || activeWebviewPanelId == '1cClusterAdminProperties' || activeWebviewPanelId == '1cClusterConnections'"
+        "when": "1c-platform-tools.propertiesPaletteFocused || focusedView == '1c-platform-tools-properties-palette' || activeCustomEditorId == '1c-platform-tools.formEditor' || activeCustomEditorId == '1c-platform-tools.pipelineEditor' || activeCustomEditorId == '1c-platform-tools.hooksEditor' || activeWebviewPanelId == '1cFormPreview' || activeWebviewPanelId == '1cMetadataObjectProperties' || activeWebviewPanelId == '1cJobSchedule' || activeWebviewPanelId == '1cMetadataSourceProperties' || activeWebviewPanelId == '1cClusterObjectProperties' || activeWebviewPanelId == '1cClusterAdminProperties' || activeWebviewPanelId == '1cClusterConnections'"
       },
       {
         "command": "1c-platform-tools.metadata.revealInTree",

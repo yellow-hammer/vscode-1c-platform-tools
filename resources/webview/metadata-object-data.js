@@ -2,6 +2,7 @@
 	'use strict';
 
 	window.createMetadataObjectDataEditors = function ({
+		formReferenceHtml,
 		vscodeApi,
 		contentRoot,
 		model,
@@ -17,6 +18,7 @@
 		structAddButton,
 		structDeleteButton,
 		createMembershipRow,
+		renderSplitPanes, revealTreeNode, splitListItem, splitListEmpty, treeIcon,
 	}) {
 		const standardAttributes = { model: null, rows: [], error: '', request: 0, loading: false, selected: '' };
 		const predefined = { model: null, items: [], deleted: new Set(), error: '', loading: false, request: 0 };
@@ -73,7 +75,7 @@
 		});
 
 		function compositionValue(section, row, ref) {
-			const initial = section === 'functionalOptions' ? String(row.refs.includes(ref)) : row.mode;
+			const initial = ['commonAttributes', 'exchangePlans'].includes(section) ? row.mode : String(row.refs.includes(ref));
 			const key = JSON.stringify([section, row.name, ref]);
 			return {
 				current: editedComposition.get(key)?.value ?? initial,
@@ -117,97 +119,181 @@
 			}
 
 			const { object, rows } = state.model;
-			const functional = section === 'functionalOptions';
+			const relation = {
+				functionalOptions: ['FunctionalOption', 'Поиск функциональной опции'],
+				sequences: ['Sequence', 'Поиск последовательности'],
+				documentJournals: ['DocumentJournal', 'Поиск журнала'],
+				recorders: ['Document', 'Поиск документа'],
+			}[section];
 			if (section === 'exchangePlans') {
 				const tree = document.createElement('div');
-				tree.className = 'subsys-tree';
+				tree.className = 'membership-list exchange-plans';
+				const controls = document.createElement('div');
+				controls.className = 'membership-controls';
+				const checks = [];
+				const actions = [true, false].map((all) => {
+					const button = document.createElement('button');
+					button.type = 'button';
+					button.className = 'struct-add-btn';
+					button.textContent = all ? 'Включить все' : 'Выключить все';
+					button.addEventListener('click', () => {
+						for (const check of checks) {
+							if (!check.disabled && check.checked !== all) { check.click(); }
+						}
+					});
+					controls.append(button);
+					return button;
+				});
+				function refresh() {
+					actions[0].disabled = !checks.some((check) => !check.disabled && !check.checked);
+					actions[1].disabled = !checks.some((check) => !check.disabled && check.checked);
+				}
 				for (const row of rows) {
 					const value = compositionValue(section, row, object);
 					const member = createMembershipRow({
 						name: (row.synonym || row.name) + (row.distributed ? ' (РИБ)' : ''),
+						icon: 'ExchangePlan',
 						member: Boolean(value.current),
 						mode: value.current || EXCHANGE_AUTO_RECORD[0].value,
 						modeOptions: EXCHANGE_AUTO_RECORD,
 						modeLabel: 'Авторегистрация',
-						readonly: !editable || row.readonly,
+						readonly: !editable || editable.readonly || row.readonly,
 						onChange(checked, mode) {
 							value.set(checked ? mode : '');
+							refresh();
 						},
 					});
 					member.title = row.name;
+					checks.push(member.querySelector('input'));
 					tree.append(member);
 				}
-				host.append(tree);
+				refresh();
+				const heading = document.createElement('div');
+				heading.className = 'subsys-row exchange-header';
+				heading.innerHTML = '<span>План обмена</span><span>Авторегистрация</span>';
+				tree.prepend(heading);
+				host.append(controls, tree);
 				return;
 			}
-			const layout = document.createElement('div');
-			layout.className = functional ? 'composition-layout' : '';
+			if (relation) {
+				const controls = document.createElement('div');
+				controls.className = 'membership-controls';
+				const filter = document.createElement('input');
+				filter.type = 'search';
+				filter.className = 'edit-input';
+				filter.placeholder = relation[1];
+				filter.setAttribute('aria-label', filter.placeholder);
+				filter.value = state.query || '';
+				controls.append(filter);
+				// По умолчанию список относится ко всему объекту. Для реквизитов сохраняем отдельный выбор.
+				if (targets.length > 1) {
+					const target = document.createElement('select');
+					target.className = 'edit-input';
+					target.setAttribute('aria-label', 'Состав объекта');
+					for (const entry of targets) {
+						const option = document.createElement('option');
+						option.value = entry.suffix;
+						const path = entry.suffix.split('.').filter((_, i) => i > 0 && i % 2 === 0).join('.');
+						option.textContent = path ? (entry.label === path ? path : entry.label + ' · ' + path) : 'Весь объект';
+						option.title = entry.suffix.slice(1) || entry.label;
+						target.append(option);
+					}
+					target.value = state.selected || '';
+					target.addEventListener('change', () => {
+						state.selected = target.value;
+						fill();
+					});
+					controls.append(target);
+				}
+				const list = document.createElement('div');
+				list.className = 'membership-list';
+				const panes = section === 'recorders' ? renderSplitPanes(controls) : null;
+				const selected = document.createElement('div');
+				selected.className = 'struct-list';
+				const title = document.createElement('div');
+				title.className = 'split-title';
+				const nodes = new Map();
+				function selectedDocuments() {
+					if (!panes) { return; }
+					selected.textContent = '';
+					for (const row of rows) {
+						if (compositionValue(section, row, object).current !== 'true') { continue; }
+						const item = splitListItem([row.name], () => {
+							filter.value = state.query = '';
+							fill();
+							revealTreeNode(nodes.get(row.name));
+						});
+						item.prepend(treeIcon('Document'));
+						selected.append(item);
+					}
+					title.textContent = 'Регистраторы (' + selected.childElementCount + ')';
+					if (!selected.childElementCount) { selected.append(splitListEmpty()); }
+				}
+				function fill() {
+					list.textContent = '';
+					const needle = filter.value.trim().toLowerCase();
+					for (const row of rows) {
+						if (needle && !(row.name + ' ' + (row.synonym || '')).toLowerCase().includes(needle)) { continue; }
+						const value = compositionValue(section, row, object + (state.selected || ''));
+						const member = createMembershipRow({
+							name: row.name, icon: section === 'functionalOptions' ? undefined : relation[0],
+							member: value.current === 'true',
+							readonly: !editable || editable.readonly || row.readonly,
+							onChange: (checked) => { value.set(String(checked)); selectedDocuments(); },
+						});
+						if (row.synonym) { member.querySelector('label').title = row.synonym; }
+						if (section !== 'functionalOptions') {
+							const open = document.createElement('button');
+							open.type = 'button';
+							open.className = 'struct-btn relation-open';
+							open.title = 'Открыть';
+							open.setAttribute('aria-label', 'Открыть ' + row.name);
+							open.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="M7.5 3.5h-5v10h10v-5M7 9l6.5-6.5M9 2.5h4.5V7"/></svg>';
+							open.addEventListener('click', () => vscodeApi?.postMessage({ type: 'openRelation', section, name: row.name }));
+							member.querySelector('.subsys-row').append(open);
+						}
+						if (panes) { nodes.set(row.name, member); }
+						list.append(member);
+					}
+					if (!list.childElementCount) { list.textContent = 'Ничего не найдено.'; }
+				}
+				filter.addEventListener('input', () => {
+					state.query = filter.value;
+					fill();
+				});
+				fill();
+				if (panes) {
+					list.className = 'subsys-tree';
+					panes.top.append(list);
+					panes.bottom.append(title, selected);
+					selectedDocuments();
+					host.append(panes.split);
+				} else {
+					host.append(controls, list);
+				}
+				return;
+			}
 			const table = document.createElement('div');
 			table.className = 'composition-table';
-			if (functional) {
-				const tree = document.createElement('div');
-				tree.className = 'composition-targets';
-				tree.setAttribute('aria-label', 'Состав объекта');
-				let selected = targets.find((target) => target.suffix === state.selected) ?? targets[0];
-				for (const target of targets) {
-					const button = document.createElement('button');
-					button.type = 'button';
-					button.className = 'composition-target';
-					button.style.setProperty('--item-depth', String(target.depth));
-					button.textContent = target.label;
-					button.title = target.suffix.slice(1) || target.label;
-					button.setAttribute('aria-pressed', String(target === selected));
-					button.addEventListener('click', function () {
-						state.selected = target.suffix;
-						selected = target;
-						for (const row of tree.querySelectorAll('button')) {
-							row.setAttribute('aria-pressed', String(row === button));
-						}
-						renderRows(object + selected.suffix);
-					});
-					tree.append(button);
-				}
-				layout.append(tree);
-				renderRows(object + (selected?.suffix ?? ''));
-			} else {
-				renderRows(object);
+			table.innerHTML = '<table><thead><tr><th scope="col">Общий реквизит</th><th scope="col">Использование</th>' +
+				'<th scope="col">Условное разделение</th></tr></thead><tbody></tbody></table>';
+			const body = table.querySelector('tbody');
+			for (const row of rows) {
+				const value = compositionValue(section, row, object);
+				const tr = body.insertRow();
+				const name = tr.insertCell();
+				name.textContent = row.synonym || row.name;
+				name.title = row.name;
+				const mode = document.createElement('select');
+				mode.className = 'edit-input';
+				mode.setAttribute('aria-label', row.name + ', использование');
+				mode.innerHTML = selectOptionsHtml(COMMON_ATTRIBUTE_USE, value.current || COMMON_ATTRIBUTE_USE[0].value);
+				mode.disabled = !editable || editable.readonly || row.readonly;
+				mode.addEventListener('change', () => value.set(mode.value));
+				tr.insertCell().append(mode);
+				tr.insertCell().textContent = row.conditionalSeparation || '-';
 			}
-			layout.append(table);
-			host.append(layout);
-
-			function renderRows(ref) {
-				const headings = functional ? ['Функциональная опция', 'Входит'] :
-					['Общий реквизит', 'Использование', 'Условное разделение'];
-				table.innerHTML = '<table><thead><tr>' + headings.map((title) => '<th scope="col">' +
-					escapeHtml(title) + '</th>').join('') + '</tr></thead><tbody></tbody></table>';
-				const body = table.querySelector('tbody');
-				for (const row of rows) {
-					const value = compositionValue(section, row, ref);
-					const enabled = Boolean(editable) && !row.readonly;
-					const tr = body.insertRow();
-					const name = tr.insertCell();
-					name.textContent = row.synonym || row.name;
-					name.title = row.name;
-					if (functional) {
-						const check = document.createElement('input');
-						check.type = 'checkbox';
-						check.disabled = !enabled;
-						check.checked = value.current === 'true';
-						check.setAttribute('aria-label', row.name + ', в составе');
-						check.addEventListener('change', () => value.set(String(check.checked)));
-						tr.insertCell().append(check);
-					} else {
-						const mode = document.createElement('select');
-						mode.className = 'edit-input';
-						mode.setAttribute('aria-label', row.name + ', использование');
-						mode.innerHTML = selectOptionsHtml(COMMON_ATTRIBUTE_USE, value.current || COMMON_ATTRIBUTE_USE[0].value);
-						mode.disabled = !enabled;
-						mode.addEventListener('change', () => value.set(mode.value));
-						tr.insertCell().append(mode);
-						tr.insertCell().textContent = row.conditionalSeparation || '-';
-					}
-				}
-			}
+			host.append(table);
 		}
 
 		function renderDataSections(tabId) {
@@ -316,22 +402,39 @@
 						selectOptionsHtml(options, p[key]) + '</select>'
 					: '<input type="text" class="edit-input" data-standard-property="' + key +
 						'" value="' + escapeHtml(p[key]) + '"' + disabled + '>';
-				return '<label class="edit-row"><span class="edit-label">' + title + '</span>' + input + '</label>';
+				return '<label class="edit-row"><span class="edit-label">' + title + '</span>' + (key === 'choiceForm' ? formReferenceHtml(input, disabled) : input) + '</label>';
 			}).join('');
 			const links = p.links.map((link, index) =>
 				'<div class="standard-link"><input type="text" class="edit-input" aria-label="Имя параметра" placeholder="Имя параметра" ' +
-				'data-standard-link="name" data-index="' + index + '" value="' + escapeHtml(link.name) + '"' + disabled + '>' +
+				'list="standard-parameters" data-standard-link="name" data-index="' + index + '" value="' + escapeHtml(link.name) + '"' + disabled + '>' +
 				'<input type="text" class="edit-input" aria-label="Путь к данным" placeholder="Путь к данным" ' +
-				'data-standard-link="dataPath" data-index="' + index + '" value="' + escapeHtml(link.dataPath) + '"' + disabled + '>' +
+				'list="standard-paths" data-standard-link="dataPath" data-index="' + index + '" value="' + escapeHtml(link.dataPath) + '"' + disabled + '>' +
 				'<select class="edit-input" aria-label="При изменении" data-standard-link="valueChange" data-index="' + index +
 				'"' + disabled + '>' + selectOptionsHtml([
 					{ value: '', label: 'По умолчанию' }, { value: 'Clear', label: 'Очищать' },
 					{ value: 'DontChange', label: 'Не изменять' },
 				], link.valueChange) + '</select>' +
-				(disabled ? '' : '<button type="button" class="edit-ref-move" aria-label="Удалить связь" data-remove-standard-link="' +
+				(disabled ? '' : '<button type="button" class="edit-ref-move" title="Удалить" aria-label="Удалить связь" data-remove-standard-link="' +
 					index + '">×</button>') + '</div>'
 			).join('');
 			const attributes = state.rows.map(({ name, label }) => ({ value: name, label }));
+			const paths = new Set(attributes.map((item) => item.value));
+			const names = new Set();
+			for (const row of state.rows) {
+				for (const link of row.properties.links) {
+					if (link.name) { names.add(link.name); }
+					if (link.dataPath) { paths.add(link.dataPath); }
+				}
+			}
+			for (const list of model.structureLists?.lists || []) {
+				if (list.key === 'attributes') { for (const row of list.rows) { paths.add(row.name); } }
+			}
+			for (const [id, values] of [['standard-paths', paths], ['standard-parameters', names]]) {
+				const list = document.createElement('datalist');
+				list.id = id;
+				for (const value of values) { list.appendChild(new Option(value, value)); }
+				host.appendChild(list);
+			}
 			host.insertAdjacentHTML('beforeend',
 				'<select class="edit-input" data-standard-attribute aria-label="Стандартный реквизит">' +
 				selectOptionsHtml(attributes, entry.name) + '</select><div class="edit-fields standard-attribute-fields">' + form + '</div>' +

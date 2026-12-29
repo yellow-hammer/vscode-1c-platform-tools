@@ -11,6 +11,9 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vm from 'node:vm';
+import { closingDcsFlags, createDcsFlagQueue, dcsFlagPayload } from '../../features/metadata/dcsFlagEdits';
+import { createMdSparrowMutationRunner } from '../../features/metadata/mdSparrowMutationQueue';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { readEditorPart, readEditorScript, withCoreAccessors } from '../fixtures/helpers/dcsEditorScript';
 
 // esbuild кладёт тест в out/test/metadata: до корня проекта три уровня вверх
@@ -288,10 +291,6 @@ describe('Таблица полей набора: путь к данным и ф
 		);
 		assert.equal(restrictionHint(RESTRICTION_GROUPS[0], RESTRICTION_COLUMNS[1]), 'Ограничение поля «Условие»: поле нельзя использовать в отборе');
 		assert.equal(restrictionHint(RESTRICTION_GROUPS[1], RESTRICTION_COLUMNS[3]), 'Ограничение реквизитов «Упорядочивание»: реквизиты поля нельзя упорядочивать');
-		// Флажок шлёт всё ограничение, как окно поля (restrictionOf): четыре ключа
-		const cells = topFunction('restrictionCells(tr, setName, field, group, readOnly) {');
-		assert.ok(cells.includes('for (const flag of RESTRICTION_COLUMNS) {\n\t\t\t\t\tnext[flag.key] = Boolean(current[flag.key]);'), 'флажок шлёт не всё ограничение');
-		assert.ok(cells.includes("box.setAttribute('aria-label', group.title + ' «' + (field.dataPath || '') + '»: ' + column.name);"));
 	});
 
 	interface FocusApi {
@@ -750,29 +749,40 @@ describe('Таблица полей набора: путь к данным и ф
 		assert.ok(table.includes("wrap.addEventListener('focusin', (event) => {\n\t\t\t\trevealFromUnderPin(wrap, event && event.target);"));
 	});
 
-	test('таблица полей: «Поле» закреплена, путь и заголовок правятся в строке, у карандаша — ключ возврата фокуса', () => {
-		const table = section('\tfunction renderFieldsTable(host, dataSet, readOnly) {', '\tfunction fieldRow(');
-		assert.ok(table.includes("headCell(top, 'Поле', { rowSpan: 2, className: 'dcs-col-pin' });"));
-		assert.ok(table.includes("tbody.addEventListener('keydown', onFieldCellKey);"));
-		const row = topFunction('fieldRow(setName, field, readOnly, nestedSet) {');
-		assert.ok(row.includes("cell(tr, fieldKindText(field), 'dcs-col-pin');"));
-		assert.ok(row.includes("tr.setAttribute('data-dcs-row', dataPath);"));
-		assert.ok(row.includes('fieldPathEditor(pathTd, setName, dataPath);') && row.includes('fieldTitleEditor(titleTd, setName, field);'));
-		// Значок окна поля остаётся; у кнопок строки есть ключи возврата фокуса после перерисовки
-		assert.ok(row.includes("svg: 'edit',") && row.includes("key: focusKey(['fedit', setName, dataPath]),"));
-		assert.ok(row.includes("key: focusKey(['fdel', setName, dataPath]),"), 'у «Удалить поле» нет ключа: фокус пропадёт после перерисовки');
-		// Уход в другое окно заголовок не записывает
-		const title = topFunction('fieldTitleEditor(td, setName, field) {');
-		assert.ok(title.includes('if (!core.renderingContent && input.isConnected && windowHasFocus()) {'));
-		assert.ok(/addEventListener\('change', \(\) => \{\n\t+if \(windowHasFocus\(\)\) \{/.test(title));
-		const css = fs.readFileSync(path.join(WEBVIEW, 'dcs-editor.css'), 'utf8');
-		assert.match(css, /\.dcs-fields-table \.dcs-col-pin \{[^}]*position: sticky;[^}]*left: 0;[^}]*background: var\(--vscode-input-background\);/);
-		// Подсветка строки под мышью и у закреплённой ячейки, фон под ней непрозрачный
-		assert.match(css, /\.dcs-fields-table tbody tr:hover \.dcs-col-pin \{[^}]*color-mix\(in srgb, var\(--vscode-focusBorder\) 10%, transparent\)[^}]*var\(--vscode-input-background\);/);
-		assert.match(css, /\.dcs-cell-error \{[^}]*color: var\(--vscode-errorForeground\);/);
-		// Таблица прокручивается внутри своей рамки, а не страница
-		assert.match(css, /\.dcs-table-wrap \{[^}]*overflow-x: auto;/);
-		assert.match(css, /\.dcs-sets-body \{[^}]*min-width: 0;/);
+	test('строка сохраняет полное имя поля и разрешает править путь и заголовок только при доступной записи', () => {
+		const { info } = JSON.parse(fs.readFileSync(fixturePath('dcs', 'complete-models.json'), 'utf8')).РезультатыПроверкиУчета;
+		const set = info.dataSets[0];
+		const field = set.fields[0];
+		assert.equal(field.field, 'Выявлено');
+		const edits: string[] = [];
+		const render = new Function('document', 'el', 'edits', NAME_HELPERS +
+			topFunction('cell(tr, text, className) {') + topFunction('fieldKindText(field) {') +
+			topFunction('editableField(field) {') + topFunction('focusKey(parts) {') +
+			topFunction('fieldRow(setName, field, readOnly, nestedSet) {') + `
+				const RESTRICTION_GROUPS = [];
+				const typeCell = () => el('td'), roleSummary = () => '';
+				const fieldPathEditor = (td, set, path) => edits.push('path:' + path);
+				const fieldTitleEditor = (td, set, item) => edits.push('title:' + item.dataPath);
+				const actionsCell = (tr, actions) => {
+					const cell = tr.appendChild(el('td'));
+					for (const action of actions) {
+						const button = cell.appendChild(el('button'));
+						button.addEventListener('click', action.onClick);
+					}
+				};
+				const openFieldDialog = (set, item) => edits.push('edit:' + item.dataPath);
+				const confirmRemove = (question, complete) => complete();
+				const send = (type, fields) => { edits.push(type + ':' + fields.dataPath); return true; };
+				return fieldRow;
+			`)(doc, el, edits) as (name: string, field: unknown, readOnly: boolean) => Node;
+		const locked = render(set.name, field, true);
+		assert.ok(locked.children.some((td) => td.title === field.field));
+		assert.deepEqual(edits, []);
+		const row = render(set.name, field, false);
+		for (const button of row.children.flatMap((td) => td.children).filter((child) => child.tagName === 'BUTTON')) {
+			button.fire('click');
+		}
+		assert.deepEqual(edits.sort(), ['dcs/remove-field:Выявлено', 'edit:Выявлено', 'path:Выявлено', 'title:Выявлено']);
 	});
 });
 
@@ -1282,8 +1292,16 @@ describe('Текст запроса набора: запись по концу �
 		assert.ok(SCRIPT.includes('\t\tisSaving: editBusy,'), 'конструктор запроса видит фоновую запись как занятость');
 		assert.ok(topFunction('startSettingsWizard(variantName) {').includes('if (editBusy()) {'));
 		// Ответ фоновой записи разбирается до обычного saved: окна он не закрывает
-		const handler = SCRIPT.slice(SCRIPT.indexOf("\t\tif (msg.type !== 'saved') {"));
-		assert.ok(/saving = false;\n\t\tif \(background\) \{\n[^\n]*\n\t\t\tonBackgroundSaved\(msg\);\n\t\t\treturn;\n\t\t\}/.test(handler), 'ответ фоновой записи идёт обычным путём');
+		const reply = new Function('onBackgroundSaved', 'flagEdits', `
+			let saving = true;
+			const background = {};
+			${topFunction('onSaved(msg) {')}
+			return onSaved;
+		`);
+		let received;
+		const saved = { type: 'saved', ok: true };
+		reply((message: unknown) => { received = message; }, { busy: false })(saved);
+		assert.equal(received, saved);
 		const css = fs.readFileSync(path.join(WEBVIEW, 'dcs-editor.css'), 'utf8');
 		assert.match(css, /\.dcs-query-status-error \{[^}]*color: var\(--vscode-errorForeground\);/);
 		// Строка ошибок первая под полем и во всю ширину, за ней скобки, затем проверка имён
@@ -1329,59 +1347,109 @@ describe('Текст запроса набора: запись по концу �
 		assert.ok(topFunction('restoreDialogFocus(closed, focusLeft) {').includes('level.returnFocus = liveFocusNode(level.returnFocus);'));
 	});
 
-	test('«Проверить схему» ждёт правку в полёте: сначала запись текста запроса, проверка — когда канал свободен', () => {
-		const code =
-			'const formListMode = undefined;\nlet validating = false;\nlet saving = false;\n' +
-			section('\t/**\n\t * Проверка схемы ждёт правку в полёте', '\t// ---------- конструктор запроса ----------') +
-			'\nreturn { runQueuedValidate, setSaving: (v) => { saving = v; }, state: () => ({ validating, saving }) };';
-		interface ValidateApi {
-			runQueuedValidate(): void;
-			setSaving(value: boolean): void;
-			state(): { validating: boolean; saving: boolean };
-		}
-		const posted: string[] = [];
-		const flushes: string[] = [];
-		/** Экземпляр кода кнопки; startsSave: есть правленый текст, и flush начинает его запись. */
-		const make = (button: Node, startsSave: boolean): ValidateApi => {
-			let api: ValidateApi | null = null;
-			api = (new Function('validateBtn', 'post', 'flushQueryEdits', code) as (...args: unknown[]) => ValidateApi)(
-				button,
-				(type: string) => posted.push(type),
-				(mode: string) => {
-					flushes.push(mode);
-					if (startsSave && api) {
-						api.setSaving(true);
-					}
-				}
-			);
-			return api;
+	function flagEditor() {
+		const fixture = JSON.parse(fs.readFileSync(fixturePath('dcs', 'complete-models.json'), 'utf8'));
+		const sets = fixture.РезультатыПроверкиУчета.info.dataSets;
+		const [first, second] = sets[0].fields;
+		assert.equal(first.dataPath, 'Выявлено');
+		assert.equal(second.dataPath, 'ВидПроверки');
+		assert.equal(first.useRestriction, undefined);
+
+		const enqueue = createMdSparrowMutationRunner();
+		const requests: { dataPath?: string; payload: object; count: number }[] = [];
+		let open = true;
+		let reject = false;
+		const queue = createDcsFlagQueue(enqueue, async (edit) => {
+			const payload = dcsFlagPayload(edit, { dataSets: sets });
+			assert.ok(payload);
+			requests.push({ dataPath: edit.message.dataPath, payload, count: edit.count });
+			const field = sets[0].fields.find((item: { dataPath: string }) => item.dataPath === edit.message.dataPath);
+			if (!reject) { Object.assign(field, payload); }
+			if (open) { api.reply(!reject, edit.count); }
+			reject = false;
+		});
+		const code = topConst('RESTRICTION_COLUMNS') + topConst('RESTRICTION_GROUPS') +
+			topFunction('restrictionHint(group, column) {') + topFunction('editableField(field) {') +
+			topFunction('focusKey(parts) {') + topFunction('onHostMessage(event) {') +
+			topFunction('createFlagEdits() {') + topFunction('restrictionCells(tr, setName, field, group, readOnly) {') + `
+				let saving = false;
+				const flagEdits = createFlagEdits();
+				const keyed = () => {};
+				const setStatus = () => {};
+				let pendingVariant = '';
+				function post(type, fields) { receive({ type, ...fields }); }
+				function postEdit(...args) { saving = true; post(...args); }
+				function onSaved() { saving = flagEdits.busy; }
+				return {
+					row(field) {
+						const tr = el('tr');
+						for (const group of RESTRICTION_GROUPS) {
+							restrictionCells(tr, sets[0].name, field, group, false);
+						}
+						return tr.children.map(td => td.children[0]);
+					},
+					reply(ok, flagCount) { onHostMessage({ data: { type: 'saved', ok, flagCount } }); }
+				};`;
+		const api = new Function('el', 'sets', 'receive', code)(el, sets, queue.receive) as {
+			row(field: unknown): Node[];
+			reply(ok: boolean, count: number): void;
 		};
-		// Канал свободен: проверка сразу
-		const button = el('button');
-		make(button, false);
-		button.fire('click');
-		assert.deepEqual(posted, ['dcs/validate']);
-		assert.deepEqual(flushes, ['nav'], 'правленый текст не записан перед проверкой');
-		assert.equal(button.disabled, true);
-		// Ответа проверки нет: второй щелчок ничего не шлёт
-		button.fire('click');
-		assert.deepEqual(posted, ['dcs/validate']);
-		// Щелчок ушёл с правленым текстом (запись началась): проверка ждёт конца записи
-		posted.length = 0;
-		const button2 = el('button');
-		const api2 = make(button2, true);
-		button2.fire('click');
-		assert.deepEqual(posted, [], 'проверка ушла поверх записи текста запроса');
-		api2.runQueuedValidate();
-		assert.deepEqual(posted, [], 'проверка ушла, пока канал занят');
-		api2.setSaving(false);
-		api2.runQueuedValidate();
-		assert.deepEqual(posted, ['dcs/validate']);
-		api2.runQueuedValidate();
-		assert.deepEqual(posted, ['dcs/validate'], 'проверка ушла дважды');
-		// onHostMessage зовёт отложенную проверку после каждого ответа saved; ответ во время перетаскивания ждёт его конца
-		assert.ok(SCRIPT.includes("\t\tonSaved(msg);\n\t\t// Проверка схемы, отложенная до конца правки (validateQueued), уходит, когда канал свободен\n\t\trunQueuedValidate();\n\t}\n"));
-		assert.ok(SCRIPT.includes("window.addEventListener('message', (event) => whenIdle(() => onHostMessage(event)));"));
+		function toggle(box: Node) {
+			box.checked = !box.checked;
+			box.fire('change');
+		}
+		return {
+			first, second, requests, toggle, row: api.row,
+			close(file?: string) { open = false; queue.close(file); },
+			reject() { reject = true; },
+			drain: () => enqueue(async () => undefined),
+		};
+	}
+
+	test('закрытие СКД до первого ответа не теряет флажки двух групп и соседнего поля', async () => {
+		const h = flagEditor();
+		const row = h.row(h.first);
+		row.forEach(h.toggle);
+		h.toggle(row[2]);
+		h.toggle(h.row(h.second)[3]);
+		const template = 'РезультатыПроверкиУчета/Ext/Template.xml';
+		h.close(template);
+		assert.equal(h.requests.length, 0, 'общая очередь ещё не запустила ни одной записи');
+		const closing = closingDcsFlags(template);
+		assert.ok(closing);
+		await closing;
+		assert.equal(closingDcsFlags(template), undefined);
+		assert.deepEqual(h.first.useRestriction, { field: true, condition: true, group: false, order: true });
+		assert.deepEqual(h.first.attributeUseRestriction, { field: true, condition: true, group: true, order: true });
+		assert.deepEqual(h.second.useRestriction, { field: false, condition: false, group: false, order: true });
+	});
+
+	test('закрытие временной схемы списка без применения отменяет правку в очереди', async () => {
+		const h = flagEditor();
+		h.toggle(h.row(h.first)[0]);
+		h.close();
+		await h.drain();
+		assert.equal(h.requests.length, 0);
+		assert.equal(h.first.useRestriction, undefined);
+	});
+
+	test('после ответа учитывается последняя правка, после отказа отклонённое ограничение не повторяется', async () => {
+		const h = flagEditor();
+		const row = h.row(h.first);
+		h.toggle(row[0]);
+		await h.drain();
+		h.toggle(row[1]);
+		h.toggle(row[2]);
+		h.toggle(row[2]);
+		assert.deepEqual(h.row(h.first).map((box) => box.checked), [true, true, false, false, false, false, false, false]);
+		await h.drain();
+		assert.deepEqual(h.first.useRestriction, { field: true, condition: true, group: false, order: false });
+		h.reject();
+		h.toggle(h.row(h.second)[3]);
+		await h.drain();
+		h.toggle(h.row(h.second)[0]);
+		await h.drain();
+		assert.deepEqual(h.second.useRestriction, { field: true, condition: false, group: false, order: false });
 	});
 });
 
@@ -1406,7 +1474,7 @@ describe('«Ресурсы» как в конфигураторе: «Досту�
 			topFunction('spokenReason(note, unavailable) {') +
 			section('// ---------- кнопки переноса между списками ----------', '// ---------- каркас вкладок ----------') +
 			'\nreturn { transferButtons, setTransferState, fieldTree, fieldTreeKey };';
-		const factory = new Function('el', 'document', 'keyed', 'focusKey', code) as (...args: unknown[]) => Helpers;
+		const factory = new Function('el', 'document', 'keyed', 'focusKey', 'supportLocked', code) as (...args: unknown[]) => Helpers;
 		return factory(
 			el,
 			doc,
@@ -1414,7 +1482,8 @@ describe('«Ресурсы» как в конфигураторе: «Досту�
 				node.setAttribute('data-dcs-key', key);
 				return node;
 			},
-			(parts: string[]) => parts.join('\n')
+			(parts: string[]) => parts.join('\n'),
+			false
 		);
 	}
 
@@ -2253,6 +2322,7 @@ describe('«Доступные поля» «Настроек»: раскрыти
 			},
 			focusKey: (parts: string[]) => parts.join('\n'),
 			settingsFieldNodes: () => nodes,
+			supportLocked: false,
 			settingsAvailUi: { selection: { selected: '', expanded: new Set() } },
 			settingsNotice: () => undefined,
 			settingsAvailNodes: new Map(),
