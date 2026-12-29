@@ -100,8 +100,29 @@
       "platform-tools-va-session": {
         "description": "Сеанс Vanessa Automation",
         "default": {
-          "fontPath": "./resources/va-session.woff",
+          "fontPath": "./resources/test-sessions.woff",
           "fontCharacter": "\\E001"
+        }
+      },
+      "platform-tools-va-session-active": {
+        "description": "Сеанс VA открыт",
+        "default": {
+          "fontPath": "./resources/test-sessions.woff",
+          "fontCharacter": "\\E004"
+        }
+      },
+      "platform-tools-yaxunit-session": {
+        "description": "Повторный запуск YAxUnit",
+        "default": {
+          "fontPath": "./resources/test-sessions.woff",
+          "fontCharacter": "\\E002"
+        }
+      },
+      "platform-tools-yaxunit-session-active": {
+        "description": "Повторный запуск YAxUnit включён",
+        "default": {
+          "fontPath": "./resources/test-sessions.woff",
+          "fontCharacter": "\\E003"
         }
       }
     },
@@ -2357,7 +2378,7 @@
         "command": "1c-platform-tools.test.vanessaSessionClose",
         "title": "Завершить сеанс VA",
         "category": "1С: Запуск",
-        "icon": "$(primitive-square)"
+        "icon": "$(platform-tools-va-session-active)"
       },
       {
         "command": "1c-platform-tools.test.vanessaSessionBusy",
@@ -2389,6 +2410,23 @@
       {
         "command": "1c-platform-tools.test.yaxunit",
         "title": "YAxUnit тесты",
+        "category": "1С: Тестирование"
+      },
+      {
+        "command": "1c-platform-tools.test.enableYaxunitSession",
+        "title": "Включить запуск YAxUnit без перезапуска 1С",
+        "category": "1С: Тестирование",
+        "icon": "$(platform-tools-yaxunit-session)"
+      },
+      {
+        "command": "1c-platform-tools.test.disableYaxunitSession",
+        "title": "Отключить запуск YAxUnit без перезапуска 1С",
+        "category": "1С: Тестирование",
+        "icon": "$(platform-tools-yaxunit-session-active)"
+      },
+      {
+        "command": "1c-platform-tools.test.yaxunitSessionRun",
+        "title": "Запустить тесты в сеансе YAxUnit",
         "category": "1С: Тестирование"
       },
       {
@@ -2962,6 +3000,18 @@
           "when": "1c-platform-tools.is1CProject"
         },
         {
+          "command": "1c-platform-tools.test.enableYaxunitSession",
+          "when": "false"
+        },
+        {
+          "command": "1c-platform-tools.test.disableYaxunitSession",
+          "when": "false"
+        },
+        {
+          "command": "1c-platform-tools.test.yaxunitSessionRun",
+          "when": "false"
+        },
+        {
           "command": "1c-platform-tools.test.mutatosItem",
           "when": "false"
         },
@@ -3528,6 +3578,16 @@
       ],
       "testing/item/context": [
         {
+          "command": "1c-platform-tools.test.enableYaxunitSession",
+          "when": "controllerId == '1c-platform-tools-tests' && testId == 'framework:yaxunit' && 1c-platform-tools.yaxunitSession == off",
+          "group": "navigation"
+        },
+        {
+          "command": "1c-platform-tools.test.disableYaxunitSession",
+          "when": "controllerId == '1c-platform-tools-tests' && testId == 'framework:yaxunit' && 1c-platform-tools.yaxunitSession == on",
+          "group": "navigation"
+        },
+        {
           "command": "1c-platform-tools.test.vanessaSessionStart",
           "when": "controllerId == '1c-platform-tools-tests' && testId == 'framework:vanessa' && 1c-platform-tools.vaSession != busy && 1c-platform-tools.vaSession != open",
           "group": "navigation"
@@ -3589,6 +3649,16 @@
           "command": "1c-platform-tools.test.vanessaSessionClose",
           "when": "view == workbench.view.testing && 1c-platform-tools.is1CProject && 1c-platform-tools.project.kind != onescript && 1c-platform-tools.vaSession == open",
           "group": "navigation@12.5"
+        },
+        {
+          "command": "1c-platform-tools.test.enableYaxunitSession",
+          "when": "view == workbench.view.testing && 1c-platform-tools.yaxunitSession == off",
+          "group": "navigation@12.6"
+        },
+        {
+          "command": "1c-platform-tools.test.disableYaxunitSession",
+          "when": "view == workbench.view.testing && 1c-platform-tools.yaxunitSession == on",
+          "group": "navigation@12.6"
         },
         {
           "command": "1c-platform-tools.infobaseList.openStartWindow",
@@ -5599,6 +5669,14 @@
             "scope": "resource",
             "description": "Показывать в панели тестирования тестовые обработки xUnit/Vanessa-ADD (исходники в каталоге тестов; перед прогоном собираются в .epf). Активен только при наличии исходного кода конфигурации: тесты выполняются в информационной базе."
           },
+          "1c-platform-tools.test.yaxunitSessionTimeout": {
+            "type": "integer",
+            "default": 120,
+            "minimum": 1,
+            "maximum": 86400,
+            "scope": "resource",
+            "description": "Сколько секунд ждать результата YAxUnit при запуске без перезапуска 1С."
+          },
           "1c-platform-tools.test.frameworks.yaxunit": {
             "type": "boolean",
             "default": true,
@@ -5878,12 +5956,14 @@
     "fast-xml-parser": "^5.12.1",
     "glob": "^15.0.10",
     "jsonc-parser": "^3.3.1",
+    "ws": "^8.22.0",
     "yauzl": "^3.4.0"
   },
   "devDependencies": {
     "@types/cross-spawn": "^6.0.6",
     "@types/node": "26.x",
     "@types/vscode": "^1.125.0",
+    "@types/ws": "^8.18.2",
     "@types/yauzl": "^3.4.0",
     "@types/yazl": "^3.3.1",
     "@vscode/test-cli": "^0.0.16",

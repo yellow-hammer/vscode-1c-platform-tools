@@ -39,6 +39,9 @@ export interface CommandExecutionOptions {
 	command?: string;
 	/** Файл .feature для прогона в открытом сеансе Vanessa Automation. */
 	featurePath?: string;
+	/** Сохранённый Module.bsl тестов YAxUnit и имена его процедур. */
+	modulePath?: string;
+	methods?: string[];
 	/** Имя сценария файла; без него выполняется весь файл. */
 	scenario?: string;
 	/** Идентификатор прогона сеанса Vanessa Automation. */

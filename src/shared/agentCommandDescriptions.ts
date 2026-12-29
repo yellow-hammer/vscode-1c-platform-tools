@@ -80,6 +80,10 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		title: 'Остановить прогон в открытом сеансе Vanessa Automation. Передайте runId из test_vanessaSessionRun для проверки перед остановкой. Сеанс остаётся открытым',
 		category: TESTING,
 	},
+	'1c-platform-tools.test.yaxunitSessionRun': {
+		title: 'Запустить модуль YAxUnit (modulePath) или его методы (methods). Первый запуск из активной ИБ оставляет 1С открытой. Повтор передаёт сохранённый текст модуля в тот же сеанс. В data.source возвращается infobase или module.',
+		category: TESTING,
+	},
 	'1c-platform-tools.test.yaxunit': {
 		title: 'Запустить тесты YAxUnit; результат берётся из jUnit-отчёта прогона',
 		category: TESTING,

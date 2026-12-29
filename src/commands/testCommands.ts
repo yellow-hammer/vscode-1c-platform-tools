@@ -85,7 +85,7 @@ export class TestCommands extends BaseCommand {
 	 */
 	constructor(
 		private readonly context: vscode.ExtensionContext | undefined,
-		private readonly testing: Pick<TestingController, 'observeVanessaRun'>
+		private readonly testing: Pick<TestingController, 'observeVanessaRun' | 'runYaxunitSession'>
 	) {
 		super();
 		if (context) {
@@ -760,6 +760,25 @@ export class TestCommands extends BaseCommand {
 	 */
 	async openMutationReport(): Promise<void> {
 		return openMutationReport(this.vrunner);
+	}
+
+	/**
+	 * @param opts Путь к Module.bsl и необязательный список методов.
+	 * @returns Промис, который разрешается результатом запуска для агента.
+	 */
+	async runYaxunitSession(opts?: CommandExecutionOptions): Promise<StructuredCommandResult> {
+		const root = this.getExecutionCwd(opts);
+		if (!root || !opts?.modulePath || typeof opts.modulePath !== 'string') {
+			return this.executionError('Укажите modulePath в проекте 1С.');
+		}
+		if (opts.wait === false || opts.settingsFile !== undefined || opts.ibConnection !== undefined) {
+			return this.executionError('Запуск в сеансе YAxUnit использует активный профиль и требует wait: true.');
+		}
+		try {
+			return await this.testing.runYaxunitSession(root, opts.modulePath, opts.methods);
+		} catch (error) {
+			return this.executionError(error instanceof Error ? error.message : String(error));
+		}
 	}
 
 	/**
