@@ -30,7 +30,7 @@ import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { registerFormPanel } from '../editors/formPanels';
-import { revealOpenPanel, renamedContentTitle, trackOpenContentPanel } from '../editors/openPanels';
+import { beginOpenPanel, endOpenPanel, revealOpenPanel, renamedContentTitle, trackOpenContentPanel } from '../editors/openPanels';
 import {
 	dcsCommonAttributeNames,
 	dcsEditorUnsupportedReason,
@@ -463,9 +463,23 @@ export async function openDcsEditorPanel(
 		void vscode.window.showInformationMessage(unsupported);
 		return;
 	}
-	if (revealOpenPanel('dcsEditor', input.templateXmlFsPath)) {
+	// При переименовании input.templateXmlFsPath меняется, а бронь снимается по прежнему пути
+	const file = input.templateXmlFsPath;
+	if (revealOpenPanel('dcsEditor', file) || !beginOpenPanel('dcsEditor', file)) {
 		return;
 	}
+	try {
+		return await showDcsEditor(context, input);
+	} finally {
+		endOpenPanel('dcsEditor', file);
+	}
+}
+
+/** Читает схему и показывает её в новой вкладке. */
+async function showDcsEditor(
+	context: vscode.ExtensionContext,
+	input: DcsEditorInput
+): Promise<vscode.WebviewPanel | undefined> {
 	const runtime = await ensureMdSparrowRuntime(context);
 	const fileReader = mdSparrowFileReader(runtime);
 
