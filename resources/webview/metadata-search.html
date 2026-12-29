@@ -2,64 +2,20 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
-<style>
-	/* Секция занимает минимум места: только строка ввода. */
-	body {
-		margin: 0;
-		padding: 2px 8px 3px 8px;
-		font-family: var(--vscode-font-family);
-		font-size: var(--vscode-font-size);
-		overflow: hidden;
-	}
-	.wrap {
-		position: relative;
-		display: block;
-	}
-	input {
-		width: 100%;
-		box-sizing: border-box;
-		padding: 3px 22px 3px 6px;
-		border-radius: 2px;
-		border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
-		background: var(--vscode-input-background);
-		color: var(--vscode-input-foreground);
-		font-family: inherit;
-		font-size: inherit;
-	}
-	input:focus {
-		outline: 1px solid var(--vscode-focusBorder);
-		outline-offset: -1px;
-	}
-	input::placeholder {
-		color: var(--vscode-input-placeholderForeground);
-	}
-	.clear {
-		position: absolute;
-		top: 50%;
-		right: 4px;
-		transform: translateY(-50%);
-		border: none;
-		background: transparent;
-		color: var(--vscode-descriptionForeground);
-		cursor: pointer;
-		padding: 0 2px;
-		font-size: 13px;
-		line-height: 1;
-	}
-	.clear:hover {
-		color: var(--vscode-foreground);
-	}
-	.clear.hidden {
-		display: none;
-	}
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{UI_NONCE}}'; script-src 'nonce-{{UI_NONCE}}';">
+<style nonce="{{UI_NONCE}}">
+{{UI_STYLES}}
+	body { margin: 0; padding: var(--ui-space-2) 0; }
+	.ui-search { max-width: 46em; }
+	.ui-search .clear { color: var(--ui-fg); }
 </style>
 </head>
-<body>
-	<label class="wrap">
-		<input id="q" type="text" placeholder="Поиск по метаданным…" autocomplete="off" />
-		<button id="clear" class="clear hidden" type="button" title="Очистить">×</button>
-	</label>
-	<script>
+<body class="ui-root">
+	<div class="ui-search">
+		<input id="q" class="ui-input" aria-label="Поиск по метаданным" type="text" placeholder="Поиск по метаданным…" autocomplete="off" />
+		<button id="clear" class="clear hidden" type="button" title="Очистить" aria-label="Очистить поиск">×</button>
+	</div>
+	<script nonce="{{UI_NONCE}}">
 		const vscodeApi = acquireVsCodeApi();
 		const input = document.getElementById('q');
 		const clearBtn = document.getElementById('clear');

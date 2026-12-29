@@ -221,15 +221,8 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 		});
 	}
 
-	private iconUri(webview: vscode.Webview, ...parts: string[]): string {
-		return webview.asWebviewUri(vscode.Uri.joinPath(this._context.extensionUri, 'resources', ...parts)).toString();
-	}
-
 	private async html(webview: vscode.Webview): Promise<string> {
-		// Значок подсистемы — тот же файл, что и в дереве метаданных.
-		const iconLight = this.iconUri(webview, 'metadata-tree-icons', 'subsystem.svg');
-		const iconDark = this.iconUri(webview, 'metadata-tree-icons', 'dark', 'subsystem.svg');
 		const template = await loadWebviewTemplate(this._context.extensionUri, 'metadata-filters.html');
-		return fillWebviewTemplate(template, { ICON_LIGHT: iconLight, ICON_DARK: iconDark });
+		return fillWebviewTemplate(template, { CSP_SOURCE: webview.cspSource });
 	}
 }

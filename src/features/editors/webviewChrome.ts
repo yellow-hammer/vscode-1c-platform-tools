@@ -3,7 +3,7 @@
  *
  * Один источник оформления и поведения: колонка со списком сущностей слева,
  * панель действий сверху, панель сохранения снизу. Редакторы отличаются только
- * содержимым центра, поэтому подписи кнопок, крестик удаления в строке списка и
+ * содержимым центра, поэтому подписи кнопок, кнопка удаления в строке списка и
  * работа с несохранёнными правками у них одинаковые.
  */
 
@@ -25,83 +25,80 @@ export const CHROME_LABELS = {
  */
 export function chromeStyles(): string {
 	return /* css */ `
-	:root {
-		--line: var(--vscode-widget-border, var(--vscode-panel-border, #454545));
-		--ok: var(--vscode-charts-green, #89d185);
-		--fail: var(--vscode-charts-red, #f14c4c);
+	.ui-root {
+		--line: var(--ui-line);
+		--ui-input-border: var(--ui-control-line);
+		--ui-select-border: var(--ui-control-line);
+		--ok: var(--ui-success);
+		--fail: var(--ui-error);
+		margin: 0;
+		padding: 0;
+		overflow: hidden;
 	}
-	body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); margin: 0; height: 100vh; overflow: hidden; }
 	.chrome { display: flex; flex-direction: column; height: 100vh; }
 	.chrome-body { flex: 1; min-height: 0; display: grid; }
-	.side { overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 2px; }
+	.chrome-body > * { min-width: 0; min-height: 0; }
+	.side { overflow: auto; padding: var(--ui-space-5); display: flex; flex-direction: column; gap: var(--ui-space-1); }
 	.side.left { border-right: 1px solid var(--line); }
 	.side.right { border-left: 1px solid var(--line); }
 
-	h2 { font-size: 0.72em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
-		color: var(--vscode-descriptionForeground); margin: 16px 0 6px; display: flex; align-items: center; gap: 6px; }
-	h2:first-child { margin-top: 0; }
-	h2 button { margin-left: auto; }
-
-	input[type=text], input[type=number], input[type=password], textarea, select {
-		background: var(--vscode-input-background); color: var(--vscode-input-foreground);
-		border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 4px; padding: 5px 8px;
-		font-family: inherit; font-size: inherit; box-sizing: border-box; width: 100%;
+	.chrome h2 { color: var(--ui-bright); font-size: 1em; font-weight: 600; overflow-wrap: anywhere;
+		margin: var(--ui-space-6) 0 var(--ui-space-3); display: flex; align-items: center; gap: var(--ui-space-3); }
+	.chrome h2:first-child { margin-top: 0; }
+	.chrome h2 button { margin-left: auto; }
+	.chrome textarea { font-family: var(--ui-code-font); min-height: 52px; resize: vertical; }
+	.chrome :is(button.round, button.icon, button.remove) {
+		min-width: var(--ui-row-height); min-height: var(--ui-row-height); padding: 2px;
+		flex-shrink: 0; line-height: 1; display: inline-grid; place-items: center;
 	}
-	/* Раскрытый список рисует браузер: фон ему нужен непрозрачный, а схема тёмная в тёмных темах */
-	select, option { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); }
-	select { border-color: var(--vscode-dropdown-border, var(--vscode-input-border, var(--vscode-panel-border))); }
-	body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light) { color-scheme: dark; }
-	input:focus, textarea:focus, select:focus { outline: 1px solid var(--vscode-focusBorder); }
-	textarea { font-family: var(--vscode-editor-font-family); min-height: 52px; resize: vertical; }
-
-	button {
-		background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground);
-		border: 1px solid var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
-		border-radius: 4px; padding: 4px 10px; cursor: pointer; white-space: nowrap; font-size: 0.9em;
+	.chrome button.round { font-size: 1.15em; background: transparent; color: inherit; }
+	.chrome button.round:hover:not(:disabled) { background: var(--ui-hover-bg); }
+	.chrome :is(button.round, button.remove, button.icon) { border-color: var(--ui-contrast-border); }
+	.chrome .toolbar button:not(.primary), .save-bar button:not(.primary) {
+		background: transparent; color: var(--ui-fg); border-color: var(--ui-line);
 	}
-	button:hover { background: var(--vscode-button-secondaryHoverBackground); }
-	button:disabled { opacity: 0.5; cursor: default; }
-	button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground);
-		border-color: var(--vscode-button-border, transparent); }
-	button.primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
-	button.round { width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 1.3em; line-height: 1; flex-shrink: 0; }
-	button.icon { background: none; border-color: transparent; color: var(--vscode-descriptionForeground); padding: 0 5px; }
-	button.icon:hover { color: var(--vscode-foreground); background: none; }
-	button.danger:hover:not(:disabled) { color: var(--fail); }
+	.chrome .toolbar button:not(.primary, :disabled):hover, .save-bar button:not(.primary, :disabled):hover {
+		background: var(--ui-hover-bg);
+	}
+	.chrome :is(button.icon, button.remove) { background: transparent; color: inherit; }
+	.chrome :is(button.icon, button.remove):hover { background: var(--ui-hover-bg); }
+	.chrome :is(button.danger, button.remove):hover:not(:disabled) { color: var(--ui-error); }
 
-	.list-item { padding: 7px 9px; border-radius: 5px; cursor: pointer; display: flex; gap: 8px; align-items: center;
-		border: 1px solid transparent; }
-	.list-item:hover { background: var(--vscode-list-hoverBackground); }
-	.list-item.active { background: var(--vscode-list-activeSelectionBackground);
-		color: var(--vscode-list-activeSelectionForeground); border-color: var(--vscode-focusBorder); }
-	.list-item .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
-		background: var(--vscode-descriptionForeground); }
+	.list-item { display: flex; align-items: center; padding: 0 4px; gap: var(--ui-space-2);
+		border: 1px solid transparent; border-radius: var(--ui-radius-md); }
+	.list-item:hover { background: var(--ui-hover-bg); }
+	.list-item.active { background: var(--ui-selection-bg); color: var(--ui-selection-fg);
+		border-color: var(--vscode-contrastActiveBorder, transparent); }
+	.list-item .choose { flex: 1; min-width: 0; display: flex; align-items: center; text-align: left;
+		gap: var(--ui-space-4); padding: var(--ui-space-2); color: inherit; background: transparent; border: 0; }
+	.list-item .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: currentColor; }
+	.list-item .ui-symbol { width: var(--ui-icon-size); height: var(--ui-icon-size); color: inherit; }
 	.list-item .text { min-width: 0; overflow-wrap: anywhere; }
-	.list-item .sub { font-size: 0.78em; opacity: 0.75; margin-top: 2px; overflow-wrap: anywhere; }
-	.list-item .remove { visibility: hidden; background: none; border-color: transparent;
-		color: var(--vscode-descriptionForeground); margin-left: auto; padding: 0 2px; font-size: 0.95em; }
-	.list-item:hover .remove, .list-item.active .remove { visibility: visible; }
-	.list-item.active .remove { color: inherit; opacity: 0.8; }
-	.list-item .remove:hover { color: var(--fail); background: none; }
-	.list-item.active .remove:hover { opacity: 1; }
+	.list-item .sub { display: block; font-size: 0.92em; color: var(--ui-muted); margin-top: 2px; }
+	.list-item.active .sub { color: inherit; }
 
-	.toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-	.toolbar .title { font-weight: 600; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-	.save-bar { display: flex; gap: 8px; align-items: center; justify-content: flex-end;
-		padding: 7px 12px; border-top: 1px solid var(--line); background: var(--vscode-editorWidget-background, #252526); }
+	.save-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end;
+		padding: 8px 12px; border-top: 1px solid var(--line); background: var(--ui-head); }
 	.save-bar.hidden { display: none; }
-	.save-bar .status { margin-right: auto; font-size: 0.85em; color: var(--vscode-descriptionForeground); }
-	.save-bar .status.error { color: var(--fail); }
-	.save-bar .status.ok { color: var(--ok); }
+	.save-bar .status { margin-right: auto; font-size: 0.92em; color: var(--ui-muted); overflow-wrap: anywhere; }
+	.save-bar .status.error { color: var(--fail); padding: 0; }
+	.save-bar .status.ok { color: var(--ui-fg); }
 
-	.field { margin-bottom: 10px; }
-	.field label { display: block; font-size: 0.76em; color: var(--vscode-descriptionForeground); margin-bottom: 4px; }
-	.check { display: flex; gap: 7px; align-items: center; cursor: pointer; font-size: 0.9em; margin-bottom: 7px; }
-	.check input { width: auto; }
-	.empty { color: var(--vscode-descriptionForeground); font-size: 0.9em; padding: 8px 0; }
+	.field { margin-bottom: var(--ui-space-4); }
+	.main > h2:not(:first-child) { border-top: 1px solid var(--line); padding-top: var(--ui-space-5); }
+	.field label { display: block; margin-bottom: var(--ui-space-2); overflow-wrap: anywhere; }
+	.check { display: flex; gap: 6px; align-items: center; cursor: pointer; margin-bottom: 6px; }
+	.empty { color: var(--ui-muted); padding: 8px 0; }
 	.error { color: var(--fail); padding: 8px 0; }
-	.hint { color: var(--vscode-descriptionForeground); font-size: 0.8em; margin-top: 10px; line-height: 1.5; }
+	.hint { color: var(--ui-muted); font-size: 0.92em; margin-top: 8px; }
+	@media (max-width: 660px) {
+		.chrome-body:has(> .side.left + .main) {
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-rows: auto minmax(0, 1fr);
+		}
+		.side.left:has(+ .main) { max-height: 28vh; border-right: 0; border-bottom: 1px solid var(--line); }
+	}
+
 `;
 }
 
@@ -120,11 +117,14 @@ let saveStatus = '';
 let saveStatusKind = '';
 /** В поле набирают текст: значение ещё не ушло в модель */
 let pendingEdit = false;
+let saving = false;
+let submitted;
+const validation = { problem: () => '' };
 
 function post(message) { vscodeApi.postMessage(message); }
 
 /** Правки живут в форме, пока их не сохранили: файл меняется только по кнопке */
-function isDirty() { return JSON.stringify(draft) !== JSON.stringify(baseline); }
+function isDirty() { return Boolean(validation.problem()) || JSON.stringify(draft) !== JSON.stringify(baseline); }
 
 function commit() {
 	pendingEdit = false;
@@ -134,11 +134,15 @@ function commit() {
 }
 
 function save() {
+	if (saving || validation.problem()) { return; }
 	// Значение поля попадает в модель по потере фокуса: перед записью применяем набранное
 	if (pendingEdit && document.activeElement && document.activeElement.blur) {
 		document.activeElement.blur();
 	}
 	pendingEdit = false;
+	saving = true;
+	submitted = JSON.parse(JSON.stringify(draft));
+	renderSaveBar();
 	post({ type: 'save', data: draft });
 }
 
@@ -155,42 +159,52 @@ function renderSaveBar() {
 	const status = document.getElementById('saveStatus');
 	const saveButton = document.getElementById('saveButton');
 	const cancelButton = document.getElementById('cancelButton');
+	const problem = validation.problem();
 	const dirty = isDirty() || pendingEdit;
-	bar.classList.toggle('hidden', !dirty && saveStatus === '');
-	status.textContent = saveStatus || (dirty ? ${JSON.stringify(CHROME_LABELS.dirty)} : '');
-	status.className = 'status' + (saveStatusKind ? ' ' + saveStatusKind : '');
-	saveButton.disabled = !dirty;
-	cancelButton.disabled = !dirty;
+	bar.setAttribute('aria-busy', String(saving));
+	bar.classList.toggle('hidden', !saving && !dirty && saveStatus === '');
+	status.textContent = saving ? 'Сохранение…' : problem || (dirty && saveStatusKind === 'ok' ? '' : saveStatus) || (dirty ? ${JSON.stringify(CHROME_LABELS.dirty)} : '');
+	status.className = 'status' + (problem ? ' error' : saveStatusKind ? ' ' + saveStatusKind : '');
+	saveButton.disabled = saving || !dirty || Boolean(problem);
+	cancelButton.disabled = saving || !dirty;
 }
 
 function listItem(options) {
 	const item = document.createElement('div');
 	item.className = 'list-item' + (options.active ? ' active' : '');
-	const dot = document.createElement('span');
-	dot.className = 'dot';
-	if (options.color) { dot.style.background = options.color; }
-	const text = document.createElement('div');
+	const choose = document.createElement('button');
+	choose.className = 'choose';
+	choose.setAttribute('aria-pressed', String(options.active));
+	const marker = options.icon ? options.icon.cloneNode(true) : document.createElement('span');
+	if (!options.icon) {
+		marker.className = 'dot';
+		if (options.color) { marker.style.background = options.color; }
+	}
+	const text = document.createElement('span');
 	text.className = 'text';
-	const name = document.createElement('div');
+	const name = document.createElement('span');
 	name.textContent = options.title;
 	text.appendChild(name);
 	if (options.subtitle) {
-		const sub = document.createElement('div');
+		const sub = document.createElement('span');
 		sub.className = 'sub';
 		sub.textContent = options.subtitle;
 		text.appendChild(sub);
 	}
-	item.appendChild(dot);
-	item.appendChild(text);
+	choose.append(marker, text);
+	choose.addEventListener('click', () => {
+		const host = item.parentElement;
+		options.onSelect();
+		host.querySelector('.choose[aria-pressed=true]')?.focus();
+	});
+	item.appendChild(choose);
 	if (options.onRemove) {
 		const remove = document.createElement('button');
 		remove.className = 'remove';
-		remove.textContent = '✕';
-		remove.title = ${JSON.stringify(CHROME_LABELS.remove)};
-		remove.addEventListener('click', (event) => { event.stopPropagation(); options.onRemove(); });
+		webviewUi.removeButton(remove, ${JSON.stringify(CHROME_LABELS.remove)} + ' ' + options.title);
+		remove.addEventListener('click', () => webviewUi.confirmRemoval(options.title, options.onRemove));
 		item.appendChild(remove);
 	}
-	item.addEventListener('click', options.onSelect);
 	return item;
 }
 
@@ -213,6 +227,7 @@ function field(labelText, value, onChange, kind) {
 		pendingEdit = false;
 		onChange(input.value);
 	});
+	webviewUi.labelFor(label, input);
 	wrap.appendChild(label);
 	wrap.appendChild(input);
 	return wrap;
@@ -237,6 +252,7 @@ function liveField(labelText, value, onChange, kind) {
 	}
 	input.value = value === undefined || value === null ? '' : value;
 	input.addEventListener('input', () => onChange(input.value));
+	webviewUi.labelFor(label, input);
 	wrap.appendChild(label);
 	wrap.appendChild(input);
 	return wrap;
@@ -269,6 +285,10 @@ function empty(text) {
 }
 
 window.addEventListener('message', (event) => {
+	if (event.data?.type === 'saved' || event.data?.type === 'saveFailed') {
+		saving = false;
+		renderSaveBar();
+	}
 	// Ctrl+S приходит командой из расширения: внутри webview его перехватывает VS Code
 	if (event.data && event.data.type === 'saveRequested' && (isDirty() || pendingEdit)) {
 		save();
@@ -299,7 +319,7 @@ window.addEventListener('keydown', (event) => {
  */
 export function saveBarHtml(): string {
 	return /* html */ `<div class="save-bar hidden" id="saveBar">
-	<span class="status" id="saveStatus"></span>
+	<span class="status" id="saveStatus" role="status"></span>
 	<button id="cancelButton">${CHROME_LABELS.cancel}</button>
 	<button class="primary" id="saveButton">${CHROME_LABELS.save}</button>
 </div>`;
