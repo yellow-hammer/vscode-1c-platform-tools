@@ -1,0 +1,14 @@
+{
+	"settings": {
+		"ВТранзакции": true
+	},
+	"filter": {
+		"tags": ["запись"],
+		"suites": null,
+		"contexts": null
+	},
+	"reportPath": "./build/out/yaxunit/junit.xml",
+	"reports": [
+		{ "path": "./build/out/explicit.xml", "format": "jUnit" }
+	]
+}

@@ -19,6 +19,7 @@ description: Тестирование 1С и OneScript. Используй, ко
 | Состояние сеанса | `1c-platform-tools.test.vanessaSessionStatus` | `test_vanessaSessionStatus` | результат |
 | Остановить сценарии сеанса | `1c-platform-tools.test.vanessaSessionStop` | `test_vanessaSessionStop` | результат |
 | YAxUnit | `1c-platform-tools.test.yaxunit` | `test_yaxunit` | результат |
+| Модуль или методы в сеансе YAxUnit | `1c-platform-tools.test.yaxunitSessionRun` | `test_yaxunitSessionRun` | результат |
 | OneScript тесты | `1c-platform-tools.test.onescript` | `test_onescript` | результат |
 | Мутационное тестирование | `1c-platform-tools.test.mutatos` | `test_mutatos` | результат |
 | Синтаксический контроль | `1c-platform-tools.syntaxCheck.run` | `syntaxCheck_run` | результат |
@@ -35,6 +36,12 @@ description: Тестирование 1С и OneScript. Используй, ко
 | Разобрать тестовые расширения | `1c-platform-tools.test.decompileExtensions` | `test_decompileExts` | результат |
 | Добавить YAxUnit | `1c-platform-tools.test.addYaxunit` | `test_addYaxunit` | результат |
 | Запустить EPF в Предприятии | `1c-platform-tools.epf.run` | `epf_run` | результат |
+
+## Сеанс YAxUnit
+
+Для повтора без перезапуска 1С вызови `test_yaxunitSessionRun`. Передай `modulePath` от корня проекта до `Module.bsl`, для отдельных тестов добавь `methods` со списком имён процедур без имени модуля. Сохрани файл. Проверь профиль и базу через `env_status`, сохраняй тот же `projectPath`.
+
+Проверь `data.source`. Значение `infobase` означает первый запуск из ИБ. Если нужно проверить изменения на диске, вызови инструмент ещё раз и убедись, что получил `module`. Проверь `data.cases`, `passed` и `total`. Изменения других модулей требуют обновления ИБ. Отмена и таймаут прекращают ожидание, выполнение в 1С может продолжаться. Обычный запуск выполняет `test_yaxunit`.
 
 ## Сеанс Vanessa Automation
 

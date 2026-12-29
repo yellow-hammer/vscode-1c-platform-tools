@@ -198,7 +198,8 @@
                     "1c-platform-tools.test.vanessaSessionStatus",
                     "1c-platform-tools.test.vanessaSessionStop",
                     "1c-platform-tools.test.xunit",
-                    "1c-platform-tools.test.yaxunit"
+                    "1c-platform-tools.test.yaxunit",
+                    "1c-platform-tools.test.yaxunitSessionRun"
                   ]
                 },
                 "options": {

@@ -99,7 +99,7 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Pl
 		},
 	};
 
-	const { testingController, testingFeatureDisposables, rebuildTesting } = registerTestingFlow(isProjectRef);
+	const { testingController, testingFeatureDisposables, rebuildTesting } = registerTestingFlow(isProjectRef, context);
 	const { commands, commandDisposables } = registerCoreCommands(context, testingController);
 	const showNot1CProjectMessage = createShowNot1CProjectMessage();
 	const {

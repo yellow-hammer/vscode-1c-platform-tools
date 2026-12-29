@@ -7,6 +7,7 @@ import { TestingController, type TestingControllerOptions } from './testControll
 import { TestFrameworkAdapter } from './frameworkAdapter';
 import { VanessaAdapter } from './adapters/vanessaAdapter';
 import { XUnitAdapter } from './adapters/xunitAdapter';
+import { YaxunitSessions } from './yaxunitSession';
 import { YaxunitAdapter } from './adapters/yaxunitAdapter';
 import { OneScriptAdapter } from './adapters/onescriptAdapter';
 import { OneBddAdapter } from './adapters/onebddAdapter';
@@ -38,6 +39,7 @@ export interface TestExplorer extends TestingFeature {
  * @returns Disposable'ы и пересборка дерева
  */
 export function registerTestingFeature(params: {
+	context: vscode.ExtensionContext;
 	isProjectRef: { current: boolean };
 }): TestExplorer {
 	const vrunner = VRunnerManager.getInstance();
@@ -51,6 +53,7 @@ export function registerTestingFeature(params: {
 			new OneScriptAdapter(vrunner),
 			new OneBddAdapter(vrunner)
 		],
+		controllerOptions: { yaxunit: new YaxunitSessions(params.context, vrunner) },
 		vrunner
 	});
 	return {
@@ -58,6 +61,8 @@ export function registerTestingFeature(params: {
 		disposables: [
 			...explorer.disposables,
 			configureCommand,
+			vscode.commands.registerCommand('1c-platform-tools.test.enableYaxunitSession', () => explorer.controller.setYaxunitMode(true)),
+			vscode.commands.registerCommand('1c-platform-tools.test.disableYaxunitSession', () => explorer.controller.setYaxunitMode(false)),
 			registerMutationTestingOfItem(explorer.controller, vrunner),
 			new vscode.Disposable(disposeMutatosDiagnostics)
 		],

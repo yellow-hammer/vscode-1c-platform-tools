@@ -1283,7 +1283,7 @@ export class VRunnerManager {
 	}
 
 	/** Строка базы из файла, на который ссылается активный профиль, если она задана. */
-	private linkedInfobaseConnection(): string | undefined {
+	public linkedInfobaseConnection(): string | undefined {
 		const root = this.getEffectiveRoot();
 		const link = this.linkedVrunnerFile();
 		if (!root || !link) {

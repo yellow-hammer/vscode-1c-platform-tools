@@ -197,6 +197,7 @@ description: "Операции с платформой 1С в этом прое�
 | Состояние сеанса Vanessa Automation | `1c-platform-tools.test.vanessaSessionStatus` | `test_vanessaSessionStatus` |
 | Остановить сценарии сеанса | `1c-platform-tools.test.vanessaSessionStop` | `test_vanessaSessionStop` |
 | YAxUnit | `1c-platform-tools.test.yaxunit` | `test_yaxunit` |
+| Повторить модуль или методы YAxUnit в сеансе | `1c-platform-tools.test.yaxunitSessionRun` | `test_yaxunitSessionRun` |
 | OneScript тесты | `1c-platform-tools.test.onescript` | `test_onescript` |
 | Мутационное тестирование | `1c-platform-tools.test.mutatos` | `test_mutatos` |
 | Синтаксический контроль | `1c-platform-tools.syntaxCheck.run` | `syntaxCheck_run` |

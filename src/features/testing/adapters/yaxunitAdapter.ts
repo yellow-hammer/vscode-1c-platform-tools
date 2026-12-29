@@ -171,7 +171,7 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 		const workspaceRoot = this.vrunner.getWorkspaceRoot();
 		const { settings, schema } = await this.vrunner.readActiveSettings();
 		const profile = yaxunitSectionFromEnv(settings, schema);
-		const baseConfig = await this.readBaseConfig(profile, workspaceRoot);
+		const baseConfig = await readYaxunitConfig(profile, workspaceRoot);
 		const runOptions = {
 			ordinaryApp: profile.ordinaryApp,
 			exitCodePath: profile.exitCodePath,
@@ -248,31 +248,6 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 		const roots = [...scope.extensions, ...scope.testExtensions];
 		const names = units.map((unit) => owningRoot(roots, unit.fileUri.fsPath)?.name);
 		return [...new Set(names.filter((name): name is string => name !== undefined && name.length > 0))];
-	}
-
-	/**
-	 * Готовый конфиг прогона из секции профиля.
-	 *
-	 * Путь берётся из профиля, одинаково для схем 2 и 3. Ключа нет: конфига нет.
-	 * Файл назван, но не читается: ошибка.
-	 *
-	 * @param profile - Секция yaxunit активного профиля
-	 * @param workspaceRoot - Корень проекта
-	 * @returns Содержимое конфига или undefined, когда профиль его не называет
-	 */
-	private async readBaseConfig(
-		profile: YaxunitProfileSection,
-		workspaceRoot: string | undefined
-	): Promise<Record<string, unknown> | undefined> {
-		if (!profile.configPath || !workspaceRoot) {
-			return undefined;
-		}
-		const configPath = resolveConfigPath(profile.configPath, workspaceRoot);
-		try {
-			return JSON.parse(stripBom(await fs.readFile(configPath, 'utf8'))) as Record<string, unknown>;
-		} catch (error) {
-			throw new Error(`Конфиг YAxUnit из профиля не прочитан: ${configPath}. ${(error as Error).message}`);
-		}
 	}
 }
 
@@ -353,4 +328,29 @@ export function extractModuleName(fsPath: string): string {
 		return segments[index + 1];
 	}
 	return path.basename(path.dirname(fsPath));
+}
+
+/**
+ * Готовый конфиг прогона из секции профиля.
+ *
+ * Путь берётся из профиля, одинаково для схем 2 и 3. Ключа нет: конфига нет.
+ * Файл назван, но не читается: ошибка.
+ *
+ * @param profile - Секция yaxunit активного профиля
+ * @param workspaceRoot - Корень проекта
+ * @returns Содержимое конфига или undefined, когда профиль его не называет
+ */
+export async function readYaxunitConfig(
+	profile: YaxunitProfileSection,
+	workspaceRoot: string | undefined
+): Promise<Record<string, unknown> | undefined> {
+	if (!profile.configPath || !workspaceRoot) {
+		return undefined;
+	}
+	const configPath = resolveConfigPath(profile.configPath, workspaceRoot);
+	try {
+		return JSON.parse(stripBom(await fs.readFile(configPath, 'utf8'))) as Record<string, unknown>;
+	} catch (error) {
+		throw new Error(`Конфиг YAxUnit из профиля не прочитан: ${configPath}. ${(error as Error).message}`);
+	}
 }

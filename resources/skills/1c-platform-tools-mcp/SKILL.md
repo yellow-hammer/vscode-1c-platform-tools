@@ -223,6 +223,7 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `test_vanessaSessionStatus` | `1c-platform-tools.test.vanessaSessionStatus` | результат |
 | `test_vanessaSessionStop` | `1c-platform-tools.test.vanessaSessionStop` | результат |
 | `test_yaxunit` | `1c-platform-tools.test.yaxunit` | результат |
+| `test_yaxunitSessionRun` | `1c-platform-tools.test.yaxunitSessionRun` | результат |
 | `test_onescript` | `1c-platform-tools.test.onescript` | результат |
 | `test_mutatos` | `1c-platform-tools.test.mutatos` | результат |
 | `syntaxCheck_run` | `1c-platform-tools.syntaxCheck.run` | результат |
@@ -233,6 +234,8 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `test_compileEpf` | `1c-platform-tools.test.compileEpf` | результат |
 | `test_decompileEpf` | `1c-platform-tools.test.decompileEpf` | результат |
 | `test_validateEdt` | `1c-platform-tools.test.validateEdt` | результат |
+
+`test_yaxunitSessionRun` принимает `modulePath` до `Module.bsl` и необязательный массив имён процедур `methods`. В `data.source` значение `infobase` означает код из ИБ. Повторный вызов для того же проекта, профиля и окружения выполняет сохранённый модуль (`module`). Для проверки правок нужен результат `module`.
 
 `test_vanessaSessionRun` работает только в открытом сеансе выбранного проекта и профиля. Передай featurePath и точное имя scenario. Для всего файла убери scenario. При wait: false запуск подтверждает runId из data. Передавай его в `test_vanessaSessionStatus` и `test_vanessaSessionStop`. При отказе не повторяй команду без runId. Порядок работы с сеансом в навыке 1c-platform-tools-test.
 
