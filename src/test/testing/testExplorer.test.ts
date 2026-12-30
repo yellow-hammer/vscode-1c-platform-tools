@@ -1,4 +1,6 @@
 import * as assert from 'node:assert';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { AdapterRunPlan, FileTreeLocation, TestFrameworkAdapter } from '../../features/testing/frameworkAdapter';
@@ -8,7 +10,7 @@ import { OneScriptAdapter } from '../../features/testing/adapters/onescriptAdapt
 import { XUnitAdapter } from '../../features/testing/adapters/xunitAdapter';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { testingVRunner } from '../fixtures/helpers/testingVRunner';
-import { sameProjectRoot, type ProjectScanRoot } from '../../shared/workspaceProjects';
+import { runWithProject, sameProjectRoot, type ProjectScanRoot } from '../../shared/workspaceProjects';
 
 /** Проект с подпроектом и зависимостями. */
 const PROJECT = path.resolve(__dirname, '../../../src/test/fixtures/workspaceScan/проект');
@@ -81,6 +83,35 @@ async function waitFor(condition: () => boolean, timeoutMs: number): Promise<boo
 }
 
 suite('тестирование: панель тестов', () => {
+	test('открытие проекта сохраняет файлы других прогонов в общем path.out', async function () {
+		this.timeout(60_000);
+		const config = vscode.workspace.getConfiguration('1c-platform-tools');
+		const previous = config.inspect<string>('path.out')?.workspaceValue;
+		const out = await fs.mkdtemp(path.join(os.tmpdir(), '1cpt-reports-'));
+		let subscriptions: vscode.Disposable | undefined;
+		try {
+			const other = path.join(out, 'testapi', 'xunit-other');
+			await fs.mkdir(other, { recursive: true });
+			const marker = path.join(other, 'marker');
+			await fs.writeFile(marker, 'active');
+			await config.update('path.out', out, vscode.ConfigurationTarget.Workspace);
+			const explorer = runWithProject(PROJECT, () => registerTestExplorer({
+				isProjectRef: { current: true },
+				adapters: [new OneScriptFilesAdapter()],
+				vrunner: testingVRunner(),
+				controllerOptions: { id: '1c-platform-tools-tests-shared-output', scanRootOf },
+			}));
+			subscriptions = vscode.Disposable.from(...explorer.disposables);
+			const tree = (explorer.controller as unknown as ControllerInternals).controller;
+			assert.ok(await waitFor(() => tree.items.size > 0, 30_000), 'дерево не построено');
+			assert.strictEqual(await fs.readFile(marker, 'utf8'), 'active');
+		} finally {
+			subscriptions?.dispose();
+			await config.update('path.out', previous, vscode.ConfigurationTarget.Workspace);
+			await fs.rm(out, { recursive: true, force: true });
+		}
+	});
+
 	test('панель выключена у текущего проекта: дерево строится, когда её включают', async function () {
 		this.timeout(60_000);
 		const config = vscode.workspace.getConfiguration('1c-platform-tools');

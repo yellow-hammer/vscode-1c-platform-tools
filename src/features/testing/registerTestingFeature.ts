@@ -111,8 +111,7 @@ export function registerTestExplorer(params: {
 		params.controllerOptions
 	);
 
-	// Чистим устаревшие каталоги отчётов прошлых сессий и строим дерево
-	void controller.cleanupAllReports().then(() => controller.scheduleRebuild());
+	controller.scheduleRebuild();
 
 	const onConfigChange = vscode.workspace.onDidChangeConfiguration((event) => {
 		const root = controller.root;
