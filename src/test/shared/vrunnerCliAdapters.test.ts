@@ -568,8 +568,9 @@ suite('vrunnerCli: сеансы информационной базы', () => {
 			'--lockstart', '2040-12-31T23:59:59',
 			'--lockend', '2041-01-01T06:00:00',
 		]]);
-		// в 3.x таких опций нет: блокировка применяется сразу
-		assert.deepStrictEqual(v3.plan(intent), [['cluster', 'session', 'lock']]);
+		assert.throws(() => v3.plan({ kind: 'session.lock', lockStart: intent.lockStart }), /lockStart/);
+		assert.throws(() => v3.plan({ kind: 'session.lock', lockEnd: intent.lockEnd }), /lockEnd/);
+		assert.throws(() => v3.plan(intent), /lockStart.*lockEnd/);
 	});
 
 	test('session.unlock: код допуска передаётся обеим версиям', () => {

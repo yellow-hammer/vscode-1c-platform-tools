@@ -415,9 +415,10 @@ export class V3CliAdapter implements VRunnerCliAdapter {
 			}
 
 			// ---- Сеансы информационной базы ----
-			// Команды в группе cluster; времени начала и окончания блокировки
-			// нет: блокировка применяется сразу
 			case 'session.lock': {
+				if (intent.lockStart !== undefined || intent.lockEnd !== undefined) {
+					throw new Error('В vanessa-runner 3.x блокировка действует сразу. Параметры lockStart и lockEnd доступны только в 2.x.');
+				}
 				const options: string[] = [];
 				if (intent.accessCode) {
 					options.push(...valued('--uccode', intent.accessCode));

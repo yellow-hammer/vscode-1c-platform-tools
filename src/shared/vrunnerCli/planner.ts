@@ -231,6 +231,9 @@ export function planIntents(intents: VRunnerIntent[], context: PlanContext): Pla
 	const steps: string[][] = [];
 	const intentEnds: number[] = [];
 	for (const raw of intents) {
+		if (cli3 && context.explicitIbConnection !== undefined && (raw.kind.startsWith('session.') || raw.kind.startsWith('jobs.'))) {
+			throw new Error('Команды кластера vanessa-runner 3.x не поддерживают ibConnection. Укажите базу в профиле запуска.');
+		}
 		const intent = withoutIncrementOnCli2(raw, cli3, notices);
 		const base = intent.common ?? [];
 		const extra = [
