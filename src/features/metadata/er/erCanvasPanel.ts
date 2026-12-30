@@ -13,7 +13,7 @@ import * as vscode from 'vscode';
 import { logger } from '../../../shared/logger';
 import { projectConfiguration } from '../../../shared/projectConfiguration';
 import { sameProjectRoot } from '../../../shared/workspaceProjects';
-import { clearMdSparrowJarCache } from '../mdSparrowBootstrap';
+import { downloadMdSparrowJar } from '../mdSparrowBootstrap';
 import { MdSparrowOutdatedError } from '../mdSparrowErrors';
 import { exportMermaid } from './erExporters/mermaidExporter';
 import { exportDrawio } from './erExporters/drawioExporter';
@@ -188,41 +188,53 @@ async function loadAndInitCanvas(
 	loadGraph: ErGraphLoader
 ): Promise<void> {
 	const root = instance.root;
+	const isCurrent = () => activeCanvas === instance && sameProjectRoot(instance.root, root);
 	await instance.panel.webview.postMessage({
 		type: 'loading',
 		payload: { message: 'Загрузка графа метаданных…' },
 	});
 	try {
-		const graph = await loadGraph(context, root);
-		if (!sameProjectRoot(instance.root, root)) {
+		let graph: ErGraph;
+		try {
+			graph = await loadGraph(context, root);
+		} catch (error) {
+			if (!(error instanceof MdSparrowOutdatedError)) {
+				throw error;
+			}
+			const cfg = projectConfiguration(root);
+			if (cfg.get<string>('components.path.metadataJar', '').trim()) {
+				throw new Error('Обновите md-sparrow в настройке components.path.metadataJar.');
+			}
+			if (!cfg.get<boolean>('components.autoload.metadataJar', true)) {
+				throw error;
+			}
+			if (!isCurrent()) {
+				return;
+			}
+			await downloadMdSparrowJar(context, true);
+			if (!isCurrent()) {
+				return;
+			}
+			graph = await loadGraph(context, root);
+		}
+		if (!isCurrent()) {
 			return;
 		}
 		instance.graph = graph;
 		instance.graphState = 'loaded';
 		if (instance.ready) { await sendGraph(instance); }
 	} catch (e) {
-		if (!sameProjectRoot(instance.root, root)) {
+		if (!isCurrent()) {
 			return;
 		}
 		const message = e instanceof Error ? e.message : String(e);
+		instance.graphState = 'failed';
 		instance.loadError = message;
 		log.error(`не удалось загрузить граф: ${message}`);
 		await instance.panel.webview.postMessage({
 			type: 'loadError',
 			payload: { message },
 		});
-		if (e instanceof MdSparrowOutdatedError) {
-			try {
-				await clearMdSparrowJarCache(context);
-			} catch (clearError) {
-				log.warn(`кэш md-sparrow не очищен: ${clearError instanceof Error ? clearError.message : String(clearError)}`);
-				instance.graphState = 'failed';
-				return;
-			}
-			void loadAndInitCanvas(instance, context, loadGraph);
-			return;
-		}
-		instance.graphState = 'failed';
 	}
 }
 
