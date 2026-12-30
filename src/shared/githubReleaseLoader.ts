@@ -522,6 +522,7 @@ export async function ensureReleaseComponent(
 			}
 			// Без сети работаем на том, что уже загружено.
 			log.warn(`${spec.label}: не удалось проверить обновление: ${e instanceof Error ? e.message : String(e)}`);
+			await markChecked(baseDir, spec);
 			tidyReleaseCache(baseDir, spec);
 			return ready;
 		}
@@ -643,6 +644,7 @@ export function checkReleaseUpdateInBackground(
 			try {
 				latest = await fetchLatestStableRelease(owner, repo, githubHeaders(await requestToken(token)));
 			} catch {
+				await markChecked(baseDir, spec);
 				return;
 			}
 			if ((await readStamp(baseDir, spec))?.assetPath !== cached.assetPath) {
