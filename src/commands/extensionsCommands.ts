@@ -678,6 +678,11 @@ export class ExtensionsCommands extends BaseCommand {
 			return;
 		}
 
+		const updateDb = await decideUpdateDb(opts);
+		if (updateDb === undefined) {
+			return;
+		}
+
 		if (!(await this.ensureDirectoryExists(buildFullPath, `Ошибка при создании каталога ${buildPath}`))) {
 			return;
 		}
@@ -699,11 +704,10 @@ export class ExtensionsCommands extends BaseCommand {
 			// Конфигуратору и обновлению БД нужно имя расширения из метаданных,
 			// а не имя каталога исходников
 			const additionalParam = `/LoadConfigFromFiles ${additionalPath(this.pathForCmd(extension.dir))} -Extension ${extension.name} -listFile ${additionalPath(listFilePrefix + listFileName)} -partial`;
-			// updatedb обновляет только основную конфигурацию, поэтому для расширения нужен updateext.
-			intents.push(
-				{ kind: 'run.designer', additional: additionalParam, common: ibConnectionParam },
-				{ kind: 'infobase.updateExtension', extensionName: extension.name, common: ibConnectionParam }
-			);
+			intents.push({ kind: 'run.designer', additional: additionalParam, common: ibConnectionParam });
+			if (updateDb) {
+				intents.push({ kind: 'infobase.updateExtension', extensionName: extension.name, common: ibConnectionParam });
+			}
 			batch.push({
 				end: intents.length,
 				prepare: async () => {
