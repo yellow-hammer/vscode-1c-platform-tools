@@ -54,6 +54,16 @@ suite('отладка: каталоги исходного кода проект
 		}
 	});
 
+	test('абсолютный каталог сборки сохраняет корень в путях отладчика', () => {
+		const out = '/Общие сборки';
+		const fields = debugSourceFields(undefined, out, (file) => path.resolve(DESIGNER, file));
+		assert.deepStrictEqual(fields.externalFilesBuilds, [
+			path.resolve(DESIGNER, out, 'epf'),
+			path.resolve(DESIGNER, out, 'erf'),
+			path.resolve(DESIGNER, out, 'tests', 'epf'),
+		]);
+	});
+
 	test('кроме конфигурации адаптер получает расширения и внешние обработки с их сборками', async () => {
 		const fields = debugSourceFields(await projectPaths(DESIGNER), './build/out', (relative) => relative.replace(/\\/g, '/'));
 

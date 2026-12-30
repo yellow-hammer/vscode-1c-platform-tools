@@ -202,7 +202,7 @@ export interface EdtBridgePlan {
 
 /** Что известно о рабочей области при планировании. */
 export interface EdtBridgeLayout {
-	/** Каталог сборки относительно рабочей области. */
+	/** Каталог сборки проекта. */
 	buildDir: string;
 	/** Проекты внешних объектов в каталоге исходников команды; нужны сборке обработок. */
 	externalProjects?: EdtExternalProject[];
@@ -277,7 +277,7 @@ function normalizePath(value: string): string {
 
 /** Путь в записи раннера: прямые разделители, без хвостового. */
 function runnerPath(...parts: string[]): string {
-	return path.posix.join(...parts.map((part) => part.split('\\').join('/'))).replace(/[/]+$/, '');
+	return path.join(...parts.map((part) => part.replaceAll('\\', '/'))).replaceAll('\\', '/').replace(/\/+$/, '');
 }
 
 /**
@@ -286,7 +286,7 @@ function runnerPath(...parts: string[]): string {
  * Внешние объекты EDT лежат прямо в рабочей области, у которой имени нет; они
  * получают своё, чтобы не ложиться вперемешку с выгрузками проектов.
  *
- * @param buildDir - Каталог сборки относительно рабочей области
+ * @param buildDir - Каталог сборки проекта
  * @param sourceDir - Каталог исходников относительно рабочей области
  */
 export function edtStagingTarget(buildDir: string, sourceDir: string): string {

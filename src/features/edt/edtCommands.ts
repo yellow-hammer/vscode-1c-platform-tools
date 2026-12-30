@@ -302,7 +302,7 @@ export async function exportFromEdt(): Promise<void> {
 	}
 
 	const vrunner = VRunnerManager.getInstance();
-	const defaultOut = path.join(target.workspaceRoot, vrunner.getOutPath(), 'cf-designer');
+	const defaultOut = path.resolve(target.workspaceRoot, vrunner.getOutPath(), 'cf-designer');
 	const out = await vscode.window.showInputBox({
 		title: 'Выгрузка проекта EDT',
 		prompt: 'Каталог для выгрузки в формате конфигуратора',
@@ -376,7 +376,7 @@ export async function validateEdtProject(projectDir?: unknown): Promise<void> {
 	const target = typeof projectDir === 'string' ? projectTarget(base, projectDir) : base;
 
 	const vrunner = VRunnerManager.getInstance();
-	const report = path.join(target.workspaceRoot, vrunner.getOutPath(), 'edt-validate.tsv');
+	const report = path.resolve(target.workspaceRoot, vrunner.getOutPath(), 'edt-validate.tsv');
 
 	// Расширение проверяется вместе с расширяемой конфигурацией: без неё EDT его не разберёт
 	const output = new TaskOutputChain();

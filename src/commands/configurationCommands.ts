@@ -396,18 +396,17 @@ export class ConfigurationCommands extends BaseCommand {
 		}
 
 		const buildPath = this.vrunner.getOutPath();
-		const buildFullPath = path.join(workspaceRoot, buildPath);
+		const buildFullPath = path.resolve(workspaceRoot, buildPath);
 		if (!(await this.ensureDirectoryExists(buildFullPath, `Ошибка при создании каталога ${buildPath}`))) {
 			return;
 		}
 
-		const listFileName = 'objlist-config.txt';
-		const listFilePath = path.join(buildFullPath, listFileName);
+		const listFile = path.join(buildPath, 'objlist-config.txt');
+		const listFilePath = path.resolve(workspaceRoot, listFile);
 		if (!(await this.writeListFile(listFilePath, configRelativePaths, `Список конфигурации ${listFilePath}`))) {
 			return;
 		}
 
-		const listFileForCmd = this.pathForCmd(buildPath) + '/' + listFileName;
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
 		const loadByListCmd = getLoadConfigurationFromFilesByListCommandName();
 		const updateDb = await decideUpdateDb(opts);
@@ -418,7 +417,7 @@ export class ConfigurationCommands extends BaseCommand {
 			{
 				kind: 'cf.loadFromSrc',
 				src: this.pathForCmd(srcPath),
-				listFile: listFileForCmd,
+				listFile: this.pathForCmd(listFile),
 				updateDb,
 				common: ibConnectionParam,
 			},

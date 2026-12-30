@@ -1985,7 +1985,7 @@ export class TestingController implements vscode.Disposable {
 	 */
 	private reportsBaseDir(root: string): string {
 		const out = projectConfiguration(root).get<string>('path.out', DEFAULT_PATHS.out);
-		return path.join(root, out, BUILD_SUBDIRS.testapi);
+		return path.resolve(root, out, BUILD_SUBDIRS.testapi);
 	}
 
 	/**
