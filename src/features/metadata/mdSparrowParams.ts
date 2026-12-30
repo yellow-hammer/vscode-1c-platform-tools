@@ -402,13 +402,25 @@ export async function runMdSparrowParamsMutation(
 		token?: vscode.CancellationToken;
 	}
 ): Promise<MdSparrowRunResult> {
-	const moves = (params.operations ?? [params]).flatMap(movedFilesOf);
-	if (moves.some((move) => move.directory)) {
+	const operations = params.operations ?? [params];
+	const moves = operations.flatMap(movedFilesOf);
+	if (moves.length > 0) {
+		// Вместе с объектом уходят все его модули, формы и макеты. В 1C:Конфигураторе
+		// само описание лежит рядом с каталогом содержимого, в 1C:EDT внутри него.
+		const affected = [...moves];
+		for (const { op, objectXml, configurationXml } of operations) {
+			if (objectXml && (op === 'cf-md-object-rename' || op === 'cf-md-object-delete')) {
+				affected.push({ from: objectDirectoryOf(objectXml), directory: true });
+				if (configurationXml) {
+					affected.push({ from: configurationXml });
+				}
+			}
+		}
 		const unsaved = vscode.workspace.textDocuments.find((document) => {
 			if (!document.isDirty || document.uri.scheme !== 'file') {
 				return false;
 			}
-			return moves.some((move) => {
+			return affected.some((move) => {
 				const relative = path.relative(move.from, document.uri.fsPath);
 				return relative === '' || (move.directory && relative !== '..'
 					&& !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));

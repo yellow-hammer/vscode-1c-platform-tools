@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { runMdSparrowParamsMutation, type MdSparrowParams } from '../../features/metadata/mdSparrowParams';
 import {
 	isMetadataFileDirty,
 	metadataFileVersion,
@@ -190,6 +191,37 @@ suite('изменения файлов описаний', () => {
 		}
 		assert.ok(!isMetadataFileDirty(file));
 	});
+
+	for (const [format, root, module, descriptor] of [
+		['1C:Конфигуратор', 'designer/src/cf', 'ОбщийТест/Ext/Module.bsl', 'ОбщийТест.xml'],
+		['1C:EDT', 'edt-workspace/ssl31/src', 'ОбщийТест/Module.bsl', 'ОбщийТест/ОбщийТест.mdo'],
+	]) {
+		test(`${format} защищает несохранённый модуль при переносе и удалении владельца`, async () => {
+			const folder = temporaryDirectory('metadata-move-');
+			const source = path.resolve(__dirname, '../../../src/test/fixtures/projectLayout', root, 'CommonModules', module);
+			const file = path.join(folder, module);
+			fs.mkdirSync(path.dirname(file), { recursive: true });
+			fs.copyFileSync(source, file);
+			const document = await vscode.workspace.openTextDocument(file);
+			const edit = new vscode.WorkspaceEdit();
+			edit.insert(document.uri, document.positionAt(0), ' ');
+			const runtime = { java: '', jarPath: '', javaVersion: 25 };
+			const objectXml = path.join(folder, descriptor);
+			const rename: MdSparrowParams = { op: 'cf-md-object-rename', objectXml, oldName: 'ОбщийТест', newName: 'Копия' };
+			const remove: MdSparrowParams = { op: 'cf-md-object-delete', objectXml, name: 'ОбщийТест' };
+			try {
+				assert.ok(await vscode.workspace.applyEdit(edit));
+				for (const params of [rename, { op: 'batch' as const, operations: [remove] }]) {
+					const result = await runMdSparrowParamsMutation(runtime, params);
+					assert.strictEqual(result.exitCode, 2);
+					assert.ok(result.stderr.includes(path.basename(file)));
+				}
+				assert.deepStrictEqual(fs.readFileSync(file), fs.readFileSync(source));
+			} finally {
+				await document.save();
+			}
+		});
+	}
 
 	test('переименование объекта помнится, пока файла нет на месте', async () => {
 		const { file, watch } = await watched();
