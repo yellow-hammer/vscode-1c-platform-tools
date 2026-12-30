@@ -6,6 +6,7 @@ import { mock } from 'node:test';
 import * as vscode from 'vscode';
 import { PipelineEditorProvider } from '../../features/pipelines/pipelineEditorProvider';
 import { VRunnerManager } from '../../shared/vrunnerManager';
+import { emitPipelineRunEvent, type PipelineRunEvent } from '../../shared/pipelines/pipelineEvents';
 
 const OWN = '{"id":"my","name":"Моя сборка","nodes":[],"edges":[]}';
 const NEW = { id: 'new', name: 'Новый пайплайн', nodes: [], edges: [] };
@@ -89,6 +90,15 @@ suite('редактор пайплайнов: сохранение', () => {
 		assert.strictEqual(fs.readFileSync(file, 'utf8'), broken);
 		assert.ok(posted.includes('saveFailed'));
 		assert.ok(!posted.includes('saved'));
+	});
+
+	test('цепочки с одинаковым идентификатором в разных проектах получают только свой отчёт', async () => {
+		const posted = await save('{"pipelines":[]}');
+		const finish: PipelineRunEvent = { kind: 'finish', pipelineId: NEW.id, success: true, cancelled: false, nodes: [], durationMs: 1 };
+		emitPipelineRunEvent(path.join(root, 'second'), finish);
+		assert.ok(!posted.includes('run'));
+		emitPipelineRunEvent(root, finish);
+		assert.strictEqual(posted.filter(type => type === 'run').length, 1);
 	});
 
 	test('исправный файл сохраняется', async () => {
