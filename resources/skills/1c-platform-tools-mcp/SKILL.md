@@ -162,11 +162,11 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `server_start` | `1c-platform-tools.server.start` | без исхода |
 | `server_stop` | `1c-platform-tools.server.stop` | без исхода |
 | `server_restart` | `1c-platform-tools.server.restart` | без исхода |
-| `server_debug` | `1c-platform-tools.server.debug` | без исхода |
+| `server_debug` | `1c-platform-tools.server.debug` | нужен включённый `server.debug`, без исхода |
 | `server_showLogs` | `1c-platform-tools.server.showLogs` | без исхода |
 | `server_openConfig` | `1c-platform-tools.server.openConfig` | без исхода |
-| `server_openInBrowser` | `1c-platform-tools.server.openInBrowser` | без исхода |
-| `server_selectServices` | `1c-platform-tools.server.selectServices` | без исхода, не вызывай |
+| `server_openInBrowser` | `1c-platform-tools.server.openInBrowser` | отказ, адрес доступен через `env_status` |
+| `server_selectServices` | `1c-platform-tools.server.selectServices` | отказ, сервисы выбирает пользователь |
 | `debug_measure_start` | `1c-platform-tools.debug.measure.start` | без исхода |
 | `debug_measure_stop` | `1c-platform-tools.debug.measure.stop` | без исхода |
 | `debug_measure_clear` | `1c-platform-tools.debug.measure.clear` | без исхода |
@@ -259,11 +259,11 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 
 ## EDT
 
-Команды ниже для проекта формата EDT. Ответ инструмента исход не содержит (колонка «пустой»). Проверка с результатом — `test_validateEdt`.
+Импорт принимает выгрузку конфигуратора, остальные команды работают с проектом EDT. Для проверки с результатом используй `test_validateEdt`.
 
 | Инструмент | Command ID | wait: true |
 |---|---|---|
-| `edt_import` | `1c-platform-tools.edt.import` | пустой |
+| `edt_import` | `1c-platform-tools.edt.import` | итог импорта, имя проекта в `projectName` |
 | `edt_export` | `1c-platform-tools.edt.export` | пустой |
 | `edt_validate` | `1c-platform-tools.edt.validate` | пустой |
 | `edt_formatModules` | `1c-platform-tools.edt.formatModules` | пустой |

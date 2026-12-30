@@ -12,7 +12,9 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { configurationScope } from '../../shared/activeConfiguration';
+import { configurationScope, NO_CONFIGURATION_SOURCES } from '../../shared/activeConfiguration';
+import { isAgentOptions } from '../../shared/agentGate';
+import type { CommandExecutionOptions, StructuredCommandResult } from '../../shared/commandExecutionTypes';
 import type { SourceFormat } from '../../shared/projectLayout';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { logger } from '../../shared/logger';
@@ -23,6 +25,7 @@ import {
 	detachProject,
 	EDT_NOT_FOUND_MESSAGE,
 	edtEditorTaskDefinition,
+	edtExitMessage,
 	edtFailureMessage,
 	edtProjectName,
 	edtWorkspaceDir,
@@ -64,26 +67,26 @@ interface EdtTarget {
 /**
  * Проект активной конфигурации, если она в формате EDT.
  *
- * @param requireEdt - Требовать формат EDT: команды над проектом без него бессмысленны
+ * @param options - Допуск выгрузки конфигуратора и возврат ошибок без диалога
  */
-async function edtTarget(requireEdt = true): Promise<EdtTarget | undefined> {
+async function edtTarget(options: { allowDesigner?: boolean; silent?: boolean } = {}): Promise<EdtTarget | undefined> {
 	const vrunner = VRunnerManager.getInstance();
 	const workspaceRoot = vrunner.getWorkspaceRoot();
 	if (!workspaceRoot) {
-		showWorkspaceRequired();
+		if (!options.silent) {
+			showWorkspaceRequired();
+		}
 		return undefined;
 	}
 
 	const scope = await configurationScope(workspaceRoot);
 	const configuration = scope.configuration;
-	if (!configuration) {
-		void vscode.window.showErrorMessage('В рабочей области нет исходников конфигурации.');
-		return undefined;
-	}
-	if (requireEdt && configuration.format !== 'edt') {
-		void vscode.window.showErrorMessage(
-			'Команда работает с проектом EDT, а активная конфигурация в формате конфигуратора.'
-		);
+	if (!configuration || (!options.allowDesigner && configuration.format !== 'edt')) {
+		if (!options.silent) {
+			void vscode.window.showErrorMessage(configuration
+				? 'Команда работает с проектом EDT, а активная конфигурация в формате конфигуратора.'
+				: NO_CONFIGURATION_SOURCES);
+		}
 		return undefined;
 	}
 
@@ -100,25 +103,30 @@ async function edtTarget(requireEdt = true): Promise<EdtTarget | undefined> {
 /**
  * Импортирует выгрузку конфигуратора в проект EDT вместе с расширениями.
  *
- * Расширения импортируются после конфигурации и с указанием базового проекта:
- * без него EDT примет расширение за самостоятельную конфигурацию. Проект
- * расширения принято называть по конфигурации с точкой - так же, как это
- * делает сама EDT.
+ * @param arg - Опции агента с именем проекта или узел дерева
+ * @returns При ожидании агент получает итог импорта конфигурации и расширений
  */
-export async function importToEdt(): Promise<void> {
-	const target = await edtTarget(false);
+export async function importToEdt(arg?: unknown): Promise<StructuredCommandResult | void> {
+	const opts = isAgentOptions(arg) ? arg as CommandExecutionOptions : undefined;
+	const name = opts?.projectName?.trim();
+	const failure = (stderr: string, exitCode = 1) => ({ success: false, exitCode, stdout: '', stderr });
+	if (opts && !name) {
+		return failure('Передайте имя проекта 1C:EDT в параметре projectName.');
+	}
+	const target = await edtTarget({ allowDesigner: true, silent: opts !== undefined });
 	if (!target) {
-		return;
+		return opts ? failure(NO_CONFIGURATION_SOURCES) : undefined;
 	}
 	if (target.format === 'edt') {
-		void vscode.window.showErrorMessage(
-			'Команда импортирует выгрузку конфигуратора, а активная конфигурация уже в формате 1С:EDT.'
-		);
+		const message = 'Активная конфигурация уже в формате 1C:EDT.';
+		if (opts) {
+			return failure(message);
+		}
+		void vscode.window.showErrorMessage(message);
 		return;
 	}
 
-	const sources = target.projectPath;
-	const projectName = await vscode.window.showInputBox({
+	const projectName = name ?? await vscode.window.showInputBox({
 		title: 'Импорт в проект EDT',
 		prompt: 'Имя проекта EDT',
 		value: path.basename(target.workspaceRoot),
@@ -127,22 +135,37 @@ export async function importToEdt(): Promise<void> {
 		return;
 	}
 
-	const output = new TaskOutputChain();
+	const importing = importSources(target, projectName, new TaskOutputChain(opts !== undefined));
+	if (opts?.wait === false) {
+		void importing.catch((error) => log.error(`Ошибка импорта в 1C:EDT: ${error}`));
+		return;
+	}
+	const result = await importing;
+	if (opts) {
+		return result.exitCode === 0
+			? { success: true, exitCode: 0, stdout: '', stderr: '' }
+			: failure(result.error ?? edtExitMessage(result.exitCode), result.exitCode);
+	}
+}
+
+/** Без имени базового проекта EDT примет расширение за самостоятельную конфигурацию. */
+async function importSources(target: EdtTarget, projectName: string, output: TaskOutputChain): Promise<EdtRunResult> {
 	const configurationImport = await runEdtCommand({
 		command: 'import',
-		args: ['--configuration-files', sources, '--project-name', projectName],
+		args: ['--configuration-files', target.projectPath, '--project-name', projectName],
 		title: `EDT: импорт в проект ${projectName}`,
 		workspaceDir: target.workspaceDir,
 		cwd: target.workspaceRoot,
 		output,
 	});
 	if (configurationImport.exitCode !== 0) {
-		return;
+		return configurationImport;
 	}
 
 	const extensions = await extensionSources(target.workspaceRoot);
+	let firstFailure: EdtRunResult | undefined;
 	for (const extension of extensions) {
-		await runEdtCommand({
+		const imported = await runEdtCommand({
 			command: 'import',
 			args: [
 				'--configuration-files',
@@ -157,7 +180,11 @@ export async function importToEdt(): Promise<void> {
 			cwd: target.workspaceRoot,
 			output,
 		});
+		if (imported.exitCode !== 0) {
+			firstFailure ??= imported;
+		}
 	}
+	return firstFailure ?? configurationImport;
 }
 
 /**
@@ -489,7 +516,7 @@ export async function openInEdt(): Promise<void> {
 		return;
 	}
 
-	const target = await edtTarget(false);
+	const target = await edtTarget({ allowDesigner: true });
 	if (!target) {
 		return;
 	}

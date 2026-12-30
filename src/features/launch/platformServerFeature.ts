@@ -232,8 +232,12 @@ async function selectPublishedServices(manager: PlatformServerManager): Promise<
  *
  * @param manager - Менеджер сервера
  * @param debugSessions - Сессии отладки через сервер
+ * @param agent - Агент не может подтвердить изменение настроек проекта
+ * @returns Отказ агенту, если порт отладки выключен
  */
-export async function startServerDebug(manager: PlatformServerManager, debugSessions: ServerDebugSessions): Promise<void> {
+export async function startServerDebug(
+	manager: PlatformServerManager, debugSessions: ServerDebugSessions, agent = false
+): Promise<StructuredCommandResult | void> {
 	const root = currentRoot();
 	const workspaceFolder = root === undefined ? undefined : workspaceFolderOf(root);
 	if (root === undefined || !workspaceFolder) {
@@ -250,9 +254,10 @@ export async function startServerDebug(manager: PlatformServerManager, debugSess
 		await vscode.commands.executeCommand('workbench.view.debug');
 		return;
 	}
-	debugSessions.forgetResume();
-
 	if (!projectConfiguration(root).get<boolean>('server.debug', false)) {
+		if (agent) {
+			return { success: false, exitCode: 1, stdout: '', stderr: 'Для отладки включите 1c-platform-tools.server.debug в настройках проекта.' };
+		}
 		const action = await vscode.window.showInformationMessage(
 			'Для отладки нужен порт отладки автономного сервера. Включить его (server.debug)?',
 			'Включить'
@@ -262,6 +267,7 @@ export async function startServerDebug(manager: PlatformServerManager, debugSess
 		}
 		await projectConfiguration(root).update('server.debug', true, configurationWriteTarget(root));
 	}
+	debugSessions.forgetResume();
 
 	// Перечитываем настройки после возможного включения отладки.
 	const debugPort = projectConfiguration(root).get<number>('server.debugPort', 1550);
@@ -461,9 +467,15 @@ export function registerPlatformServerFeature(context: vscode.ExtensionContext):
 		)),
 		vscode.commands.registerCommand('1c-platform-tools.server.stop', () => stopServer(manager, debugSessions)),
 		vscode.commands.registerCommand('1c-platform-tools.server.restart', inCurrentProject(() => manager.restart())),
-		vscode.commands.registerCommand('1c-platform-tools.server.openInBrowser', inCurrentProject(() => openInBrowser(manager))),
-		vscode.commands.registerCommand('1c-platform-tools.server.selectServices', inCurrentProject(() => selectPublishedServices(manager))),
-		vscode.commands.registerCommand('1c-platform-tools.server.debug', inCurrentProject(() => startServerDebug(manager, debugSessions))),
+		vscode.commands.registerCommand('1c-platform-tools.server.openInBrowser', uiOnlyHandler(
+			'Адрес публикации можно узнать через env_status.', inCurrentProject(() => openInBrowser(manager))
+		)),
+		vscode.commands.registerCommand('1c-platform-tools.server.selectServices', uiOnlyHandler(
+			'Попросите пользователя выбрать сервисы в меню автономного сервера.', inCurrentProject(() => selectPublishedServices(manager))
+		)),
+		vscode.commands.registerCommand('1c-platform-tools.server.debug', inCurrentProject((arg?: unknown) =>
+			startServerDebug(manager, debugSessions, isAgentOptions(arg))
+		)),
 		vscode.commands.registerCommand('1c-platform-tools.server.showLogs', () => manager.showLogs()),
 		vscode.commands.registerCommand('1c-platform-tools.server.openConfig', inCurrentProject(() => manager.openPublicationConfig())),
 		vscode.commands.registerCommand('1c-platform-tools.server.statusBarRefresh', () => refresh()),

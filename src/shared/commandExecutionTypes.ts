@@ -10,6 +10,8 @@ export interface CommandExecutionOptions {
 	wait?: boolean;
 	/** Путь к корню проекта (передаётся из MCP вместо или вместе с контекстом workspace). */
 	projectPath?: string;
+	/** Имя проекта 1C:EDT при импорте выгрузки конфигуратора. */
+	projectName?: string;
 	/** Каталог, в котором команда инициализации создаёт packagedef. */
 	root?: string;
 	/** Путь к env.json относительно projectPath. */
