@@ -8,6 +8,9 @@ import { ConfigurationCommands } from '../../commands/configurationCommands';
 import { ExtensionsCommands } from '../../commands/extensionsCommands';
 import { invalidateProjectLayout, resolveProjectLayout } from '../../shared/projectLayout';
 import { runWithProject } from '../../shared/workspaceProjects';
+import { VRunnerManager } from '../../shared/vrunnerManager';
+import { parseVRunnerVersion } from '../../shared/vrunnerVersion';
+import { buildProcessCommand } from '../../utils/commandUtils';
 import { runEdtImports } from '../../features/edt/edtBridgeRunner';
 import {
 	buildEdtArgs,
@@ -15,6 +18,7 @@ import {
 	detachProject,
 	EDT_NOT_FOUND_MESSAGE,
 	edtErrorLine,
+	edtEditorTaskDefinition,
 	edtFailureMessage,
 	edtRunResult,
 	edtStagingRoot,
@@ -376,6 +380,75 @@ suite('команда EDT, которую ждёт вызывающий', () => 
 
 	const base = fixturePath('projectLayout', 'edt-workspace', 'учёт');
 	const extensionFixture = fixturePath('projectLayout', 'edt-workspace', 'учёт.РасширениеУчёта');
+
+	suite('импорт выгрузки конфигурации после vrunner', () => {
+		const runner = VRunnerManager.getInstance();
+		let exitCode: number;
+		let imports: number;
+
+		setup(() => {
+			configuredWorkspace = installDir;
+			exitCode = 0;
+			imports = 0;
+			fs.cpSync(base, path.join(installDir, 'УчётДемо'), { recursive: true });
+			fs.writeFileSync(path.join(installDir, process.platform === 'win32' ? '1cedtcli.exe' : '1cedtcli'), '');
+			mock.getter(vscode.tasks, 'taskExecutions', () => {
+				imports++;
+				return [{ task: { definition: edtEditorTaskDefinition(installDir) } }];
+			});
+			mock.method(runner, 'getVRunnerVersion', async () => parseVRunnerVersion('3.0.2'));
+			mock.method(runner, 'shouldUseDocker', async () => true);
+			mock.method(runner, 'ensureProfileSettingsFile', async () => true);
+			mock.method(runner, 'getConfiguredIbConnection', async () => undefined);
+			const dump = (args: string[]) => {
+				const out = path.resolve(installDir, args.at(-1)!);
+				fs.cpSync(fixturePath('projectLayout', 'designer', 'src', 'cf'), out, { recursive: true });
+				return exitCode;
+			};
+			mock.method(runner, 'executeVRunner', async (args: string[]) => ({
+				exitCode: dump(args), success: exitCode === 0, stdout: '', stderr: '',
+			}));
+			mock.method(runner, 'executeVRunnerCommandsInSequenceAndWait', async ([args]: string[][]) => dump(args));
+		});
+
+		teardown(() => {
+			mock.restoreAll();
+			invalidateProjectLayout(installDir);
+		});
+
+		test('занятая рабочая область возвращает ошибку агенту и вызывает onError вместо post', async () => {
+			const hook = buildProcessCommand('node', ['-e', "require('fs').appendFileSync('phase', process.env.VRUNNER_PHASE)"]);
+			fs.mkdirSync(path.join(installDir, '.1cpt'));
+			fs.writeFileSync(path.join(installDir, '.1cpt', 'hooks.json'), JSON.stringify({ hooks: { '*': { post: hook, onError: hook } } }));
+			const commands = new ConfigurationCommands(createMockExtensionContext());
+			const result = await runWithProject(installDir, () => commands.dumpToSrc('dump', { wait: true }));
+			assert.strictEqual(result?.success, false);
+			assert.match(result?.stderr ?? '', /занята/);
+			assert.strictEqual(fs.readFileSync(path.join(installDir, 'phase'), 'utf8'), 'onError');
+			assert.deepStrictEqual(errors, []);
+		});
+
+		test('после ошибки vrunner частичная выгрузка не попадает в проект', async () => {
+			exitCode = 7;
+			const commands = new ConfigurationCommands(createMockExtensionContext());
+			const result = await runWithProject(installDir, () => commands.decompile({ wait: true }));
+			assert.strictEqual(result?.exitCode, 7);
+			assert.strictEqual(imports, 0);
+		});
+
+		test('разбор cf из дерева завершается ошибкой при отказе импорта', async () => {
+			class Commands extends ConfigurationCommands {
+				decompileFromTree() {
+					return this.runPlanned([{ kind: 'cf.decompileFile', file: '1Cv8.cf', out: 'УчётДемо' }], {
+						cwd: installDir, name: 'cf', waitForCompletion: true,
+					});
+				}
+			}
+			const commands = new Commands(createMockExtensionContext());
+			assert.strictEqual(await runWithProject(installDir, () => commands.decompileFromTree()), false);
+			assert.ok(errors.some((message) => message.includes('занята')));
+		});
+	});
 
 	function registration(workspaceDir: string, name: string): string {
 		const dir = path.join(workspaceDir, '.metadata', '.plugins', 'org.eclipse.core.resources', '.projects', name);
