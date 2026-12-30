@@ -83,16 +83,18 @@
 	}
 	arrange();
 
-	if (data.readonlyReason) {
-		byId('tabSource').hidden = true;
+	const supportBadge = byId('locked').textContent;
+	function updateSupport() {
+		byId('tabSource').hidden = Boolean(data.readonlyReason);
 		const badge = byId('locked');
-		if (data.readonlySource === 'baseForm') { badge.textContent = 'Только чтение'; }
-		if (previewOnly) {
+		badge.textContent = data.readonlySource === 'baseForm' ? 'Только чтение' : supportBadge;
+		if (previewOnly && data.readonlyReason) {
 			// В отдельном окне роль заголовка выполняет панель предпросмотра.
 			document.querySelector('.pane-preview .pane-title > span').after(badge);
 		}
 		webviewUi.supportNotice(byId('readonlyNotice'), data.readonlyReason, badge);
 	}
+	updateSupport();
 	let content = data.content || {};
 	let selection = { kind: 'form' };
 	let dataSelection;
@@ -3114,6 +3116,7 @@
 		}
 		cancelCommandPointer();
 		data = message.model;
+		updateSupport();
 		content = data.content || {};
 		error.classList.add('hidden');
 		stale = false;

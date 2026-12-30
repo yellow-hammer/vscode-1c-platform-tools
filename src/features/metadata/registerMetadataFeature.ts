@@ -2283,6 +2283,7 @@ export function registerMetadataFeature(
 									configurationXmlAbs: source.configurationXmlAbs!,
 									dictionaries,
 									support,
+									readSupport: () => loadSourceSupportState(source.configurationXmlAbs!, source.metadataRootAbs!),
 								},
 								dto,
 								async (nextDto) => {

@@ -30,7 +30,7 @@ import {
 	type ModuleKind,
 } from '../../shared/objectPaths';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
-import { isMetadataFileDirty, metadataFileVersion, watchMetadataFile, type MetadataFileWatch } from './metadataFileChanges';
+import { isMetadataFileDirty, metadataFileVersion, watchMetadataFile, watchMetadataSupport, type MetadataFileWatch } from './metadataFileChanges';
 import { logger } from '../../shared/logger';
 import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
 import {
@@ -3550,6 +3550,7 @@ async function openMetadataObjectPropertiesEditorInner(
 			runtime,
 			schema,
 			viewModel.editable,
+			{ props: propsDto, structure: structureDto, origin },
 			candidates,
 			enums,
 			watch,
@@ -4621,6 +4622,7 @@ function registerEditableSaveHandler(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	schema: string,
 	editable: MetadataPanelEditableModel,
+	current: { props: MdObjectPropertiesDto | null; structure: MdObjectStructureDto | null; origin?: MetadataPanelOriginModel },
 	candidates: MetadataEditCandidates,
 	enums: MetadataEnumDictionary,
 	watch: MetadataFileWatch,
@@ -4646,6 +4648,29 @@ function registerEditableSaveHandler(
 	for (const watcher of watches) {
 		watcher.onDidChange(externalChange);
 	}
+
+	// Меняются только права. Версия файла и черновик на странице остаются прежними.
+	watchMetadataSupport(panel, () => params.objectXmlFsPath, () => inTurn(async () => {
+		const origin = await loadOriginModel(runtime, params, current.props);
+		if (current.origin?.support === origin?.support && current.origin?.readonlyReason === origin?.readonlyReason) {
+			return;
+		}
+		const next = buildEditableModel(current.props, current.structure, current.props?.internalName ?? '', candidates, enums, origin);
+		if (!next) {
+			return;
+		}
+		const inheritance = await readObjectInheritance(runtime, params, schema, current.props);
+		if (inheritance) {
+			Object.assign(next, projectInheritedProperties(next.props, next.tabs, inheritance, next.readonly));
+		}
+		current.origin = origin;
+		editable.readonly = next.readonly;
+		editable.tabs = next.tabs;
+		const structureLists = buildStructureLists(current.props, current.structure);
+		await panel.webview.postMessage({
+			type: 'supportChanged', origin, readonly: editable.readonly, editableTabs: editable.tabs, structureLists,
+		});
+	}));
 
 	/** Перечитывает объект и отдаёт модель странице; при неудаче возвращает причину. */
 	async function rereadAndPushModel(): Promise<string | undefined> {
@@ -4696,6 +4721,7 @@ function registerEditableSaveHandler(
 		);
 		await loadCommonChoices(runtime, params, schema, vm.editable);
 		if (vm.editable) {
+			current = { props: propsResult.value, structure: structureDto, origin };
 			editable.choices = vm.editable.choices;
 			editable.readonly = vm.editable.readonly;
 			editable.props = vm.editable.props;
@@ -4703,6 +4729,7 @@ function registerEditableSaveHandler(
 		}
 		void panel.webview.postMessage({
 			type: 'modelUpdated',
+			readonly: editable.readonly,
 			tabs: vm.tabs,
 			props: editable.props,
 			editableTabs: editable.tabs, choices: editable.choices,
@@ -5238,7 +5265,7 @@ function registerEditableSaveHandler(
 				await inTurn(reload);
 				return;
 			}
-			if (msg.type !== 'save' || saving) {
+			if (msg.type !== 'save' || saving || editable.readonly) {
 				return;
 			}
 			saving = true;

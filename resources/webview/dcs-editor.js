@@ -17,7 +17,7 @@
 	const dialogCancelBtn = document.getElementById('dialogCancel');
 	const noticeEl = document.getElementById('notice');
 	const supportNotice = document.getElementById('supportNotice');
-	const supportLocked = Boolean(supportNotice.textContent);
+	let supportLocked = Boolean(supportNotice.textContent);
 	webviewUi.supportNotice(supportNotice, supportNotice.textContent, document.getElementById('locked'));
 	let saving = false;
 	/**
@@ -3978,6 +3978,13 @@
 		if (!msg || typeof msg !== 'object') {
 			return;
 		}
+		if (msg.type === 'supportChanged') {
+			supportLocked = Boolean(msg.reason);
+			webviewUi.supportNotice(supportNotice, msg.reason, document.getElementById('locked'));
+			renderTabs();
+			renderContent();
+			return;
+		}
 		if (msg.type === 'metadataTitleChanged' && typeof msg.title === 'string') {
 			if (heading) {
 				setNameText(heading, msg.title);
@@ -4451,7 +4458,9 @@
 	 * core.model, а не в копию.
 	 */
 	const core = Object.freeze({
-		formListMode, flagEdits, supportLocked, supportReason: supportNotice.textContent,
+		formListMode, flagEdits,
+		get supportLocked() { return supportLocked; },
+		get supportReason() { return supportNotice.textContent; },
 		actionsCell, actionSelect, announceCompletion, attachCompletion, autofillNoticeLines, browseSelect, BUSY,
 		calculatedFieldPaths, cell, checkbox, checkRow, clearReplyFocus, closeDialog, codeEditor, completer,
 		completionCatalog, completionTypeOptions, confirmRemove, dataSetFieldPaths, dataSetNames, dataTable, DCS_ZERO_DATE,

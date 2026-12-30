@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
+import { watchMetadataSupport } from './metadataFileChanges';
 import { webviewUiScriptUri } from '../../shared/webviewTemplate';
 import { logger } from '../../shared/logger';
 import type { MdSparrowParams } from './mdSparrowParams';
@@ -17,6 +18,7 @@ export interface SourcePropertiesInput {
 	dictionaries: SourcePropertyDictionaries;
 	/** Поддержка поставщика выгрузки: поставщик, версия и состояние правил. */
 	support?: SourceSupportState;
+	readSupport?: () => Promise<SourceSupportState | undefined>;
 }
 
 /** Состояние поддержки выгрузки из правил поставки. */
@@ -160,7 +162,7 @@ export async function openMetadataSourcePropertiesPanel(
 		return;
 	}
 	const draftKey = 'sourceDraft.' + vscode.Uri.file(input.configurationXmlAbs).toString();
-	const locked = input.support?.rootState === 'locked' || input.support?.editingEnabled === false;
+	let locked = input.support?.rootState === 'locked' || input.support?.editingEnabled === false;
 	const previous = locked ? undefined : context.workspaceState.get<SourceDraft>(draftKey);
 	let baseline = dto;
 	let latest = dto;
@@ -215,6 +217,16 @@ export async function openMetadataSourcePropertiesPanel(
 
 	let closed = false;
 	panel.onDidDispose(() => { closed = true; });
+	const readSupport = input.readSupport;
+	if (readSupport) {
+		watchMetadataSupport(panel, () => input.configurationXmlAbs, async () => {
+			const support = await readSupport();
+			if (!closed) {
+				locked = support?.rootState === 'locked' || support?.editingEnabled === false;
+				await panel.webview.postMessage({ type: 'supportChanged', support });
+			}
+		});
+	}
 	panel.webview.onDidReceiveMessage(
 		async (msg: SourcePanelMessage) => {
 			if (!msg || typeof msg !== 'object') {

@@ -20,7 +20,7 @@ import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { runMdSparrow, type MdSparrowRunResult } from './mdSparrowRunner';
 import { cachedByFiles, forgetCachedReads, runtimeSalt } from './mdSparrowCache';
-import { notifyMetadataFileMoved, notifyMetadataFilesChanged, type MetadataFileMove } from './metadataFileChanges';
+import { notifyMetadataFileMoved, notifyMetadataFilesChanged, notifyMetadataSupportChanged, type MetadataFileMove } from './metadataFileChanges';
 import type { MdSparrowRuntime } from './mdSparrowBootstrap';
 import { projectConfiguration } from '../../shared/projectConfiguration';
 import { formDescriptorFileOf, objectDirectoryOf, renamedObjectFileOf, templateDescriptorFileOf } from '../../shared/objectPaths';
@@ -427,6 +427,9 @@ export async function runMdSparrowParamsMutation(
 	const payload = withSupportSetting(params, options?.cwd);
 	const result = await writeParamsAndRun(runtime, 'apply-mutation', payload, options);
 	if (result.exitCode === 0) {
+		if (params.configurationXml && params.op.startsWith('cf-support-')) {
+			notifyMetadataSupportChanged(params.configurationXml);
+		}
 		const files = changedFilesOf(params);
 		for (const move of moves) {
 			notifyMetadataFileMoved(move);
