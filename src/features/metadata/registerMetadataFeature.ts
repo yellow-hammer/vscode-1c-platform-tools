@@ -2671,10 +2671,16 @@ export function registerMetadataFeature(
 			const name = typeof source.label === 'string' ? source.label : source.sourceId;
 			const answer = await vscode.window.showWarningMessage(
 				`Удалить расширение «${name}»?`,
-				{ modal: true },
+				{ modal: true, detail: `Каталог ${path.relative(root, dir)} целиком переместится в корзину.` },
 				'Удалить'
 			);
 			if (answer !== 'Удалить') {
+				return;
+			}
+			const unsaved = vscode.workspace.textDocuments.find((document) =>
+				document.isDirty && document.uri.scheme === 'file' && sameOrUnder(document.uri.fsPath, dir));
+			if (unsaved) {
+				void vscode.window.showWarningMessage(`Сначала сохраните или отмените правки в файле «${path.basename(unsaved.fileName)}».`);
 				return;
 			}
 			try {
@@ -2687,10 +2693,10 @@ export function registerMetadataFeature(
 						return;
 					}
 				}
-				await fs.promises.rm(dir, { recursive: true });
+				await vscode.workspace.fs.delete(vscode.Uri.file(dir), { recursive: true, useTrash: true });
 			} catch (e) {
-				const msg = e instanceof Error ? e.message : String(e);
-				void vscode.window.showErrorMessage(msg.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
+				logger.scope('metadata').error(`Не удалось удалить расширение ${dir}: ${e}`);
+				void vscode.window.showErrorMessage(`Не удалось переместить «${name}» в корзину.`);
 				return;
 			}
 			invalidateProjectLayout(root);
