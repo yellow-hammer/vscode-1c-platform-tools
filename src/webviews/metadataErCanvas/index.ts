@@ -1165,7 +1165,7 @@ function handleInit(payload: InitPayload): void {
 
 function bindMessageHandlers(): void {
 	window.addEventListener('message', (event: MessageEvent) => {
-		if (typeof event.origin === 'string' && !event.origin.startsWith('vscode-webview://')) {
+		if (event.origin !== window.origin) {
 			return;
 		}
 		const message = event.data as HostToWebviewMessage | undefined;

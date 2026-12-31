@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { mock } from 'node:test';
 import * as vscode from 'vscode';
 import { openErCanvasPanel, type ErGraphLoader } from '../../features/metadata/er/erCanvasPanel';
+import { MdSparrowOutdatedError } from '../../features/metadata/mdSparrowErrors';
 import type { ErGraph, ErScope } from '../../features/metadata/er/erTypes';
 import { sameProjectRoot } from '../../shared/workspaceProjects';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
@@ -131,11 +132,13 @@ suite('ER-диаграмма: смена проекта', () => {
 	let temp: string;
 	let first: string;
 	let second: string;
+	let metadataJar: string;
 	const context = createMockExtensionContext(undefined, EXTENSION_ROOT);
 
 	setup(() => {
 		stub = stubWebviewPanels();
 		temp = fs.mkdtempSync(path.join(os.tmpdir(), 'er-canvas-'));
+		metadataJar = '';
 		first = path.join(temp, 'учёт');
 		second = path.join(temp, 'склад');
 		const original = vscode.workspace.getConfiguration;
@@ -144,7 +147,7 @@ suite('ER-диаграмма: смена проекта', () => {
 			if (section !== '1c-platform-tools' || !(scope instanceof vscode.Uri) || !sameProjectRoot(scope.fsPath, second)) {
 				return settings;
 			}
-			const values: Record<string, string> = { 'metadata.er.defaultExportFormat': 'png', 'metadata.er.path.export': 'docs/diagrams' };
+			const values: Record<string, string> = { 'components.path.metadataJar': metadataJar, 'metadata.er.defaultExportFormat': 'png', 'metadata.er.path.export': 'docs/diagrams' };
 			return { ...settings, get: (key: string, fallback: unknown) => values[key] ?? settings.get(key, fallback) };
 		});
 		restoreConfiguration = () => config.mock.restore();
@@ -157,6 +160,22 @@ suite('ER-диаграмма: смена проекта', () => {
 		restoreConfiguration();
 		stub.restore();
 		fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5 });
+	});
+
+	test('устаревший JAR из настроек проекта не запускается повторно', async () => {
+		metadataJar = path.join(second, 'md-sparrow.jar');
+		let attempts = 0;
+		await openErCanvasPanel({
+			context, workspaceRoot: second, initialScope: selection([ANKETA_DOC], 0),
+			loadGraph: async () => {
+				attempts++;
+				throw new MdSparrowOutdatedError();
+			},
+		});
+		const [panel] = stub.panels;
+		await waitFor(() => panel.posted.some(message => message.type === 'loadError'));
+		assert.strictEqual(attempts, 1);
+		assert.match(JSON.stringify(panel.posted.find(message => message.type === 'loadError')?.payload), /components\.path\.metadataJar/);
 	});
 
 	test('панель получает граф из кэша даже при позднем запуске webview', async () => {

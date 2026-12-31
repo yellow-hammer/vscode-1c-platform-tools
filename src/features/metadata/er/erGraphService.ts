@@ -93,7 +93,7 @@ export async function loadErGraph(
 	options: ErGraphLoadOptions = {}
 ): Promise<ErGraphLoadResult> {
 	const cacheFile = cacheFilePath(context, 'er-graph', workspaceRoot);
-	const runtime = await ensureMdSparrowRuntime(context);
+	const runtime = await ensureMdSparrowRuntime(context, workspaceRoot);
 	const graphDirs = await detectedSourceDirs(workspaceRoot);
 	const salt = async () => [
 		'cf-md-graph',
