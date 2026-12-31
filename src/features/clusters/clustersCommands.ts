@@ -48,7 +48,7 @@ import type { ClustersProvider } from './clustersProvider';
 import { chooseInfobaseCredentials, grantInfobaseCredentials } from './infobaseCredentialsPick';
 import type { RacFailure, RacRecord } from './racOutput';
 import { openExtensionSettings } from '../tools/settingsSections';
-import { formatRacDate, type InfobaseDropMode } from './racArgs';
+import { buildSessionLockUpdate, type InfobaseDropMode } from './racArgs';
 import {
 	AdminNode,
 	ClusterNode,
@@ -720,15 +720,7 @@ export function registerClustersCommands(deps: ClustersCommandsDeps): vscode.Dis
 					node.connection,
 					node.clusterId,
 					{ id: node.infobase.id, name: node.infobase.name },
-					{
-						sessionsDeny: true,
-						deniedMessage: lock.deniedMessage,
-						permissionCode: lock.permissionCode,
-						// Начало блокировки задаётся явно: в базе мог остаться интервал от
-						// прошлого раза, и с датой в прошлом запрет включился бы «задним
-						// числом» — сеансы продолжали бы начинаться.
-						deniedFrom: formatRacDate(new Date()),
-					}
+					buildSessionLockUpdate(lock.deniedMessage, lock.permissionCode)
 				)
 			);
 			if (!result.ok) {

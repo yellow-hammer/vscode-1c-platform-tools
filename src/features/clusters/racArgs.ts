@@ -82,24 +82,6 @@ function compose(mode: string, command: string[], options: string[], address: st
 	return [address, mode, ...command, ...options];
 }
 
-/**
- * Форматирует дату для опций блокировки сеансов.
- *
- * Платформа ждёт местное время без часового пояса: `ГГГГ-ММ-ДДTчч:мм:сс`.
- * Приведение к UTC сдвинуло бы интервал блокировки.
- *
- * @param date - Дата и время
- * @returns Строка для `--denied-from` / `--denied-to`
- */
-export function formatRacDate(date: Date): string {
-	const pad = (value: number) => String(value).padStart(2, '0');
-	return (
-		`${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-		`T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-	);
-}
-
-
 /** Список кластеров сервера администрирования. */
 export function buildClusterListArgs(scope: RacScope): string[] {
 	return compose('cluster', ['list'], [], scope.address);
@@ -223,6 +205,11 @@ export interface InfobaseUpdate {
 	securityProfile?: string;
 	/** Профиль безопасности внешнего кода. */
 	safeModeSecurityProfile?: string;
+}
+
+/** Запрет действует сразу и до снятия, независимо от прежнего интервала и часов клиента. */
+export function buildSessionLockUpdate(deniedMessage: string, permissionCode: string): InfobaseUpdate {
+	return { sessionsDeny: true, deniedMessage, permissionCode, deniedFrom: '', deniedTo: '' };
 }
 
 /**
