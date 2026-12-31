@@ -82,6 +82,8 @@ const VALID_SETTINGS: Record<string, Record<string, unknown>> = {
 			items: [{ field: 'Склад', groupType: 'Items', periodAdditionType: 'None' }],
 		},
 	},
+	'dcs/set-user-field': { variant: 'Основной', payload: { dataPath: 'ПользовательскиеПоля.Поле1', title: 'Итог' } },
+	'dcs/set-user-setting': { variant: 'Основной', payload: { userSettingID: '97fe9590-4cc6-4aff-8a53-82dd86d9cc29', viewMode: 'Normal' } },
 	'dcs/set-selection': { variant: 'Основной', payload: { path: [], items: [{ kind: 'auto' }] } },
 	'dcs/set-order': { variant: 'Основной', payload: { path: [], items: [{ kind: 'field', field: 'Период', orderType: 'Desc' }] } },
 	'dcs/set-filter': {
@@ -294,7 +296,7 @@ suite('Правки вариантов настроек из сообщений 
 		}
 	});
 
-	test('покрыты все 14 мутаций вариантов настроек', () => {
+	test('покрыты операции редактора вариантов настроек', () => {
 		const ops = Object.keys(VALID_SETTINGS).map((type) => parse(message(type))?.op);
 		assert.deepStrictEqual(
 			[...ops].sort(),
@@ -313,6 +315,8 @@ suite('Правки вариантов настроек из сообщений 
 				'cf-dcs-set-parameter-value',
 				'cf-dcs-set-selection',
 				'cf-dcs-set-settings-variant-props',
+				'cf-dcs-set-user-field',
+				'cf-dcs-set-user-setting',
 			]
 		);
 	});
@@ -773,11 +777,10 @@ suite('Редактор СКД: разметка и скрипт', () => {
 		);
 	});
 
-	test('запись текста запроса шлёт автозаполнение, кнопка — проверку схемы', () => {
+	test('запись текста запроса шлёт автозаполнение', () => {
 		const sent = new Set(sentTypes(readEditorScript()));
 		// Поля заполняются после записи текста при «Автозаполнении»
 		assert.ok(sent.has('setQuery') && sent.has('dcs/autofill-fields'), 'запись текста запроса не шлёт setQuery и автозаполнение');
-		assert.ok(sent.has('dcs/validate'), 'кнопка «Проверить схему» не шлёт чтение');
 	});
 
 	test('подсказка о типах полей — как в контракте', () => {

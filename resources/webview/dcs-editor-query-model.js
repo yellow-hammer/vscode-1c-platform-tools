@@ -212,7 +212,7 @@
 			select: 'ВЫБРАТЬ', allowed: 'РАЗРЕШЕННЫЕ', distinct: 'РАЗЛИЧНЫЕ', top: 'ПЕРВЫЕ', as: 'КАК',
 			into: 'ПОМЕСТИТЬ', add: 'ДОБАВИТЬ', from: 'ИЗ', where: 'ГДЕ', groupBy: 'СГРУППИРОВАТЬ ПО',
 			groupingSets: 'ГРУППИРУЮЩИМ НАБОРАМ', having: 'ИМЕЮЩИЕ', union: 'ОБЪЕДИНИТЬ', all: 'ВСЕ',
-			orderBy: 'УПОРЯДОЧИТЬ ПО', desc: 'УБЫВ', hierarchy: 'ИЕРАРХИЯ', onlyHierarchy: 'ТОЛЬКО ИЕРАРХИЯ',
+			orderBy: 'УПОРЯДОЧИТЬ ПО', asc: 'ВОЗР', desc: 'УБЫВ', hierarchy: 'ИЕРАРХИЯ', onlyHierarchy: 'ТОЛЬКО ИЕРАРХИЯ',
 			autoOrder: 'АВТОУПОРЯДОЧИВАНИЕ', totals: 'ИТОГИ', by: 'ПО', overall: 'ОБЩИЕ',
 			periods: 'ПЕРИОДАМИ', indexBy: 'ИНДЕКСИРОВАТЬ ПО', sets: 'НАБОРАМ', unique: 'УНИКАЛЬНО',
 			forUpdate: 'ДЛЯ ИЗМЕНЕНИЯ', drop: 'УНИЧТОЖИТЬ', join: 'СОЕДИНЕНИЕ', inner: 'ВНУТРЕННЕЕ',
@@ -222,7 +222,7 @@
 			select: 'SELECT', allowed: 'ALLOWED', distinct: 'DISTINCT', top: 'TOP', as: 'AS',
 			into: 'INTO', add: 'ДОБАВИТЬ', from: 'FROM', where: 'WHERE', groupBy: 'GROUP BY',
 			groupingSets: 'GROUPING SETS', having: 'HAVING', union: 'UNION', all: 'ALL',
-			orderBy: 'ORDER BY', desc: 'DESC', hierarchy: 'HIERARCHY', onlyHierarchy: 'ONLY HIERARCHY',
+			orderBy: 'ORDER BY', asc: 'ASC', desc: 'DESC', hierarchy: 'HIERARCHY', onlyHierarchy: 'ONLY HIERARCHY',
 			autoOrder: 'AUTOORDER', totals: 'TOTALS', by: 'BY', overall: 'OVERALL',
 			periods: 'PERIODS', indexBy: 'INDEX BY', sets: 'SETS', unique: 'УНИКАЛЬНО',
 			forUpdate: 'FOR UPDATE', drop: 'DROP', join: 'JOIN', inner: 'INNER',
@@ -843,6 +843,7 @@
 
 		function parseSelectBody(part, x, y) {
 			let i = x;
+			let limit = null;
 			while (i < y) {
 				const token = T[i];
 				if (isWord(token, 'РАЗРЕШЕННЫЕ')) {
@@ -852,12 +853,16 @@
 					part.distinct = true;
 					i++;
 				} else if (isWord(token, 'ПЕРВЫЕ') && i + 1 < y && T[i + 1].k === 'num') {
+					limit = { start: token.s, number: T[i + 1] };
 					const value = tt(T[i + 1]);
 					part.top = /^[1-9]\d*$/.test(value) ? Number(value) : value;
 					i += 2;
 				} else {
 					break;
 				}
+			}
+			if (x > 0) {
+				selectPositions.set(part, { start: T[x - 1].e, end: T[i - 1].e, limit });
 			}
 			if (i >= y) {
 				diagAt(i, 'Нет полей выборки');
@@ -1100,15 +1105,22 @@
 				let b = range[1];
 				let dir = 'asc';
 				let hierarchy = false;
-				if (b - a >= 2 && (isWord(T[b - 1], 'УБЫВ') || isWord(T[b - 1], 'ВОЗР'))) {
-					dir = isWord(T[b - 1], 'УБЫВ') ? 'desc' : 'asc';
+				const last = b - a >= 2 && keywordAt(b - 1, a, b);
+				const explicit = last === 'УБЫВ' || last === 'ВОЗР';
+				if (explicit) {
+					dir = last === 'УБЫВ' ? 'desc' : 'asc';
 					b--;
 				}
-				if (b - a >= 2 && isWord(T[b - 1], 'ИЕРАРХИЯ')) {
+				const end = b > a ? T[b - 1].e : null;
+				if (b - a >= 2 && keywordAt(b - 1, a, b) === 'ИЕРАРХИЯ') {
 					hierarchy = true;
 					b--;
 				}
-				return { expr: slice(a, b), dir: dir, hierarchy: hierarchy };
+				const item = { expr: slice(a, b), dir: dir, hierarchy: hierarchy };
+				if (end !== null) {
+					orderPositions.set(item, { end, direction: explicit ? T[range[1] - 1] : null });
+				}
+				return item;
 			});
 		}
 
@@ -1509,6 +1521,10 @@
 		}
 	}
 
+	// Смещения нужны лишь при сборке по исходному срезу. Они не входят в передаваемую модель.
+	const orderPositions = new WeakMap();
+	const selectPositions = new WeakMap();
+
 	// Срезы неизменённых запросов разбираются на каждой сборке живого предпросмотра, а тексты между
 	// сборками почти не меняются: отсюда небольшой кэш разборов по тексту среза
 	const STATEMENT_CACHE_LIMIT = 128;
@@ -1801,15 +1817,8 @@
 		return byAnchor;
 	}
 
-	function buildPart(part, ctx, ind, lines) {
-		const kw = ctx.kw;
-		const blocks = partBlocks(part, ctx, ind);
-		const flush = (anchor) => {
-			for (const block of blocks[anchor] || []) {
-				lines.push(block);
-			}
-		};
-		let head = kw.select;
+	function selectOptions(part, kw) {
+		let head = '';
 		if (part.allowed) {
 			head += ' ' + kw.allowed;
 		}
@@ -1819,7 +1828,18 @@
 		if (present(part.top)) {
 			head += ' ' + kw.top + ' ' + part.top;
 		}
-		lines.push(head);
+		return head;
+	}
+
+	function buildPart(part, ctx, ind, lines) {
+		const kw = ctx.kw;
+		const blocks = partBlocks(part, ctx, ind);
+		const flush = (anchor) => {
+			for (const block of blocks[anchor] || []) {
+				lines.push(block);
+			}
+		};
+		lines.push(kw.select + selectOptions(part, kw));
 		listLines(arr(part.fields), ind, lines, (field, prefix) => emitText(field && field.expr, prefix, ctx.eol) + asPart(kw, field && field.alias));
 		flush('afterFields');
 		if (part.into) {
@@ -1950,9 +1970,89 @@
 		return lines.join(ctx.eol + ind);
 	}
 
-	function statementUnchanged(statement, original) {
-		const reparsed = parseStatementText(original.text);
-		return reparsed !== null && equalNodes(reparsed, statement);
+	/** Меняем параметры ВЫБРАТЬ и направления сортировки в исходном тексте, начиная с конца. */
+	function patchOptions(text, before, statement, kw) {
+		const old = arr(before.orderBy);
+		const next = arr(statement.orderBy);
+		const parts = arr(before.parts);
+		const updated = arr(statement.parts);
+		if (!parts.length || parts.length !== updated.length || old.length !== next.length) {
+			return null;
+		}
+		const orders = old.map((item, i) => ({ ...item, dir: next[i] && next[i].dir }));
+		const options = parts.map((part, i) => ({
+			...part, allowed: updated[i]?.allowed, distinct: updated[i]?.distinct, top: updated[i]?.top,
+		}));
+		if (!equalNodes({ ...before, parts: options, orderBy: before.orderBy && orders }, statement)) {
+			return null;
+		}
+		let result = text;
+		for (let i = old.length - 1; i >= 0; i--) {
+			if (old[i].dir === orders[i].dir) {
+				continue;
+			}
+			const span = orderPositions.get(old[i]);
+			if (!span || !['asc', 'desc'].includes(orders[i].dir)) {
+				return null;
+			}
+			const { end, direction } = span;
+			if (!direction) {
+				result = result.slice(0, end) + ' ' + kw.desc + result.slice(end);
+			} else if (orders[i].dir === 'asc' && text.slice(end, direction.s) === ' ') {
+				result = result.slice(0, end) + result.slice(direction.e);
+			} else {
+				const word = orders[i].dir === 'asc' ? kw.asc : kw.desc;
+				const source = text.slice(direction.s, direction.e);
+				const replacement = source === source.toLowerCase() ? word.toLowerCase()
+					: source.slice(1) === source.slice(1).toLowerCase() ? word[0] + word.slice(1).toLowerCase() : word;
+				result = result.slice(0, direction.s) + replacement + result.slice(direction.e);
+			}
+		}
+		for (let i = parts.length - 1; i >= 0; i--) {
+			if (equalNodes(parts[i], options[i])) {
+				continue;
+			}
+			const span = selectPositions.get(parts[i]);
+			if (!span) {
+				return null;
+			}
+			const option = options[i];
+			const limit = span.limit;
+			if (parts[i].allowed === option.allowed && parts[i].distinct === option.distinct) {
+				// Порядок РАЗЛИЧНЫЕ и РАЗРЕШЕННЫЕ в исходнике может отличаться от канонического.
+				if (!limit) {
+					result = result.slice(0, span.end) + ' ' + kw.top + ' ' + option.top + result.slice(span.end);
+				} else if (present(option.top)) {
+					result = result.slice(0, limit.number.s) + option.top + result.slice(limit.number.e);
+				} else if (!text.slice(limit.start, limit.number.s).includes('//')) {
+					// Если поле стоит на строке ПЕРВЫЕ, сохраняем его отступ. У отдельной
+					// строки ограничения убираем и перевод строки, но не соседний комментарий.
+					let start = limit.start;
+					let end = limit.number.e;
+					while (start > 0 && /[ \t]/.test(text[start - 1])) {
+						start--;
+					}
+					if (start > 0 && /[\r\n]/.test(text[start - 1])) {
+						while (end < text.length && /[ \t]/.test(text[end])) {
+							end++;
+						}
+						if (/[\r\n]/.test(text[end])) {
+							end += text.startsWith('\r\n', end) ? 2 : 1;
+						} else {
+							start = limit.start;
+						}
+					}
+					result = result.slice(0, start) + result.slice(end);
+				} else {
+					return null;
+				}
+			} else if (!text.slice(span.start, span.end).includes('//')) {
+				result = result.slice(0, span.start) + selectOptions(option, kw) + result.slice(span.end);
+			} else {
+				return null;
+			}
+		}
+		return result;
 	}
 
 	/**
@@ -1963,6 +2063,7 @@
 		const source = model && typeof model === 'object' ? model : {};
 		const ctx = contextOf(source, options);
 		const canonical = !!(options && options.canonical);
+		const reformat = options && (options.lang || options.eol);
 		const statements = arr(source.statements);
 		const changed = [];
 		let out = '';
@@ -1970,9 +2071,12 @@
 			!canonical && statement && statement.original && typeof statement.original.text === 'string' ? statement.original : null;
 		statements.forEach((statement, k) => {
 			const original = originalOf(statement);
-			const same = original !== null && statementUnchanged(statement, original);
+			const parsed = original && parseStatementText(original.text);
+			const same = parsed !== null && equalNodes(parsed, statement);
 			changed.push(!same);
-			const body = same ? original.text : buildStatementText(statement, ctx, '');
+			const preserved = same ? original.text
+				: parsed && !reformat ? patchOptions(original.text, parsed, statement, ctx.kw) : null;
+			const body = preserved ?? buildStatementText(statement, ctx, '');
 			let before;
 			if (k === 0) {
 				before = original && original.index === 0 && typeof original.before === 'string' ? original.before : '';

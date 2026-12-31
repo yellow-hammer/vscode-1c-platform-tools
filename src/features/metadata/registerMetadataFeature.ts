@@ -41,21 +41,26 @@ import {
 	type ChildMutationMode,
 	type MutatableChildKind,
 } from './metadataChildMutations';
-import { askChildName, askDcsTemplate, confirmChildDelete } from './metadataChildDialogs';
+import { askChildName, askDcsTemplate, confirmChildDelete, validateMetadataName } from './metadataChildDialogs';
 import { runMdSparrowMutation } from './mdSparrowMutationQueue';
+import { isMetadataFileDirty, metadataFileVersion } from './metadataFileChanges';
 import { stopMdSparrowResidents } from './mdSparrowRunner';
 import type { MetadataFilterViewProvider } from './metadataFilterView';
 import { MetadataSearchViewProvider } from './metadataSearchView';
 import { referenceTarget } from './metadataReferences';
 import {
 	mdObjectKindLabels,
+	readRefTypes,
 	openMetadataObjectPropertiesEditor,
 	runMdSparrowJson,
 } from './metadataObjectPropertiesPanel';
+import { childFieldsPatch, typeList } from '../properties/childNodePropertiesSpec';
 import { pickChildTypes } from '../properties/childNodeTypePicker';
 import { childNodeDtoList } from '../properties/childNodePropertiesSpec';
+import { editModuleQuery } from './moduleQuery';
 import { openFormViewer, openObjectFormViewer, registerFormEditor } from './formViewerPanel';
 import {
+	commandModuleFileOf,
 	configurationModuleFile,
 	edtProjectDirOf,
 	formContentFileOf,
@@ -67,10 +72,11 @@ import {
 	templateContentFileOf,
 	templateDescriptorFileOf,
 } from '../../shared/objectPaths';
-import { ensureBslModuleFile } from './bslModuleFile';
+import { ensureBslModuleFile, openBslMethod } from './bslModuleFile';
 import type { PropertyPaletteViewProvider } from '../properties/propertyPaletteView';
 import { registerMetadataPaletteSource } from '../properties/metadataPaletteSource';
 import {
+	loadSourcePropertyDictionaries,
 	openMetadataSourcePropertiesPanel,
 	type SourcePropertiesDto,
 	type SourcePropertyDictionaries,
@@ -91,9 +97,11 @@ import { dcsTemplateMutationParams, metadataObjectTypeHasMainDcs, resolveDcsOwne
 import { openMetadataTemplate } from './metadataTemplateEditor';
 import { mdSparrowFileReader } from './mdSparrowFileInfo';
 import { loadProjectMetadataTree } from './metadataTreeService';
+import { isAdopted } from './objectBelonging';
 import { openErCanvasPanel } from './er/erCanvasPanel';
 import type { ErScope } from './er/erTypes';
 import {
+	canBorrowMetadataObject,
 	defaultMetadataLeafOpenCommand,
 	isMetadataCommonForm,
 	MetadataErrorTreeItem,
@@ -108,6 +116,7 @@ import {
 	objectModuleFilePath,
 	objectModuleKindsForType,
 	type MetadataTreeDataProvider,
+	metadataObjectTypeOrder,
 	type ObjectModuleKind,
 } from './metadataTreeView';
 import { notifyQuiet } from '../../shared/notify';
@@ -617,6 +626,7 @@ export function registerMetadataFeature(
 			void vscode.window.showWarningMessage('Не удалось определить схему для чтения свойств.');
 			return;
 		}
+		const source = metadataTreeProvider.getCachedTree()?.sources.find((entry) => entry.id === node.sourceId);
 		await openMetadataObjectPropertiesEditor(context, {
 			objectXmlFsPath: node.resourceUri.fsPath,
 			cfgPath: node.configurationXmlAbs,
@@ -624,6 +634,7 @@ export function registerMetadataFeature(
 			schemaFlag: schemaFlagFallback,
 			cwd: node.metadataRootAbs ?? path.dirname(node.resourceUri.fsPath),
 			objectType: node.objectType,
+			metadataTypeOrder: metadataObjectTypeOrder(source),
 			initialTabId,
 			propertyPalette: propertyPaletteProvider,
 			enqueueMutation: runMdSparrowMutation,
@@ -684,22 +695,23 @@ export function registerMetadataFeature(
 		}
 	}
 
-	async function openFormModuleFromTree(item?: MetadataLeafTreeItem | MetadataObjectNodeTreeItem): Promise<void> {
+	async function openChildModuleFromTree(
+		item: MetadataLeafTreeItem | MetadataObjectNodeTreeItem | undefined,
+		kind: 'form' | 'command'
+	): Promise<void> {
 		const node = item ?? metadataTreeView.selection[0];
-		if (node instanceof MetadataObjectNodeTreeItem && node.nodeKind === 'form') {
-			const owner = node.owner;
-			if (!owner.resourceUri) {
-				void vscode.window.showInformationMessage('У формы нет объекта-владельца.');
-				return;
-			}
-			await openOrCreateModuleFile(formModuleFileOf(owner.resourceUri.fsPath, node.name));
+		if (node instanceof MetadataObjectNodeTreeItem && node.nodeKind === kind && node.owner.resourceUri) {
+			const moduleFile = kind === 'form' ? formModuleFileOf : commandModuleFileOf;
+			await openOrCreateModuleFile(moduleFile(node.owner.resourceUri.fsPath, node.name));
 			return;
 		}
-		if (node instanceof MetadataLeafTreeItem && isMetadataCommonForm(node.objectType)) {
-			await openObjectModuleOfKind(node, 'form');
+		if (node instanceof MetadataLeafTreeItem) {
+			await openObjectModuleOfKind(node, kind);
 			return;
 		}
-		void vscode.window.showInformationMessage('Выберите форму в дереве метаданных.');
+		void vscode.window.showInformationMessage(kind === 'form'
+			? 'Выберите форму в дереве метаданных.'
+			: 'Выберите команду в дереве метаданных.');
 	}
 
 	/** Состав подчинённых объектов от md-sparrow: у формы и макета оттуда вид и файл содержимого. */
@@ -822,12 +834,14 @@ export function registerMetadataFeature(
 		cfRoot: string
 	): Promise<{
 		schema: string;
+		version: string;
 		dto: SourcePropertiesDto;
 		dictionaries: SourcePropertyDictionaries;
 		support: SourceSupportState | undefined;
 	}> {
 		const schema = await mdSparrowSchemaFlagFromConfigurationXml(cfgPath);
 		const runtime = await ensureMdSparrowRuntime(context);
+		const version = await metadataFileVersion(cfgPath);
 		const getRes = await runMdSparrowParamsRead(
 			runtime,
 			{ op: 'cf-configuration-properties-get', configurationXml: cfgPath, schemaVersion: schema },
@@ -849,7 +863,9 @@ export function registerMetadataFeature(
 		return {
 			schema,
 			dto,
-			dictionaries: await loadSourcePropertyDictionaries(cfgPath, cfRoot, schema),
+			version,
+			dictionaries: await loadSourcePropertyDictionaries(cfgPath, schema, (params) =>
+				runMdSparrowParamsRead(runtime, params, { cwd: cfRoot })),
 			support: await loadSourceSupportState(cfgPath, cfRoot),
 		};
 	}
@@ -879,62 +895,27 @@ export function registerMetadataFeature(
 		}
 	}
 
-	/** Перечисления и подписи значений: панель показывает словами то, что в файле кодами. */
-	async function loadSourcePropertyDictionaries(
-		cfgPath: string,
-		cfRoot: string,
-		schema: string
-	): Promise<SourcePropertyDictionaries> {
-		const empty: SourcePropertyDictionaries = { enums: {}, labels: { values: {}, byProperty: {} } };
-		try {
-			const runtime = await ensureMdSparrowRuntime(context);
-			const [enumsRes, labelsRes] = await Promise.all([
-				runMdSparrowParamsRead(
-					runtime,
-					{ op: 'cf-md-object-enums', configurationXml: cfgPath, schemaVersion: schema },
-					{ cwd: cfRoot }
-				),
-				runMdSparrowParamsRead(runtime, { op: 'cf-enum-labels' }, { cwd: cfRoot }),
-			]);
-			const enumsAll =
-				enumsRes.exitCode === 0
-					? (JSON.parse(enumsRes.stdout.trim()) as Record<string, string[]>)
-					: {};
-			const enums: Record<string, string[]> = {};
-			for (const [key, values] of Object.entries(enumsAll)) {
-				if (key.startsWith('configuration.')) {
-					enums[key.slice('configuration.'.length)] = values;
-				}
-			}
-			const labels =
-				labelsRes.exitCode === 0
-					? (JSON.parse(labelsRes.stdout.trim()) as SourcePropertyDictionaries['labels'])
-					: empty.labels;
-			const rolesRes = await runMdSparrowParamsRead(
-				runtime,
-				{ op: 'cf-list-child-objects', configurationXml: cfgPath, tag: 'Role', schemaVersion: schema },
-				{ cwd: cfRoot }
-			);
-			const roleNames =
-				rolesRes.exitCode === 0 ? (JSON.parse(rolesRes.stdout.trim()) as string[]) : [];
-			return { enums, labels, roleNames };
-		} catch {
-			return empty;
-		}
-	}
-
 	async function saveSourcePropertiesDto(
 		cfgPath: string,
 		cfRoot: string,
 		schema: string,
-		dto: SourcePropertiesDto
+		dto: SourcePropertiesDto,
+		expectedSha256: string
 	): Promise<boolean> {
 		try {
+			if (isMetadataFileDirty(cfgPath)) {
+				throw new Error('Сначала сохраните или отмените правки в файле конфигурации.');
+			}
+			if (await metadataFileVersion(cfgPath) !== expectedSha256) {
+				throw new Error('Конфигурация изменилась. Скопируйте нужные правки и откройте свойства заново.');
+			}
 			const runtime = await ensureMdSparrowRuntime(context);
 			const setRes = await runMdSparrowParamsMutation(
 				runtime,
 				{
 					op: 'cf-configuration-properties-set',
+					objectXml: cfgPath,
+					expectedSha256,
 					configurationXml: cfgPath,
 					schemaVersion: schema,
 					payloadJson: JSON.stringify(dto),
@@ -1304,22 +1285,16 @@ export function registerMetadataFeature(
 			void vscode.window.showWarningMessage(`Узел «${node.name}» не найден в свойствах объекта.`);
 			return;
 		}
-		const current = typeListOf(target.type);
-		const referenceTypes = node.owner.configurationXmlAbs
-			? await runMdSparrowJson<Record<string, unknown>>(
-				runtime, { op: 'cf-list-ref-types', configurationXml: node.owner.configurationXmlAbs, schemaVersion: schema }, cwd
-			) : undefined;
-		if (referenceTypes && !referenceTypes.ok) {
-			void vscode.window.showWarningMessage(`Не удалось прочитать ссылочные типы. ${referenceTypes.error}`.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
-		}
-		const next = await pickChildTypes(node.name, current, referenceTypes?.ok ? referenceTypes.value : {}, mdObjectKindLabels());
+		const current = typeList(target.type);
+		const referenceTypes = await readRefTypes(runtime, node.owner.configurationXmlAbs ?? '', schema, cwd);
+		const next = await pickChildTypes(node.name, current, referenceTypes, mdObjectKindLabels());
 		if (!next) {
 			return;
 		}
 		if (next.length === current.length && next.every((type, index) => type === current[index])) {
 			return;
 		}
-		target.type = { ...(target.type as Record<string, unknown> | undefined), types: next };
+		target.type = childFieldsPatch(target, { types: JSON.stringify(next) }).type;
 		const res = await runMdSparrowParamsMutation(
 			runtime,
 			{ op: 'cf-md-object-set', objectXml, schemaVersion: schema, payloadJson: JSON.stringify(dto.value) },
@@ -1357,12 +1332,6 @@ export function registerMetadataFeature(
 		return Array.isArray(list)
 			? (list.find((item) => (item as { name?: string }).name === node.name) as Record<string, unknown> | undefined)
 			: undefined;
-	}
-
-	/** Типы узла списком: пусто, когда типа у вида узла нет. */
-	function typeListOf(type: unknown): string[] {
-		const types = (type as { types?: unknown })?.types;
-		return Array.isArray(types) ? types.filter((item): item is string => typeof item === 'string') : [];
 	}
 
 	/**
@@ -1585,6 +1554,7 @@ export function registerMetadataFeature(
 			}
 			return vscode.commands.executeCommand('1c-platform-tools.tasks.runOscript', item.label);
 		}),
+		registerMetadataCommand('1c-platform-tools.metadata.editModuleQuery', () => editModuleQuery(context)),
 		registerMetadataCommand('1c-platform-tools.metadata.findReferences', async (item?: vscode.TreeItem) => {
 			const target = item ?? metadataTreeView.selection[0];
 			const root = currentRoot();
@@ -1596,7 +1566,6 @@ export function registerMetadataFeature(
 				const schemas = new Map<string, string>();
 				await metadataSearchProvider.findReferences(root, referenceTarget(target), {
 					tree: metadataTreeProvider,
-					palette: propertyPaletteProvider,
 					read: async (leaf, params) => {
 						const cfg = leaf.configurationXmlAbs;
 						let schema = schemas.get(cfg ?? '');
@@ -1722,21 +1691,16 @@ export function registerMetadataFeature(
 					if (refuseLockedBySupport(node.support)) {
 						return;
 					}
+					if (isAdopted(node.objectBelonging)) {
+						void vscode.window.showInformationMessage('Имя заимствованного объекта должно совпадать с именем в основной конфигурации.');
+						return;
+					}
 					if (node.objectType === 'ExternalReport' || node.objectType === 'ExternalDataProcessor') {
 						const nextName = await vscode.window.showInputBox({
 							title: 'Переименование внешнего файла',
 							placeHolder: 'Новое имя',
 							value: node.name,
-							validateInput: (value) => {
-								const trimmed = value.trim();
-								if (trimmed.length === 0) {
-									return 'Введите имя.';
-								}
-								if (trimmed === node.name) {
-									return 'Укажите имя, отличающееся от текущего.';
-								}
-								return null;
-							},
+							validateInput: (value) => validateMetadataName(value, node.name),
 						});
 						if (!nextName) {
 							return;
@@ -1776,16 +1740,7 @@ export function registerMetadataFeature(
 						title: 'Переименование объекта',
 						placeHolder: 'Новое имя объекта',
 						value: node.name,
-						validateInput: (value) => {
-							const trimmed = value.trim();
-							if (trimmed.length === 0) {
-								return 'Введите имя объекта.';
-							}
-							if (trimmed === node.name) {
-								return 'Укажите имя, отличающееся от текущего.';
-							}
-							return null;
-						},
+						validateInput: (value) => validateMetadataName(value, node.name),
 					});
 					if (!nextName) {
 						return;
@@ -1919,17 +1874,16 @@ export function registerMetadataFeature(
 					if (refuseLockedBySupport(node.support)) {
 						return;
 					}
+					if (isAdopted(node.objectBelonging)) {
+						void vscode.window.showInformationMessage('Имя заимствованного объекта должно совпадать с именем в основной конфигурации.');
+						return;
+					}
 					if (node.objectType === 'ExternalReport' || node.objectType === 'ExternalDataProcessor') {
 						const nextName = await vscode.window.showInputBox({
 							title: 'Дублирование внешнего файла',
 							placeHolder: 'Имя копии',
 							value: `${node.name}Копия`,
-							validateInput: (value) => {
-								if (value.trim().length === 0) {
-									return 'Введите имя.';
-								}
-								return null;
-							},
+							validateInput: validateMetadataName,
 						});
 						if (!nextName) {
 							return;
@@ -1969,12 +1923,7 @@ export function registerMetadataFeature(
 						title: 'Дублирование объекта',
 						placeHolder: 'Имя копии',
 						value: `${node.name}Копия`,
-						validateInput: (value) => {
-							if (value.trim().length === 0) {
-								return 'Введите имя объекта.';
-							}
-							return null;
-						},
+						validateInput: validateMetadataName,
 					});
 					if (!nextName) {
 						return;
@@ -2013,7 +1962,7 @@ export function registerMetadataFeature(
 		),
 		registerMetadataCommand(
 			'1c-platform-tools.metadata.addChildNode',
-			async (item?: MetadataObjectNodeTreeItem | MetadataObjectSectionTreeItem) => {
+			async (item?: MetadataObjectNodeTreeItem | MetadataObjectSectionTreeItem | MetadataLeafTreeItem) => {
 				await runMdSparrowMutation(async () => {
 					const selected = item ?? metadataTreeView.selection[0];
 					// Добавляют внутрь раздела; табличная часть - тоже раздел, для своих реквизитов
@@ -2024,9 +1973,10 @@ export function registerMetadataFeature(
 						leaf = selected.owner;
 						kind = 'tabularAttribute';
 						tabularSection = selected.name;
-					} else if (selected instanceof MetadataObjectSectionTreeItem) {
-						leaf = selected.owner;
-						kind = childKindOfSection(selected.sectionKind);
+					} else if (selected instanceof MetadataObjectSectionTreeItem || selected instanceof MetadataLeafTreeItem) {
+						leaf = selected instanceof MetadataLeafTreeItem ? selected : selected.owner;
+						const section = selected instanceof MetadataLeafTreeItem ? selected.directSection : selected.sectionKind;
+						kind = section && childKindOfSection(section);
 						if (!kind) {
 							void vscode.window.showWarningMessage('В этот раздел добавление не поддерживается.');
 							return;
@@ -2143,7 +2093,7 @@ export function registerMetadataFeature(
 					const newName = await vscode.window.showInputBox({
 						title: 'Имя копии',
 						value: `${node.name}Копия`,
-						validateInput: (value) => (!value.trim() ? 'Введите имя.' : null),
+						validateInput: validateMetadataName,
 					});
 					if (!newName) {
 						return;
@@ -2227,12 +2177,19 @@ export function registerMetadataFeature(
 				}
 				const managed = await resolveModulePathForSource(source, 'ManagedApplicationModule.bsl');
 				const ordinary = await resolveModulePathForSource(source, 'OrdinaryApplicationModule.bsl');
-				const modulePath = managed ?? ordinary;
-				if (!modulePath) {
+				if (!managed && !ordinary) {
 					void vscode.window.showInformationMessage('Модуль приложения не найден.');
 					return;
 				}
-				await openTextFile(modulePath);
+				const modulePath = managed && ordinary
+					? (await vscode.window.showQuickPick([
+						{ label: 'Управляемое приложение', file: managed },
+						{ label: 'Обычное приложение', file: ordinary },
+					], { title: 'Открыть модуль приложения' }))?.file
+					: managed ?? ordinary;
+				if (modulePath) {
+					await openTextFile(modulePath);
+				}
 			}
 		),
 		registerMetadataCommand(
@@ -2272,8 +2229,28 @@ export function registerMetadataFeature(
 			(item?: MetadataLeafTreeItem) => openObjectModuleOfKind(item, 'module')
 		),
 		registerMetadataCommand(
+			'1c-platform-tools.metadata.openServiceHandler',
+			async (item?: MetadataObjectNodeTreeItem) => {
+				const node = item ?? metadataTreeView.selection[0];
+				if (!(node instanceof MetadataObjectNodeTreeItem) || !node.handler || !node.owner.resourceUri) {
+					void vscode.window.showInformationMessage('Выберите метод или операцию с обработчиком.');
+					return;
+				}
+				try {
+					await openBslMethod(moduleFileOf(node.owner.resourceUri.fsPath, 'module'), node.handler);
+				} catch (error) {
+					logger.scope('metadata').error(String(error));
+					void vscode.window.showErrorMessage(`Не удалось открыть модуль сервиса «${node.owner.name}».`);
+				}
+			}
+		),
+		registerMetadataCommand(
+			'1c-platform-tools.metadata.openCommandModule',
+			(item?: MetadataLeafTreeItem | MetadataObjectNodeTreeItem) => openChildModuleFromTree(item, 'command')
+		),
+		registerMetadataCommand(
 			'1c-platform-tools.metadata.openFormModule',
-			(item?: MetadataLeafTreeItem | MetadataObjectNodeTreeItem) => openFormModuleFromTree(item)
+			(item?: MetadataLeafTreeItem | MetadataObjectNodeTreeItem) => openChildModuleFromTree(item, 'form')
 		),
 		registerMetadataCommand(
 			'1c-platform-tools.metadata.open',
@@ -2344,16 +2321,15 @@ export function registerMetadataFeature(
 					await vscode.commands.executeCommand('1c-platform-tools.properties.show');
 					return;
 				}
-				const source = resolveSelectedMetadataSource(
-					item instanceof MetadataSourceTreeItem ? item : undefined
-				);
+				const source = selected instanceof MetadataSourceTreeItem ? selected : undefined;
 				if (source?.configurationXmlAbs && source.metadataRootAbs) {
 					await runMdSparrowMutation(async () => {
 						try {
-							const { schema, dto, dictionaries, support } = await loadSourcePropertiesDto(
+							const { schema, dto, dictionaries, support, version } = await loadSourcePropertiesDto(
 								source.configurationXmlAbs!,
 								source.metadataRootAbs!
 							);
+							let savedVersion = version;
 							await openMetadataSourcePropertiesPanel(
 								context,
 								{
@@ -2362,20 +2338,24 @@ export function registerMetadataFeature(
 									configurationXmlAbs: source.configurationXmlAbs!,
 									dictionaries,
 									support,
+									readSupport: () => loadSourceSupportState(source.configurationXmlAbs!, source.metadataRootAbs!),
 								},
 								dto,
 								async (nextDto) => {
-									const saved = await saveSourcePropertiesDto(
-										source.configurationXmlAbs!,
-										source.metadataRootAbs!,
-										schema,
-										nextDto
-									);
+									const saved = await runMdSparrowMutation(async () => {
+										const file = source.configurationXmlAbs!;
+										const ok = await saveSourcePropertiesDto(
+											file, source.metadataRootAbs!, schema, nextDto, savedVersion
+										);
+										if (ok) { savedVersion = await metadataFileVersion(file); }
+										return ok;
+									});
 									if (!saved) {
 										return false;
 									}
 									notifyQuiet('Свойства сохранены');
-									await metadataTreeProvider.refresh();
+									void metadataTreeProvider.refresh().catch((error: unknown) =>
+										logger.scope('metadata').warn(String(error)));
 									return true;
 								},
 								async (moduleKind) => {
@@ -2429,21 +2409,18 @@ export function registerMetadataFeature(
 					await openExternalArtifactPropertiesEditor(picked.item.xmlPath, picked.item.objectType);
 					return;
 				}
-				const node = resolveSelectedMetadataLeaf(
-					item instanceof MetadataLeafTreeItem ? item : undefined
-				);
-				if (!(node instanceof MetadataLeafTreeItem) || !node.resourceUri) {
+				if (!(selected instanceof MetadataLeafTreeItem) || !selected.resourceUri) {
 					void vscode.window.showInformationMessage('Свойства для выбранного узла недоступны.');
 					return;
 				}
-				if (node.objectType === 'ExternalReport' || node.objectType === 'ExternalDataProcessor') {
+				if (selected.objectType === 'ExternalReport' || selected.objectType === 'ExternalDataProcessor') {
 					await openExternalArtifactPropertiesEditor(
-						node.resourceUri.fsPath,
-						node.objectType as 'ExternalReport' | 'ExternalDataProcessor'
+						selected.resourceUri.fsPath,
+						selected.objectType as 'ExternalReport' | 'ExternalDataProcessor'
 					);
 					return;
 				}
-				await openObjectPropertiesTab(node);
+				await openObjectPropertiesTab(selected);
 			}
 		),
 		registerMetadataCommand(
@@ -2472,10 +2449,9 @@ export function registerMetadataFeature(
 		),
 		registerMetadataCommand(
 			'1c-platform-tools.metadata.openSourceXml',
-			async (item?: MetadataSourceTreeItem | MetadataLeafTreeItem) => {
-				const source = resolveSelectedMetadataSource(
-					item instanceof MetadataSourceTreeItem ? item : undefined
-				);
+			async (item?: vscode.TreeItem) => {
+				const selected = item ?? metadataTreeView.selection[0];
+				const source = selected instanceof MetadataSourceTreeItem ? selected : undefined;
 				if (source?.configurationXmlAbs) {
 					await openTextFile(source.configurationXmlAbs);
 					return;
@@ -2487,7 +2463,6 @@ export function registerMetadataFeature(
 						return;
 					}
 				}
-				const selected = item ?? metadataTreeView.selection[0];
 				if (selected instanceof MetadataObjectNodeTreeItem && selected.nodeKind === 'form') {
 					const owner = selected.owner;
 					if (!owner.resourceUri) {
@@ -2498,11 +2473,8 @@ export function registerMetadataFeature(
 					await openTextFile(descriptor ?? owner.resourceUri.fsPath);
 					return;
 				}
-				const node = resolveSelectedMetadataLeaf(
-					item instanceof MetadataLeafTreeItem ? item : undefined
-				);
-				if (node?.resourceUri) {
-					await openTextFile(node.resourceUri.fsPath);
+				if (selected instanceof MetadataLeafTreeItem && selected.resourceUri) {
+					await openTextFile(selected.resourceUri.fsPath);
 					return;
 				}
 				void vscode.window.showInformationMessage('XML для выбранного узла не найден.');
@@ -2524,11 +2496,17 @@ export function registerMetadataFeature(
 		),
 		registerMetadataCommand(
 			'1c-platform-tools.cfe.borrowObject',
-			async (item?: MetadataLeafTreeItem) => {
+			async (item?: MetadataLeafTreeItem | MetadataObjectNodeTreeItem) => {
 				await runMdSparrowMutation(async () => {
-					const node = resolveSelectedMetadataLeaf(item instanceof MetadataLeafTreeItem ? item : undefined);
+					const selected = item ?? metadataTreeView.selection[0];
+					const form = selected instanceof MetadataObjectNodeTreeItem && selected.nodeKind === 'form' ? selected : undefined;
+					const node = form?.owner ?? (selected instanceof MetadataLeafTreeItem ? selected : undefined);
 					if (!node?.resourceUri) {
 						void vscode.window.showInformationMessage('Выберите объект конфигурации.');
+						return;
+					}
+					if (!canBorrowMetadataObject(node)) {
+						void vscode.window.showInformationMessage('Для заимствования выберите объект основной конфигурации.');
 						return;
 					}
 					const root = currentRoot();
@@ -2567,6 +2545,7 @@ export function registerMetadataFeature(
 						runtime,
 						{
 							op: 'cfe-borrow-object',
+							name: form?.name,
 							objectXml: node.resourceUri.fsPath,
 							configurationXml: extensionConfiguration,
 							schemaVersion: schema,
@@ -2579,7 +2558,8 @@ export function registerMetadataFeature(
 						);
 						return;
 					}
-					notifyQuiet(`«${node.name}» добавлен в расширение ${picked.label}`);
+					const subject = form ? `Форма «${form.name}» добавлена` : `«${node.name}» добавлен`;
+					notifyQuiet(`${subject} в расширение ${picked.label}`);
 					void vscode.commands.executeCommand('1c-platform-tools.metadata.refresh');
 				});
 			}
@@ -2746,10 +2726,16 @@ export function registerMetadataFeature(
 			const name = typeof source.label === 'string' ? source.label : source.sourceId;
 			const answer = await vscode.window.showWarningMessage(
 				`Удалить расширение «${name}»?`,
-				{ modal: true },
+				{ modal: true, detail: `Каталог ${path.relative(root, dir)} целиком переместится в корзину.` },
 				'Удалить'
 			);
 			if (answer !== 'Удалить') {
+				return;
+			}
+			const unsaved = vscode.workspace.textDocuments.find((document) =>
+				document.isDirty && document.uri.scheme === 'file' && sameOrUnder(document.uri.fsPath, dir));
+			if (unsaved) {
+				void vscode.window.showWarningMessage(`Сначала сохраните или отмените правки в файле «${path.basename(unsaved.fileName)}».`);
 				return;
 			}
 			try {
@@ -2762,10 +2748,10 @@ export function registerMetadataFeature(
 						return;
 					}
 				}
-				await fs.promises.rm(dir, { recursive: true });
+				await vscode.workspace.fs.delete(vscode.Uri.file(dir), { recursive: true, useTrash: true });
 			} catch (e) {
-				const msg = e instanceof Error ? e.message : String(e);
-				void vscode.window.showErrorMessage(msg.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
+				logger.scope('metadata').error(`Не удалось удалить расширение ${dir}: ${e}`);
+				void vscode.window.showErrorMessage(`Не удалось переместить «${name}» в корзину.`);
 				return;
 			}
 			invalidateProjectLayout(root);
@@ -2796,8 +2782,7 @@ export function registerMetadataFeature(
 				const name = await vscode.window.showInputBox({
 					title: 'Новое расширение',
 					prompt: 'Имя расширения',
-					validateInput: (value) =>
-						value.trim() === '' ? 'Имя обязательно' : undefined,
+					validateInput: validateMetadataName,
 				});
 				if (!name) {
 					return;
@@ -2986,8 +2971,7 @@ export function registerMetadataFeature(
 							return;
 						}
 						const findings = JSON.parse(res.stdout.trim() || '[]') as CfDumpFinding[];
-						dumpValidation.publish(root, findings);
-						total += findings.length;
+						total += dumpValidation.publish(root, findings);
 					}
 					if (total === 0) {
 						notifyQuiet(

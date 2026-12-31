@@ -2,10 +2,43 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}';">
 <title>{{TITLE}}</title>
+<style nonce="{{NONCE}}">
+{{UI_STYLES}}
+body { margin: 0; padding: 0; overflow-wrap: anywhere; }
+summary { cursor: pointer; color: var(--ui-link); min-height: var(--ui-row-height); }
+details { margin: var(--ui-space-6); }
+details div { margin-top: var(--ui-space-4); user-select: text; font-family: var(--ui-code-font); white-space: pre-wrap; }
+p {
+	max-width: 64em;
+	margin: var(--ui-space-6);
+	padding: var(--ui-space-4) var(--ui-space-5);
+	border-left: 3px solid var(--ui-error);
+	background: color-mix(in srgb, var(--ui-error) 8%, var(--ui-bg));
+	display: flex;
+	align-items: center;
+	gap: var(--ui-space-4);
+}
+p .ui-symbol { color: var(--ui-error); width: var(--ui-icon-size); height: var(--ui-icon-size); }
+</style>
 </head>
-<body>
-<p role="alert">{{MESSAGE}}</p>
+<body class="ui-root ui-controls">
+<header class="ui-bar"><div class="ui-heading"><svg class="ui-symbol success" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 9h18M3 14.5h18M9 9v11M15 9v11"/></svg><h1>{{TITLE}}</h1></div></header>
+<p role="alert"><svg class="ui-symbol" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></svg>Табличный документ не прочитан. Проверьте формат и содержимое файла.</p>
+<div class="ui-bar">
+	<button class="primary" data-action="reload">Повторить</button>
+	<button class="secondary" data-action="source"{{SOURCE_HIDDEN}}>Открыть исходник</button>
+</div>
+<script nonce="{{NONCE}}">
+	const vscode = acquireVsCodeApi();
+	for (const button of document.querySelectorAll('[data-action]')) {
+		button.addEventListener('click', () => {
+			if (button.dataset.action === 'reload') { button.disabled = true; }
+			vscode.postMessage({ type: button.dataset.action });
+		});
+	}
+</script>
+<details{{DETAILS_HIDDEN}}><summary>Подробности</summary><div>{{MESSAGE}}</div></details>
 </body>
 </html>

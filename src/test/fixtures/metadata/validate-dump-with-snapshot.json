@@ -1,0 +1,23 @@
+[
+  {
+    "path": "Catalogs/Справочник1.xml",
+    "objectType": "Catalog",
+    "objectName": "Справочник1",
+    "kind": "missing-file",
+    "message": "объект объявлен в составе, файла нет: Catalog.Справочник1"
+  },
+  {
+    "path": "ConfigDumpInfo.xml",
+    "objectType": "",
+    "objectName": "",
+    "kind": "dump-info-version",
+    "message": "версия формата 2.20 не совпадает с версией конфигурации 2.19"
+  },
+  {
+    "path": "ConfigDumpInfo.xml",
+    "objectType": "Catalog",
+    "objectName": "_ДемоПустоеРасширениеДоИзменения",
+    "kind": "dump-info-extra",
+    "message": "в ConfigDumpInfo.xml записан объект, которого в выгрузке нет: Catalog._ДемоПустоеРасширениеДоИзменения"
+  }
+]

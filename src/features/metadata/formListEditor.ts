@@ -20,7 +20,7 @@ type FormListEdit = { query: string } | { settings: ListSettingsChange };
 /** Открывает конструктор СКД на временной схеме. Изменения возвращаются редактору формы для общего Undo. */
 export async function editFormList(
 	context: vscode.ExtensionContext, runtime: MdSparrowRuntime, document: vscode.TextDocument,
-	attribute: string, mode: 'query' | 'settings', query: string, fields: string[], schemaFlag: string
+	attribute: string, mode: 'query' | 'settings', query: string, fields: string[], schemaFlag: string, title = attribute, caret?: number
 ): Promise<FormListEdit | undefined> {
 	const file = document.uri.fsPath;
 	const schemaVersion = schemaFlag || 'V2_20';
@@ -56,8 +56,8 @@ export async function editFormList(
 		const done = new Promise<string | undefined>((resolve) => { finish = resolve; });
 		const panel = await openDcsEditorPanel(context, {
 			templateXmlFsPath: template, cwd: directory, schemaFlag: schemaVersion, enqueueMutation: runMdSparrowMutation,
-			title: (mode === 'query' ? 'Конструктор запроса' : 'Настройки списка') + ': ' + attribute,
-			formList: { mode, formFile: file, query, finish },
+			title: (mode === 'query' ? 'Конструктор запроса' : 'Настройки списка') + ': ' + title,
+			formList: { mode, formFile: file, query, caret, finish },
 		});
 		const result = panel && await done;
 		if (result === undefined) {

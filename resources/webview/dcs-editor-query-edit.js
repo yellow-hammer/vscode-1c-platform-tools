@@ -232,6 +232,16 @@
 			.filter(Boolean);
 	}
 
+	/** Сокращаем только простые пути полей. Выражения и вложенные реквизиты остаются целыми. */
+	function fieldPaths(part, qualified) {
+		const aliases = new Set(aliasesOf(part).map(upper));
+		return part.fields.map(({ expr }) => {
+			const path = text(expr).trim();
+			const match = /^([\p{L}_][\p{L}\p{N}_]*)\.([\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*)$/u.exec(path);
+			return !qualified && match && aliases.has(upper(match[1])) ? match[2] : path;
+		});
+	}
+
 	function findSource(part, alias) {
 		const want = upper(alias);
 		return sourcesOf(part).find((entry) => upper(entry.alias) === want) || null;
@@ -1398,14 +1408,15 @@
 			return copy;
 		}
 
-		function samePart(a, b) {
-			return Q.sameModel({ statements: [{ type: 'select', parts: [a] }] }, { statements: [{ type: 'select', parts: [b] }] });
+		function sameFields(a, b) {
+			const projection = (part) => ({ statements: [{ type: 'select', parts: [{ fields: part.fields }] }] });
+			return Q.sameModel(projection(a), projection(b));
 		}
 
 		/**
-		 * Модель для записи по ОК: в изменённых первых частях запросов простые поля получают явный КАК.
-		 * Неизменённые запросы не трогаются: сплайс выводит их исходным текстом. Запрос пакета сверяется
-		 * с исходным по original.index, новый считается изменённым.
+		 * При изменении списка полей первой части простые поля получают явный КАК.
+		 * Правки ограничений и условий не должны дописывать псевдонимы.
+		 * Запрос пакета сверяется с исходным по original.index, новый считается изменённым.
 		 */
 		function finalize(model, initial) {
 			const copy = clone(model);
@@ -1422,7 +1433,7 @@
 					before = initialStatements[i] || null;
 				}
 				const old = before && before.type !== 'drop' ? list(before.parts)[0] : null;
-				if (old && samePart(old, statement.parts[0])) {
+				if (old && sameFields(old, statement.parts[0])) {
 					return;
 				}
 				statement.parts[0] = explicitAliases(statement.parts[0]);
@@ -5461,6 +5472,7 @@
 			columnName: columnName,
 			columnNames: columnNames,
 			sourcesOf: sourcesOf,
+			fieldPaths: fieldPaths,
 			aliasOf: aliasOf,
 			aliasesOf: aliasesOf,
 			findSource: findSource,

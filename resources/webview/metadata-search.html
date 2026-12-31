@@ -2,7 +2,9 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
-<style>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{UI_NONCE}}'; script-src 'nonce-{{UI_NONCE}}';">
+<style nonce="{{UI_NONCE}}">
+{{UI_STYLES}}
 	body {
 		margin: 0;
 		padding: 2px 8px 3px 8px;
@@ -101,7 +103,7 @@
 		</nav>
 		<div id="hits"></div>
 	</section>
-	<script>
+	<script nonce="{{UI_NONCE}}">
 		const vscodeApi = acquireVsCodeApi();
 		const input = document.getElementById('q');
 		const clearBtn = document.getElementById('clear');

@@ -14,9 +14,9 @@ import {
 	buildProcessTurnOffArgs,
 	buildSessionInterruptArgs,
 	buildSessionListArgs,
+	buildSessionLockUpdate,
 	buildSessionTerminateArgs,
 	credentialOptions,
-	formatRacDate,
 	racAddress,
 } from '../../features/clusters/racArgs';
 
@@ -51,12 +51,6 @@ suite('аргументы rac: общее', () => {
 			'--cluster-user=admin',
 			'--cluster-pwd=',
 		]);
-	});
-
-	test('дата блокировки записывается местным временем без часового пояса', () => {
-		const date = new Date(2024, 4, 1, 10, 15, 30);
-
-		assert.strictEqual(formatRacDate(date), '2024-05-01T10:15:30');
 	});
 });
 
@@ -135,6 +129,21 @@ suite('аргументы rac: информационные базы', () => {
 			'--denied-message=Идёт обслуживание',
 			'--permission-code=KeyCode',
 		]);
+	});
+
+	test('запрет начала сеансов сбрасывает обе даты прежней блокировки', () => {
+		const args = buildInfobaseUpdateArgs({
+			address: ADDRESS,
+			clusterId: CLUSTER,
+			infobaseId: 'ib-id',
+			update: buildSessionLockUpdate('Обслуживание', 'KeyCode'),
+		});
+
+		assert.ok(args.includes('--sessions-deny=on'));
+		assert.ok(args.includes('--denied-from='));
+		assert.ok(args.includes('--denied-to='));
+		assert.ok(args.includes('--denied-message=Обслуживание'));
+		assert.ok(args.includes('--permission-code=KeyCode'));
 	});
 
 	test('снятие блокировки не трогает сообщение и код разрешения', () => {

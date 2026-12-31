@@ -925,7 +925,7 @@ export class PlatformServerManager {
 	 */
 	private getDataDir(workspaceRoot: string): string {
 		const out = projectConfiguration(workspaceRoot).get<string>('path.out', DEFAULT_PATHS.out);
-		return path.join(workspaceRoot, out, BUILD_SUBDIRS.ibsrv);
+		return path.resolve(workspaceRoot, out, BUILD_SUBDIRS.ibsrv);
 	}
 
 	/** Путь к файлу конфига публикации. */

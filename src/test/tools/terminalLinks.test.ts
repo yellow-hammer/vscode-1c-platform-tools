@@ -158,7 +158,9 @@ suite('terminalLinks: провайдер', () => {
 			'Отчёт (docs/a.md)',
 			'[Отчёт](docs/a.md)',
 		]) {
-			const links = await provider.provideTerminalLinks({ line, terminal }, idleToken);
+			const links = await runWithProject(designer, () =>
+				provider.provideTerminalLinks({ line, terminal }, idleToken)
+			);
 			assert.deepStrictEqual(links, [], line);
 		}
 	});

@@ -114,7 +114,8 @@ export function registerMetadataView(
 	const metadataFilterProvider = new MetadataFilterViewProvider(
 		context,
 		() => loadSubsystemTrees(context, metadataTreeProvider),
-		(selection) => applyFilterSelection(metadataTreeProvider, selection)
+		(selection) => applyFilterSelection(metadataTreeProvider, selection),
+		(roots) => metadataTreeProvider.setSubsystems(roots)
 	);
 	let lastTree = metadataTreeProvider.getCachedTree();
 	context.subscriptions.push(

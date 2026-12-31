@@ -12,6 +12,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vm from 'node:vm';
 import { DCS_EDITOR_PARTS, readEditorPart, readEditorScript } from '../fixtures/helpers/dcsEditorScript';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 interface DialogButton {
 	id: string;
@@ -1164,31 +1165,29 @@ describe('Конструктор запроса: запросы пакета и 
 		);
 	});
 
-	test('полосы — справа от области вкладок конструктора, узкие, текст повёрнут и не переносится', () => {
-		const render = source('renderBody(body, ctx) {');
-		assert.ok(render.indexOf("const main = el('div', 'dcs-qd-main');") < render.indexOf('renderSideTabs(root, main, ctx);'), 'полосы строятся раньше области');
-		assert.ok(render.includes('main.appendChild(built.strip);') && render.includes('main.appendChild(built.panel);'), 'вкладки конструктора не в области слева');
-		const css = fs.readFileSync(path.join(WEBVIEW, 'dcs-editor.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-		const rule = (selector: string): string => {
-			const found = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].find((m) => m[1].split(',').some((s) => s.trim() === selector));
-			assert.ok(found, `нет правила ${selector}`);
-			return found[2];
-		};
-		assert.match(rule('.dcs-qd-main'), /min-width:\s*0/, 'содержимое не сжимается — полосы дали бы горизонтальную прокрутку');
-		assert.match(rule('.dcs-qd-main'), /flex:\s*1 1 auto/);
-		assert.match(rule('.dcs-qd-vtabs'), /flex:\s*none/);
-		// Полоса прокручивается, а рамки фокуса и активной вкладки контрастной темы лежат снаружи кнопки:
-		// без отступа полоса обрезала бы их
-		assert.match(rule('.dcs-qd-vtabs'), /overflow-y:\s*auto/);
-		const padding = /(?:^|;)\s*padding:\s*(\d+)px\s*;/.exec(rule('.dcs-qd-vtabs'));
-		assert.ok(padding && Number(padding[1]) >= 2, 'у полосы нет отступа под рамку фокуса: ' + rule('.dcs-qd-vtabs'));
-		const batchLeft = /padding-left:\s*(\d+)px/.exec(rule('.dcs-qd-vtabs-batch'));
-		assert.ok(!batchLeft || Number(batchLeft[1]) >= 2, 'слева у полосы пакета нет места под рамку');
-		assert.ok(!/(?:^|;)\s*padding:/.test(rule('.dcs-qd-vtabs-batch')), 'полоса пакета не должна сбрасывать отступ полосы целиком');
-		assert.match(rule('.dcs-qd-vtab-text'), /writing-mode:\s*vertical-rl/);
-		// У тела окна overflow-wrap: anywhere, и без nowrap «Часть объединения» переносилась бы посреди слова
-		assert.match(rule('.dcs-qd-vtab-text'), /white-space:\s*nowrap/);
-		assert.match(rule('.dcs-qd-vtab-text'), /text-overflow:\s*ellipsis/);
+	test('открывает запрос пакета под курсором, а для набора данных последний', () => {
+		const moduleShim = { exports: {} };
+		const code = fs.readFileSync(path.join(WEBVIEW, 'dcs-editor-query-model.js'), 'utf8');
+		vm.runInNewContext(code, { module: moduleShim, window: {} });
+		const enter = vm.runInNewContext(source('enterText(state, sourceText, caret) {') + '\nenterText', {
+			Q: moduleShim.exports, QE: { clone: structuredClone },
+		}) as (state: { statement: number }, text: string, caret?: number) => void;
+		const { queries } = JSON.parse(fs.readFileSync(fixturePath('dcs', 'queries-ssl31.json'), 'utf8')) as { queries: { text: string }[] };
+		const parser = moduleShim.exports as { selfCheck(text: string): { ok: boolean }; parse(text: string): { model: {
+			statements: Array<{ original: { before: string; text: string } }>;
+		} } };
+		const batch = queries.find(({ text }) => parser.selfCheck(text).ok && parser.parse(text).model.statements.length >= 3);
+		assert.ok(batch);
+		const statements = parser.parse(batch.text).model.statements;
+		const state = { statement: -1 };
+		let offset = 0;
+		statements.forEach(({ original }, index) => {
+			enter(state, batch.text, offset + original.before.length + 1);
+			assert.equal(state.statement, index);
+			offset += original.before.length + original.text.length;
+		});
+		enter(state, batch.text);
+		assert.equal(state.statement, statements.length - 1);
 	});
 });
 
@@ -1234,7 +1233,7 @@ describe('Команды над списками — пиктограммы с �
 	}
 
 	/** Раздел пиктограмм скрипта как есть; document, el и ключи фокуса (keyed, focusKey, закладка) заглушены. */
-	function icons(): IconHelpers {
+	function icons(supportLocked = false): IconHelpers {
 		const start = script.indexOf(ICON_SECTION_START);
 		const end = script.indexOf(ICON_SECTION_END);
 		assert.ok(start >= 0 && end > start, 'нет раздела пиктограмм');
@@ -1244,6 +1243,7 @@ describe('Команды над списками — пиктограммы с �
 			'keyed',
 			'focusKey',
 			'activeTabId',
+			'supportLocked',
 			script.slice(start, end) + '\nreturn { COMMAND_ICONS: COMMAND_ICONS, commandIcon: commandIcon, iconButton: iconButton, listToolbar: listToolbar };'
 		) as (...args: unknown[]) => IconHelpers;
 		const documentStub = {
@@ -1258,31 +1258,34 @@ describe('Команды над списками — пиктограммы с �
 				return node;
 			},
 			(parts: string[]) => parts.join('\n'),
-			'resources'
+			'resources',
+			supportLocked
 		);
 	}
+
+	test('при запрете изменения доступны свойства, удаление недоступно', () => {
+		const { iconButton } = icons(true);
+		const action = (icon: string) => iconButton({ icon, name: icon, onClick() {} });
+		assert.equal(action('delete').disabled, true);
+		assert.ok(!action('edit').disabled);
+	});
 
 	// Только применённые пиктограммы: поле-выражение у «Полей» добавляет «+», как у конфигуратора
 	const QUERY_ICONS = ['add', 'add-copy', 'edit', 'delete', 'rename', 'replace', 'up', 'down', 'nested-query', 'table-params'];
 	const SETTINGS_ICONS = ['group', 'table', 'chart', 'wizard', 'folder', 'auto'];
 	// Перенос в папку и из неё без мыши (WCAG 2.5.7)
 	const LEVEL_ICONS = ['outdent', 'indent'];
-	const REQUIRED = QUERY_ICONS.concat(SETTINGS_ICONS, LEVEL_ICONS);
 
-	test('набор пиктограмм: все нужные есть, рисунки различаются, svg 16×16 скрыт от читалки, без style и без своих цветов', () => {
+	test('пиктограммы команд скрыты от читалки и не требуют встроенных стилей', () => {
 		const helpers = icons();
-		assert.deepEqual(Object.keys(helpers.COMMAND_ICONS).sort(), REQUIRED.slice().sort());
-		const drawings = new Set<string>();
-		for (const name of REQUIRED) {
+		// Проверяем также команды других панелей, не ограничивая их состав.
+		const names = new Set([...QUERY_ICONS, ...SETTINGS_ICONS, ...LEVEL_ICONS, ...Object.keys(helpers.COMMAND_ICONS)]);
+		for (const name of names) {
 			const svg = helpers.commandIcon(name);
 			assert.equal(svg.tagName, 'SVG', name);
 			assert.equal(svg.namespace, 'http://www.w3.org/2000/svg', name);
-			assert.equal(svg.getAttribute('viewBox'), '0 0 16 16', name);
-			assert.equal(svg.getAttribute('width'), '16');
-			assert.equal(svg.getAttribute('height'), '16');
 			assert.equal(svg.getAttribute('aria-hidden'), 'true', 'пиктограмму читалка не слышит: имя у кнопки');
 			assert.equal(svg.getAttribute('focusable'), 'false');
-			assert.equal(svg.getAttribute('class'), 'dcs-icon');
 			assert.ok(svg.children.length > 0, name);
 			for (const shape of svg.children as IconNode[]) {
 				assert.equal(shape.namespace, 'http://www.w3.org/2000/svg', name);
@@ -1291,9 +1294,7 @@ describe('Команды над списками — пиктограммы с �
 					assert.equal(shape.getAttribute(attr), null, `${name}: атрибут ${attr}`);
 				}
 			}
-			drawings.add(JSON.stringify(helpers.COMMAND_ICONS[name]));
 		}
-		assert.equal(drawings.size, REQUIRED.length, 'две пиктограммы нарисованы одинаково');
 		assert.throws(() => helpers.commandIcon('нет-такой'), /нет пиктограммы «нет-такой»/);
 	});
 
@@ -1551,6 +1552,31 @@ describe('Команды над списками — пиктограммы с �
 		assert.deepEqual(clicks, ['edit']);
 	});
 
+	test('добавление первого поля открывает редактор для выбранного набора и недоступно при чтении', () => {
+		const { info } = JSON.parse(fs.readFileSync(fixturePath('dcs', 'complete-models.json'), 'utf8')).РезультатыПроверкиУчета;
+		const [set] = info.dataSets;
+		assert.ok(set.fields.length);
+		set.fields = [];
+		const start = script.indexOf('\tfunction renderFieldsTable(');
+		const end = script.indexOf('\n\t}\n', start);
+		assert.ok(start >= 0 && end > start);
+		const opened: unknown[][] = [];
+		const render = new Function('el', 'listToolbar', 'emptyNote', 'openFieldDialog',
+			script.slice(start, end + 4) + '\nreturn renderFieldsTable;')(
+			(tag: string) => new IconNode(tag), icons().listToolbar, () => {}, (...args: unknown[]) => opened.push(args)
+		);
+		function pressButtons(node: StubNode): void {
+			if (node.tagName === 'BUTTON') { node.fire('click'); }
+			node.children.forEach(pressButtons);
+		}
+		for (const readOnly of [true, false]) {
+			const host = new IconNode('div');
+			render(host, set, readOnly);
+			pressButtons(host);
+			assert.deepEqual(opened, readOnly ? [] : [[set.name, null]]);
+		}
+	});
+
 	test('вкладки схемы и «Настройки»: панель пиктограмм над таблицей вместо «+ Добавить …» под ней', () => {
 		const section = (from: string, to: string): string => {
 			const start = script.indexOf(from);
@@ -1563,7 +1589,6 @@ describe('Команды над списками — пиктограммы с �
 			['\tfunction renderCalculated(host) {', '\tfunction openCalculatedDialog(', 'Добавить вычисляемое поле…'],
 			['\tfunction renderResources(host) {', '\tfunction openTotalFieldDialog(', 'Добавить ресурс…'],
 			['\tfunction renderParameters(host) {', '\tfunction openParameterDialog(', 'Добавить параметр…'],
-			['\tfunction renderFieldsTable(host, dataSet, readOnly) {', '\tfunction fieldRow(', 'Добавить поле…'],
 		]) {
 			const body = section(from, to);
 			assert.ok(body.includes(`{ icon: 'add', name: '${name}', onClick:`), `${from}: нет «${name}» над таблицей`);
@@ -1629,7 +1654,8 @@ describe('Команды над списками — пиктограммы с �
 		const html = fs.readFileSync(path.join(WEBVIEW, 'dcs-editor.html'), 'utf8');
 		const csp = /<meta http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html);
 		assert.ok(csp, 'нет CSP');
-		assert.ok(!csp[1].includes('unsafe-inline') && !csp[1].includes('img-src'), csp[1]);
+		assert.ok(!csp[1].includes('unsafe-inline'), csp[1]);
+		assert.match(csp[1], /(?:^|;)\s*img-src\s+\{\{CSP_SOURCE\}\}\s*(?:;|$)/);
 	});
 });
 

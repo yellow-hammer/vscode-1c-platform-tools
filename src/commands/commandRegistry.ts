@@ -546,6 +546,9 @@ export function registerCommands(
 		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStop', (opts) =>
 			vrunnerManager.runOnThisMachine(() => commands.test.stopVanessaSession(opts))
 		),
+		registerVRunnerCommand('1c-platform-tools.test.yaxunitSessionRun', (opts) =>
+			commands.test.runYaxunitSession(opts)
+		),
 		registerVRunnerCommand('1c-platform-tools.test.yaxunit', (opts) =>
 			commands.test.runYAxUnit(opts)
 		),

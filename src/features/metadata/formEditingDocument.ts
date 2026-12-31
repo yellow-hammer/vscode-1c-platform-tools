@@ -12,7 +12,7 @@ import { formTextChange } from './formEditing';
 import { designerXmlVersionToMdSparrowFlag } from './mdSparrowSchemaVersion';
 import {
 	relativeListSettings, addDynamicListEdits, changedDynamicListFiles, dynamicListPaths, readDynamicListFiles,
-	restoreDynamicListFiles, stageDynamicListFiles,
+	restoreDynamicListFiles, stageDynamicListFiles, type DynamicListFile,
 } from './formDynamicListFiles';
 
 const CONDITIONAL_APPEARANCE = 'ConditionalAppearance.dcssca';
@@ -50,6 +50,20 @@ interface FormCheckpoint {
 const checkpoints = new WeakMap<vscode.TextDocument, FormCheckpoint>();
 const discardingForms = new WeakSet<vscode.TextDocument>();
 const savingForms = new WeakSet<vscode.TextDocument>();
+
+interface BorrowedResources {
+	directories: Set<string>;
+	files: string[];
+}
+
+const borrowedResources = new WeakMap<vscode.TextDocument, Map<string, BorrowedResources>>();
+
+async function removeEmptyDirectories(directories: Set<string>): Promise<void> {
+	for (const directory of [...directories].reverse()) {
+		// Только пустые каталоги этой операции. При изменении содержимого оставляем их на месте.
+		await fs.rmdir(directory).catch(() => undefined);
+	}
+}
 
 async function readOptional(file: string): Promise<Buffer | undefined> {
 	try {
@@ -107,6 +121,20 @@ function linkCompanion(form: vscode.TextDocument, snapshot: CompanionSnapshot, a
 	byUri.set(document.uri.toString(), draft);
 	formCompanions.set(form, byUri);
 	companionDocuments.set(document, draft);
+}
+
+/** Файловая часть групповой отмены может завершиться позже текстовой. */
+async function finishBorrowUndo(document: vscode.TextDocument, resources: BorrowedResources): Promise<void> {
+	const version = document.version;
+	for (let attempt = 0; attempt < 30 && !document.isClosed && version === document.version; attempt++) {
+		const present = await Promise.all(resources.files.map((file) =>
+			fs.lstat(file).then(() => true, (error: NodeJS.ErrnoException) => error.code !== 'ENOENT')));
+		if (!present.some(Boolean)) {
+			await removeEmptyDirectories(resources.directories);
+			return;
+		}
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
 }
 
 export function affectsFormDocument(form: vscode.TextDocument, changed: vscode.TextDocument): boolean {
@@ -225,6 +253,15 @@ export async function saveFormDocument(form: vscode.TextDocument, explicit = tru
 
 /** Перехватывает результат штатного сохранения формы через меню, Ctrl+S и автосохранение. */
 export function registerFormCompanionSaves(): vscode.Disposable {
+	const undo = vscode.workspace.onDidChangeTextDocument(({ document, reason }) => {
+		const history = borrowedResources.get(document);
+		if (history && reason === vscode.TextDocumentChangeReason.Undo) {
+			const created = history.get(textFingerprint(document.getText()));
+			if (created) {
+				void finishBorrowUndo(document, created);
+			}
+		}
+	});
 	const manual = new WeakSet<vscode.TextDocument>();
 	const before = vscode.workspace.onWillSaveTextDocument(({ document, reason }) => {
 		if (reason === vscode.TextDocumentSaveReason.Manual) {
@@ -250,19 +287,26 @@ export function registerFormCompanionSaves(): vscode.Disposable {
 			});
 		}
 	});
-	return vscode.Disposable.from(before, after);
+	return vscode.Disposable.from(undo, before, after);
 }
 
-export async function formReadonlyReason(runtime: MdSparrowRuntime, file: string, cwd: string): Promise<string | undefined> {
+/** Сохранённая копия BaseForm закрыта для записи независимо от правил поставщика. */
+export async function formReadonlyState(runtime: MdSparrowRuntime, file: string, cwd: string):
+	Promise<{ source: 'baseForm' | 'support'; reason: string } | undefined> {
 	const directory = path.dirname(file);
 	if (formatOfFile(file) === 'edt' && path.basename(directory) === EDT_BASE_FORM
 		&& await readOptional(path.join(path.dirname(directory), EDT_FORM))) {
-		return 'Сохранённая форма BaseForm доступна только для чтения.';
+		return { source: 'baseForm', reason: 'Сохранённая форма BaseForm доступна только для чтения.' };
 	}
 	const objectXml = formatOfFile(file) === 'edt'
 		? formOwnerFileOf(file) ?? path.join(path.dirname(file), path.basename(path.dirname(file)) + '.mdo')
 		: file;
-	return supportReadonlyReason(runtime, objectXml, cwd, 'Форма доступна только для просмотра.');
+	const reason = await supportReadonlyReason(runtime, objectXml, cwd, 'Форма доступна только для просмотра.');
+	return reason ? { source: 'support', reason } : undefined;
+}
+
+export async function formReadonlyReason(runtime: MdSparrowRuntime, file: string, cwd: string): Promise<string | undefined> {
+	return (await formReadonlyState(runtime, file, cwd))?.reason;
 }
 
 /** Путь временной формы сохраняет контекст выгрузки: язык, версию проекта EDT и данные владельца. */
@@ -287,7 +331,7 @@ export async function withFormSnapshot<T>(
 	try {
 		const copy = path.join(directory, path.basename(file));
 		await fs.writeFile(copy, text);
-		await copySavedBaseForm(file, directory);
+		await copySavedBaseForm(document, directory);
 		if (appearance) {
 			await fs.writeFile(path.join(directory, CONDITIONAL_APPEARANCE), appearance);
 		}
@@ -297,11 +341,82 @@ export async function withFormSnapshot<T>(
 	}
 }
 
-async function copySavedBaseForm(formFile: string, directory: string): Promise<void> {
-	const base = await readOptional(path.join(path.dirname(formFile), EDT_BASE_FORM, EDT_FORM));
+async function copySavedBaseForm(form: vscode.TextDocument, directory: string): Promise<void> {
+	const uri = vscode.Uri.file(path.join(path.dirname(form.uri.fsPath), EDT_BASE_FORM, EDT_FORM));
+	const draft = formCompanions.get(form)?.has(uri.toString())
+		&& vscode.workspace.textDocuments.find((doc) => doc.uri.toString() === uri.toString() && doc.isDirty);
+	const base = draft ? Buffer.from((await readCompanion(form, draft)).before) : await readOptional(uri.fsPath);
 	if (base) {
 		await fs.mkdir(path.join(directory, EDT_BASE_FORM));
 		await fs.writeFile(path.join(directory, EDT_BASE_FORM, EDT_FORM), base);
+	}
+}
+
+interface BorrowSnapshot {
+	root: string;
+	changes: { snapshot: CompanionSnapshot; after: string }[];
+	created: DynamicListFile[];
+}
+
+/** Дерево с теми же относительными путями позволяет библиотеке найти оригинал и вернуть зависимости. */
+export async function withBorrowSnapshot<T>(
+	form: vscode.TextDocument, text: string, configuration: string, related: readonly string[], plan: BorrowSnapshot,
+	action: (file: string, configuration: string) => Promise<T>
+): Promise<T> {
+	const file = form.uri.fsPath;
+	const edt = formatOfFile(file) === 'edt';
+	const owner = formOwnerFileOf(file);
+	const base = edt ? path.join(path.dirname(file), EDT_BASE_FORM, EDT_FORM) : undefined;
+	const root = edt ? path.dirname(path.dirname(configuration)) : path.dirname(configuration);
+	plan.root = root;
+	const relative = (source: string) => {
+		const part = path.relative(root, source);
+		if (!part || part === '..' || part.startsWith('..' + path.sep) || path.isAbsolute(part)) {
+			throw new Error('Не удалось определить путь формы в расширении.');
+		}
+		return part;
+	};
+	// У собственного списка источник и владелец формы совпадают. Один буфер правим только раз.
+	const paths = new Set([configuration, owner, base].filter((value): value is string => Boolean(value)).map(relative));
+	for (const part of related) {
+		const source = path.resolve(root, part);
+		if (!path.relative(file, source)) {
+			throw new Error('В списке зависимостей обнаружена сама форма.');
+		}
+		paths.add(relative(source));
+	}
+	const snapshots = await Promise.all([...paths].map(async (part) =>
+		readCompanion(form, await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(root, part))))));
+	const directory = await fs.mkdtemp(path.join(root, '.1cpt-form-'));
+	try {
+		const staged = new Set([relative(file)]);
+		const copy = path.join(directory, relative(file));
+		await fs.mkdir(path.dirname(copy), { recursive: true });
+		await fs.writeFile(copy, text);
+		for (const snapshot of snapshots) {
+			const part = relative(snapshot.document.uri.fsPath);
+			staged.add(part);
+			const destination = path.join(directory, part);
+			await fs.mkdir(path.dirname(destination), { recursive: true });
+			const bom = snapshot.disk.subarray(0, 3).equals(Buffer.from('\uFEFF')) ? '\uFEFF' : '';
+			await fs.writeFile(destination, snapshot.document.isDirty ? bom + snapshot.before : snapshot.disk);
+		}
+		const result = await action(copy, path.join(directory, relative(configuration)));
+		for (const snapshot of snapshots) {
+			const bytes = await fs.readFile(path.join(directory, relative(snapshot.document.uri.fsPath)));
+			plan.changes.push({ snapshot, after: documentText(bytes, snapshot.document) });
+		}
+		for (const entry of await fs.readdir(directory, { recursive: true, withFileTypes: true })) {
+			if (!entry.isFile()) { continue; }
+			const created = path.join(entry.parentPath, entry.name);
+			const relativePath = path.relative(directory, created);
+			if (!staged.has(relativePath)) {
+				plan.created.push({ relativePath, after: await fs.readFile(created) });
+			}
+		}
+		return result;
+	} finally {
+		await fs.rm(directory, { recursive: true, force: true });
 	}
 }
 
@@ -351,7 +466,12 @@ export async function applyFormChanges<T>(
 		throw new Error('Настройки списка изменились. Откройте их снова.');
 	}
 	const updatedForm = settings && !edt ? settings.after : before;
-	const { after, content, answers, afterAppearance, changedLists } = await withFormSnapshot(document, updatedForm, async (file) => {
+	const borrow = operations.find(({ op }) => op === 'cf-form-attribute-borrow');
+	const plan: BorrowSnapshot = { root: formDirectory, changes: [], created: [] };
+	if (borrow && (!borrow.configurationXml || operations.length !== 1)) {
+		throw new Error('Для заимствования выберите один реквизит формы расширения.');
+	}
+	const prepare = async (file: string, configurationXml?: string) => {
 		const directory = path.dirname(file);
 		await stageDynamicListFiles(directory, dynamicFiles);
 		if (settings && relative && listDoc) {
@@ -360,7 +480,9 @@ export async function applyFormChanges<T>(
 		}
 		const result = operations.length ? await runMdSparrowParamsMutation(runtime, {
 			op: 'batch',
-			operations: operations.map((operation) => ({ ...operation, formXml: file, schemaVersion })),
+			operations: operations.map((operation) => ({
+				...operation, formXml: file, schemaVersion, ...(configurationXml ? { configurationXml } : {}),
+			})),
 		}, { cwd }) : { exitCode: 0, stdout: '[]', stderr: '' };
 		if (result.exitCode !== 0) {
 			throw new Error(result.stderr.trim() || result.stdout.trim() || `Код ${result.exitCode}`);
@@ -371,8 +493,23 @@ export async function applyFormChanges<T>(
 			changedDynamicListFiles(directory, dynamicFiles),
 		]);
 		return { after, content, answers: JSON.parse(result.stdout) as string[], afterAppearance, changedLists };
-	}, appearance && (appearance.document.isDirty ? Buffer.from(appearance.before, 'utf8') : appearance.disk));
-	const companions = [appearance, module, listDoc].filter((snapshot): snapshot is CompanionSnapshot => Boolean(snapshot));
+	};
+	let related: string[] = [];
+	if (borrow) {
+		const result = await runMdSparrowParamsRead(runtime, {
+			...borrow, op: 'cf-form-attribute-borrow-files', formXml: document.uri.fsPath, schemaVersion,
+		}, { cwd });
+		if (result.exitCode !== 0) {
+			throw new Error(result.stderr.trim() || 'Не удалось определить связанные файлы формы.');
+		}
+		related = JSON.parse(result.stdout) as string[];
+	}
+	const { after, content, answers, afterAppearance, changedLists } = borrow?.configurationXml
+		? await withBorrowSnapshot(document, updatedForm, borrow.configurationXml, related, plan, prepare)
+		: await withFormSnapshot(document, updatedForm, prepare,
+			appearance && (appearance.document.isDirty ? Buffer.from(appearance.before, 'utf8') : appearance.disk));
+	const companions = [appearance, module, listDoc, ...plan.changes.map(({ snapshot }) => snapshot)]
+		.filter((snapshot): snapshot is CompanionSnapshot => Boolean(snapshot));
 	const current = await Promise.all(companions.map(({ document }) => readOptional(document.uri.fsPath)));
 	if (checkAppearance && (appearance ? !afterAppearance : afterAppearance || await readOptional(appearancePath))) {
 		throw new Error('Условное оформление EDT изменилось. Повторите действие.');
@@ -385,13 +522,14 @@ export async function applyFormChanges<T>(
 	}
 	const edit = new vscode.WorkspaceEdit();
 	const listUpdate = changedLists.find((item) => item.relativePath === relative && item.before && item.after);
-	const resources = changedLists.filter((item) => item !== listUpdate);
-	await addDynamicListEdits(edit, formDirectory, resources);
+	const resources = borrow ? plan.created : changedLists.filter((item) => item !== listUpdate);
+	const directories = new Set<string>();
+	await addDynamicListEdits(edit, plan.root, resources, borrow ? directories : undefined);
 	if (!isOpen() || document.version !== version) {
 		throw new Error('Форма изменилась во время правки. Повторите действие.');
 	}
 	addTextChange(edit, document, before, after);
-	const updated: { snapshot: CompanionSnapshot; after: string }[] = [];
+	const updated = plan.changes;
 	if (appearance && afterAppearance) {
 		updated.push({ snapshot: appearance, after: documentText(afterAppearance, appearance.document) });
 	}
@@ -411,9 +549,17 @@ export async function applyFormChanges<T>(
 				throw new Error('Не удалось применить правку формы.');
 			}
 		} catch (error) {
-			await restoreDynamicListFiles(formDirectory, resources);
+			await restoreDynamicListFiles(plan.root, resources);
+			await removeEmptyDirectories(directories);
 			throw error;
 		}
+	}
+	if (directories.size) {
+		const history = borrowedResources.get(document) ?? new Map<string, BorrowedResources>();
+		history.set(textFingerprint(before), {
+			directories, files: plan.created.map((file) => path.join(plan.root, file.relativePath)),
+		});
+		borrowedResources.set(document, history);
 	}
 	for (const { snapshot, after } of linked) {
 		linkCompanion(document, snapshot, after);

@@ -10,7 +10,7 @@ import {
 	MetadataLeafTreeItem, MetadataObjectNodeTreeItem, MetadataSourceTreeItem, MetadataTreeDataProvider, normalizeMetadataObjectType,
 	objectChildFromFilePath, objectModuleFilePath,
 } from './metadataTreeView';
-import { bslOffsets, formReferences, propertyReferences, ReferenceTarget } from './referenceMatcher';
+import { bslOffsets, formReferences, propertyReferences, type ReferencePoint, ReferenceTarget } from './referenceMatcher';
 
 const log = logger.scope('metadataReferences');
 
@@ -133,7 +133,7 @@ async function inspect(file: string, absolute: string, text: string, target: Ref
 	if (!mentionsOwner && !own) {
 		return [];
 	}
-	let descriptions: string[];
+	let descriptions: ReferencePoint[];
 	let editor: MetadataReference['editor'] = 'openProperties';
 	if (form && directoryKey(form) === directoryKey(absolute)) {
 		editor = 'openForm';
@@ -154,7 +154,7 @@ async function inspect(file: string, absolute: string, text: string, target: Ref
 	}
 	const location = [kind, leaf.name, child?.name].filter(Boolean).join('.');
 	const name = (target.member ?? target.owner).toLowerCase();
-	return descriptions.map((description) => ({
+	return descriptions.map(({ value: description }) => ({
 		file, location, editor, text: description, offset: description.toLowerCase().lastIndexOf(name),
 	}));
 }

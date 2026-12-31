@@ -23,7 +23,7 @@ export type PipelineRunEvent =
 			durationMs: number;
 	  };
 
-const emitter = new vscode.EventEmitter<PipelineRunEvent>();
+const emitter = new vscode.EventEmitter<{ projectRoot: string; event: PipelineRunEvent }>();
 
 /** Событие хода прогона пайплайна */
 export const onPipelineRunEvent = emitter.event;
@@ -31,8 +31,9 @@ export const onPipelineRunEvent = emitter.event;
 /**
  * Сообщает о ходе прогона подписчикам.
  *
+ * @param projectRoot - Проект, из которого прочитана цепочка
  * @param event - Событие прогона
  */
-export function emitPipelineRunEvent(event: PipelineRunEvent): void {
-	emitter.fire(event);
+export function emitPipelineRunEvent(projectRoot: string, event: PipelineRunEvent): void {
+	emitter.fire({ projectRoot, event });
 }

@@ -1,11 +1,19 @@
 /** Сценарии редактирования управляемой формы поверх операций md-sparrow. */
 import * as vscode from 'vscode';
 import type { FormAttributeDto, FormContentDto, FormItemDto, FormValueType } from './formViewerPanel';
+import { formAppearanceSummary, type FormStructuredProperty } from './formAppearanceProperties';
 import type { FormInterfaceAction } from './formCommandInterface';
 import type { MdSparrowParams } from './mdSparrowParams';
-import { PRIMITIVE_TYPES, TYPE_DEFAULT_QUALIFIERS, typeDisplayText } from './metadataObjectEditSpec';
+import { PRIMITIVE_TYPES, TYPE_DEFAULT_QUALIFIERS, TYPE_QUALIFIER_GROUPS, typeDisplayText } from './metadataObjectEditSpec';
+import { pickValueTypes } from '../properties/childNodeTypePicker';
 import type { PropertyPaletteState, PropertyRow } from '../properties/propertyPaletteView';
 import { dynamicListGroup, FORM_DYNAMIC_LIST_TYPE, isDynamicList, type FormDynamicList } from './formDynamicList';
+
+// В форме строка без квалификаторов имеет неограниченную длину.
+const FORM_TYPE_DEFAULTS: typeof TYPE_DEFAULT_QUALIFIERS = {
+	...TYPE_DEFAULT_QUALIFIERS,
+	'xs:string': { stringQualifiers: { length: '0', allowedLength: 'VARIABLE' } },
+};
 
 export const FORM_ITEM_KINDS = [
 	{ kind: 'input', type: 'InputField', label: 'Поле ввода', name: 'Поле' },
@@ -52,9 +60,12 @@ export type FormSelection =
 	| { kind: 'binding'; name: string };
 
 export type FormRequest = { version?: number } & (
+	| { type: 'preview'; mode: 'beside' | 'window' | 'inline' }
+	| { type: 'drag'; value?: { kind: 'item'; id: string } | { kind: 'command'; name: string } | { kind: 'attribute'; path: string } }
 	| { type: 'select' | 'showProperties'; selection?: FormSelection; focusKey?: string }
 	| { type: 'contextEvents'; selection: Extract<FormSelection, {kind: 'item' | 'form'}>; seq: number }
 	| { type: 'addItem'; target?: FormSelection }
+	| { type: 'borrowAttribute'; name: string }
 	| { type: 'addData'; tab: FormDataTab; parent?: string }
 	| { type: 'delete'; selection: FormSelection }
 	| { type: 'moveItem'; id: string; target?: string; position: FormItemPosition }
@@ -63,7 +74,7 @@ export type FormRequest = { version?: number } & (
 	| { type: 'openHandler'; handler: string }
 	| { type: 'editEvent'; selection: FormSelection; eventKey?: string; action?: 'create' | 'assign' }
 	| { type: 'editCommandInterface'; edit: FormInterfaceAction }
-	| { type: 'openModule' | 'discard' | 'save' | 'saveRequested' | 'ready' }
+	| { type: 'openModule' | 'discard' | 'openSource' | 'save' | 'saveRequested' | 'globalCommands' | 'ready' }
 );
 
 export function canContain(item: FormItemDto | undefined, catalog?: readonly FormItemKindOption[]): boolean {
@@ -274,22 +285,20 @@ export function formValueTypeOptions(
 }
 
 export async function pickFormValueType(
-	dictionary: Record<string, string[]>,
+	dictionary: Readonly<Record<string, readonly string[]>>,
 	kinds: Readonly<Record<string, string>>,
 	current?: FormValueType,
 	allowDynamicList = false
 ): Promise<FormValueType | undefined> {
 	const original = formValueTypes(current);
-	const picked = await vscode.window.showQuickPick(
+	const picked = await pickValueTypes('Тип значения', original,
 		formValueTypeOptions(dictionary, current, allowDynamicList).map((value) => ({
-			value, label: formTypeLabel(value, kinds), picked: original.includes(value),
-		})),
-		{ title: 'Тип значения', placeHolder: 'Выберите один или несколько типов', canPickMany: true }
-	);
+			value, label: formTypeLabel(value, kinds),
+		})));
 	if (!picked?.length) {
 		return undefined;
 	}
-	const selected = new Set(picked.map((type) => type.value));
+	const selected = new Set(picked);
 	if (selected.has(FORM_DYNAMIC_LIST_TYPE) && selected.size !== 1) {
 		void vscode.window.showErrorMessage('Выберите тип «Динамический список» отдельно.');
 		return undefined;
@@ -297,7 +306,7 @@ export async function pickFormValueType(
 	if (selected.size === original.length && original.every((value) => selected.has(value))) {
 		return undefined;
 	}
-	const defaults = Object.assign({}, ...Array.from(selected, (type) => TYPE_DEFAULT_QUALIFIERS[type] ?? {})) as FormValueType;
+	const defaults = Object.assign({}, ...Array.from(selected, (type) => FORM_TYPE_DEFAULTS[type] ?? {})) as FormValueType;
 	const isTypeSet = (value: string) => value === 'cfg:AnyIBRef'
 		|| value.startsWith('cfg:DefinedType.') || current?.typeSets?.includes(value);
 	return {
@@ -312,47 +321,10 @@ export async function pickFormValueType(
 	};
 }
 
-interface FormTypeQualifier {
-	key: string;
-	label: string;
-	options?: PropertyRow['options'];
-}
-
-const FORM_TYPE_QUALIFIERS: ReadonlyArray<{
-	type: string;
-	group: 'stringQualifiers' | 'numberQualifiers' | 'dateQualifiers' | 'binaryDataQualifiers';
-	fields: readonly FormTypeQualifier[];
-}> = [
-	{ type: 'xs:string', group: 'stringQualifiers', fields: [
-		{ key: 'length', label: 'Длина строки' },
-		{ key: 'allowedLength', label: 'Допустимая длина строки', options: [
-			{ value: 'VARIABLE', label: 'Переменная' }, { value: 'FIXED', label: 'Фиксированная' },
-		] },
-	] },
-	{ type: 'xs:decimal', group: 'numberQualifiers', fields: [
-		{ key: 'digits', label: 'Разрядность' },
-		{ key: 'fractionDigits', label: 'Точность' },
-		{ key: 'allowedSign', label: 'Допустимый знак', options: [
-			{ value: 'ANY', label: 'Любой' }, { value: 'NONNEGATIVE', label: 'Неотрицательное' },
-		] },
-	] },
-	{ type: 'xs:dateTime', group: 'dateQualifiers', fields: [
-		{ key: 'dateFractions', label: 'Состав даты', options: [
-			{ value: 'DATE', label: 'Дата' }, { value: 'TIME', label: 'Время' }, { value: 'DATE_TIME', label: 'Дата и время' },
-		] },
-	] },
-	{ type: 'xs:base64Binary', group: 'binaryDataQualifiers', fields: [
-		{ key: 'length', label: 'Длина двоичных данных' },
-		{ key: 'allowedLength', label: 'Допустимая длина двоичных данных', options: [
-			{ value: 'VARIABLE', label: 'Переменная' }, { value: 'FIXED', label: 'Фиксированная' },
-		] },
-	] },
-];
-
 function qualifierRows(type?: FormValueType): PropertyRow[] {
-	return FORM_TYPE_QUALIFIERS.filter(({ type: kind }) => type?.types?.includes(kind)).flatMap(({ type: kind, group, fields }) => {
+	return TYPE_QUALIFIER_GROUPS.filter(({ type: kind }) => type?.types?.includes(kind)).flatMap(({ type: kind, group, fields }) => {
 		const values: Record<string, string | undefined> = type?.[group]
-			?? TYPE_DEFAULT_QUALIFIERS[kind]?.[group] as Record<string, string | undefined> ?? {};
+			?? FORM_TYPE_DEFAULTS[kind]?.[group] as Record<string, string | undefined> ?? {};
 		return fields.map(({ key, label, options }) => ({
 			key: `${group}.${key}`, label, value: values[key], kind: options ? 'select' : 'number', options,
 		}));
@@ -365,12 +337,12 @@ export function editedFormValueType(
 ): FormValueType | undefined {
 	const type = edits.type === undefined ? { ...current } : JSON.parse(edits.type) as FormValueType;
 	let changed = edits.type !== undefined;
-	for (const { type: kind, group, fields } of FORM_TYPE_QUALIFIERS) {
+	for (const { type: kind, group, fields } of TYPE_QUALIFIER_GROUPS) {
 		if (!type.types?.includes(kind)) {
 			continue;
 		}
 		const values: Record<string, unknown> = {
-			...TYPE_DEFAULT_QUALIFIERS[kind]?.[group] as object,
+			...FORM_TYPE_DEFAULTS[kind]?.[group] as object,
 			...type[group],
 		};
 		let groupChanged = false;
@@ -422,17 +394,30 @@ export function dataOperation(
 export function formDataProperties(
 	tab: FormDataTab, entry: {
 		name?: string; title?: string; toolTip?: string; type?: FormValueType; key?: boolean; action?: string;
-		main?: boolean; savedData?: boolean; dynamicList?: FormDynamicList;
+		main?: boolean; savedData?: boolean; dynamicList?: FormDynamicList; picture?: FormStructuredProperty;
+		borrowed?: boolean; inherited?: boolean;
 	},
-	kinds?: Readonly<Record<string, string>>
+	kinds?: Readonly<Record<string, string>>,
+	commonPictures?: ReadonlyMap<string, string | undefined>
 ): PropertyPaletteState {
-	const rows: PropertyRow[] = [{ key: 'name', label: 'Имя', kind: 'text', value: entry.name }];
+	const rows: PropertyRow[] = [{
+		key: 'name', label: 'Имя', kind: 'text', value: entry.name,
+		suggestTitle: tab === 'attributes' && !entry.title, readonly: entry.borrowed || entry.inherited,
+	}];
 	if (tab !== 'parameters') {
 		rows.push({ key: 'title', label: 'Заголовок', kind: 'multiline', value: entry.title });
 	}
 	if (tab === 'commands') {
 		rows.push(
 			{ key: 'toolTip', label: 'Подсказка', kind: 'multiline', value: entry.toolTip },
+			{
+				key: 'picture', label: 'Картинка', kind: 'list', picture: true,
+				value: entry.picture && JSON.stringify(entry.picture),
+				summary: formAppearanceSummary('picture', entry.picture),
+				preview: entry.picture?.variant === 'common' && entry.picture.reference
+					? commonPictures?.get(entry.picture.reference) : undefined,
+				readonly: entry.picture?.variant === 'unsupported',
+			},
 			{ key: 'action', label: 'Действие', kind: 'text', value: entry.action, actions: [
 				entry.action ? { id: 'open', label: entry.action, link: true, title: 'Открыть процедуру «' + entry.action + '»' }
 					: { id: 'create', label: 'Создать', requiresEditable: true, title: 'Создать обработчик команды' },
@@ -457,6 +442,12 @@ export function formDataProperties(
 	}
 	const groups = [{ title: 'Основные', rows }, ...(isDynamicList(entry.type) && tab === 'attributes'
 		? [dynamicListGroup(entry.dynamicList, kinds)] : [])];
+	if (entry.inherited) {
+		return {
+			title: entry.name ?? FORM_DATA_TABS[tab].label, subtitle: 'Основная конфигурация',
+			groups: groups.map((group) => ({ ...group, rows: group.rows.map((row) => ({ ...row, readonly: true, actions: undefined })) })),
+		};
+	}
 	return { title: entry.name ?? FORM_DATA_TABS[tab].label, subtitle: FORM_DATA_TABS[tab].label, deferredSave: true, groups };
 }
 

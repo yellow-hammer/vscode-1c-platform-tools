@@ -213,9 +213,7 @@ export class XUnitAdapter implements TestFrameworkAdapter {
 	 */
 	public async buildBatchRunPlan(units: RunUnit[], reportDir: string): Promise<AdapterRunPlan | undefined> {
 		const binariesPath = path.join(this.vrunner.getOutPath(), BUILD_SUBDIRS.testsEpf);
-		// Настройка path.out задаётся относительно проекта, и vrunner понимает её
-		// как есть. Для работы с файлами нужен абсолютный путь: рабочий каталог у
-		// процесса расширения свой.
+		// Для копирования файлов нужен абсолютный путь, у процесса расширения свой рабочий каталог.
 		const workspaceRoot = this.vrunner.getWorkspaceRoot();
 		const binariesFsPath = workspaceRoot ? resolveConfigPath(binariesPath, workspaceRoot) : binariesPath;
 		const runDir = path.join(reportDir, 'epf');

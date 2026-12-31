@@ -17,6 +17,22 @@ function enter(editor) {
 	editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
 }
 
+function leaveCell(editor, target) {
+	const background = !document.hasFocus();
+	if (target) {
+		target.focus();
+	} else {
+		editor.blur();
+	}
+	if (document.activeElement === editor) {
+		throw new Error('Фокус остался в ячейке');
+	}
+	// В фоновом окне Chromium меняет activeElement без события blur.
+	if (background) {
+		editor.dispatchEvent(new FocusEvent('blur', { relatedTarget: target ?? null }));
+	}
+}
+
 window.addEventListener('error', (event) => vscodeApi.postMessage({ type: 'error', error: event.message }));
 enter(editCell(8, 'Поставщик'));
 const second = editCell(22, 'Получатель');
@@ -27,7 +43,7 @@ window.addEventListener('message', ({ data }) => {
 			throw new Error('После записи первой ячейки потерян ввод во второй');
 		}
 		second.value += '\nтовара';
-		searchField.focus();
+		leaveCell(second, searchField);
 	} else if (data.type === 'saveFailed') {
 		if (document.activeElement !== searchField) {
 			throw new Error('Отказ в записи прервал ввод в поиске');
@@ -38,6 +54,6 @@ window.addEventListener('message', ({ data }) => {
 		second.focus();
 		second.value += ':';
 		second.dispatchEvent(new Event('input'));
-		second.blur();
+		leaveCell(second);
 	}
 });

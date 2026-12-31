@@ -1,0 +1,118 @@
+{
+  "documents": [
+    "_ДемоЗаказПокупателя",
+    "_ДемоКорректировкаОстатковТоваровВМестахХранения",
+    "_ДемоНачислениеЗарплаты",
+    "_ДемоОприходованиеТоваров",
+    "_ДемоПеремещениеТоваров",
+    "_ДемоПоступлениеТоваров",
+    "_ДемоРасходныйКассовыйОрдер",
+    "_ДемоРеализацияТоваров",
+    "_ДемоСписаниеБезналичныхДенежныхСредств",
+    "_ДемоСписаниеТоваров",
+    "_ДемоСчетНаОплатуПокупателю",
+    "_ДемоСчетФактураПолученный",
+    "Анкета",
+    "Встреча",
+    "ЗапланированноеВзаимодействие",
+    "НазначениеОпросов",
+    "ОтзывСогласияНаОбработкуПерсональныхДанных",
+    "СогласиеНаОбработкуПерсональныхДанных",
+    "СообщениеSMS",
+    "ТелефонныйЗвонок",
+    "ЭлектронноеПисьмоВходящее",
+    "ЭлектронноеПисьмоИсходящее"
+  ],
+  "mainTable": "DocumentJournal._ДемоЖурналВсехДокументов",
+  "items": [
+    {
+      "type": "AutoCommandBar",
+      "id": "-1",
+      "name": "ФормаКоманднаяПанель",
+      "attached": true
+    },
+    {
+      "type": "Table",
+      "id": "3",
+      "name": "Список",
+      "dataPath": "Список",
+      "attached": false,
+      "items": [
+        {
+          "type": "AutoCommandBar",
+          "id": "5",
+          "name": "СписокКоманднаяПанель",
+          "attached": true
+        }
+      ]
+    }
+  ],
+  "buttons": [
+    {
+      "name": "ФормаСоздатьПоПараметру",
+      "id": "32",
+      "properties": {
+        "Type": "CommandBarButton",
+        "CommandName": "Form.StandardCommand.CreateByParameter",
+        "id": "32",
+        "name": "ФормаСоздатьПоПараметру"
+      },
+      "nestedProperties": {
+        "Parameter": [
+          {
+            "row": 0,
+            "name": "document",
+            "detail": "",
+            "kind": "document",
+            "value": "_ДемоЗаказПокупателя"
+          }
+        ]
+      },
+      "type": "Button"
+    },
+    {
+      "name": "СписокСоздатьПоПараметру",
+      "id": "28",
+      "properties": {
+        "Type": "CommandBarButton",
+        "CommandName": "Form.Item.Список.StandardCommand.CreateByParameter",
+        "id": "28",
+        "name": "СписокСоздатьПоПараметру"
+      },
+      "nestedProperties": {
+        "Parameter": [
+          {
+            "row": 0,
+            "name": "document",
+            "detail": "",
+            "kind": "document",
+            "value": "Анкета"
+          }
+        ]
+      },
+      "type": "Button"
+    },
+    {
+      "name": "СписокСоздатьПоПараметру1",
+      "id": "30",
+      "properties": {
+        "Type": "CommandBarButton",
+        "CommandName": "Form.Item.Список.StandardCommand.CreateByParameter",
+        "id": "30",
+        "name": "СписокСоздатьПоПараметру1"
+      },
+      "nestedProperties": {
+        "Parameter": [
+          {
+            "row": 0,
+            "name": "document",
+            "detail": "",
+            "kind": "document",
+            "value": "Встреча"
+          }
+        ]
+      },
+      "type": "Button"
+    }
+  ]
+}

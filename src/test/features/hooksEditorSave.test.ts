@@ -2,6 +2,7 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { mock } from 'node:test';
 import * as vscode from 'vscode';
 import { HooksEditorProvider } from '../../features/hooks/hooksEditorProvider';
 
@@ -20,13 +21,34 @@ suite('редактор хуков: сохранение', () => {
 		dispose = () => undefined;
 	});
 
+	test('отказ VS Code применить правку не подтверждает сохранение', async () => {
+		mock.method(vscode.workspace, 'applyEdit', async () => false);
+		const messages = await save('');
+		assert.ok(messages.includes('saveFailed'));
+		assert.ok(!messages.includes('saved'));
+		assert.strictEqual(fs.readFileSync(file, 'utf8'), '');
+	});
+
+	test('после отказа записи обычное сохранение не возвращает отменённую правку', async () => {
+		const original = `{"hooks":{${OWN}}}`;
+		const messages = (await send(original, { type: 'save', data: NEW }, true)).map((message) => message.type);
+		assert.ok(messages.includes('saveFailed'));
+		const doc = await vscode.workspace.openTextDocument(file);
+		assert.strictEqual(doc.getText(), original);
+		if (doc.isDirty) {
+			assert.ok(await doc.save());
+		}
+		assert.strictEqual(fs.readFileSync(file, 'utf8'), original);
+	});
+
 	teardown(() => {
 		dispose();
+		mock.restoreAll();
 		fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 	});
 
 	/** Открывает файл в редакторе и отправляет сообщение формы. Возвращает ответы форме. */
-	async function send(text: string, message: unknown): Promise<{ type: string }[]> {
+	async function send(text: string, message: unknown, failSave = false): Promise<{ type: string }[]> {
 		fs.writeFileSync(file, text, 'utf8');
 		const posted: { type: string }[] = [];
 		const onDispose: (() => void)[] = [];
@@ -49,7 +71,9 @@ suite('редактор хуков: сохранение', () => {
 		} as unknown as vscode.WebviewPanel;
 		dispose = () => onDispose.forEach((handler) => handler());
 		const provider = new HooksEditorProvider(vscode.Uri.file(path.resolve(__dirname, '../../..')));
-		await provider.resolveCustomTextEditor(await vscode.workspace.openTextDocument(file), panel);
+		const doc = await vscode.workspace.openTextDocument(file);
+		const session = failSave ? Object.create(doc, { save: { value: async () => false } }) as vscode.TextDocument : doc;
+		await provider.resolveCustomTextEditor(session, panel);
 		assert.ok(receive, 'редактор не слушает форму');
 		await receive(message);
 		return posted;

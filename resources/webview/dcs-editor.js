@@ -6,6 +6,7 @@
 	const contentRoot = document.getElementById('content');
 	const statusEl = document.getElementById('status');
 	const pageEl = document.getElementById('page');
+	const heading = document.querySelector('.page-header .title');
 	const dialogBackdrop = document.getElementById('dialogBackdrop');
 	const dialogBoxEl = document.getElementById('dialogBox');
 	const dialogTitleEl = document.getElementById('dialogTitle');
@@ -15,7 +16,9 @@
 	const dialogOkBtn = document.getElementById('dialogOk');
 	const dialogCancelBtn = document.getElementById('dialogCancel');
 	const noticeEl = document.getElementById('notice');
-	const validateBtn = document.getElementById('validateBtn');
+	const supportNotice = document.getElementById('supportNotice');
+	let supportLocked = Boolean(supportNotice.textContent);
+	webviewUi.supportNotice(supportNotice, supportNotice.textContent, document.getElementById('locked'));
 	let saving = false;
 	/**
 	 * Фоновая запись текста запроса по концу правки {key, text, autofill, stage: 'text' | 'fill'} или null. Её ответ
@@ -29,8 +32,6 @@
 	 * открыто; отказ пишется в окно, только если правка ушла из него.
 	 */
 	let editOrigin = null;
-	/** Проверка схемы в полёте: повторный запрос не шлётся, пока не пришёл ответ validation. */
-	let validating = false;
 	/** Набор, который выбрать после ответа правки: новый или переименованный. */
 	let pendingDataSet = '';
 	/** Путь из ячейки, ждущий ответа {draftKey, value}: отказ покажется под ячейкой. */
@@ -63,6 +64,14 @@
 
 	function el(tag, className, text) {
 		const node = document.createElement(tag);
+		// Вкладки, поиск и копирование текста остаются доступны на поддержке.
+		if (supportLocked) {
+			if (tag === 'select' || (tag === 'input' && ['edit-check', 'dcs-color-pick'].includes(className))) {
+				node.disabled = true;
+			} else if (tag === 'textarea' || tag === 'input') {
+				node.readOnly = true;
+			}
+		}
 		if (className) {
 			node.className = className;
 		}
@@ -131,6 +140,45 @@
 		editOrigin = origin;
 		return true;
 	}
+
+	// До ответа хоста храним только отображаемое состояние. Каждый щелчок сразу
+	// уходит в расширение: при закрытии вкладки JS больше не получит saved.
+	function createFlagEdits() {
+		const pending = [];
+
+		function change(id, key, checked, build) {
+			// Структурная правка может переставить строки или удалить поле.
+			if (saving && !pending.length && !background) {
+				setStatus(BUSY, true);
+				announceCompletion(BUSY);
+				return false;
+			}
+			const edit = build();
+			if (!edit) { return false; }
+			pending.push({ id, key, checked, variant: edit.fields.variant });
+			const fields = { ...edit.fields, flag: { key, checked } };
+			if (saving) { post(edit.type, fields); }
+			else { postEdit(edit.type, fields); }
+			return true;
+		}
+
+		function value(id, key, current) {
+			return pending.findLast((item) => item.id === id && item.key === key)?.checked ?? current;
+		}
+
+		function saved(msg) {
+			if (msg.flagCount) {
+				const [first] = pending.splice(0, msg.flagCount);
+				pendingVariant = first?.variant || '';
+			}
+			onSaved(msg);
+			if (pending.length && msg.ok) { setStatus('Сохраняем…', false); }
+		}
+
+		return { change, value, saved, get busy() { return pending.length > 0; } };
+	}
+
+	const flagEdits = createFlagEdits();
 
 	/** Откуда уходит правка: верхнее окно стека или страница (null). */
 	function editSource() {
@@ -378,6 +426,9 @@
 		}
 		shell.titleKey = key;
 		shell.titleEl.textContent = parts.text;
+		if (shell.level.icon) {
+			shell.titleEl.prepend(commandIcon(shell.level.icon));
+		}
 		if (!parts.mark) {
 			return;
 		}
@@ -388,7 +439,7 @@
 	}
 
 	/**
-	 * Открывает уровень поверх открытых. spec: {title, width: normal|wide|full, build(body, level),
+	 * Открывает уровень поверх открытых. spec: {title, icon?, width: normal|wide|full, build(body, level),
 	 * buttons: [{id, label, primary?, disabled?, unavailable?, onClick?(level)}], onCancel?(level),
 	 * onClose?(level), returnFocus?}. Кнопка без onClick отменяет уровень; строка из onClick показывается
 	 * ошибкой; unavailable: недоступна, но фокусируема. onCancel, вернувший false, оставляет окно открытым.
@@ -403,6 +454,7 @@
 		const shell = dialogStack.depth() === 0 ? baseShell : createDialogShell();
 		const level = {
 			shell: shell,
+			icon: spec.icon,
 			body: shell.bodyEl,
 			buttons: normalized.buttons,
 			onCancel: normalized.onCancel,
@@ -609,7 +661,7 @@
 			title: title,
 			width: width,
 			build: build,
-			buttons: [
+			buttons: supportLocked ? [{ id: 'cancel', label: 'Закрыть' }] : [
 				// Пока предыдущая правка сохраняется, нажатие не шлёт вторую и не трогает строку ошибки
 				{
 					id: 'ok',
@@ -642,6 +694,7 @@
 
 	/** Подтверждение удаления: мини-диалог вместо window.confirm (в webview он отключён). */
 	function confirmRemove(question, submit) {
+		if (supportLocked) { return; }
 		openDialog(
 			'Удаление',
 			'Удалить',
@@ -1345,7 +1398,7 @@
 		const row = dragRowOf(source, zoneEl, zone);
 		const key = dragKeyOf(zone, row);
 		// Пока правка сохраняется, перенос не начинается: ответ saved перечитал бы модель под переносом
-		const kind = key !== null && typeof zone.drag === 'function' && !editBusy() && !insideInert(zoneEl) ? zone.drag(key, source) : '';
+		const kind = !supportLocked && key !== null && typeof zone.drag === 'function' && !editBusy() && !insideInert(zoneEl) ? zone.drag(key, source) : '';
 		if (!kind || !event.dataTransfer) {
 			event.preventDefault();
 			return;
@@ -1464,6 +1517,14 @@
 	 */
 	const COMMAND_ICONS = Object.freeze({
 		add: [['path', { d: 'M8 3v10M3 8h10' }]],
+		forward: [['path', { d: 'M6 3.5 10.5 8 6 12.5' }]],
+		'forward-all': [['path', { d: 'M3 3.5 7.5 8 3 12.5M8 3.5 12.5 8 8 12.5' }]],
+		query: [['path', { d: 'M5 4.5 1.5 8 5 11.5M11 4.5 14.5 8 11 11.5M9.5 2l-3 12' }]],
+		database: [
+			['ellipse', { cx: '8', cy: '3.5', rx: '5.5', ry: '2' }],
+			['path', { d: 'M2.5 3.5v9a5.5 2 0 0 0 11 0v-9M2.5 8a5.5 2 0 0 0 11 0' }],
+		],
+		list: [['path', { d: 'M2 4h1M2 8h1M2 12h1M6 4h8M6 8h8M6 12h8' }]],
 		// Лист за листом и плюс: копия выбранной строки
 		'add-copy': [
 			['path', { d: 'M5.5 4.5v-2h8v8h-2' }],
@@ -1471,7 +1532,8 @@
 			['path', { d: 'M6.5 7.5v4M4.5 9.5h4' }],
 		],
 		edit: [['path', { d: 'M2.5 13.5l.8-3.2L10.6 3a1.4 1.4 0 0 1 2 0l.4.4a1.4 1.4 0 0 1 0 2l-7.3 7.3zM9.5 4.1l2.4 2.4' }]],
-		delete: [['path', { d: 'M4 4l8 8M12 4l-8 8' }]],
+		close: [['path', { d: 'M4 4l8 8M12 4l-8 8' }]],
+		delete: [['path', { d: 'M2 4h12M6 4V2h4v2M4 4l.6 10h6.8L12 4M7 6v6M9 6v6' }]],
 		// Поле с текстом и курсор ввода: правка имени, а не свойств
 		rename: [
 			['rect', { x: '1.5', y: '4.5', width: '9', height: '7', rx: '1' }],
@@ -1483,6 +1545,10 @@
 		// Строки с отступом и стрелка: на уровень выше (влево) и в папку над строкой (вправо)
 		outdent: [['path', { d: 'M14 3.5H7M14 8H9M14 12.5H7M5.5 5.5L3 8l2.5 2.5M3 8h4' }]],
 		indent: [['path', { d: 'M14 3.5H7M14 8H9M14 12.5H7M2 5.5L4.5 8 2 10.5M1.5 8h3' }]],
+		'field-source': [
+			['rect', { x: '1.5', y: '3', width: '9', height: '10', rx: '1' }],
+			['path', { d: 'M1.5 6.5h9M5.5 6.5V13M13.5 12v.5' }],
+		],
 		// Скобки со строками внутри: запрос в запросе
 		'nested-query': [['path', { d: 'M5 2.5c-2.2 2.5-2.2 8.5 0 11M11 2.5c2.2 2.5 2.2 8.5 0 11M6.5 6h3M6.5 8h3M6.5 10h3' }]],
 		// Таблица и скобки за ней: Таблица(параметры)
@@ -1553,7 +1619,7 @@
 		if (spoken) {
 			node.setAttribute('aria-description', spoken);
 		}
-		if (spec.disabled) {
+		if (spec.disabled || (supportLocked && spec.icon !== 'edit' && spec.icon !== 'close')) {
 			node.disabled = true;
 		}
 		if (spec.unavailable) {
@@ -2259,6 +2325,7 @@
 		const drop = binding.drop;
 		const button = el('button', 'struct-btn dcs-complete-more', drop ? '▾' : '⋯');
 		button.type = 'button';
+		button.disabled = binding.input.readOnly;
 		button.title = drop ? drop.title : 'Подсказка (Ctrl+Пробел)';
 		button.setAttribute('aria-label', drop ? drop.label : 'Показать подсказку');
 		if (drop) {
@@ -2886,7 +2953,7 @@
 		const head = el('div', 'dcs-notice-head');
 		head.appendChild(el('span', 'dcs-notice-title', title));
 		// Имя словами: знак «×» читалка в живой области произносит как «умножить»
-		head.appendChild(iconButton({ icon: 'delete', name: 'Закрыть плашку', className: 'struct-btn', onClick: hideNotice }));
+		head.appendChild(iconButton({ icon: 'close', name: 'Закрыть плашку', className: 'struct-btn', onClick: hideNotice }));
 		noticeEl.appendChild(head);
 		for (const line of lines) {
 			noticeEl.appendChild(el('div', line.hint ? 'dcs-notice-line dcs-notice-hint' : 'dcs-notice-line', line.text));
@@ -2979,41 +3046,15 @@
 		return msg.warnings.length > 0 ? 'info' : 'ok';
 	}
 
-	/**
-	 * Проверка схемы ждёт правку в полёте: jar читает файл макета, а текст запроса пишется по уходу из поля, то есть уже
-	 * на нажатии «Проверить схему».
-	 */
-	let validateQueued = false;
-
 	if (formListMode) {
 		document.querySelector('.kind-badge').textContent = 'Динамический список';
-		validateBtn.textContent = 'Применить';
-		validateBtn.classList.toggle('hidden', formListMode === 'query');
-		tabsRoot.classList.add('hidden');
-	}
-	validateBtn.addEventListener('click', () => {
-		if (formListMode) {
-			if (!saving && !dialogStack.depth()) { post('formList/accept'); }
-			return;
-		}
-		if (validating) {
-			return;
-		}
-		validating = true;
-		validateBtn.disabled = true;
-		flushQueryEdits('nav');
-		if (saving) {
-			validateQueued = true;
-			return;
-		}
-		post('dcs/validate');
-	});
-
-	/** Отложенная проверка схемы, когда канал правок свободен. */
-	function runQueuedValidate() {
-		if (validateQueued && !saving) {
-			validateQueued = false;
-			post('dcs/validate');
+		tabsRoot.parentElement.classList.add('hidden');
+		if (formListMode === 'settings') {
+			const applyListBtn = document.getElementById('applyListBtn');
+			applyListBtn.hidden = false;
+			applyListBtn.addEventListener('click', () => {
+				if (!saving && !dialogStack.depth()) { post('formList/accept'); }
+			});
 		}
 	}
 
@@ -3096,6 +3137,7 @@
 	/** Строка списка в общем виде панелей: имя, пояснение и правое значение. */
 	function structItem(row) {
 		const item = el('div', 'struct-item');
+		if (row.icon) { item.appendChild(commandIcon(row.icon)); }
 		const nameEl = el('span', 'struct-item-name', row.name || '');
 		if (row.hint) {
 			nameEl.title = row.hint;
@@ -3507,6 +3549,7 @@
 		const buttons = items.map((item) => {
 			const node = el('button', 'ghost-btn dcs-qd-move', item.label);
 			node.type = 'button';
+			node.disabled = supportLocked;
 			setTransferState(node, item.title, Boolean(item.unavailable), item.note || '');
 			node.addEventListener('click', item.onClick);
 			box.appendChild(node);
@@ -3898,6 +3941,7 @@
 			});
 			tabsRoot.appendChild(button);
 		}
+		webviewUi.overflowTabs(tabsRoot.parentElement, tabsRoot.querySelector('.active'));
 		restoreFocus(focus);
 	}
 
@@ -3934,17 +3978,21 @@
 		if (!msg || typeof msg !== 'object') {
 			return;
 		}
+		if (msg.type === 'supportChanged') {
+			supportLocked = Boolean(msg.reason);
+			webviewUi.supportNotice(supportNotice, msg.reason, document.getElementById('locked'));
+			renderTabs();
+			renderContent();
+			return;
+		}
 		if (msg.type === 'metadataTitleChanged' && typeof msg.title === 'string') {
-			const heading = document.querySelector('.page-header .title');
 			if (heading) {
-				heading.textContent = msg.title;
+				setNameText(heading, msg.title);
 			}
 			return;
 		}
 		if (msg.type === 'validation') {
 			// Вердикт строгой проверки схемы
-			validating = false;
-			validateBtn.disabled = false;
 			if (msg.error) {
 				showNotice('error', 'Проверка схемы', [{ text: String(msg.error) }]);
 				return;
@@ -4059,17 +4107,16 @@
 		if (msg.type !== 'saved') {
 			return;
 		}
-		onSaved(msg);
-		// Проверка схемы, отложенная до конца правки (validateQueued), уходит, когда канал свободен
-		runQueuedValidate();
+		flagEdits.saved(msg);
 	}
 
 	/** Ответ правки (saved): фоновой записи текста запроса или правки пользователя. */
 	function onSaved(msg) {
-		saving = false;
-		if (background) {
+		saving = Boolean(msg.flagCount && flagEdits.busy);
+		if (background && !msg.flagCount) {
 			// Правки идут по одной, так что в полёте была фоновая запись
 			onBackgroundSaved(msg);
+			saving ||= flagEdits.busy;
 			return;
 		}
 		// Отказ пакета «>>» называет поле, а не номер операции
@@ -4411,13 +4458,15 @@
 	 * core.model, а не в копию.
 	 */
 	const core = Object.freeze({
-		formListMode,
+		formListMode, flagEdits,
+		get supportLocked() { return supportLocked; },
+		get supportReason() { return supportNotice.textContent; },
 		actionsCell, actionSelect, announceCompletion, attachCompletion, autofillNoticeLines, browseSelect, BUSY,
 		calculatedFieldPaths, cell, checkbox, checkRow, clearReplyFocus, closeDialog, codeEditor, completer,
 		completionCatalog, completionTypeOptions, confirmRemove, dataSetFieldPaths, dataSetNames, dataTable, DCS_ZERO_DATE,
 		describeComposition, describeLookup, dragZone, dropIndex, editBusy, el, emptyNote, expressionInput, fieldPaths,
 		fieldTree, fieldTreeKey, fieldTypes, FOCUSABLE, focusKey, focusKeyed, focusKeys, formRow, groupTitle,
-		HIGHLIGHT_DEBOUNCE_MS, iconButton, itemAtPos, itemsDropSlot, itemsIndentSlot, itemsInsert, itemsLevel, itemsMove,
+		HIGHLIGHT_DEBOUNCE_MS, commandIcon, iconButton, itemAtPos, itemsDropSlot, itemsIndentSlot, itemsInsert, itemsLevel, itemsMove,
 		itemsOutdentSlot, keyed, kindLabel, list, listDropSlot, listSection, listToolbar, nameCheckAvailable, nameEl,
 		nameTaken, numberInput, openDialog, openWideDialog, parseQueryCached, post, postEdit, pruneVariantCache, pushDialog,
 		queryModelApi, queryNameProblems, renderContent, renderTabs, replyFocus, requestDescriptions, requestTypeDictionary,
@@ -4605,6 +4654,7 @@
 		checkbox: checkbox,
 		codeEditor: codeEditor,
 		attachCompletion: attachCompletion,
+		commandIcon: commandIcon,
 		iconButton: iconButton,
 		transferButtons: transferButtons,
 		drag: Object.freeze({
@@ -4645,6 +4695,9 @@
 		},
 	});
 
+	if (heading) {
+		setNameText(heading, heading.textContent);
+	}
 	renderTabs();
 	renderContent();
 })();

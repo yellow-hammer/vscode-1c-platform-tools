@@ -71,7 +71,8 @@ suite('Поиск ссылок на объект', () => {
 		};
 		assert.deepStrictEqual(formReferences(form, attr, true), []);
 		assert.deepStrictEqual(formReferences(form, { ...attr, owner: 'Партнеры', section: 'Состав' }, false), []);
-		assert.deepStrictEqual(formReferences(form, { ...attr, section: 'Состав' }, true), ['Объект.Состав.Имя']);
+		const hits = formReferences(form, { ...attr, section: 'Состав' }, true);
+		assert.deepStrictEqual(hits.map(({ key, value }) => [key, value]), [['FooterDataPath', 'Объект.Состав.Имя']]);
 	});
 });
 

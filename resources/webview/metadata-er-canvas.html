@@ -7,19 +7,19 @@
 	<title>{{TITLE}}</title>
 	<link rel="stylesheet" href="{{CSS_URI}}">
 </head>
-<body>
+<body class="ui-root">
 	<div id="app">
 		<header class="er-header">
 
 			<!-- Строка заголовка -->
 			<div class="er-title-row">
-				<span class="er-title-text">{{TITLE}}</span>
-				<span id="er-scope-label" class="er-scope-label"></span>
+				<div class="ui-heading"><svg class="ui-symbol violet" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 3h8v6H2zM14 15h8v6h-8zM6 9v9h8M14 6h8v5h-8zM10 6h4"/></svg><h1 class="er-title-text">{{TITLE}}</h1></div>
+				<span id="er-scope-label" class="er-scope-label ui-kind"></span>
 				<span id="er-loading" class="er-loading-indicator" hidden>⟳ загрузка…</span>
 			</div>
 
 			<!-- Основной тулбар: логические зоны -->
-			<div class="er-toolbar">
+			<div class="er-toolbar ui-controls">
 
 				<!-- Зона А: добавление объектов (конструктор) -->
 				<div class="er-zone er-zone-search" id="er-add-combo">
@@ -29,7 +29,7 @@
 						aria-label="Добавить объект метаданных">
 					<div id="er-add-dropdown" class="er-combo-dropdown" hidden></div>
 					<button id="er-add-object" type="button" class="er-btn er-btn-icon"
-						title="Открыть полный список объектов">…</button>
+						title="Открыть полный список объектов" aria-label="Открыть полный список объектов">…</button>
 				</div>
 
 				<!-- Зона Б: глубина -->
@@ -46,7 +46,9 @@
 				<!-- Зона В: вид -->
 				<div class="er-zone er-zone-view">
 					<button id="er-filter-toggle" type="button" class="er-btn er-btn-icon"
-						title="Фильтры связей" aria-expanded="false">☰</button>
+						title="Фильтры связей" aria-label="Фильтры связей" aria-expanded="false">
+						<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M1.5 2h13L9.5 8v4L6.5 14V8z"/></svg>
+					</button>
 					<div class="er-label-picker" id="er-label-picker">
 						<button type="button" class="er-btn" id="er-label-picker-btn"
 							aria-haspopup="true" aria-expanded="false"
@@ -63,15 +65,17 @@
 							</label>
 						</div>
 					</div>
-					<button id="er-fit" type="button" class="er-btn" title="Вписать всю схему в экран">Вписать</button>
+					<button id="er-fit" type="button" class="er-btn" title="Вписать всю схему в экран"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4M5 5h6v6H5z"/></svg>Вписать</button>
 					<label class="er-layout-label" title="Алгоритм расстановки узлов">
-						<select id="er-layout" class="er-input er-input-compact">
+						<select aria-label="Расстановка узлов" id="er-layout" class="er-input er-input-compact">
 							<option value="elk" selected>ELK (иерархия)</option>
 							<option value="cose">cose (быстрый)</option>
 							<option value="breadthfirst">BFS (дерево)</option>
 						</select>
 					</label>
-					<button id="er-relayout" type="button" class="er-btn er-btn-icon" title="Пересчитать расстановку">↺</button>
+					<button id="er-relayout" type="button" class="er-btn er-btn-icon" title="Пересчитать расстановку" aria-label="Пересчитать расстановку">
+						<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2 2v4h4M2 6a6 6 0 1 1 .5 5"/></svg>
+					</button>
 				</div>
 
 				<!-- Разделитель-спейсер: прижимает экспорт вправо -->
@@ -79,8 +83,9 @@
 
 				<!-- Зона Г: экспорт -->
 				<div class="er-zone er-zone-export">
-					<select id="er-format" class="er-input er-input-compact" title="Формат экспорта"></select>
-					<button id="er-export" type="button" class="er-btn er-btn-primary">Экспорт</button>
+					<select aria-label="Формат экспорта" id="er-format" class="er-input er-input-compact" title="Формат экспорта"></select>
+					<button id="er-export-full" type="button" class="er-btn" hidden>Экспорт всей выборки…</button>
+					<button id="er-export" type="button" class="er-btn er-btn-primary primary">Экспорт</button>
 				</div>
 			</div>
 
@@ -104,7 +109,7 @@
 						Связи
 						<span id="er-filter-hint" class="er-filter-hint"></span>
 					</span>
-					<button id="er-filter-close" type="button" class="er-sidebar-close-btn" title="Закрыть">×</button>
+					<button id="er-filter-close" type="button" class="er-sidebar-close-btn" title="Закрыть" aria-label="Закрыть">×</button>
 				</div>
 				<div class="er-filter-actions">
 					<button type="button" id="er-filter-all" class="er-link-btn">все</button>
@@ -122,7 +127,7 @@
 				<aside id="er-side" class="er-side" hidden>
 					<header class="er-side-header">
 						<span id="er-side-title" class="er-side-title"></span>
-						<button id="er-side-close" type="button" title="Закрыть">×</button>
+						<button id="er-side-close" type="button" title="Закрыть" aria-label="Закрыть">×</button>
 					</header>
 					<section class="er-side-body">
 						<div class="er-side-row"><span class="er-side-key">Тип:</span><span id="er-side-type"></span></div>
@@ -132,7 +137,7 @@
 						<div class="er-side-row er-side-row--path">
 							<span class="er-side-key">Файл:</span><span id="er-side-path"></span>
 						</div>
-						<div id="er-side-actions" class="er-side-actions">
+						<div id="er-side-actions" class="er-side-actions ui-controls">
 							<button id="er-side-open" type="button">Открыть XML</button>
 							<button id="er-side-focus" type="button">Найти на схеме</button>
 							<button id="er-side-drill" type="button">Схема по объекту</button>
@@ -153,7 +158,7 @@
 		</div>
 
 		<footer class="er-footer">
-			<span id="er-status" class="er-status"></span>
+			<span role="status" id="er-status" class="er-status"></span>
 			<span id="er-counts" class="er-counts"></span>
 		</footer>
 	</div>

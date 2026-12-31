@@ -21,6 +21,7 @@ export type MetadataEditControl =
 	| 'refList'
 	| 'moduleLink'
 	| 'scheduleLink'
+	| 'picture'
 	| 'type';
 
 /** Примитивные типы платформы: значение — как в XML, подпись — как в конфигураторе. */
@@ -48,6 +49,44 @@ export const TYPE_DEFAULT_QUALIFIERS: Readonly<Record<string, Record<string, unk
 	'xs:boolean': {},
 };
 
+interface TypeQualifierField {
+	key: string;
+	label: string;
+	options?: readonly MetadataEditOption[];
+}
+
+/** Поля типа для карточки, формы и палитры свойств. */
+export const TYPE_QUALIFIER_GROUPS: ReadonlyArray<{
+	type: string;
+	group: 'stringQualifiers' | 'numberQualifiers' | 'dateQualifiers' | 'binaryDataQualifiers';
+	fields: readonly TypeQualifierField[];
+}> = [
+	{ type: 'xs:string', group: 'stringQualifiers', fields: [
+		{ key: 'length', label: 'Длина строки' },
+		{ key: 'allowedLength', label: 'Допустимая длина', options: [
+			{ value: 'VARIABLE', label: 'Переменная' }, { value: 'FIXED', label: 'Фиксированная' },
+		] },
+	] },
+	{ type: 'xs:decimal', group: 'numberQualifiers', fields: [
+		{ key: 'digits', label: 'Длина' },
+		{ key: 'fractionDigits', label: 'Точность' },
+		{ key: 'allowedSign', label: 'Неотрицательное', options: [
+			{ value: 'ANY', label: 'Нет' }, { value: 'NONNEGATIVE', label: 'Да' },
+		] },
+	] },
+	{ type: 'xs:dateTime', group: 'dateQualifiers', fields: [
+		{ key: 'dateFractions', label: 'Состав даты', options: [
+			{ value: 'DATE', label: 'Дата' }, { value: 'TIME', label: 'Время' }, { value: 'DATE_TIME', label: 'Дата и время' },
+		] },
+	] },
+	{ type: 'xs:base64Binary', group: 'binaryDataQualifiers', fields: [
+		{ key: 'length', label: 'Длина двоичных данных' },
+		{ key: 'allowedLength', label: 'Допустимая длина двоичных данных', options: [
+			{ value: 'VARIABLE', label: 'Переменная' }, { value: 'FIXED', label: 'Фиксированная' },
+		] },
+	] },
+];
+
 export interface MetadataEditOption {
 	readonly value: string;
 	readonly label: string;
@@ -55,11 +94,10 @@ export interface MetadataEditOption {
 	readonly hint?: string;
 }
 
-/** Поле активно, только если значение по path равно equals (все условия одновременно). */
-export interface MetadataEditCondition {
-	readonly path: string;
-	readonly equals: string | boolean;
-}
+/** Для редактирования должны выполняться все условия поля. */
+export type MetadataEditCondition =
+	| { readonly path: string; readonly equals: string | boolean }
+	| { readonly path: string; readonly positive: true };
 
 export interface MetadataEditField {
 	/** Путь в DTO свойств: `synonym` или `catalog.choiceMode`. */
@@ -67,12 +105,14 @@ export interface MetadataEditField {
 	readonly label: string;
 	readonly control: MetadataEditControl;
 	readonly methodLink?: boolean;
+	readonly secret?: boolean;
 	/** Для select — значения, для refList — кандидаты на добавление, для text — подписи известных строк. */
 	readonly options?: readonly MetadataEditOption[];
 	readonly readonly?: boolean;
 	/** select: пустой выбор — это очистка значения (пишется пустым), а не «оставить как есть». */
 	readonly clearable?: boolean;
 	readonly enabledWhen?: readonly MetadataEditCondition[];
+	readonly hideWhenDisabled?: boolean;
 	/** Элементы staticList, когда они берутся не из DTO (формы, команды из структуры). */
 	readonly items?: readonly string[];
 	/** Файлы формы или макета, открываемые из списка состава. */
@@ -110,6 +150,7 @@ const STATE_KEYS_BY_FIELD: Readonly<Record<string, string>> = {
 	manager: 'managerModule',
 	recordSet: 'recordSetModule',
 	valueManager: 'valueManagerModule',
+	command: 'commandModule',
 	toolTip: 'tooltip',
 };
 
@@ -118,6 +159,7 @@ const STATE_KEYS_BY_FIELD: Readonly<Record<string, string>> = {
  * и `hierarchical`, как md-sparrow именует состояния в обоих форматах.
  */
 export function propertyStateKey(path: string): string {
+	if (path.startsWith('explanations.')) { return 'explanation'; }
 	const last = path.slice(path.lastIndexOf('.') + 1);
 	const known = STATE_KEYS_BY_FIELD[last];
 	if (known) {
@@ -233,6 +275,9 @@ export interface MetadataEditTabSpec {
 	readonly groups: readonly MetadataEditGroup[];
 }
 
+const AUTO_USE = opts(['AUTO', 'Авто'], ['USE', 'Использовать'], ['DONT_USE', 'Не использовать']);
+const CHOICE_HISTORY = opts(['AUTO', 'Авто'], ['DONT_USE', 'Не использовать']);
+
 function opts(...pairs: Array<[string, string]>): MetadataEditOption[] {
 	return pairs.map(([value, label]) => ({ value, label }));
 }
@@ -298,7 +343,7 @@ function referenceCommonGroups(input: ReferenceCommonInput): MetadataEditGroup[]
 					path: p('createOnInput'),
 					label: 'Создание при вводе',
 					control: 'select',
-					options: opts(['AUTO', 'Авто'], ['USE', 'Использовать'], ['DONT_USE', 'Не использовать']),
+					options: AUTO_USE,
 				},
 				{
 					path: p('searchStringModeOnInputByString'),
@@ -405,7 +450,7 @@ interface CatalogEditSpecInput {
  * Кандидаты в основную форму: формы самого объекта и общие формы конфигурации.
  * Общие формы платформа разрешает назначать основными, и конфигурации этим пользуются.
  */
-function objectFormOptions(
+export function objectFormOptions(
 	prefix: string,
 	internalName: string,
 	formNames: readonly string[],
@@ -511,6 +556,11 @@ function basedOnOptions(input: {
 	];
 }
 
+const SEPARATION_OPTIONS = {
+	enabledWhen: [{ path: 'commonAttribute.dataSeparation', equals: 'SEPARATE' }],
+	hideWhenDisabled: true,
+} as const;
+
 const HIERARCHICAL_ON: readonly MetadataEditCondition[] = [{ path: 'catalog.hierarchical', equals: true }];
 
 /**
@@ -594,10 +644,10 @@ export function buildCatalogEditTabs(input: CatalogEditSpecInput): MetadataEditT
 				{
 					title: 'Нумерация',
 					fields: [
-						{ path: 'catalog.autonumbering', label: 'Автонумерация', control: 'check' },
-						{ path: 'catalog.checkUnique', label: 'Контроль уникальности', control: 'check' },
+						{ path: 'catalog.autonumbering', enabledWhen: [{ path: 'catalog.codeLength', positive: true }], label: 'Автонумерация', control: 'check' },
+						{ path: 'catalog.checkUnique', enabledWhen: [{ path: 'catalog.codeLength', positive: true }], label: 'Контроль уникальности', control: 'check' },
 						{
-							path: 'catalog.codeSeries',
+							path: 'catalog.codeSeries', enabledWhen: [{ path: 'catalog.codeLength', positive: true }],
 							label: 'Серии кодов',
 							control: 'select',
 							options: opts(
@@ -626,7 +676,7 @@ export function buildCatalogEditTabs(input: CatalogEditSpecInput): MetadataEditT
 							path: 'catalog.createOnInput',
 							label: 'Создание при вводе',
 							control: 'select',
-							options: opts(['AUTO', 'Авто'], ['USE', 'Использовать'], ['DONT_USE', 'Не использовать']),
+							options: AUTO_USE,
 						},
 						{ path: 'catalog.inputByString', label: 'Ввод по строке', control: 'refList', options: inputByString },
 						{
@@ -651,7 +701,7 @@ export function buildCatalogEditTabs(input: CatalogEditSpecInput): MetadataEditT
 							path: 'catalog.choiceHistoryOnInput',
 							label: 'История выбора при вводе',
 							control: 'select',
-							options: opts(['AUTO', 'Авто'], ['DONT_USE', 'Не использовать']),
+							options: CHOICE_HISTORY,
 						},
 					],
 				},
@@ -721,16 +771,16 @@ export function buildCatalogEditTabs(input: CatalogEditSpecInput): MetadataEditT
 							control: 'select',
 							options: opts(['IN_DIALOG', 'В диалоге'], ['IN_LIST', 'В списке'], ['BOTH_WAYS', 'Обоими способами']),
 						},
-						{ path: 'catalog.codeLength', label: 'Длина кода', control: 'number' },
+						{ path: 'catalog.codeLength', rebuilds: true, label: 'Длина кода', control: 'number' },
 						{ path: 'catalog.descriptionLength', label: 'Длина наименования', control: 'number' },
 						{
-							path: 'catalog.codeType',
+							path: 'catalog.codeType', enabledWhen: [{ path: 'catalog.codeLength', positive: true }], rebuilds: true,
 							label: 'Тип кода',
 							control: 'select',
 							options: opts(['STRING', 'Строка'], ['NUMBER', 'Число']),
 						},
 						{
-							path: 'catalog.codeAllowedLength',
+							path: 'catalog.codeAllowedLength', enabledWhen: [{ path: 'catalog.codeLength', positive: true }, { path: 'catalog.codeType', equals: 'STRING' }],
 							label: 'Допустимая длина кода',
 							control: 'select',
 							options: opts(['VARIABLE', 'Переменная'], ['FIXED', 'Фиксированная']),
@@ -948,22 +998,22 @@ export function buildDocumentEditTabs(input: DocumentEditSpecInput): MetadataEdi
 					title: 'Нумерация',
 					fields: [
 						{
-							path: 'document.numberType',
+							path: 'document.numberType', enabledWhen: [{ path: 'document.numberLength', positive: true }], rebuilds: true,
 							label: 'Тип номера',
 							control: 'select',
 							options: opts(['STRING', 'Строка'], ['NUMBER', 'Число']),
 						},
-						{ path: 'document.numberLength', label: 'Длина номера', control: 'number' },
+						{ path: 'document.numberLength', rebuilds: true, label: 'Длина номера', control: 'number' },
 						{
-							path: 'document.numberAllowedLength',
+							path: 'document.numberAllowedLength', enabledWhen: [{ path: 'document.numberLength', positive: true }, { path: 'document.numberType', equals: 'STRING' }],
 							label: 'Допустимая длина номера',
 							control: 'select',
 							options: opts(['VARIABLE', 'Переменная'], ['FIXED', 'Фиксированная']),
 						},
-						{ path: 'document.autonumbering', label: 'Автонумерация', control: 'check' },
-						{ path: 'document.checkUnique', label: 'Контроль уникальности', control: 'check' },
+						{ path: 'document.autonumbering', enabledWhen: [{ path: 'document.numberLength', positive: true }], label: 'Автонумерация', control: 'check' },
+						{ path: 'document.checkUnique', enabledWhen: [{ path: 'document.numberLength', positive: true }], label: 'Контроль уникальности', control: 'check' },
 						{
-							path: 'document.numberPeriodicity',
+							path: 'document.numberPeriodicity', enabledWhen: [{ path: 'document.numberLength', positive: true }],
 							label: 'Периодичность',
 							control: 'select',
 							options: opts(
@@ -984,7 +1034,7 @@ export function buildDocumentEditTabs(input: DocumentEditSpecInput): MetadataEdi
 							path: 'document.createOnInput',
 							label: 'Создание при вводе',
 							control: 'select',
-							options: opts(['AUTO', 'Авто'], ['USE', 'Использовать'], ['DONT_USE', 'Не использовать']),
+							options: AUTO_USE,
 						},
 						{ path: 'document.inputByString', label: 'Ввод по строке', control: 'refList', options: inputByString },
 						{
@@ -1009,7 +1059,7 @@ export function buildDocumentEditTabs(input: DocumentEditSpecInput): MetadataEdi
 							path: 'document.choiceHistoryOnInput',
 							label: 'История выбора при вводе',
 							control: 'select',
-							options: opts(['AUTO', 'Авто'], ['DONT_USE', 'Не использовать']),
+							options: CHOICE_HISTORY,
 						},
 					],
 				},
@@ -1212,7 +1262,6 @@ export interface SimpleObjectEditSpecInput {
 	commonFormNames?: readonly string[];
 }
 
-const CHOICE_HISTORY = opts(['AUTO', 'Авто'], ['DONT_USE', 'Не использовать']);
 
 /**
  * Вкладки редактирования перечисления: раскладка повторяет редактор EDT.
@@ -1383,7 +1432,7 @@ export function buildConstantEditTabs(input: SimpleObjectEditSpecInput): Metadat
 							path: 'constant.quickChoice',
 							label: 'Быстрый выбор',
 							control: 'select',
-							options: opts(['AUTO', 'Авто'], ['USE', 'Использовать'], ['DONT_USE', 'Не использовать']),
+							options: AUTO_USE,
 						},
 						{
 							path: 'constant.choiceHistoryOnInput',
@@ -1784,11 +1833,6 @@ export function buildChartOfCalculationTypesEditTabs(
 							label: 'Включать в содержание справки',
 							control: 'check',
 						},
-						{
-							path: 'chartOfCalculationTypes.additionalIndexes',
-							label: 'Дополнительные индексы',
-							control: 'text',
-						},
 					],
 				},
 			],
@@ -1800,15 +1844,15 @@ export function buildChartOfCalculationTypesEditTabs(
 				{
 					title: 'Код и наименование',
 					fields: [
-						{ path: 'chartOfCalculationTypes.codeLength', label: 'Длина кода', control: 'number' },
+						{ path: 'chartOfCalculationTypes.codeLength', rebuilds: true, label: 'Длина кода', control: 'number' },
 						{
-							path: 'chartOfCalculationTypes.codeType',
+							path: 'chartOfCalculationTypes.codeType', enabledWhen: [{ path: 'chartOfCalculationTypes.codeLength', positive: true }], rebuilds: true,
 							label: 'Тип кода',
 							control: 'select',
 							options: opts(['STRING', 'Строка'], ['NUMBER', 'Число']),
 						},
 						{
-							path: 'chartOfCalculationTypes.codeAllowedLength',
+							path: 'chartOfCalculationTypes.codeAllowedLength', enabledWhen: [{ path: 'chartOfCalculationTypes.codeLength', positive: true }, { path: 'chartOfCalculationTypes.codeType', equals: 'STRING' }],
 							label: 'Допустимая длина кода',
 							control: 'select',
 							options: opts(['VARIABLE', 'Переменная'], ['FIXED', 'Фиксированная']),
@@ -2021,7 +2065,7 @@ export function buildChartOfAccountsEditTabs(input: ChartOfAccountsEditSpecInput
 							path: 'chartOfAccounts.createOnInput',
 							label: 'Создание при вводе',
 							control: 'select',
-							options: opts(['AUTO', 'Авто'], ['USE', 'Использовать'], ['DONT_USE', 'Не использовать']),
+							options: AUTO_USE,
 						},
 						{
 							path: 'chartOfAccounts.inputByString',
@@ -2072,7 +2116,6 @@ export function buildChartOfAccountsEditTabs(input: ChartOfAccountsEditSpecInput
 							label: 'Включать в содержание справки',
 							control: 'check',
 						},
-						{ path: 'chartOfAccounts.additionalIndexes', label: 'Дополнительные индексы', control: 'text' },
 					],
 				},
 			],
@@ -2085,10 +2128,10 @@ export function buildChartOfAccountsEditTabs(input: ChartOfAccountsEditSpecInput
 					title: 'Код и наименование',
 					fields: [
 						{ path: 'chartOfAccounts.codeMask', label: 'Маска кода', control: 'text' },
-						{ path: 'chartOfAccounts.codeLength', label: 'Длина кода', control: 'number' },
+						{ path: 'chartOfAccounts.codeLength', rebuilds: true, label: 'Длина кода', control: 'number' },
 						{ path: 'chartOfAccounts.descriptionLength', label: 'Длина наименования', control: 'number' },
 						{
-							path: 'chartOfAccounts.codeSeries',
+							path: 'chartOfAccounts.codeSeries', enabledWhen: [{ path: 'chartOfAccounts.codeLength', positive: true }],
 							label: 'Серии кодов',
 							control: 'select',
 							options: opts(
@@ -2096,7 +2139,7 @@ export function buildChartOfAccountsEditTabs(input: ChartOfAccountsEditSpecInput
 								['WITHIN_SUBORDINATION', 'В пределах подчинения']
 							),
 						},
-						{ path: 'chartOfAccounts.checkUnique', label: 'Контроль уникальности', control: 'check' },
+						{ path: 'chartOfAccounts.checkUnique', enabledWhen: [{ path: 'chartOfAccounts.codeLength', positive: true }], label: 'Контроль уникальности', control: 'check' },
 						{
 							path: 'chartOfAccounts.defaultPresentation',
 							label: 'Основное представление',
@@ -2306,20 +2349,20 @@ export function buildTaskEditTabs(input: TaskEditSpecInput): MetadataEditTabSpec
 					title: 'Нумерация',
 					fields: [
 						{
-							path: 'task.numberType',
+							path: 'task.numberType', enabledWhen: [{ path: 'task.numberLength', positive: true }], rebuilds: true,
 							label: 'Тип номера',
 							control: 'select',
 							options: opts(['STRING', 'Строка'], ['NUMBER', 'Число']),
 						},
-						{ path: 'task.numberLength', label: 'Длина номера', control: 'number' },
+						{ path: 'task.numberLength', rebuilds: true, label: 'Длина номера', control: 'number' },
 						{
-							path: 'task.numberAllowedLength',
+							path: 'task.numberAllowedLength', enabledWhen: [{ path: 'task.numberLength', positive: true }, { path: 'task.numberType', equals: 'STRING' }],
 							label: 'Допустимая длина номера',
 							control: 'select',
 							options: opts(['VARIABLE', 'Переменная'], ['FIXED', 'Фиксированная']),
 						},
-						{ path: 'task.autonumbering', label: 'Автонумерация', control: 'check' },
-						{ path: 'task.checkUnique', label: 'Контроль уникальности', control: 'check' },
+						{ path: 'task.autonumbering', enabledWhen: [{ path: 'task.numberLength', positive: true }], label: 'Автонумерация', control: 'check' },
+						{ path: 'task.checkUnique', enabledWhen: [{ path: 'task.numberLength', positive: true }], label: 'Контроль уникальности', control: 'check' },
 						{
 							path: 'task.taskNumberAutoPrefix',
 							label: 'Автопрефикс номера',
@@ -2342,7 +2385,6 @@ export function buildTaskEditTabs(input: TaskEditSpecInput): MetadataEditTabSpec
 								['AUTOMATIC_AND_MANAGED', 'Автоматический и управляемый']
 							),
 						},
-						{ path: 'task.additionalIndexes', label: 'Дополнительные индексы', control: 'text' },
 					],
 				},
 			],
@@ -2532,20 +2574,20 @@ export function buildBusinessProcessEditTabs(input: BusinessProcessEditSpecInput
 					title: 'Нумерация',
 					fields: [
 						{
-							path: 'businessProcess.numberType',
+							path: 'businessProcess.numberType', enabledWhen: [{ path: 'businessProcess.numberLength', positive: true }], rebuilds: true,
 							label: 'Тип номера',
 							control: 'select',
 							options: opts(['STRING', 'Строка'], ['NUMBER', 'Число']),
 						},
-						{ path: 'businessProcess.numberLength', label: 'Длина номера', control: 'number' },
+						{ path: 'businessProcess.numberLength', rebuilds: true, label: 'Длина номера', control: 'number' },
 						{
-							path: 'businessProcess.numberAllowedLength',
+							path: 'businessProcess.numberAllowedLength', enabledWhen: [{ path: 'businessProcess.numberLength', positive: true }, { path: 'businessProcess.numberType', equals: 'STRING' }],
 							label: 'Допустимая длина номера',
 							control: 'select',
 							options: opts(['VARIABLE', 'Переменная'], ['FIXED', 'Фиксированная']),
 						},
 						{
-							path: 'businessProcess.numberPeriodicity',
+							path: 'businessProcess.numberPeriodicity', enabledWhen: [{ path: 'businessProcess.numberLength', positive: true }],
 							label: 'Периодичность номера',
 							control: 'select',
 							options: opts(
@@ -2556,8 +2598,8 @@ export function buildBusinessProcessEditTabs(input: BusinessProcessEditSpecInput
 								['DAY', 'В пределах дня']
 							),
 						},
-						{ path: 'businessProcess.autonumbering', label: 'Автонумерация', control: 'check' },
-						{ path: 'businessProcess.checkUnique', label: 'Контроль уникальности', control: 'check' },
+						{ path: 'businessProcess.autonumbering', enabledWhen: [{ path: 'businessProcess.numberLength', positive: true }], label: 'Автонумерация', control: 'check' },
+						{ path: 'businessProcess.checkUnique', enabledWhen: [{ path: 'businessProcess.numberLength', positive: true }], label: 'Контроль уникальности', control: 'check' },
 					],
 				},
 				{
@@ -2578,7 +2620,6 @@ export function buildBusinessProcessEditTabs(input: BusinessProcessEditSpecInput
 								['AUTOMATIC_AND_MANAGED', 'Автоматический и управляемый']
 							),
 						},
-						{ path: 'businessProcess.additionalIndexes', label: 'Дополнительные индексы', control: 'text' },
 					],
 				},
 			],
@@ -2786,10 +2827,10 @@ export function buildChartOfCharacteristicTypesEditTabs(
 				{
 					title: 'Нумерация',
 					fields: [
-						{ path: 'chartOfCharacteristicTypes.autonumbering', label: 'Автонумерация', control: 'check' },
-						{ path: 'chartOfCharacteristicTypes.checkUnique', label: 'Контроль уникальности', control: 'check' },
+						{ path: 'chartOfCharacteristicTypes.autonumbering', enabledWhen: [{ path: 'chartOfCharacteristicTypes.codeLength', positive: true }], label: 'Автонумерация', control: 'check' },
+						{ path: 'chartOfCharacteristicTypes.checkUnique', enabledWhen: [{ path: 'chartOfCharacteristicTypes.codeLength', positive: true }], label: 'Контроль уникальности', control: 'check' },
 						{
-							path: 'chartOfCharacteristicTypes.codeSeries',
+							path: 'chartOfCharacteristicTypes.codeSeries', enabledWhen: [{ path: 'chartOfCharacteristicTypes.codeLength', positive: true }],
 							label: 'Серии кодов',
 							control: 'select',
 							options: opts(
@@ -2817,7 +2858,7 @@ export function buildChartOfCharacteristicTypesEditTabs(
 							path: 'chartOfCharacteristicTypes.createOnInput',
 							label: 'Создание при вводе',
 							control: 'select',
-							options: opts(['AUTO', 'Авто'], ['USE', 'Использовать'], ['DONT_USE', 'Не использовать']),
+							options: AUTO_USE,
 						},
 						{
 							path: 'chartOfCharacteristicTypes.inputByString',
@@ -2873,11 +2914,6 @@ export function buildChartOfCharacteristicTypesEditTabs(
 							label: 'Включать в содержание справки',
 							control: 'check',
 						},
-						{
-							path: 'chartOfCharacteristicTypes.additionalIndexes',
-							label: 'Дополнительные индексы',
-							control: 'text',
-						},
 					],
 				},
 			],
@@ -2889,9 +2925,9 @@ export function buildChartOfCharacteristicTypesEditTabs(
 				{
 					title: 'Код и наименование',
 					fields: [
-						{ path: 'chartOfCharacteristicTypes.codeLength', label: 'Длина кода', control: 'number' },
+						{ path: 'chartOfCharacteristicTypes.codeLength', rebuilds: true, label: 'Длина кода', control: 'number' },
 						{
-							path: 'chartOfCharacteristicTypes.codeAllowedLength',
+							path: 'chartOfCharacteristicTypes.codeAllowedLength', enabledWhen: [{ path: 'chartOfCharacteristicTypes.codeLength', positive: true }],
 							label: 'Допустимая длина кода',
 							control: 'select',
 							options: opts(['VARIABLE', 'Переменная'], ['FIXED', 'Фиксированная']),
@@ -3102,7 +3138,7 @@ export function buildExchangePlanEditTabs(input: ExchangePlanEditSpecInput): Met
 							path: 'exchangePlan.createOnInput',
 							label: 'Создание при вводе',
 							control: 'select',
-							options: opts(['AUTO', 'Авто'], ['USE', 'Использовать'], ['DONT_USE', 'Не использовать']),
+							options: AUTO_USE,
 						},
 						{
 							path: 'exchangePlan.inputByString',
@@ -3143,7 +3179,6 @@ export function buildExchangePlanEditTabs(input: ExchangePlanEditSpecInput): Met
 							label: 'Включать в содержание справки',
 							control: 'check',
 						},
-						{ path: 'exchangePlan.additionalIndexes', label: 'Дополнительные индексы', control: 'text' },
 					],
 				},
 			],
@@ -3155,9 +3190,9 @@ export function buildExchangePlanEditTabs(input: ExchangePlanEditSpecInput): Met
 				{
 					title: 'Код и наименование',
 					fields: [
-						{ path: 'exchangePlan.codeLength', label: 'Длина кода', control: 'number' },
+						{ path: 'exchangePlan.codeLength', rebuilds: true, label: 'Длина кода', control: 'number' },
 						{
-							path: 'exchangePlan.codeAllowedLength',
+							path: 'exchangePlan.codeAllowedLength', enabledWhen: [{ path: 'exchangePlan.codeLength', positive: true }],
 							label: 'Допустимая длина кода',
 							control: 'select',
 							options: opts(['VARIABLE', 'Переменная'], ['FIXED', 'Фиксированная']),
@@ -3312,7 +3347,6 @@ export function buildDocumentJournalEditTabs(input: DocumentJournalEditSpecInput
 					title: 'Прочее',
 					fields: [
 						{ path: 'documentJournal.includeHelpInContents', label: 'Включать в содержание справки', control: 'check' },
-						{ path: 'documentJournal.additionalIndexes', label: 'Дополнительные индексы', control: 'text' },
 					],
 				},
 			],
@@ -3405,11 +3439,8 @@ export function buildSessionParameterEditTabs(): MetadataEditTabSpec[] {
 						{ path: 'internalName', label: 'Имя', control: 'text', readonly: true },
 						{ path: 'synonym', label: 'Синоним', control: 'text' },
 						{ path: 'comment', label: 'Комментарий', control: 'text' },
+						{ path: 'sessionParameter.type', label: 'Тип', control: 'type' },
 					],
-				},
-				{
-					title: 'Данные',
-					fields: [{ path: 'sessionParameter.type', label: 'Тип', control: 'type' }],
 				},
 			],
 		},
@@ -3435,20 +3466,20 @@ export function buildDocumentNumeratorEditTabs(): MetadataEditTabSpec[] {
 					title: 'Нумерация',
 					fields: [
 						{
-							path: 'documentNumerator.numberType',
+							path: 'documentNumerator.numberType', enabledWhen: [{ path: 'documentNumerator.numberLength', positive: true }], rebuilds: true,
 							label: 'Тип номера',
 							control: 'select',
 							options: opts(['STRING', 'Строка'], ['NUMBER', 'Число']),
 						},
-						{ path: 'documentNumerator.numberLength', label: 'Длина номера', control: 'number' },
+						{ path: 'documentNumerator.numberLength', rebuilds: true, label: 'Длина номера', control: 'number' },
 						{
-							path: 'documentNumerator.numberAllowedLength',
+							path: 'documentNumerator.numberAllowedLength', enabledWhen: [{ path: 'documentNumerator.numberLength', positive: true }, { path: 'documentNumerator.numberType', equals: 'STRING' }],
 							label: 'Допустимая длина номера',
 							control: 'select',
 							options: opts(['VARIABLE', 'Переменная'], ['FIXED', 'Фиксированная']),
 						},
 						{
-							path: 'documentNumerator.numberPeriodicity',
+							path: 'documentNumerator.numberPeriodicity', enabledWhen: [{ path: 'documentNumerator.numberLength', positive: true }],
 							label: 'Периодичность номера',
 							control: 'select',
 							options: opts(
@@ -3459,7 +3490,7 @@ export function buildDocumentNumeratorEditTabs(): MetadataEditTabSpec[] {
 								['DAY', 'В пределах дня']
 							),
 						},
-						{ path: 'documentNumerator.checkUnique', label: 'Контроль уникальности', control: 'check' },
+						{ path: 'documentNumerator.checkUnique', enabledWhen: [{ path: 'documentNumerator.numberLength', positive: true }], label: 'Контроль уникальности', control: 'check' },
 					],
 				},
 			],
@@ -3591,7 +3622,7 @@ export function buildCommonCommandEditTabs(): MetadataEditTabSpec[] {
 						{ path: 'internalName', label: 'Имя', control: 'text', readonly: true },
 						{ path: 'synonym', label: 'Синоним', control: 'text' },
 						{ path: 'comment', label: 'Комментарий', control: 'text' },
-						{ path: 'commandModule', label: 'Модуль команды', control: 'moduleLink' },
+						{ path: 'command', label: 'Модуль команды', control: 'moduleLink' },
 					],
 				},
 				{
@@ -3682,12 +3713,13 @@ export function buildCommonAttributeEditTabs(): MetadataEditTabSpec[] {
 						},
 						{
 							path: 'commonAttribute.dataSeparation',
+							rebuilds: true,
 							label: 'Разделение данных',
 							control: 'select',
 							options: opts(['DONT_USE', 'Не использовать'], ['SEPARATE', 'Разделять']),
 						},
 						{
-							path: 'commonAttribute.separatedDataUse',
+							path: 'commonAttribute.separatedDataUse', ...SEPARATION_OPTIONS,
 							label: 'Использование разделённых данных',
 							control: 'select',
 							options: opts(
@@ -3695,27 +3727,27 @@ export function buildCommonAttributeEditTabs(): MetadataEditTabSpec[] {
 								['INDEPENDENTLY', 'Независимо']
 							),
 						},
-						{ path: 'commonAttribute.dataSeparationValue', label: 'Значение разделителя', control: 'text' },
-						{ path: 'commonAttribute.dataSeparationUse', label: 'Использование разделителя', control: 'text' },
+						{ path: 'commonAttribute.dataSeparationValue', ...SEPARATION_OPTIONS, label: 'Значение разделителя', control: 'text' },
+						{ path: 'commonAttribute.dataSeparationUse', ...SEPARATION_OPTIONS, label: 'Использование разделителя', control: 'text' },
 						{
-							path: 'commonAttribute.conditionalSeparation',
+							path: 'commonAttribute.conditionalSeparation', ...SEPARATION_OPTIONS,
 							label: 'Условное разделение',
 							control: 'text',
 						},
 						{
-							path: 'commonAttribute.usersSeparation',
+							path: 'commonAttribute.usersSeparation', ...SEPARATION_OPTIONS,
 							label: 'Разделение пользователей',
 							control: 'select',
 							options: opts(['SEPARATE', 'Разделять'], ['DONT_USE', 'Не использовать']),
 						},
 						{
-							path: 'commonAttribute.authenticationSeparation',
+							path: 'commonAttribute.authenticationSeparation', ...SEPARATION_OPTIONS,
 							label: 'Разделение аутентификации',
 							control: 'select',
 							options: opts(['SEPARATE', 'Разделять'], ['DONT_USE', 'Не использовать']),
 						},
 						{
-							path: 'commonAttribute.configurationExtensionsSeparation',
+							path: 'commonAttribute.configurationExtensionsSeparation', ...SEPARATION_OPTIONS,
 							label: 'Разделение расширений конфигурации',
 							control: 'select',
 							options: opts(['SEPARATE', 'Разделять'], ['DONT_USE', 'Не использовать']),
@@ -3733,6 +3765,9 @@ export function buildCommonAttributeEditTabs(): MetadataEditTabSpec[] {
 					fields: [
 						{ path: 'commonAttribute.passwordMode', label: 'Режим пароля', control: 'check' },
 						{ path: 'commonAttribute.multiLine', label: 'Многострочный режим', control: 'check' },
+						{ path: 'commonAttribute.extendedEdit', label: 'Расширенное редактирование', control: 'check' },
+						{ path: 'commonAttribute.format', label: 'Формат', control: 'text' },
+						{ path: 'commonAttribute.editFormat', label: 'Формат редактирования', control: 'text' },
 						{ path: 'commonAttribute.mask', label: 'Маска', control: 'text' },
 						{
 							path: 'commonAttribute.fillChecking',
@@ -3740,6 +3775,9 @@ export function buildCommonAttributeEditTabs(): MetadataEditTabSpec[] {
 							control: 'select',
 							options: opts(['DONT_CHECK', 'Не проверять'], ['SHOW_ERROR', 'Выдавать ошибку']),
 						},
+						{ path: 'commonAttribute.quickChoice', label: 'Быстрый выбор', control: 'select', options: AUTO_USE },
+						{ path: 'commonAttribute.createOnInput', label: 'Создание при вводе', control: 'select', options: AUTO_USE },
+						{ path: 'commonAttribute.choiceHistoryOnInput', label: 'История выбора при вводе', control: 'select', options: CHOICE_HISTORY },
 						{ path: 'commonAttribute.choiceForm', label: 'Форма выбора', control: 'text' },
 					],
 				},
@@ -3854,7 +3892,7 @@ export function buildExternalDataSourceEditTabs(): MetadataEditTabSpec[] {
 /**
  * Вкладки редактирования общего модуля: контекст исполнения одной группой, как в EDT.
  */
-export function buildCommonModuleEditTabs(): MetadataEditTabSpec[] {
+export function buildCommonModuleEditTabs(unifiedClient = false): MetadataEditTabSpec[] {
 	return [
 		{
 			id: 'edit_main',
@@ -3873,20 +3911,14 @@ export function buildCommonModuleEditTabs(): MetadataEditTabSpec[] {
 					title: 'Контекст исполнения',
 					fields: [
 						{ path: 'commonModule.global', label: 'Глобальный', control: 'check' },
+						{ path: unifiedClient ? 'commonModule.client' : 'commonModule.clientManagedApplication',
+							label: 'Клиент', control: 'check' },
 						{ path: 'commonModule.server', label: 'Сервер', control: 'check' },
-						{ path: 'commonModule.serverCall', label: 'Вызов сервера', control: 'check' },
 						{ path: 'commonModule.externalConnection', label: 'Внешнее соединение', control: 'check' },
-						{ path: 'commonModule.client', label: 'Клиент (обычное приложение)', control: 'check' },
-						{
-							path: 'commonModule.clientManagedApplication',
-							label: 'Клиент (управляемое приложение)',
-							control: 'check',
-						},
-						{
-							path: 'commonModule.clientOrdinaryApplication',
-							label: 'Клиент (обычное приложение, толстый клиент)',
-							control: 'check',
-						},
+						...(unifiedClient ? [] : [
+							{ path: 'commonModule.clientOrdinaryApplication', label: 'Клиент (обычное приложение)', control: 'check' as const },
+						]),
+						{ path: 'commonModule.serverCall', label: 'Вызов сервера', control: 'check' },
 					],
 				},
 				{
@@ -4196,6 +4228,9 @@ function normalizeFieldValue(
 			const known = field.options?.some((option) => option.value === value) ?? false;
 			return known ? { ok: true, value } : { ok: false };
 		}
+		case 'picture':
+			return typeof value === 'string' && (!value || /^(CommonPicture|StdPicture)\.[\p{L}_][\p{L}\p{N}_]*$/u.test(value))
+				? { ok: true, value } : { ok: false };
 		case 'text':
 		case 'textarea':
 			return typeof value === 'string' ? { ok: true, value } : { ok: false };
@@ -4213,11 +4248,19 @@ function normalizeFieldValue(
  * списком. Квалификаторы идут к своему примитиву: строковые к строке, числовые к числу,
  * датные к дате. Ссылочные типы записываются как есть, их состав проверяет md-sparrow.
  */
-function normalizeTypeValue(value: unknown, rawValue: unknown): { ok: boolean; value?: unknown } {
+export function normalizeTypeValue(value: unknown, rawValue: unknown): { ok: boolean; value?: unknown } {
 	if (!isRecord(value) || !Array.isArray(value.types)) {
 		return { ok: false };
 	}
 	const types = value.types.filter((item): item is string => typeof item === 'string');
+	const rawSets = isRecord(rawValue) ? rawValue.typeSets : undefined;
+	const sets = value.typeSets ?? rawSets;
+	if (Array.isArray(sets) && sets.length) {
+		if (sets.some((item) => typeof item !== 'string' || !item.trim())) {
+			return { ok: false };
+		}
+		return normalizeCompositeTypeValue(types, value, rawValue);
+	}
 	if (types.length === 0) {
 		// Тип обязателен: платформа не примет реквизит без него
 		return { ok: false };
@@ -4256,8 +4299,10 @@ function normalizeTypeValue(value: unknown, rawValue: unknown): { ok: boolean; v
 	} else if (type === 'xs:dateTime' && dateQualifiers) {
 		next.dateQualifiers = dateQualifiers;
 	} else if (typeKept && isRecord(rawValue)) {
-		// Тип не меняли, а квалификаторы webview не прислал — оставляем прочитанные.
-		copyQualifiers(rawValue, next);
+		const key = QUALIFIER_BY_PRIMITIVE[type];
+		if (key && rawValue[key]) {
+			next[key] = rawValue[key];
+		}
 	}
 	return { ok: true, value: next };
 }
@@ -4300,21 +4345,14 @@ function normalizeCompositeTypeValue(
 			next[key] = raw[key];
 		}
 	}
-	// Набор типов (v8:TypeSet) панель не собирает: он приходит из определяемого типа
-	if (Array.isArray(raw.typeSets) && raw.typeSets.length > 0) {
-		next.typeSets = raw.typeSets;
+	const sets = value.typeSets ?? raw.typeSets;
+	if (Array.isArray(sets) && sets.length) {
+		next.typeSets = sets;
+	}
+	if (types.includes('xs:base64Binary') && (value.binaryDataQualifiers || raw.binaryDataQualifiers)) {
+		next.binaryDataQualifiers = value.binaryDataQualifiers ?? raw.binaryDataQualifiers;
 	}
 	return { ok: true, value: next };
-}
-
-const QUALIFIER_KEYS = ['stringQualifiers', 'numberQualifiers', 'dateQualifiers', 'binaryDataQualifiers'] as const;
-
-function copyQualifiers(from: Record<string, unknown>, to: Record<string, unknown>): void {
-	for (const key of QUALIFIER_KEYS) {
-		if (from[key] !== undefined && from[key] !== null) {
-			to[key] = from[key];
-		}
-	}
 }
 
 /** @param shape поле → `'number'` (цифры) либо список допустимых значений */
@@ -4432,6 +4470,10 @@ const PROPERTY_GROUP: Readonly<Record<string, string>> = {
 	searchStringModeOnInputByString: 'Поле ввода',
 	fullTextSearchOnInputByString: 'Поле ввода',
 	choiceDataGetModeOnInputByString: 'Поле ввода',
+	defaultForm: 'Основные формы',
+	defaultListForm: 'Основные формы',
+	defaultSaveForm: 'Основные формы',
+	defaultLoadForm: 'Основные формы',
 	auxiliaryObjectForm: 'Вспомогательные формы',
 	auxiliaryFolderForm: 'Вспомогательные формы',
 	auxiliaryListForm: 'Вспомогательные формы',
@@ -4439,13 +4481,14 @@ const PROPERTY_GROUP: Readonly<Record<string, string>> = {
 	auxiliaryFolderChoiceForm: 'Вспомогательные формы',
 	auxiliaryRecordForm: 'Вспомогательные формы',
 	auxiliaryForm: 'Вспомогательные формы',
+	auxiliarySaveForm: 'Вспомогательные формы',
+	auxiliaryLoadForm: 'Вспомогательные формы',
 	auxiliarySettingsForm: 'Вспомогательные формы',
 	auxiliaryVariantForm: 'Вспомогательные формы',
 	choiceHistoryOnInput: 'Поле ввода',
 	formType: 'Основные',
 	templateType: 'Основные',
 	includeHelpInContents: 'Прочее',
-	additionalIndexes: 'Прочее',
 	predefinedDataUpdate: 'Прочее',
 };
 
@@ -4503,7 +4546,7 @@ const GROUP_FIELD_ORDER: Readonly<Record<string, readonly string[]>> = {
 		'auxiliarySettingsForm',
 		'auxiliaryVariantForm',
 	],
-	Прочее: ['predefinedDataUpdate', 'includeHelpInContents', 'additionalIndexes'],
+	Прочее: ['predefinedDataUpdate', 'includeHelpInContents'],
 };
 
 const MODULES_GROUP = 'Модули';
@@ -4671,6 +4714,20 @@ export function applyTypeOptions(
 	refTypes: MetadataRefTypeDictionary,
 	kindLabels: Readonly<Record<string, string>> = {}
 ): MetadataEditTabSpec[] {
+	const options = metadataTypeOptions(refTypes, kindLabels);
+	if (options.length === PRIMITIVE_TYPES.length) {
+		return [...tabs];
+	}
+	return tabs.map((tab) => ({
+		...tab,
+		groups: tab.groups.map((group) => ({
+			...group,
+			fields: group.fields.map((field) => (field.control === 'type' ? { ...field, options } : field)),
+		})),
+	}));
+}
+
+export function metadataTypeOptions(refTypes: MetadataRefTypeDictionary, kindLabels: Readonly<Record<string, string>>) {
 	const refOptions: MetadataEditOption[] = [];
 	for (const [objectType, types] of Object.entries(refTypes)) {
 		const hint = kindLabels[objectType] ?? objectType;
@@ -4679,20 +4736,7 @@ export function applyTypeOptions(
 			refOptions.push({ value: type, label: refTypeName(type), hint });
 		}
 	}
-	if (refOptions.length === 0) {
-		return [...tabs];
-	}
-	const options: MetadataEditOption[] = [
-		...PRIMITIVE_TYPES.map((option) => ({ value: option.value, label: option.label })),
-		...refOptions,
-	];
-	return tabs.map((tab) => ({
-		...tab,
-		groups: tab.groups.map((group) => ({
-			...group,
-			fields: group.fields.map((field) => (field.control === 'type' ? { ...field, options } : field)),
-		})),
-	}));
+	return [...PRIMITIVE_TYPES.map(({ value, label }) => ({ value, label })), ...refOptions];
 }
 
 /**
@@ -4763,7 +4807,9 @@ export function buildScalarGroups(
 	defaultGroup = 'Прочее'
 ): MetadataEditGroup[] {
 	const byGroup = new Map<string, MetadataEditField[]>();
-	for (const [name, description] of Object.entries(meta)) {
+	const order = new Map(Object.keys(PROPERTY_GROUP).map((key, index) => [key, index]));
+	const rank = (name: string) => order.get(name.charAt(0).toLowerCase() + name.slice(1)) ?? order.size;
+	for (const [name, description] of Object.entries(meta).sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b, 'en'))) {
 		if (name === 'ObjectBelonging' || !(name in scalars)) {
 			continue;
 		}
@@ -4788,7 +4834,7 @@ export function buildScalarGroups(
 				options: (description.allowed ?? []).map((value) => ({ value, label: labelForValue(key, value) })),
 			};
 		} else {
-			field = { path, label, control: 'text' };
+			field = { path, label, control: 'text', ...(key === 'password' ? { secret: true } : {}) };
 		}
 		const group = PROPERTY_GROUP[key] ?? defaultGroup;
 		const fields = byGroup.get(group) ?? [];

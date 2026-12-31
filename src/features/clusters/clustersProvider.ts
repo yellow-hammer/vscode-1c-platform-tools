@@ -307,7 +307,7 @@ export class ClustersProvider implements vscode.TreeDataProvider<ClusterTreeNode
 			case 'locks': {
 				const result = await this.service.listLocks(connection, clusterId, scope.infobaseId);
 				return this.materialize(group.cacheKey, result, 'Блокировок нет', (items) =>
-					items.map((item) => new LockNode(connection, clusterId, item))
+					items.map((item, index) => new LockNode(connection, clusterId, item, group.cacheKey, index))
 				);
 			}
 		}

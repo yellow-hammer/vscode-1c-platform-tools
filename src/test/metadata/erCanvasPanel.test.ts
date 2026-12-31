@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { mock } from 'node:test';
 import * as vscode from 'vscode';
 import { openErCanvasPanel, type ErGraphLoader } from '../../features/metadata/er/erCanvasPanel';
+import { MdSparrowOutdatedError } from '../../features/metadata/mdSparrowErrors';
 import type { ErGraph, ErScope } from '../../features/metadata/er/erTypes';
 import { sameProjectRoot } from '../../shared/workspaceProjects';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
@@ -31,7 +32,7 @@ interface FakePanel {
 }
 
 /** Панели webview без окна: сообщения в webview копятся, из webview шлёт тест. */
-function stubWebviewPanels(): { panels: FakePanel[]; restore: () => void } {
+function stubWebviewPanels(ready = true): { panels: FakePanel[]; restore: () => void } {
 	const original = Object.getOwnPropertyDescriptor(vscode.window, 'createWebviewPanel');
 	const panels: FakePanel[] = [];
 	const create = (): vscode.WebviewPanel => {
@@ -48,6 +49,7 @@ function stubWebviewPanels(): { panels: FakePanel[]; restore: () => void } {
 			},
 			onDidReceiveMessage: (listener: (message: unknown) => void) => {
 				receive = listener;
+				if (ready) { listener({ type: 'ready' }); }
 				return new vscode.Disposable(() => undefined);
 			},
 		};
@@ -107,17 +109,36 @@ async function waitFor(condition: () => boolean): Promise<void> {
 	}
 }
 
+async function exportDiagram(panel: FakePanel, message: unknown, dir: string): Promise<string> {
+	const status = mock.method(vscode.window, 'setStatusBarMessage');
+	try {
+		panel.send(message);
+		// Файл появляется до окончания записи. Подтверждение с его именем приходит после закрытия.
+		await waitFor(() => {
+			const [name] = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+			return !!name && status.mock.calls.some(call => call.arguments[0].includes(name));
+		});
+		const files = fs.readdirSync(dir);
+		assert.strictEqual(files.length, 1);
+		return fs.readFileSync(path.join(dir, files[0]), 'utf8');
+	} finally {
+		status.mock.restore();
+	}
+}
+
 suite('ER-диаграмма: смена проекта', () => {
 	let stub: { panels: FakePanel[]; restore: () => void };
 	let restoreConfiguration: () => void;
 	let temp: string;
 	let first: string;
 	let second: string;
+	let metadataJar: string;
 	const context = createMockExtensionContext(undefined, EXTENSION_ROOT);
 
 	setup(() => {
 		stub = stubWebviewPanels();
 		temp = fs.mkdtempSync(path.join(os.tmpdir(), 'er-canvas-'));
+		metadataJar = '';
 		first = path.join(temp, 'учёт');
 		second = path.join(temp, 'склад');
 		const original = vscode.workspace.getConfiguration;
@@ -126,7 +147,7 @@ suite('ER-диаграмма: смена проекта', () => {
 			if (section !== '1c-platform-tools' || !(scope instanceof vscode.Uri) || !sameProjectRoot(scope.fsPath, second)) {
 				return settings;
 			}
-			const values: Record<string, string> = { 'metadata.er.defaultExportFormat': 'png', 'metadata.er.path.export': 'docs/diagrams' };
+			const values: Record<string, string> = { 'components.path.metadataJar': metadataJar, 'metadata.er.defaultExportFormat': 'png', 'metadata.er.path.export': 'docs/diagrams' };
 			return { ...settings, get: (key: string, fallback: unknown) => values[key] ?? settings.get(key, fallback) };
 		});
 		restoreConfiguration = () => config.mock.restore();
@@ -138,7 +159,62 @@ suite('ER-диаграмма: смена проекта', () => {
 		}
 		restoreConfiguration();
 		stub.restore();
-		fs.rmSync(temp, { recursive: true, force: true });
+		fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5 });
+	});
+
+	test('устаревший JAR из настроек проекта не запускается повторно', async () => {
+		metadataJar = path.join(second, 'md-sparrow.jar');
+		let attempts = 0;
+		await openErCanvasPanel({
+			context, workspaceRoot: second, initialScope: selection([ANKETA_DOC], 0),
+			loadGraph: async () => {
+				attempts++;
+				throw new MdSparrowOutdatedError();
+			},
+		});
+		const [panel] = stub.panels;
+		await waitFor(() => panel.posted.some(message => message.type === 'loadError'));
+		assert.strictEqual(attempts, 1);
+		assert.match(JSON.stringify(panel.posted.find(message => message.type === 'loadError')?.payload), /components\.path\.metadataJar/);
+	});
+
+	test('панель получает граф из кэша даже при позднем запуске webview', async () => {
+		stub.restore();
+		stub = stubWebviewPanels(false);
+		await openErCanvasPanel({
+			context, workspaceRoot: first, initialScope: selection([ANKETA_DOC], 0),
+			loadGraph: async () => graphOf(first, [ANKETA_DOC]),
+		});
+		const [panel] = stub.panels;
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.deepStrictEqual(catalogs(panel), []);
+		panel.send({ type: 'ready' });
+		await waitFor(() => catalogs(panel).length === 1);
+		assert.deepStrictEqual(catalogs(panel)[0], [ANKETA_DOC]);
+	});
+
+	test('полный экспорт сохраняет глубину выборки при ограничении числа узлов на экране', async () => {
+		const fixture = graphOf(second);
+		const [seed, template] = fixture.nodes;
+		const targets = Array.from({ length: 501 }, (_, i) => ({
+			...template, key: template.key + i, name: template.name + i, synonym: '',
+		}));
+		const nodes = [seed, ...targets];
+		const edges = targets.map((target) => ({ ...fixture.edges[0], sourceKey: seed.key, targetKey: target.key }));
+		await openErCanvasPanel({
+			context, workspaceRoot: second, initialScope: selection([seed.key], 1),
+			loadGraph: async () => ({ ...fixture, nodes, edges, nodeCount: nodes.length, edgeCount: edges.length }),
+		});
+		const [panel] = stub.panels;
+		await waitFor(() => catalogs(panel).length === 1);
+		const picker = mock.method(vscode.window, 'showQuickPick', async () => 'Mermaid');
+		try {
+			const dir = path.join(second, 'docs', 'diagrams');
+			const diagram = await exportDiagram(panel, { type: 'exportFull' }, dir);
+			for (const node of targets) { assert.ok(diagram.includes(node.name), node.key); }
+		} finally {
+			picker.mock.restore();
+		}
 	});
 
 	test('открытая панель показывает граф другого проекта и сохраняет экспорт в него', async () => {
@@ -159,12 +235,11 @@ suite('ER-диаграмма: смена проекта', () => {
 		assert.strictEqual(panel.posted.find(message => message.type === 'init')?.payload?.defaultFormat, 'png');
 		assert.deepStrictEqual(catalogs(panel).at(-1), [ANKETA_DOC]);
 
-		panel.send({
+		const diagram = await exportDiagram(panel, {
 			type: 'exportContent',
 			payload: { format: 'mermaid', fileExtension: 'md', scopeLabel: 'Анкета', content: 'flowchart LR', base64: false },
-		});
-		const exportDir = path.join(second, 'docs', 'diagrams');
-		await waitFor(() => fs.existsSync(exportDir) && fs.readdirSync(exportDir).length === 1);
+		}, path.join(second, 'docs', 'diagrams'));
+		assert.strictEqual(diagram, 'flowchart LR');
 		assert.ok(!fs.existsSync(first));
 	});
 

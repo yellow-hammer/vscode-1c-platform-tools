@@ -49,16 +49,12 @@ export class ArtifactCommands extends BaseCommand {
 	 * @returns true, если артефакт лежит в каталогах тестовых расширений
 	 */
 	private isTestsScopeArtifact(artifactUri: vscode.Uri): boolean {
-		const rel = getRelativePath(artifactUri);
-		const builtTests = path.join(this.vrunner.getOutPath(), BUILD_SUBDIRS.testsCfe)
-			.replaceAll('\\', '/')
-			.replace(/^\.?\//, '');
-		const workspaceRoot = currentRoot();
-		return (
-			rel === builtTests ||
-			rel.startsWith(`${builtTests}/`) ||
-			(workspaceRoot !== undefined && isTestPath(workspaceRoot, artifactUri.fsPath))
-		);
+		const root = currentRoot();
+		if (!root) {
+			return false;
+		}
+		const builtTests = path.resolve(root, this.vrunner.getOutPath(), BUILD_SUBDIRS.testsCfe);
+		return sameOrUnder(artifactUri.fsPath, builtTests) || isTestPath(root, artifactUri.fsPath);
 	}
 
 	private async pickOutputFile(
@@ -88,7 +84,7 @@ export class ArtifactCommands extends BaseCommand {
 			return defaultPath;
 		}
 
-		const defaultUri = vscode.Uri.file(path.join(workspaceRoot, defaultName));
+		const defaultUri = vscode.Uri.file(path.resolve(workspaceRoot, defaultPath));
 		const fileUri = await vscode.window.showSaveDialog({
 			defaultUri,
 			title,

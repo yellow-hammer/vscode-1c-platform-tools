@@ -1152,6 +1152,66 @@ describe('Модель запроса СКД: канон сборки и син�
 	});
 });
 
+describe('Модель запроса СКД: точечная правка параметров выборки и порядка', () => {
+	test('ограничение числа записей сохраняет остальной текст запросов БСП', () => {
+		for (const { text } of corpus) {
+			const model = parsed(text);
+			const part = model.statements.find((s) => s.parts?.length)!.parts[0];
+			assert.equal(part.top, null);
+			part.top = 37;
+			const result = api.build(model);
+			assert.ok(result.includes(' ПЕРВЫЕ 37'));
+			assert.equal(result.replace(' ПЕРВЫЕ 37', ''), text);
+			assert.ok(api.sameModel(parsed(result), model));
+		}
+	});
+
+	test('снятие ограничения не оставляет пустую строку или лишний отступ', () => {
+		for (const [source, expected] of [
+			['SELECT\tTOP 10 A FROM T', 'SELECT A FROM T'],
+			['SELECT\n\tTOP 10\n\tA FROM T', 'SELECT\n\tA FROM T'],
+			['ВЫБРАТЬ\r\n\tПЕРВЫЕ 10 Поле ИЗ Таблица', 'ВЫБРАТЬ\r\n\tПоле ИЗ Таблица'],
+			['ВЫБРАТЬ // поля\n\tПЕРВЫЕ 10 Поле ИЗ Таблица', 'ВЫБРАТЬ // поля\n\tПоле ИЗ Таблица'],
+			['SELECT DISTINCT  TOP 10\n\tA FROM T', 'SELECT DISTINCT\n\tA FROM T'],
+		]) {
+			const { out } = rebuild(source, (model) => {
+				model.statements[0].parts[0].top = null;
+			});
+			assert.equal(out, expected);
+		}
+	});
+
+	test('исходные отступы, пустые строки и соседняя сортировка сохраняются', () => {
+		const text = corpus.find((query) => query.text.includes('РазмерДанных УБЫВ,\n\tКоличество УБЫВ'))!.text;
+		const changed = rebuild(text, (model) => {
+			model.statements.find((s) => s.orderBy?.[0].expr === 'РазмерДанных')!.orderBy![0].dir = 'asc';
+		});
+		assert.equal(changed.out, text.replace('РазмерДанных УБЫВ,', 'РазмерДанных,'));
+		const restored = rebuild(changed.out, (model) => {
+			model.statements.find((s) => s.orderBy?.[0].expr === 'РазмерДанных')!.orderBy![0].dir = 'desc';
+		});
+		assert.equal(restored.out, text);
+	});
+
+	test('не переставляет модификаторы при одновременной правке ограничения и направления', () => {
+		const text = 'ВЫБРАТЬ РАЗЛИЧНЫЕ РАЗРЕШЕННЫЕ\n\tПоле\n\nУПОРЯДОЧИТЬ ПО Поле Возр';
+		const { out } = rebuild(text, (model) => {
+			model.statements[0].parts[0].top = 12;
+			model.statements[0].orderBy![0].dir = 'desc';
+		});
+		assert.equal(out, text.replace('РАЗРЕШЕННЫЕ', 'РАЗРЕШЕННЫЕ ПЕРВЫЕ 12').replace('Возр', 'Убыв'));
+	});
+
+	test('отличает имя после точки от направления и сохраняет комментарий', () => {
+		const text = 'SELECT T.Desc, T.Name FROM T\r\n\r\nORDER BY T.Desc, // keep\r\n  T.Name ASC';
+		const { before, out } = rebuild(text, (model) => {
+			for (const item of model.statements[0].orderBy!) { item.dir = 'desc'; }
+		});
+		assert.equal(before.statements[0].orderBy![0].expr, 'T.Desc');
+		assert.equal(out, text.replace('BY T.Desc,', 'BY T.Desc DESC,').replace('Name ASC', 'Name DESC'));
+	});
+});
+
 describe('Модель запроса СКД: комментарии', () => {
 	const text = [
 		'// ведущий комментарий пакета',

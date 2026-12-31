@@ -85,7 +85,7 @@ export class TestCommands extends BaseCommand {
 	 */
 	constructor(
 		private readonly context: vscode.ExtensionContext | undefined,
-		private readonly testing: Pick<TestingController, 'observeVanessaRun'>
+		private readonly testing: Pick<TestingController, 'observeVanessaRun' | 'runYaxunitSession'>
 	) {
 		super();
 		if (context) {
@@ -763,6 +763,25 @@ export class TestCommands extends BaseCommand {
 	}
 
 	/**
+	 * @param opts Путь к Module.bsl и необязательный список методов.
+	 * @returns Промис, который разрешается результатом запуска для агента.
+	 */
+	async runYaxunitSession(opts?: CommandExecutionOptions): Promise<StructuredCommandResult> {
+		const root = this.getExecutionCwd(opts);
+		if (!root || !opts?.modulePath || typeof opts.modulePath !== 'string') {
+			return this.executionError('Укажите modulePath в проекте 1С.');
+		}
+		if (opts.wait === false || opts.settingsFile !== undefined || opts.ibConnection !== undefined) {
+			return this.executionError('Запуск в сеансе YAxUnit использует активный профиль и требует wait: true.');
+		}
+		try {
+			return await this.testing.runYaxunitSession(root, opts.modulePath, opts.methods);
+		} catch (error) {
+			return this.executionError(error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	/**
 	 * Запускает тесты YAxUnit
 	 *
 	 * Готовый конфиг берётся только из секции yaxunit активного профиля.
@@ -922,13 +941,13 @@ export class TestCommands extends BaseCommand {
 	 * Каталоги из профиля и постоянные каталоги отчётов OneScript и 1bdd.
 	 *
 	 * @param workspaceRoot - Корень workspace
-	 * @param outPath - Путь к результатам сборки (относительно workspace)
+	 * @param outPath - Каталог результатов сборки
 	 * @returns Массив путей к результатам тестов (относительно workspace)
 	 */
 	private async getAllureResultPaths(workspaceRoot: string, outPath: string): Promise<string[]> {
 		const absoluteDirs = new Set<string>(await this.declaredResultDirs(workspaceRoot));
 		for (const name of [BUILD_SUBDIRS.onescript, '1bdd']) {
-			const dir = path.join(workspaceRoot, outPath, name);
+			const dir = path.resolve(workspaceRoot, outPath, name);
 			const names = await fs.readdir(dir).catch(() => undefined);
 			if (names && names.length > 0) {
 				absoluteDirs.add(dir);

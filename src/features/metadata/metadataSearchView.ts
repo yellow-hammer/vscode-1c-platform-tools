@@ -73,7 +73,7 @@ export class MetadataSearchViewProvider implements vscode.WebviewViewProvider {
 				} else if (action === 'open' && revision === this.revision && typeof index === 'number' && Number.isInteger(index)) {
 					const hit = this.page[index];
 					if (hit) {
-						void openReference(search.context, search.root, hit, search.name.length).catch((error: unknown) => {
+						void openReference(search.context.tree, search.root, hit, search.name.length).catch((error: unknown) => {
 							log.error(String(error));
 							void vscode.window.showErrorMessage('Не удалось открыть найденную ссылку.');
 						});

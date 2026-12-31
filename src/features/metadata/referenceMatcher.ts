@@ -255,8 +255,8 @@ export function bslOffsets(text: string, target: ReferenceTarget, objectModule: 
 			variables = typedVariables(code.slice(start, scopes[scope]), target);
 		}
 		const parts = match[0].split(/\s*\.\s*/);
-		let index = qualifiedIndex(parts, target);
-				if (target.member && ((objectModule && /^(ЭтотОбъект|ThisObject)$/iu.test(parts[0]))
+		let index = !target.member && ownerMatches(parts, target) ? 1 : qualifiedIndex(parts, target);
+		if (target.member && ((objectModule && /^(ЭтотОбъект|ThisObject)$/iu.test(parts[0]))
 			|| (formObject && /^(Объект|Object)$/iu.test(parts[0]))
 			|| (variables?.get(parts[0].toLowerCase()) ?? Infinity) < match.index - start)) {
 			const member = memberIndex(parts.slice(1), target, false);

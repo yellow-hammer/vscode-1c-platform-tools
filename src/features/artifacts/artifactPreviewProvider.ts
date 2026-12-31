@@ -15,7 +15,7 @@ import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTe
 export const ARTIFACT_PREVIEW_VIEW_TYPE = '1c-platform-tools.artifactPreview';
 
 /** Сообщения из карточки в расширение */
-type WebviewMessage = { type: 'decompile' } | { type: 'install' } | { type: 'reveal' };
+type WebviewMessage = { type: 'decompile' } | { type: 'install' } | { type: 'reveal' } | { type: 'refresh' };
 
 export class ArtifactPreviewProvider implements vscode.CustomReadonlyEditorProvider {
 	private constructor(
@@ -48,12 +48,15 @@ export class ArtifactPreviewProvider implements vscode.CustomReadonlyEditorProvi
 		const webview = webviewPanel.webview;
 		webview.options = { enableScripts: true, localResourceRoots: [this.iconsRoot] };
 
+		let revision = 0;
 		const render = async (): Promise<void> => {
+			const current = ++revision;
 			const stat = await vscode.workspace.fs.stat(uri).then(
 				(value) => value,
 				() => undefined
 			);
-			webview.html = await buildHtml(this.extensionUri, webview, this.iconsRoot, uri, kind, stat);
+			const html = await buildHtml(this.extensionUri, webview, this.iconsRoot, uri, kind, stat);
+			if (current === revision) { webview.html = html; }
 		};
 
 		const watcher = vscode.workspace.createFileSystemWatcher(
@@ -62,9 +65,10 @@ export class ArtifactPreviewProvider implements vscode.CustomReadonlyEditorProvi
 		watcher.onDidChange(() => void render());
 		watcher.onDidCreate(() => void render());
 		watcher.onDidDelete(() => void render());
-		webviewPanel.onDidDispose(() => watcher.dispose());
+		webviewPanel.onDidDispose(() => { revision++; watcher.dispose(); });
 
 		webview.onDidReceiveMessage(async (message: WebviewMessage) => {
+			if (message.type === 'refresh') { await render(); return; }
 			if (message.type === 'decompile' && kind?.decompileCommand) {
 				await vscode.commands.executeCommand(kind.decompileCommand, { resourceUri: uri });
 				return;
@@ -115,9 +119,10 @@ async function buildHtml(
 		ICONS: icons,
 		TITLE: escapeHtml(path.basename(uri.fsPath)),
 		KIND: escapeHtml(kind?.label ?? 'Файл 1С'),
-		MISSING: stat ? '' : '<div class="missing">Файл не найден</div>',
+		MISSING: stat?.size ? '' : '<div class="missing" role="status">' + (stat ? 'Файл пуст' : 'Файл не найден')
+			+ ' <button class="secondary" data-message="refresh">Обновить</button></div>',
 		ROWS: rows.map(([name, value]) => `<dt>${name}</dt><dd>${escapeHtml(value)}</dd>`).join(''),
-		DECOMPILE: kind?.decompileCommand && stat ? '<button data-message="decompile">Разобрать</button>' : '',
-		INSTALL: kind?.install && stat ? '<button data-message="install">Установить</button>' : '',
+		DECOMPILE: kind?.decompileCommand && stat?.size ? '<button class="primary" data-message="decompile">Разобрать</button>' : '',
+		INSTALL: kind?.install && stat?.size ? '<button class="primary" data-message="install">Установить</button>' : '',
 	});
 }

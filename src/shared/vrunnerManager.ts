@@ -509,25 +509,14 @@ export class VRunnerManager {
 	}
 
 
-	/**
-	 * Получает путь к результатам сборки
-	 * 
-	 * Путь берется из настроек VS Code (1c-platform-tools.path.out).
-	 * По умолчанию: 'build/out'
-	 * 
-	 * @returns Путь к результатам сборки (относительно workspace)
-	 */
+	/** Каталог результатов сборки, абсолютный или относительно корня проекта. */
 	public getOutPath(): string {
 		return projectConfiguration(this.getEffectiveRoot()).get<string>('path.out', DEFAULT_PATHS.out);
 	}
 
-	/**
-	 * Каталог шаблонов поставки: подкаталог dist каталога сборки.
-	 *
-	 * @returns Путь относительно корня проекта
-	 */
+	/** Каталог шаблонов поставки в записи для раннера. */
 	public getDistPath(): string {
-		return path.posix.join(this.getOutPath().replace(/\\/g, '/'), BUILD_SUBDIRS.dist);
+		return path.join(this.getOutPath(), BUILD_SUBDIRS.dist).replaceAll('\\', '/');
 	}
 
 
@@ -1283,7 +1272,7 @@ export class VRunnerManager {
 	}
 
 	/** Строка базы из файла, на который ссылается активный профиль, если она задана. */
-	private linkedInfobaseConnection(): string | undefined {
+	public linkedInfobaseConnection(): string | undefined {
 		const root = this.getEffectiveRoot();
 		const link = this.linkedVrunnerFile();
 		if (!root || !link) {

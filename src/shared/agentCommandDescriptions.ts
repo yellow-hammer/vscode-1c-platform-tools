@@ -80,6 +80,10 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		title: 'Остановить прогон в открытом сеансе Vanessa Automation. Передайте runId из test_vanessaSessionRun для проверки перед остановкой. Сеанс остаётся открытым',
 		category: TESTING,
 	},
+	'1c-platform-tools.test.yaxunitSessionRun': {
+		title: 'Запустить модуль YAxUnit (modulePath) или его методы (methods). Первый запуск из активной ИБ оставляет 1С открытой. Повтор передаёт сохранённый текст модуля в тот же сеанс. В data.source возвращается infobase или module.',
+		category: TESTING,
+	},
 	'1c-platform-tools.test.yaxunit': {
 		title: 'Запустить тесты YAxUnit; результат берётся из jUnit-отчёта прогона',
 		category: TESTING,
@@ -131,6 +135,10 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 	'1c-platform-tools.test.validateEdt': {
 		title: 'Проверить проект EDT и вернуть результат; на выгрузке конфигуратора и на vanessa-runner 2 команда отказывает',
 		category: TESTING,
+	},
+	'1c-platform-tools.edt.import': {
+		title: 'Импортировать выгрузку конфигуратора вместе с расширениями в проект 1C:EDT. Имя проекта передайте в projectName',
+		category: EDT,
 	},
 	'1c-platform-tools.edt.validate': {
 		title: 'Проверить проект EDT и показать замечания в Problems; таблица в ответ не входит',
@@ -396,7 +404,15 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		category: SERVER,
 	},
 	'1c-platform-tools.server.debug': {
-		title: 'Запустить отладку через автономный сервер ibsrv',
+		title: 'Запустить отладку через автономный сервер ibsrv при включённой настройке server.debug',
+		category: SERVER,
+	},
+	'1c-platform-tools.server.openInBrowser': {
+		title: 'Открыть публикацию в браузере может только пользователь. Адрес доступен через env_status',
+		category: SERVER,
+	},
+	'1c-platform-tools.server.selectServices': {
+		title: 'Сервисы для публикации выбирает пользователь в меню автономного сервера',
 		category: SERVER,
 	},
 

@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { BaseCommand } from './baseCommand';
+import { projectRelativePath } from './projectScope';
 import type { VRunnerIntent } from '../shared/vrunnerCli';
 import {
 	getUpdateCfgSupportCommandName,
@@ -75,7 +76,7 @@ export class SupportCommands extends BaseCommand {
 		}
 
 		const distPath = this.vrunner.getDistPath();
-		const distFullPath = path.join(workspaceRoot, distPath);
+		const distFullPath = path.resolve(workspaceRoot, distPath);
 		if (!(await this.ensureDirectoryExists(distFullPath, `Ошибка при создании каталога шаблонов ${distPath}`))) {
 			return;
 		}
@@ -116,8 +117,8 @@ export class SupportCommands extends BaseCommand {
 			return;
 		}
 
-		const cfCfuRelative = path.relative(workspaceRoot, cfCfuUri[0].fsPath);
-		const settingsRelative = path.relative(workspaceRoot, settingsUri[0].fsPath);
+		const cfCfuRelative = projectRelativePath(workspaceRoot, cfCfuUri[0].fsPath);
+		const settingsRelative = projectRelativePath(workspaceRoot, settingsUri[0].fsPath);
 		const optionsStr = selectedOptions.map((o) => o.label).join(' ');
 		const optionsPart = optionsStr.length > 0 ? ' ' + optionsStr : '';
 		const additionalParam = ' /UpdateCfg "' + cfCfuRelative + '" -Settings "' + settingsRelative + '"' + optionsPart;
@@ -164,7 +165,7 @@ export class SupportCommands extends BaseCommand {
 		}
 
 		const distPath = this.vrunner.getDistPath();
-		const distFullPath = path.join(workspaceRoot, distPath);
+		const distFullPath = path.resolve(workspaceRoot, distPath);
 		if (!(await this.ensureDirectoryExists(distFullPath, `Ошибка при создании каталога шаблонов ${distPath}`))) {
 			return;
 		}
@@ -179,7 +180,7 @@ export class SupportCommands extends BaseCommand {
 			return;
 		}
 
-		const fileRelative = path.relative(workspaceRoot, fileUri.fsPath);
+		const fileRelative = projectRelativePath(workspaceRoot, fileUri.fsPath);
 		let additionalParam = ' /CreateTemplateListFile "' + fileRelative + '"';
 		const useCustomSource = await vscode.window.showQuickPick(
 			[
@@ -202,7 +203,7 @@ export class SupportCommands extends BaseCommand {
 			if (!folderUris || folderUris.length === 0) {
 				return;
 			}
-			const sourceRelative = path.relative(workspaceRoot, folderUris[0].fsPath);
+			const sourceRelative = projectRelativePath(workspaceRoot, folderUris[0].fsPath);
 			additionalParam += ' -TemplatesSourcePath "' + sourceRelative + '"';
 		}
 
@@ -264,7 +265,7 @@ export class SupportCommands extends BaseCommand {
 
 		const distPath = this.vrunner.getDistPath();
 		const versionDir = path.join(distPath, versionTrimmed);
-		const versionDirFull = path.join(workspaceRoot, versionDir);
+		const versionDirFull = path.resolve(workspaceRoot, versionDir);
 		if (!(await this.ensureDirectoryExists(versionDirFull, `Ошибка при создании каталога ${versionDir}`))) {
 			return;
 		}
@@ -346,8 +347,8 @@ export class SupportCommands extends BaseCommand {
 		const versionTrimmed = version.trim().replaceAll(INVALID_VERSION_PATH_CHARS, '_');
 
 		const distPath = this.vrunner.getDistPath();
-		const versionDirFull = path.join(workspaceRoot, distPath, versionTrimmed);
-		const distFullPath = path.join(workspaceRoot, distPath);
+		const versionDirFull = path.resolve(workspaceRoot, distPath, versionTrimmed);
+		const distFullPath = path.resolve(workspaceRoot, distPath);
 		if (!(await this.ensureDirectoryExists(distFullPath, `Каталог поставки не найден: ${distPath}`))) {
 			return;
 		}
@@ -362,15 +363,14 @@ export class SupportCommands extends BaseCommand {
 			return;
 		}
 		const edfPathFs = selected[0].fsPath;
-		const relativePath = path.relative(workspaceRoot, edfPathFs);
-		if (relativePath.startsWith('..')) {
+		if (!this.pathUnderBase(workspaceRoot, edfPathFs) && !this.pathUnderBase(distFullPath, edfPathFs)) {
 			void vscode.window.showWarningMessage(`Выбран файл вне рабочего каталога. Укажите файл из ${distPath}.`);
 			return;
 		}
-		const fileRelative = relativePath.replaceAll(path.sep, '/');
-		const outDirRelative = path.dirname(fileRelative).replaceAll(path.sep, '/');
+		const file = projectRelativePath(workspaceRoot, edfPathFs);
+		const outDir = path.dirname(file);
 
-		const baseParam = ' /CreateDistributivePackage "' + outDirRelative + '" -File "' + fileRelative + '"';
+		const baseParam = ' /CreateDistributivePackage "' + this.pathForCmd(outDir) + '" -File "' + this.pathForCmd(file) + '"';
 		let additionalParam: string;
 		if (modeChoice.param === '-MakeFiles') {
 			additionalParam = baseParam + ' -MakeFiles';
@@ -420,7 +420,7 @@ export class SupportCommands extends BaseCommand {
 
 		const distPath = this.vrunner.getDistPath();
 		const versionDir = path.join(distPath, versionTrimmed);
-		const versionDirFull = path.join(workspaceRoot, versionDir);
+		const versionDirFull = path.resolve(workspaceRoot, versionDir);
 		if (!(await this.ensureDirectoryExists(versionDirFull, `Ошибка при создании каталога ${versionDir}`))) {
 			return;
 		}
@@ -437,7 +437,7 @@ export class SupportCommands extends BaseCommand {
 			return;
 		}
 
-		const distFull = path.join(workspaceRoot, distPath);
+		const distFull = path.resolve(workspaceRoot, distPath);
 		const previousVersions = await this.getPreviousVersionCfPaths(workspaceRoot, distFull, distPath, versionTrimmed);
 		const cfuRelative = path.join(versionDir, '1Cv8.cfu');
 		const cfRelative = path.join(versionDir, DISTRIBUTION_CF_FILENAME);
@@ -526,7 +526,7 @@ export class SupportCommands extends BaseCommand {
 	}
 
 	/**
-	 * Возвращает относительные пути к 1Cv8.cf в подкаталогах каталога поставки, кроме текущей версии (для -f при создании cfu).
+	 * Возвращает пути к 1Cv8.cf в подкаталогах каталога поставки, кроме текущей версии (для -f при создании cfu).
 	 * Поиск файла поставки — регистронезависимый; в результате всегда используется каноническое имя 1Cv8.cf.
 	 * Подкаталоги сортируются по имени (версии), чтобы старые версии шли первыми.
 	 */

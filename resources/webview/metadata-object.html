@@ -4,22 +4,27 @@
 	<meta charset="UTF-8" />
 	<meta
 		http-equiv="Content-Security-Policy"
-		content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src {{CSP_SOURCE}};"
+		content="default-src 'none'; img-src {{CSP_SOURCE}} data:; style-src {{CSP_SOURCE}}; script-src {{CSP_SOURCE}};"
 	/>
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 	<title>Свойства объекта</title>
 	<link rel="stylesheet" href="{{CSS_URI}}" />
+	<link rel="stylesheet" href="{{SHARED_URI}}/picture-picker.css" />
 </head>
-<body>
+<body class="ui-root">
 	<div class="page">
 		<header class="page-header">
 			<div class="header-main">
+				<div class="metadata-heading">
+					<span class="metadata-symbol symbol-object" aria-hidden="true">{{HEADER_ICON}}</span>
+					<h1 class="title">{{OBJECT_NAME}}</h1>
+				</div>
 				<div class="badges">
 					<span class="kind-badge">{{KIND_LABEL}}</span>
 					<span id="originBadges" class="origin-badges"></span>
 				</div>
-				<h1 class="title">{{OBJECT_NAME}}</h1>
 			</div>
+			<div id="propertyFilter"></div>
 		</header>
 
 		<section id="externalChange" class="external-change hidden" role="alert">
@@ -28,7 +33,7 @@
 			<button id="externalKeepBtn" class="ghost-btn" type="button">Оставить правки</button>
 		</section>
 
-		<section id="warnings" class="warnings hidden"></section>
+		<section role="status" id="warnings" class="warnings hidden"></section>
 
 		<div class="object-layout">
 			<nav id="tabs" class="tabs"></nav>
@@ -37,15 +42,21 @@
 		</div>
 	</div>
 
+	<section id="readonlyNotice" class="warnings support-notice" role="status" hidden></section>
 	<footer id="saveBar" class="save-bar hidden">
-		<span id="saveStatus" class="save-status"></span>
+		<span role="status" id="saveStatus" class="save-status"></span>
 		<button id="resetBtn" class="ghost-btn" type="button">Отменить</button>
 		<button id="saveBtn" class="primary-btn" type="button">Сохранить</button>
 	</footer>
 
 	<script type="application/json" id="metadata-object-initial">{{INITIAL_JSON}}</script>
+	<script src="{{UI_JS_URI}}"></script>
+	<script src="{{METADATA_TYPES_URI}}"></script>
 	<script src="{{RIGHTS_JS_URI}}"></script>
 	<script src="{{DATA_JS_URI}}"></script>
+	<script src="{{SHARED_URI}}/metadata-name.js"></script>
+	<script src="{{SHARED_URI}}/command-pictures.js"></script>
+	<script src="{{SHARED_URI}}/picture-picker.js"></script>
 	<script src="{{JS_URI}}"></script>
 </body>
 </html>

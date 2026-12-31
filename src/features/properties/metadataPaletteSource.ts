@@ -11,6 +11,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { pickCommonPicture, picturePreview } from '../metadata/metadataPicture';
 import {
 	MetadataLeafTreeItem,
 	MetadataObjectNodeTreeItem,
@@ -18,12 +19,16 @@ import {
 	childNodeSupport,
 } from '../metadata/metadataTreeView';
 import type { MetadataTreeDataProvider } from '../metadata/metadataTreeView';
-import type { MetadataEditTabSpec } from '../metadata/metadataObjectEditSpec';
+import {
+	applyEnumDictionary, type EnumValueLabels, extendableOf, labelOf, type MetadataEditTabSpec,
+	propertyStatesOf, withPropertyStates,
+} from '../metadata/metadataObjectEditSpec';
 import {
 	ensureMdObjectKindLabels,
 	mdObjectKindLabel,
 	mdObjectKindLabels,
 	objectPaletteTabs,
+	readRefTypes,
 	withEditLanguage,
 } from '../metadata/metadataObjectPropertiesPanel';
 import { ensureMdSparrowRuntime } from '../metadata/mdSparrowBootstrap';
@@ -33,9 +38,7 @@ import { mdSparrowSchemaFlagFromConfigurationXml } from '../metadata/mdSparrowSc
 import { logger } from '../../shared/logger';
 import { onDidChangeCurrentProject } from '../../shared/workspaceProjects';
 import { applyPaletteEdits, paletteGroupsFromSpec } from './propertyPaletteSpec';
-import { extendableOf, propertyStatesOf, withPropertyStates } from '../metadata/metadataObjectEditSpec';
 import { SOURCE_PROPERTIES_TABS } from './sourcePropertiesSpec';
-import { applyEnumDictionary } from '../metadata/metadataObjectEditSpec';
 import { childTypesLabel, pickChildTypes } from './childNodeTypePicker';
 import {
 	applyChildNodeEdits,
@@ -159,7 +162,12 @@ interface PaletteTarget {
 	/** Вид объекта метаданных: у объектов спека зависит от него. */
 	readonly objectType?: string;
 	/** Узел состава объекта: реквизит, табличная часть, значение перечисления. */
-	readonly child?: { readonly nodeKind: string; readonly name: string; readonly tabularSection?: string };
+	readonly child?: {
+		readonly nodeKind: string;
+		readonly name: string;
+		readonly tabularSection?: string;
+		readonly handler?: string;
+	};
 	/** Объект поставщика без возможности изменения: палитра только показывает. */
 	readonly locked?: boolean;
 }
@@ -210,7 +218,7 @@ function targetFor(item: vscode.TreeItem): PaletteTarget | undefined {
 			filePath: owner.resourceUri.fsPath,
 			cwd: owner.metadataRootAbs ?? path.dirname(owner.resourceUri.fsPath),
 			schemaFrom: owner.configurationXmlAbs ?? owner.resourceUri.fsPath,
-			child: { nodeKind: item.nodeKind, name: item.name, tabularSection: item.tabularSectionName },
+			child: { nodeKind: item.nodeKind, name: item.name, tabularSection: item.tabularSectionName, handler: item.handler },
 			locked: childNodeSupport(owner.support, item.support, false) === 'locked',
 		};
 	}
@@ -296,7 +304,8 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 			if (mine !== generation) {
 				return;
 			}
-			const shown = state(target, model);
+			const shown = await state(target, model);
+			if (mine !== generation) { return; }
 			// Панель сохранения незачем показывать там, где править нечего: форма, команда, макет.
 			const editable =
 				!target.locked && shown.groups.some((group) => group.rows.some((row) => row.readonly !== true));
@@ -304,14 +313,47 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 				PALETTE_OWNER,
 				shown,
 				editable ? (edits) => runMdSparrowMutation(() => writeProperties(context, target, model, edits)) : undefined,
-				editable ? (edits) => previewProperties(context, target, edits) : undefined,
-				editable ? async (key, value) => {
-					if (key === 'types' && model.refTypes) {
+				editable ? (edits) => previewProperties(context, target, model, edits) : undefined,
+				editable ? async (key, value, _edits, choose) => {
+					if (key === 'picture' && model.dto.kind === 'subsystem') {
+						const runtime = await ensureMdSparrowRuntime(context);
+						const name = await pickCommonPicture(choose, {
+							runtime, configurationXml: target.schemaFrom, schemaVersion: model.schema, cwd: target.cwd,
+						}, value.replace(/^CommonPicture\./, ''));
+						if (name === undefined) { return; }
+						const reference = name && 'CommonPicture.' + name;
+						return { value: reference, summary: name || 'Выбрать…', preview: await picturePreview(target.schemaFrom, reference) };
+					}
+					const list = model.tabs.flatMap((tab) => tab.groups).flatMap((group) => group.fields)
+						.find((field) => field.control === 'refList' && field.path === key && !field.readonly);
+					if (list?.options) {
+						const current: string[] = JSON.parse(value || '[]');
+						const names = new Map(list.options.map((item) => [item.value, item.label]));
+						const items = [...new Set([...current, ...names.keys()])].map((id) => ({
+							label: names.get(id) ?? id, id, picked: current.includes(id),
+						}));
+						const picked = await vscode.window.showQuickPick(items, { title: list.label, canPickMany: true });
+						if (!picked) { return; }
+						const chosen = new Set(picked.map((item) => item.id));
+						const selected = items.filter((item) => chosen.has(item.id));
+						return { value: JSON.stringify(selected.map((item) => item.id)),
+							summary: selected.map((item) => item.label).join(', ') || 'Выбрать…' };
+					}
+					const typeField = model.tabs.flatMap((tab) => tab.groups).flatMap((group) => group.fields)
+						.find((field) => field.control === 'type' && !field.readonly && field.path === key);
+					if (key === 'types' || typeField) {
+						const runtime = await ensureMdSparrowRuntime(context);
+						const refTypes = await readRefTypes(runtime, target.schemaFrom, model.schema, target.cwd);
 						const kindLabels = mdObjectKindLabels();
-						const types = await pickChildTypes(target.title, parseChildTypes(value), model.refTypes, kindLabels);
+						const current = typeField && value === '[]' ? [] : parseChildTypes(value);
+						const types = await pickChildTypes(target.title, current, refTypes, kindLabels, typeField?.label);
 						return types && { value: JSON.stringify(types), summary: childTypesLabel(types, kindLabels) };
 					}
 					return editChoiceList(key, value);
+				} : undefined,
+				target.child?.handler ? async () => {
+					await vscode.commands.executeCommand('1c-platform-tools.metadata.openServiceHandler', selected);
+					return undefined;
 				} : undefined
 			);
 		} catch (e) {
@@ -344,10 +386,33 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 	return { showItem, disposables };
 }
 
-function state(target: PaletteTarget, { tabs, dto, choice, refTypes }: ReadResult): PropertyPaletteState {
-	const groups = paletteGroupsFromSpec(tabs, dto);
+async function state(target: PaletteTarget, { tabs, dto, choice, configurationLabels }: ReadResult): Promise<PropertyPaletteState> {
+	// В палитре это список для чтения. В черновике и при записи остаются коды исходного формата.
+	const display = configurationLabels && Array.isArray(dto.usePurposes) ? {
+		...dto,
+		usePurposes: dto.usePurposes.map((value: unknown) =>
+			typeof value === 'string' ? labelOf(configurationLabels, 'configuration.usePurposes', value) : value),
+	} : dto;
+	const groups = paletteGroupsFromSpec(tabs, display, mdObjectKindLabels());
+	if (dto.kind === 'subsystem' && typeof dto.picture === 'string') {
+		const preview = await picturePreview(target.schemaFrom, dto.picture);
+		if (preview) {
+			groups.forEach((group, index) => {
+				groups[index] = { ...group, rows: group.rows.map((row) => row.key === 'picture' ? { ...row, preview } : row) };
+			});
+		}
+	}
+	if (target.child?.handler && groups[0]) {
+		const { handler, nodeKind } = target.child;
+		const row = {
+			key: 'handler', label: nodeKind === 'operation' ? 'Имя процедуры' : 'Обработчик',
+			kind: 'text' as const, value: handler, readonly: true,
+			actions: [{ id: 'open', label: handler, link: true }],
+		};
+		groups[0] = { ...groups[0], rows: [...groups[0].rows, row] };
+	}
 	const node = target.child ? dto as ChildNodeDto : undefined;
-	if (refTypes && node?.types && groups[0]) {
+	if (node?.types && groups[0]) {
 		const rows = [...groups[0].rows];
 		const position = rows.findIndex((row) => row.key.startsWith('type'));
 		rows.splice(position < 0 ? rows.length : position, 0, {
@@ -389,8 +454,8 @@ interface ReadResult {
 	readonly dto: Record<string, unknown>;
 	readonly tabs: readonly MetadataEditTabSpec[];
 	readonly schema: string;
+	readonly configurationLabels?: EnumValueLabels;
 	readonly choice?: ChoiceProperties;
-	readonly refTypes?: Record<string, unknown>;
 }
 
 /** Читает свойства и подбирает спеку: у объекта метаданных она зависит от вида и состава. */
@@ -425,6 +490,7 @@ async function readProperties(
 		}
 		return {
 			dto,
+			configurationLabels: labels,
 			tabs: withLanguageOf(applyEnumDictionary(SOURCE_PROPERTIES_TABS, forConfiguration, labels), dto),
 			schema,
 		};
@@ -445,13 +511,11 @@ async function readProperties(
 				forNode[key.slice(prefix.length)] = values as string[];
 			}
 		}
-		// Кандидаты в тип: примитивы платформы и ссылочные типы конфигурации
-		const refTypes = node?.types ? await readJson(runtime, 'cf-list-ref-types', target, schema).catch(() => ({})) : undefined;
 		return {
 			dto: node ?? { name: target.child.name },
 			tabs: withPropertyStates(
 				withLanguageOf(
-					applyEnumDictionary(childNodeTabs(node !== undefined, node, [], choice !== undefined, refTypes !== undefined), forNode, labels),
+					applyEnumDictionary(childNodeTabs(node !== undefined, node, [], choice !== undefined, node?.types !== undefined), forNode, labels),
 					dto
 				),
 				node?.propertyStates,
@@ -459,25 +523,28 @@ async function readProperties(
 			),
 			schema,
 			choice,
-			refTypes,
 		};
 	}
-	const [structure, enums] = await Promise.all([
+	const [structure, enums, choice] = await Promise.all([
 		readJson(runtime, 'cf-md-object-structure-get', target, schema).catch(() => ({})),
 		readJson(runtime, 'cf-md-object-enums', target, schema).catch(() => ({})),
+		readChildChoice(runtime, target, schema),
 	]);
 	const tabs = withPropertyStates(
 		withLanguageOf(objectPaletteTabs(dto, structure, String(dto.internalName ?? target.title), enums), dto),
 		propertyStatesOf(dto),
 		extendableOf(dto)
 	);
-	return { dto, tabs, schema };
+	return { dto, tabs, schema, choice };
 }
 
 function childChoiceParams(target: PaletteTarget, schema: string): MdSparrowParams | undefined {
 	const child = target.child;
 	if (!child) {
-		return;
+		return target.objectType === 'CommonAttribute' ? {
+			op: 'cf-md-child-choice-get', objectXml: target.filePath, schemaVersion: schema,
+			kind: 'commonAttribute', name: target.title,
+		} : undefined;
 	}
 	const kind = child.nodeKind === 'tabularAttribute' ? 'attributes' : childNodeDtoList(child.nodeKind);
 	if (kind !== 'attributes' && kind !== 'dimensions' && kind !== 'resources' && kind !== 'addressingAttributes') {
@@ -514,9 +581,7 @@ async function readJson(
 			return cached;
 		}
 	}
-	// Ссылочные типы принадлежат конфигурации целиком, а не файлу выделенного объекта
-	const forConfiguration = op === 'cf-list-ref-types';
-	const filePath = forConfiguration ? target.schemaFrom : target.filePath;
+	const filePath = target.filePath;
 	const key = `${await fileKey(filePath)}|${op}`;
 	const cached = readCache.get(key);
 	if (cached) {
@@ -526,7 +591,7 @@ async function readJson(
 		runtime,
 		{
 			op,
-			[forConfiguration ? 'configurationXml' : target.pathField]: filePath,
+			[target.pathField]: filePath,
 			schemaVersion: schema,
 		},
 		{ cwd: target.cwd }
@@ -555,16 +620,18 @@ async function readJson(
  *
  * @param context - Контекст расширения
  * @param target - Что выделено
+ * @param model - Открытые свойства
  * @param edits - Черновик правок из палитры
  * @returns Свойства с учётом черновика
  */
 async function previewProperties(
 	context: vscode.ExtensionContext,
 	target: PaletteTarget,
+	model: ReadResult,
 	edits: Readonly<Record<string, string>>
 ): Promise<PropertyPaletteState | undefined> {
 	if (!target.child) {
-		return undefined;
+		return state(target, { ...model, dto: applyPaletteEdits(model.dto, model.tabs, edits) });
 	}
 	const withEdits = await childObjectDto(context, target, edits);
 	const fresh = await readProperties(context, target, withEdits);

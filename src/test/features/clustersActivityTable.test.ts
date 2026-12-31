@@ -1,4 +1,7 @@
 import * as assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
+import { parseRacRecords } from '../../features/clusters/racOutput';
 import {
 	CONNECTION_COLUMNS,
 	INFOBASE_COLUMNS,
@@ -193,22 +196,20 @@ suite('таблица активности: базы и блокировки', (
 		assert.strictEqual(row.cells[denyIndex].text, '');
 	});
 
-	test('у блокировки идентификатор складывается из соединения, сеанса и объекта', () => {
-		const [row] = buildActivityRows(
-			[
-				{
-					connection: 'conn-uuid',
-					session: 'session-uuid',
-					object: 'Справочник.Контрагенты',
-					descr: 'Ожидание блокировки',
-					locked: '2026-08-17T22:38:27',
-				},
-			],
-			'locks'
-		);
-
-		assert.strictEqual(row.id, 'conn-uuid:session-uuid:Справочник.Контрагенты');
-		assert.strictEqual(row.cells.length, LOCK_COLUMNS.length);
+	test('выбор одной блокировки не захватывает вторую блокировку того же сеанса', () => {
+		const records = parseRacRecords(readFileSync(fixturePath('clusters', 'locks.txt'), 'utf8'));
+		assert.strictEqual(records.length, 3);
+		assert.strictEqual(records[0].session, records[1].session);
+		const rows = buildActivityRows(records, 'locks');
+		const selected = sortActivityRows(rows, 0, true).filter((row) => row.id === rows[0].id);
+		assert.deepStrictEqual(selected, [rows[0]]);
+		const csv = activityCsv(LOCK_COLUMNS, selected);
+		assert.ok(csv.includes(records[0].descr));
+		assert.ok(!csv.includes(records[1].descr));
+		assert.strictEqual(rows[0].cells.length, LOCK_COLUMNS.length);
+		assert.deepStrictEqual(rows[0].details?.map(({ text }) => text), [records[0].session]);
+		assert.deepStrictEqual(rows[2].details?.map(({ text }) => text), [records[2].connection]);
+		assert.ok(!csv.includes(records[0].object));
 	});
 
 	test('у каждого списка свои столбцы', () => {

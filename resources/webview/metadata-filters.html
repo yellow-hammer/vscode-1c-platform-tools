@@ -2,52 +2,29 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
-<style>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src {{CSP_SOURCE}}; style-src 'nonce-{{UI_NONCE}}'; script-src 'nonce-{{UI_NONCE}}';">
+<style nonce="{{UI_NONCE}}">
+{{UI_STYLES}}
 	body {
 		margin: 0;
-		padding: 4px 0 6px 0;
-		font-family: var(--vscode-font-family);
-		font-size: var(--vscode-font-size);
-		color: var(--vscode-foreground);
+		padding: 0;
+		font: var(--ui-font-size)/var(--ui-line-height) var(--ui-font);
+		color: var(--ui-fg);
+		display: flex;
+		flex-direction: column;
+		height: 100vh;
 	}
-	.search {
-		position: relative;
-		padding: 0 8px 4px 8px;
-	}
-	.search input {
-		width: 100%;
-		box-sizing: border-box;
-		padding: 3px 22px 3px 6px;
-		border-radius: 2px;
-		border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
-		background: var(--vscode-input-background);
-		color: var(--vscode-input-foreground);
-		font-family: inherit;
-		font-size: inherit;
-	}
-	.search input:focus {
-		outline: 1px solid var(--vscode-focusBorder);
-		outline-offset: -1px;
-	}
-	.search-clear {
-		position: absolute;
-		top: 2px;
-		right: 12px;
-		border: none;
-		background: transparent;
-		color: var(--vscode-descriptionForeground);
-		cursor: pointer;
-		font-size: 13px;
-		line-height: 1;
-	}
-	.search-clear.hidden {
-		display: none;
-	}
-	/* Геометрия строки — как у дерева метаданных: 22px, отступ уровня 8px, значок 16px. */
+	#tree { overflow: auto; min-height: min(66px, 30vh); }
+	.row:focus-within { background: var(--ui-hover-bg); }
+	.row:has(input:checked) .name { color: var(--ui-bright); font-weight: 600; }
+	input[type=checkbox] { margin: 0; flex: none; }
+	.options input[type=checkbox] { margin-top: 1px; }
+	.ui-search { margin-block: var(--ui-space-2); flex: none; }
+	/* Сохраняем высоту строки дерева VS Code. */
 	.row {
 		display: flex;
 		align-items: center;
-		height: 22px;
+		min-height: 22px;
 		gap: 6px;
 		padding-right: 8px;
 		white-space: nowrap;
@@ -78,22 +55,6 @@
 		height: 16px;
 		fill: currentColor;
 	}
-	.node-icon {
-		width: 16px;
-		height: 16px;
-		flex: 0 0 16px;
-	}
-	.icon-dark {
-		display: none;
-	}
-	body.vscode-dark .icon-dark,
-	body.vscode-high-contrast:not(.vscode-high-contrast-light) .icon-dark {
-		display: inline;
-	}
-	body.vscode-dark .icon-light,
-	body.vscode-high-contrast:not(.vscode-high-contrast-light) .icon-light {
-		display: none;
-	}
 	label.name {
 		display: flex;
 		align-items: center;
@@ -112,9 +73,10 @@
 		color: var(--vscode-descriptionForeground);
 	}
 	.options {
-		margin-top: 6px;
-		padding: 6px 8px 0 8px;
-		border-top: 1px solid var(--vscode-panel-border);
+		flex: none;
+		margin-top: var(--ui-space-2);
+		padding: var(--ui-space-3) var(--ui-space-4);
+		border-top: 1px solid var(--ui-line);
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
@@ -124,18 +86,23 @@
 		align-items: flex-start;
 		gap: 6px;
 		cursor: pointer;
-		color: var(--vscode-descriptionForeground);
+		color: var(--ui-caption);
 	}
-	body.vscode-dark,
-	body.vscode-high-contrast:not(.vscode-high-contrast-light) {
-		color-scheme: dark;
+	@media (min-width: 760px) {
+		.options { flex-direction: row; flex-wrap: wrap; gap: var(--ui-space-3) var(--ui-space-6); }
+	}
+	.options label:has(input:checked) { color: var(--ui-bright); }
+	.row:focus-within { outline: 1px solid var(--ui-focus); outline-offset: -1px; }
+	@media (max-height: 260px) {
+		body { height: auto; }
+		#tree { overflow: visible; min-height: 0; }
 	}
 </style>
 </head>
-<body>
-	<div class="search">
-		<input id="q" type="text" placeholder="Поиск подсистем…" autocomplete="off" />
-		<button id="clearSearch" class="search-clear hidden" type="button" title="Очистить">×</button>
+<body class="ui-root ui-checks">
+	<div class="ui-search">
+		<input id="q" class="ui-input" aria-label="Поиск подсистем" type="text" placeholder="Поиск подсистем…" autocomplete="off" />
+		<button id="clearSearch" class="search-clear hidden" type="button" title="Очистить" aria-label="Очистить поиск">×</button>
 	</div>
 	<div id="tree"></div>
 	<div class="options">
@@ -143,7 +110,7 @@
 		<label><input id="includeNested" type="checkbox" checked /><span>Включать объекты из подчинённых подсистем</span></label>
 		<label><input id="includeParents" type="checkbox" /><span>Включать объекты из родительских подсистем</span></label>
 	</div>
-	<script>
+	<script nonce="{{UI_NONCE}}">
 		const vscodeApi = acquireVsCodeApi();
 		const treeRoot = document.getElementById('tree');
 		const searchInput = document.getElementById('q');
@@ -151,8 +118,6 @@
 		const nestedBox = document.getElementById('includeNested');
 		const gitBox = document.getElementById('git');
 		const parentsBox = document.getElementById('includeParents');
-		const ICON_LIGHT = '{{ICON_LIGHT}}';
-		const ICON_DARK = '{{ICON_DARK}}';
 		// Те же шевроны, что рисует VS Code в деревьях.
 		const CHEVRON_RIGHT = '<svg viewBox="0 0 16 16"><path d="M5.7 13.7L5 13l5-5-5-5 .7-.7L11.4 8z"/></svg>';
 		const CHEVRON_DOWN = '<svg viewBox="0 0 16 16"><path d="M7.976 10.072l4.357-4.357.62.618L8.284 11h-.618L3 6.333l.619-.618 4.357 4.357z"/></svg>';
@@ -180,20 +145,16 @@
 			// При поиске ветки с совпадениями раскрыты, иначе результат пришлось бы разворачивать руками.
 			const isCollapsed = query ? false : collapsed.has(node.key);
 			const twisty = hasChildren
-				? '<button class="twisty" data-twisty="' + escapeHtml(node.key) + '" title="Развернуть или свернуть">' +
+				? '<button class="twisty" aria-expanded="' + !isCollapsed + '" aria-label="' + escapeHtml(node.name) + '" data-twisty="' + escapeHtml(node.key) + '" title="Развернуть или свернуть">' +
 					(isCollapsed ? CHEVRON_RIGHT : CHEVRON_DOWN) +
 					'</button>'
 				: '<span class="twisty empty"></span>';
-			const icon =
-				'<img class="node-icon icon-light" src="' + ICON_LIGHT + '" alt="" />' +
-				'<img class="node-icon icon-dark" src="' + ICON_DARK + '" alt="" />';
 			const box =
-				'<input type="checkbox" data-key="' + escapeHtml(node.key) + '"' + (checked.has(node.key) ? ' checked' : '') + ' />';
+				'<input type="checkbox" aria-label="' + escapeHtml(node.name) + '" data-key="' + escapeHtml(node.key) + '"' + (checked.has(node.key) ? ' checked' : '') + ' />';
 			const row =
-				'<div class="row" style="padding-left:' + (4 + depth * 8) + 'px">' +
+				'<div class="row" data-depth="' + depth + '">' +
 				twisty +
-				box +
-				'<label class="name" title="' + escapeHtml(node.name) + '">' + icon + '<span>' + escapeHtml(node.name) + '</span></label>' +
+				'<label class="name" title="' + escapeHtml(node.name) + '">' + box + '<span>' + escapeHtml(node.name) + '</span></label>' +
 				'</div>';
 			const children = hasChildren && !isCollapsed
 				? visibleChildren.map((child) => rowHtml(child, depth + 1)).join('')
@@ -202,11 +163,14 @@
 		}
 
 		function render() {
+			const focused = document.activeElement?.dataset;
 			const visible = nodes.filter(subtreeMatches);
 			treeRoot.innerHTML = visible.length
 				? visible.map((node) => rowHtml(node, 0)).join('')
-				: '<div class="empty-note">' + (query ? 'Подсистемы не найдены' : 'Подсистем нет') + '</div>';
+				: '<div class="empty-note" role="status">' + (query ? 'Подсистемы не найдены. Измените или очистите поиск.' : 'Подсистем нет') + '</div>';
 			for (const box of treeRoot.querySelectorAll('input[type=checkbox]')) {
+				const row = box.closest('.row');
+				row.style.paddingLeft = (4 + Number(row.dataset.depth) * 8) + 'px';
 				box.addEventListener('change', function () {
 					const key = box.getAttribute('data-key');
 					if (box.checked) {
@@ -227,6 +191,10 @@
 					}
 					render();
 				});
+			}
+			if (focused?.twisty || focused?.key) {
+				const attr = focused.twisty ? 'data-twisty' : 'data-key';
+				treeRoot.querySelector('[' + attr + '="' + CSS.escape(focused.twisty || focused.key) + '"]')?.focus();
 			}
 		}
 

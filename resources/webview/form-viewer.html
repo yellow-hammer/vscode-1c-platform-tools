@@ -1,92 +1,200 @@
 <!doctype html>
 <html lang="ru">
+
 <head>
 	<meta charset="UTF-8">
-	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src {{CSP_SOURCE}}; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';">
+	<meta http-equiv="Content-Security-Policy"
+		content="default-src 'none'; img-src data: {{CSP_SOURCE}}; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>Форма</title>
 	<link rel="stylesheet" href="{{CSS_URI}}">
 </head>
-<body>
+
+<body class="ui-root">
+	<template id="attributeIcon"><span class="attribute-mark" aria-hidden="true">{{ATTRIBUTE_ICON}}</span></template>
 	<div class="form-page">
 		<header class="form-header">
-			<h1 class="form-title">{{FORM_TITLE}}</h1>
-			<div id="readonlyNotice" class="form-readonly-notice hidden"></div>
+			<div class="metadata-heading form-actions">
+				<span class="metadata-symbol symbol-form" aria-hidden="true">{{HEADER_ICON}}</span>
+				<h1 class="form-title">{{FORM_TITLE}}</h1>
+				<span class="origin-badge origin-badge-locked" id="locked" hidden>На поддержке: изменение
+					запрещено</span>
+				<div class="pane-toggles" role="group" aria-label="Панели формы">
+					<button type="button" class="form-tool-icon" id="toggleTree" aria-controls="treePane"
+						aria-label="Элементы">
+						<svg aria-hidden="true" viewBox="0 0 16 16">
+							<rect x="1" y="2" width="14" height="12" rx="1" />
+							<path d="M1 2h5v12H1z" />
+						</svg>
+					</button>
+					<button type="button" class="form-tool-icon" id="toggleData" aria-controls="dataPane"
+						aria-label="Данные формы">
+						<svg aria-hidden="true" viewBox="0 0 16 16">
+							<rect x="1" y="2" width="14" height="12" rx="1" />
+							<path d="M10 2h5v12h-5z" />
+						</svg>
+					</button>
+					<button type="button" class="form-tool-icon" id="togglePreview" aria-controls="previewPane"
+						aria-label="Предпросмотр">
+						<svg aria-hidden="true" viewBox="0 0 16 16">
+							<rect x="1" y="2" width="14" height="12" rx="1" />
+							<path d="M1 8h14v6H1z" />
+						</svg>
+					</button>
+				</div>
+				<button type="button" class="form-tool-icon" id="tabSource" title="Открыть исходный файл формы"
+					aria-label="Открыть исходный файл формы"><svg aria-hidden="true" viewBox="0 0 16 16">
+						<path d="M4 4 1 8l3 4m8-8 3 4-3 4M10 2 6 14" />
+					</svg></button>
+				<button type="button" class="form-tool-icon" id="tabModule" title="Открыть модуль формы"
+					aria-label="Открыть модуль формы"><svg aria-hidden="true" viewBox="0 0 16 16">
+						<path d="M3 1h7l3 3v11H3zM9 1v4h4M5 8h6M5 11h4" />
+					</svg></button>
+				<button type="button" id="discardForm" title="Вернуть форму к последнему сохранению" disabled>Отменить изменения</button>
+				<button type="button" id="saveForm" disabled>Сохранить</button>
+			</div>
 			<div id="formError" class="form-readonly-notice hidden" role="alert"></div>
 		</header>
 
 		<div class="form-layout" id="layout">
-			<div class="pane-split pane-split-v" id="splitV" role="separator" aria-orientation="vertical"
-				title="Потяните, чтобы изменить ширину"></div>
-			<div class="pane-split pane-split-h" id="splitH" role="separator" aria-orientation="horizontal"
-				title="Потяните, чтобы изменить высоту"></div>
-			<section class="pane pane-tree">
+			<div class="pane-split pane-split-v" id="splitV" tabindex="0" aria-label="Ширина дерева элементов"
+				role="separator" aria-orientation="vertical" title="Потяните, чтобы изменить ширину"></div>
+			<div class="pane-split pane-split-h" id="splitH" tabindex="0" aria-label="Высота панелей" role="separator"
+				aria-orientation="horizontal" title="Потяните, чтобы изменить высоту"></div>
+			<section class="pane pane-tree" id="treePane">
 				<div class="form-actions" id="elementActions" aria-label="Действия с элементами">
-					<button type="button" class="form-tool-icon" id="addItem" aria-label="Добавить элемент" title="Добавить элемент"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg></button>
-					<button type="button" class="form-tool-icon" id="editItem" aria-label="Свойства элемента" title="Свойства элемента"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 10.5 11.5 2l2.5 2.5L5.5 13 2 14zM10 3.5 12.5 6"/></svg></button>
-					<button type="button" class="form-tool-icon" id="deleteItem" aria-label="Удалить элемент" title="Удалить элемент"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9m0-9-9 9"/></svg></button>
-					<button type="button" class="form-tool-icon" id="moveItemUp" aria-label="Переместить вверх" title="Переместить вверх" disabled><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 14V2m-5 5 5-5 5 5"/></svg></button>
-					<button type="button" class="form-tool-icon" id="moveItemDown" aria-label="Переместить вниз" title="Переместить вниз" disabled><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 2v12m-5-5 5 5 5-5"/></svg></button>
-					<button type="button" id="serviceItems" aria-pressed="false">Служебные</button>
+					<button type="button" class="form-tool-icon" id="addItem" aria-label="Добавить элемент"
+						title="Добавить элемент"><svg aria-hidden="true" viewBox="0 0 16 16">
+							<path d="M8 2v12M2 8h12" />
+						</svg></button>
+					<button type="button" class="form-tool-icon" id="editItem" aria-label="Свойства элемента"
+						title="Свойства элемента"><svg aria-hidden="true" viewBox="0 0 16 16">
+							<path d="M3 10.5 11.5 2l2.5 2.5L5.5 13 2 14zM10 3.5 12.5 6" />
+						</svg></button>
+					<button type="button" class="form-tool-icon" id="deleteItem" aria-label="Удалить элемент"
+						title="Удалить элемент"><svg aria-hidden="true" viewBox="0 0 16 16">
+							<path d="M2 4h12M6 4V2h4v2M4 4l.6 10h6.8L12 4M7 6v6M9 6v6" />
+						</svg></button>
+					<button type="button" class="form-tool-icon" id="moveItemUp" aria-label="Переместить вверх"
+						title="Переместить вверх" disabled><svg aria-hidden="true" viewBox="0 0 16 16">
+							<path d="M8 14V2m-5 5 5-5 5 5" />
+						</svg></button>
+					<button type="button" class="form-tool-icon" id="moveItemDown" aria-label="Переместить вниз"
+						title="Переместить вниз" disabled><svg aria-hidden="true" viewBox="0 0 16 16">
+							<path d="M8 2v12m-5-5 5 5 5-5" />
+						</svg></button>
+					<button type="button" class="form-tool-icon" id="serviceItems" aria-pressed="false"
+						aria-label="Служебные элементы" title="Служебные элементы"><svg aria-hidden="true"
+							viewBox="0 0 16 16">
+							<path d="M1 8Q8-2 15 8Q8 18 1 8Z" />
+							<circle cx="8" cy="8" r="2" />
+						</svg></button>
 				</div>
 				<div class="pane-body" id="elementsTree">
 					<div class="tree-row tree-root" id="formRoot">Форма</div>
 					<div id="formElementItems"></div>
 				</div>
 				<div class="pane-body form-command-interface" id="formCommandInterface" hidden></div>
-				<div class="pane-tabs pane-tabs-bottom" id="structureTabs">
-					<button class="pane-tab is-active" type="button" data-tab="elements">Элементы</button>
-					<button class="pane-tab" type="button" data-tab="interface" hidden>Командный интерфейс</button>
+				<div class="pane-tabs ui-tabstrip">
+					<div class="ui-tabs" aria-label="Структура формы" id="structureTabs">
+						<button class="pane-tab is-active" type="button" data-tab="elements">Элементы</button>
+						<button class="pane-tab" type="button" data-tab="interface" hidden>Командный интерфейс</button>
+					</div>
+					<select class="ui-input" aria-label="Ещё вкладки структуры формы" title="Ещё" hidden></select>
 				</div>
 			</section>
 
-			<section class="pane pane-preview">
-				<div class="pane-title preview-title">
+			<section id="previewPane" class="pane pane-preview">
+				<div class="pane-title preview-title form-actions">
 					<span>Форма</span>
 					<div class="preview-tools">
 						<div class="preview-scale">
-							<input type="range" id="previewZoom" min="5" max="150" step="1" value="100" aria-label="Масштаб формы" title="Масштаб — Ctrl + колесо. Перемещение — зажатое колёсико или Ctrl + левая кнопка мыши">
+							<input type="range" id="previewZoom" min="5" max="150" step="1" value="100"
+								aria-label="Масштаб формы"
+								title="Масштаб — Ctrl + колесо. Перемещение — зажатое колёсико или Ctrl + левая кнопка мыши">
 							<button type="button" id="zoomReset" title="Вернуть 100%">100%</button>
 							<button type="button" id="zoomFit" aria-pressed="false">По ширине</button>
 						</div>
 					</div>
 					<label><input type="checkbox" id="designerStyle" checked>Стиль Конфигуратора</label>
+					<button type="button" class="form-tool-icon preview-mode" id="maximizePreview"
+						aria-controls="layout">
+						<svg aria-hidden="true" viewBox="0 0 16 16">
+							<path class="maximize" d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4" />
+							<path class="restore" d="M1 5h10v10H1zM5 5V1h10v10h-4" />
+						</svg>
+					</button>
+					<button type="button" class="form-tool-icon preview-mode" id="besidePreview" title="Открыть рядом"
+						aria-label="Открыть рядом">
+						<svg aria-hidden="true" viewBox="0 0 16 16">
+							<path d="M1 2h14v12H1zM8 2v12" />
+						</svg>
+					</button>
+					<button type="button" class="form-tool-icon" id="windowPreview" title="Вынести в отдельное окно"
+						aria-label="Вынести в отдельное окно"><svg aria-hidden="true" viewBox="0 0 16 16">
+							<path d="M8 2H2v12h12V8M9 1h6v6M15 1 7 9" />
+						</svg></button>
+					<button type="button" class="form-tool-icon" id="returnPreview" title="Вернуть в редактор"
+						aria-label="Вернуть в редактор" hidden>
+						<svg aria-hidden="true" viewBox="0 0 16 16">
+							<path d="M8 2H2v12h12V8M7 4v5h5M15 1 7 9" />
+						</svg>
+					</button>
 				</div>
 				<div class="pane-body" id="preview"></div>
-			</section>
+				</section>
 
-			<section class="pane pane-data">
-				<div class="form-actions" aria-label="Действия с данными формы">
-					<button type="button" class="form-tool-icon" id="addData" aria-label="Добавить реквизит" title="Добавить реквизит"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg></button>
-					<button type="button" class="form-tool-icon" id="editData" aria-label="Свойства реквизита" title="Свойства реквизита"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 10.5 11.5 2l2.5 2.5L5.5 13 2 14zM10 3.5 12.5 6"/></svg></button>
-					<button type="button" id="addColumn">Добавить колонку</button>
-					<button type="button" class="form-tool-icon" id="deleteData" aria-label="Удалить реквизит" title="Удалить реквизит"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9m0-9-9 9"/></svg></button>
-					<button type="button" id="placeAttribute">Разместить на форме</button>
-				</div>
-				<div class="pane-body" id="dataBody"></div>
-				<div class="pane-tabs pane-tabs-bottom" id="dataTabs">
-					<button class="pane-tab is-active" type="button" data-tab="attributes">Реквизиты</button>
-					<button class="pane-tab" type="button" data-tab="commands">Команды</button>
-					<button class="pane-tab" type="button" data-tab="parameters">Параметры</button>
-					<button class="pane-tab" type="button" data-tab="events">События</button>
-				</div>
-			</section>
+				<section class="pane pane-data" id="dataPane">
+					<div class="form-actions" aria-label="Действия с данными формы">
+						<button type="button" class="form-tool-icon" id="addData" aria-label="Добавить реквизит"
+							title="Добавить реквизит"><svg aria-hidden="true" viewBox="0 0 16 16">
+								<path d="M8 2v12M2 8h12" />
+							</svg></button>
+						<button type="button" class="form-tool-icon" id="editData" aria-label="Свойства реквизита"
+							title="Свойства реквизита"><svg aria-hidden="true" viewBox="0 0 16 16">
+								<path d="M3 10.5 11.5 2l2.5 2.5L5.5 13 2 14zM10 3.5 12.5 6" />
+							</svg></button>
+						<button type="button" id="borrowAttribute" aria-label="Добавить в расширение"
+							title="Добавить в расширение" hidden><svg aria-hidden="true" viewBox="0 0 16 16">
+								<path d="M2 5h4V2h4v3h3v3M2 5v8h5M9 12h6m-3-3v6" />
+							</svg><span>Добавить в расширение</span></button>
+						<button type="button" id="addColumn" aria-label="Добавить колонку" title="Добавить колонку"><svg
+								aria-hidden="true" viewBox="0 0 16 16">
+								<path d="M2 2h5v12H2zM9 8h6m-3-3v6" />
+							</svg><span>Добавить колонку</span></button>
+						<button type="button" class="form-tool-icon" id="deleteData" aria-label="Удалить реквизит"
+							title="Удалить реквизит"><svg aria-hidden="true" viewBox="0 0 16 16">
+								<path d="M2 4h12M6 4V2h4v2M4 4l.6 10h6.8L12 4M7 6v6M9 6v6" />
+							</svg></button>
+						<button type="button" class="form-tool-icon" id="placeAttribute"
+							aria-label="Разместить на форме" title="Разместить на форме"><svg aria-hidden="true"
+								viewBox="0 0 16 16">
+								<path d="M2 7V2h12v12H9M2 5h12M1 14l6-6H3m4 0v4" />
+							</svg></button>
+					</div>
+					<div class="pane-body" id="dataBody"></div>
+					<div class="pane-tabs ui-tabstrip">
+						<div class="ui-tabs" aria-label="Данные формы" id="dataTabs">
+							<button class="pane-tab is-active" type="button" data-tab="attributes">Реквизиты</button>
+							<button class="pane-tab" type="button" data-tab="commands">Команды</button>
+							<button class="pane-tab" type="button" data-tab="parameters">Параметры</button>
+							<button class="pane-tab" type="button" data-tab="events">События</button>
+						</div>
+						<select class="ui-input" aria-label="Ещё вкладки данных формы" title="Ещё" hidden></select>
+					</div>
+				</section>
 
 		</div>
-
-		<footer class="form-tabs">
-			<button class="form-tab is-active" type="button" id="tabForm">Форма</button>
-			<button class="form-tab" type="button" id="tabModule">Модуль</button>
-			<div class="form-actions form-document-actions">
-				<button type="button" id="discardForm" title="Вернуть форму к последнему сохранению" disabled>Отменить изменения</button>
-				<button type="button" id="saveForm" disabled>Сохранить</button>
-			</div>
-		</footer>
+		<div role="status" id="readonlyNotice" class="warnings support-notice" hidden></div>
 	</div>
 
 	<script nonce="{{NONCE}}">
 		window.__FORM_DATA__ = {{INITIAL_JSON}};
 	</script>
+	<script nonce="{{NONCE}}" src="{{UI_JS_URI}}"></script>
+	<script nonce="{{NONCE}}" src="{{METADATA_TYPES_URI}}"></script>
+	<script nonce="{{NONCE}}" src="{{PICTURES_URI}}"></script>
 	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
 </body>
+
 </html>

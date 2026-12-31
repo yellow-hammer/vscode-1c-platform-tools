@@ -1,27 +1,29 @@
 /* Редактор схемы компоновки данных */
+.page:has(> .save-bar > .save-status:empty) { padding-bottom: var(--ui-space-7); }
+.page:has(+ .support-notice:not([hidden])) > .save-bar { position: sticky; }
+.page:has(+ .support-notice:not([hidden])) > .save-bar:has(.save-status:empty) { display: none; }
 .dcs-set-head {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	flex-wrap: wrap;
+	min-height: var(--ui-row-height);
 	margin-bottom: 6px;
 }
 .dcs-set-title {
+	color: var(--meta-bright);
 	font-weight: 600;
-	font-size: 14px;
+	font-size: 1em;
 	overflow-wrap: break-word;
 }
 .dcs-kind {
-	padding: 1px 8px;
-	border-radius: 999px;
-	font-size: 11px;
-	background: var(--vscode-badge-background);
-	color: var(--vscode-badge-foreground);
+	font-size: var(--ui-compact-font-size);
+	color: var(--meta-muted);
 	white-space: nowrap;
 }
 .dcs-btn-small {
 	padding: 2px 8px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	border-radius: 4px;
 }
 .dcs-btn-danger:hover {
@@ -58,8 +60,8 @@
 }
 /* Кнопки строки таблицы без рамки, поэтому меньше */
 .struct-btn.dcs-icon-btn {
-	min-width: 22px;
-	min-height: 20px;
+	min-width: var(--ui-row-height);
+	min-height: var(--ui-row-height);
 	padding: 2px;
 }
 /* Название пиктограммы или обрезанной вертикальной вкладки при фокусе с клавиатуры; z-index ставит скрипт */
@@ -74,7 +76,7 @@
 	border-radius: 3px;
 	background: var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background));
 	color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -91,8 +93,8 @@
 /* Вкладка «Наборы данных»: дерево наборов слева, выбранный набор справа */
 .dcs-sets {
 	display: grid;
-	grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
-	gap: 16px;
+	grid-template-columns: clamp(206px, 17%, 278px) minmax(0, 1fr);
+	gap: var(--ui-space-5);
 	align-items: start;
 }
 /* Дерево остаётся на виду, пока длинная таблица полей прокручивается со страницей */
@@ -105,6 +107,8 @@
 }
 .dcs-sets-body {
 	min-width: 0;
+	border-left: 1px solid var(--meta-line);
+	padding-left: var(--ui-space-5);
 }
 @media (max-width: 760px) {
 	.dcs-sets {
@@ -114,10 +118,11 @@
 		position: static;
 		max-height: none;
 	}
+	.dcs-sets-body { border-left: none; padding-left: 0; }
 }
-.dcs-sets-toolbar {
+.dcs-sets-side .dcs-sets-toolbar {
 	margin: 0 0 6px 0;
-	flex-wrap: nowrap;
+	flex-wrap: wrap;
 }
 .dcs-sets-toolbar .edit-ref-add-select {
 	max-width: 130px;
@@ -141,16 +146,59 @@
 	background: transparent;
 }
 .dcs-sets-sources {
-	margin-top: 14px;
+	border-top: 1px solid var(--meta-line);
+	margin-top: var(--ui-space-5);
 }
 .dcs-sets-caption {
-	font-size: 12px;
+	display: flex;
+	align-items: center;
+	min-height: var(--ui-row-height);
+	font-size: var(--ui-font-size);
 	font-weight: 600;
-	color: var(--vscode-descriptionForeground);
-	margin: 12px 0 4px 0;
+	color: var(--meta-bright);
+	margin: var(--ui-space-5) 0 var(--ui-space-3);
 }
+.dcs-sets-caption .dcs-list-toolbar { margin: 0 0 0 var(--ui-space-4); }
+.dcs-sets-caption .primary-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--ui-space-2);
+	margin-inline-start: auto;
+	font-weight: 400;
+	padding-inline: var(--ui-space-4);
+}
+.dcs-sets-caption:has(.primary-btn) { flex-wrap: wrap; gap: var(--ui-space-2); }
+.dcs-sets-sources .dcs-icon, .dcs-sets-tree .dcs-icon { color: var(--meta-sky); }
+.dcs-sets-tree .dcs-tree-selected .dcs-icon { color: inherit; }
+.dcs-sets :is(.dcs-tree, .struct-list) { background: var(--ui-bg); border-color: var(--meta-line); }
+.dcs-sets-tree .dcs-tree-root { font-size: var(--ui-font-size); color: var(--meta-bright); }
+.dcs-sets-tree .dcs-tree-row { min-height: var(--ui-row-height); box-sizing: border-box; }
+.dcs-sets-tree .dcs-tree-twist:empty { display: none; }
+.dcs-sets-tree .dcs-tree-label { min-width: 0; overflow-wrap: anywhere; }
+.dcs-sets-tree .dcs-tree-selected {
+	background: var(--ui-selection-bg);
+	color: var(--ui-selection-fg);
+	box-shadow: inset 2px 0 var(--ui-active-border);
+}
+.dcs-sets-tree .dcs-tree-badge {
+	margin-left: auto;
+	padding: 0;
+	background: transparent;
+	color: var(--meta-muted);
+	font-size: inherit;
+	font-variant-numeric: tabular-nums;
+}
+.dcs-sets-tree .dcs-tree-selected :is(.dcs-tree-badge, .dcs-tree-name) { color: inherit; }
+.dcs-sets-body .dcs-props {
+	padding-bottom: var(--ui-space-4);
+	border-bottom: 1px solid var(--meta-edge);
+}
+.dcs-sets-body .dcs-prop { min-width: 0; max-width: 100%; }
+.dcs-sets-body .dcs-prop-label { flex: none; color: var(--meta-muted); }
+.dcs-sets-body .dcs-prop select { width: auto; min-width: 0; border-color: var(--meta-control-line); }
+.dcs-sets-body .dcs-hl-wrap { background: var(--vscode-sideBar-background, var(--ui-bg)); border-color: var(--meta-line); }
 .dcs-sets-note {
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 	margin: 6px 0;
 	overflow-wrap: anywhere;
@@ -160,37 +208,62 @@
 }
 .dcs-sets-body .dcs-query {
 	margin-top: 0;
+	min-height: clamp(120px, 30vh, 360px);
 }
 .dcs-sets-body .dcs-plate {
 	margin: 6px 0 4px 0;
 }
 .dcs-fields-wrap {
+	--field-width: clamp(9em, 10vw, 17em);
+	--text-width: clamp(7.5em, 9.25vw, 14em);
 	max-width: 100%;
+	max-height: clamp(148px, 30vh, 360px);
+	overflow: auto;
+	scroll-padding-top: 5em;
+	scroll-padding-inline-start: var(--field-width);
 }
-.dcs-fields-table thead tr:first-child th {
-	border-bottom: none;
+.dcs-fields-wrap:has(.dcs-cell-actions button) { scroll-padding-inline-end: calc(2 * var(--ui-row-height) + 4px); }
+.dcs-fields-table thead {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	background: var(--meta-head);
+}
+@media (max-width: 600px) {
+	/* На узкой панели закреплённое поле может перекрыть все флажки. */
+	.dcs-fields-wrap .dcs-fields-table .dcs-col-pin { position: static; }
+	.dcs-fields-wrap { scroll-padding-inline-start: 0; }
+}
+.dcs-fields-table tr > :is(td, th) {
+	padding-inline: 5px;
 }
 .dcs-fields-table th {
 	vertical-align: bottom;
 }
+.dcs-fields-table th + th, .dcs-fields-table td + td {
+	border-left: 1px solid var(--meta-edge);
+}
 /* Заголовок группы флажков переносится в две строки: колонки флажков узкие */
-.dcs-fields-table .dcs-th-group {
+.dcs-fields-table thead .dcs-th-group {
+	color: var(--meta-bright);
 	text-align: center;
-	border-bottom: 1px solid var(--vscode-panel-border);
+	border-bottom: 1px solid var(--meta-line);
 	vertical-align: middle;
 	white-space: normal;
 	line-height: 1.2;
 }
-.dcs-fields-table .dcs-th-check {
+.dcs-fields-table thead .dcs-th-check {
 	text-align: center;
 	font-weight: 400;
-	padding: 2px 3px 4px 3px;
+	padding: 3px;
+	white-space: normal;
+	line-height: 1.25;
 }
-.dcs-fields-table .dcs-col-sep {
-	border-left: 1px solid var(--vscode-panel-border);
+.dcs-fields-table :is(td, th).dcs-col-sep {
+	border-left: 1px solid var(--meta-line);
 }
 .dcs-fields-table td.dcs-cell-check {
-	padding: 3px 3px;
+	padding: 1px 3px;
 	vertical-align: middle;
 }
 /*
@@ -201,23 +274,42 @@
 	position: sticky;
 	left: 0;
 	z-index: 1;
-	background: var(--vscode-input-background);
+	background: var(--ui-bg);
+	width: var(--field-width);
+	max-width: var(--field-width);
+	overflow: hidden;
+	text-overflow: ellipsis;
 	box-shadow: inset -1px 0 0 var(--vscode-panel-border);
 }
+.dcs-fields-table th.dcs-col-pin { background: var(--meta-head); }
 /* Подсветка строки под мышью и на закреплённой ячейке; фон остаётся непрозрачным */
-.dcs-fields-table tbody tr:hover .dcs-col-pin {
+.dcs-fields-table tbody tr:hover :is(.dcs-col-pin, .dcs-cell-actions) {
 	background: linear-gradient(
 			color-mix(in srgb, var(--vscode-focusBorder) 10%, transparent),
 			color-mix(in srgb, var(--vscode-focusBorder) 10%, transparent)
 		),
-		var(--vscode-input-background);
+		var(--ui-bg);
 }
-.dcs-fields-table td.dcs-cell-path {
-	min-width: 130px;
+.dcs-fields-table td.dcs-cell-title {
+	width: var(--text-width);
+	min-width: var(--text-width);
+	max-width: var(--text-width);
+	padding-inline: 2px;
 }
+.dcs-fields-table tr > .dcs-cell-actions {
+	position: sticky;
+	right: 0;
+	z-index: 1;
+	padding-inline: 1px;
+	box-shadow: inset 1px 0 var(--meta-line);
+	background-color: var(--ui-bg);
+}
+.dcs-fields-table tr > th.dcs-cell-actions { background-color: var(--meta-head); }
+.dcs-fields-table .dcs-cell-input:not(:focus) { text-overflow: ellipsis; }
+.dcs-fields-table .dcs-type-link { max-width: 9em; white-space: normal; overflow-wrap: anywhere; }
 /* Ошибка проверки пути под полем ячейки */
 .dcs-cell-error {
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-errorForeground);
 	white-space: normal;
 	overflow-wrap: anywhere;
@@ -264,9 +356,9 @@
 	color: var(--vscode-input-foreground);
 }
 .dcs-cell-input::placeholder {
-	color: var(--vscode-descriptionForeground);
+	color: var(--meta-muted);
 	font-style: italic;
-	opacity: 0.8;
+	opacity: 1;
 }
 .dcs-props {
 	display: flex;
@@ -279,26 +371,27 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-prop-label {
 	color: var(--vscode-descriptionForeground);
 }
 .dcs-table-wrap {
 	overflow-x: auto;
-	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	border: 1px solid var(--meta-line);
 	border-radius: 4px;
-	background: var(--vscode-input-background);
+	background: var(--ui-bg);
 }
 .dcs-table {
 	border-collapse: collapse;
 	width: 100%;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-table th {
 	text-align: left;
-	font-weight: 600;
-	color: var(--vscode-descriptionForeground);
+	font-weight: 500;
+	color: var(--meta-muted);
+	background: var(--meta-head);
 	padding: 4px 8px;
 	border-bottom: 1px solid var(--vscode-panel-border);
 	white-space: nowrap;
@@ -324,9 +417,10 @@
 	text-align: right;
 	white-space: nowrap;
 }
-.dcs-table .struct-btn {
-	opacity: 0.35;
+.dcs-fields-table tbody tr:focus-within td {
+	background-color: color-mix(in srgb, var(--ui-focus) 12%, var(--ui-bg));
 }
+.dcs-table .struct-btn { opacity: 0.85; }
 .dcs-table tr:hover .struct-btn,
 .dcs-table .struct-btn:focus-visible {
 	opacity: 1;
@@ -341,7 +435,7 @@
 }
 .dcs-query {
 	width: 100%;
-	min-height: 220px;
+	min-height: clamp(120px, 24vh, 220px);
 	resize: vertical;
 	background: var(--vscode-input-background);
 	color: var(--vscode-input-foreground);
@@ -356,12 +450,6 @@
 .dcs-query:focus {
 	outline: 1px solid var(--vscode-focusBorder);
 	outline-offset: -1px;
-}
-.dcs-actions {
-	margin-top: 8px;
-	display: flex;
-	gap: 8px;
-	align-items: center;
 }
 
 /* Мини-диалог правки и подтверждения: window.confirm в webview отключён */
@@ -387,10 +475,10 @@
 .dcs-dialog {
 	background: var(--vscode-editor-background);
 	border: 1px solid var(--vscode-panel-border);
-	border-radius: 8px;
+	border-radius: var(--ui-radius-md);
 	padding: 14px 16px;
-	min-width: 420px;
-	max-width: 600px;
+	min-width: min(420px, 100%);
+	max-width: min(600px, 100%);
 	max-height: 85vh;
 	overflow: auto;
 	box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
@@ -405,7 +493,20 @@
 	margin-bottom: 12px;
 	overflow-wrap: anywhere;
 }
+.dcs-dialog-title:has(.dcs-icon) {
+	color: var(--meta-bright);
+	font-size: 1.08em;
+	margin-bottom: var(--ui-space-4);
+	padding-bottom: var(--ui-space-4);
+	border-bottom: 1px solid var(--meta-line);
+}
+.dcs-dialog-title > .dcs-icon {
+	color: var(--meta-sky);
+	vertical-align: text-bottom;
+	margin-inline-end: var(--ui-space-3);
+}
 .dcs-dialog-body {
+	min-width: 0;
 	overflow-wrap: anywhere;
 }
 .dcs-form-row {
@@ -417,12 +518,12 @@
 }
 .dcs-form-label {
 	color: var(--vscode-descriptionForeground);
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	line-height: 1.3;
 }
 .dcs-form-group {
 	font-weight: 600;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	margin: 12px 0 6px 0;
 }
 .dcs-check-row {
@@ -435,7 +536,7 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	cursor: pointer;
 }
 .dcs-check-list {
@@ -458,7 +559,7 @@
 }
 .dcs-dialog-error {
 	color: var(--vscode-errorForeground);
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 	margin-top: 8px;
@@ -468,11 +569,16 @@
 }
 .dcs-dialog-actions {
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: flex-end;
 	gap: 8px;
 	margin-top: 12px;
 }
 /* Подвал без кнопок не занимает места */
+@media (max-width: 520px) {
+	.dcs-dialog .dcs-form-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+	.dcs-dialog .dcs-qd-columns { grid-template-columns: minmax(0, 1fr); }
+}
 .dcs-dialog-actions:empty {
 	display: none;
 }
@@ -550,7 +656,7 @@
 	min-height: 0;
 }
 .dcs-setv-caption {
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	font-weight: 600;
 	overflow-wrap: break-word;
 }
@@ -657,7 +763,7 @@
 	border-radius: 4px;
 	background: var(--vscode-input-background);
 	padding: 4px 0;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-tree-row {
 	display: flex;
@@ -718,11 +824,14 @@
 	flex-wrap: wrap;
 }
 .dcs-subtabs {
-	margin-bottom: 10px;
+	display: flex;
+	gap: 2px;
+	flex-wrap: wrap;
+	margin-bottom: 8px;
 }
 .dcs-subtabs .tab {
 	padding: 4px 10px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-panel {
 	min-width: 0;
@@ -740,7 +849,7 @@
 	border-radius: 4px;
 	padding: 10px 12px;
 	color: var(--vscode-descriptionForeground);
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	overflow-wrap: anywhere;
 }
 .dcs-plate-error {
@@ -760,7 +869,7 @@
 }
 .dcs-ro-note {
 	color: var(--vscode-descriptionForeground);
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-bound {
 	display: flex;
@@ -769,7 +878,7 @@
 	min-width: 0;
 }
 .dcs-row-select {
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	padding: 1px 4px;
 	background: var(--vscode-input-background);
 	color: var(--vscode-input-foreground);
@@ -782,7 +891,7 @@
 
 /* Отбор, параметры, условное оформление, общий редактор значения */
 .dcs-dialog-wide {
-	min-width: 520px;
+	min-width: min(520px, 92vw);
 	max-width: 860px;
 	width: 92vw;
 }
@@ -802,6 +911,8 @@
 	min-height: 0;
 	overflow: auto;
 }
+button.dcs-us-badge { cursor: pointer; }
+button.dcs-us-badge:hover { color: var(--vscode-textLink-activeForeground); }
 .dcs-us-badge {
 	display: inline-block;
 	margin-left: 6px;
@@ -824,7 +935,7 @@
 }
 .dcs-warn {
 	color: var(--vscode-editorWarning-foreground, var(--vscode-errorForeground));
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-value-edit {
 	display: flex;
@@ -902,7 +1013,7 @@
 }
 /* Причина недоступной команды мини-редактора условия; пустая строка места не занимает */
 .dcs-mini-note {
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 }
 .dcs-mini-note:not(:empty) {
@@ -927,7 +1038,7 @@
 }
 .dcs-inline-input {
 	min-width: 140px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-ca-fields {
 	display: flex;
@@ -963,7 +1074,7 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-usein-label {
 	color: var(--vscode-descriptionForeground);
@@ -1005,7 +1116,7 @@
 	border-radius: 4px;
 }
 .dcs-fmt-preview-label {
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 }
 .dcs-fmt-sample {
@@ -1040,7 +1151,7 @@
 	background: var(--vscode-input-background);
 	padding: 4px 8px;
 	margin-top: 6px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-userfield summary {
 	display: flex;
@@ -1058,8 +1169,22 @@
 }
 .dcs-userfield-label {
 	color: var(--vscode-descriptionForeground);
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	margin-top: 4px;
+}
+.dcs-userfield-body .dcs-form-row {
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.dcs-userfield-body .dcs-form-label,
+.dcs-userfield-body .dcs-userfield-label {
+	overflow-wrap: anywhere;
+}
+.dcs-userfield-body .dcs-userfield-label {
+	display: block;
+	margin-bottom: 4px;
+}
+@media (max-width: 600px) {
+	.dcs-userfield-body .dcs-form-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
 .dcs-userfield-expr {
 	margin: 2px 0;
@@ -1067,7 +1192,7 @@
 	border-radius: 3px;
 	background: var(--vscode-editor-background);
 	font-family: var(--vscode-editor-font-family, monospace);
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
@@ -1160,7 +1285,7 @@
 /* Предупреждение о парности скобок и кавычек, сохранение не блокирует */
 .dcs-hl-warn {
 	margin-top: 2px;
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-editorWarning-foreground, var(--vscode-errorForeground));
 }
 .dcs-hl-warn:empty {
@@ -1212,7 +1337,7 @@
 	flex: 0 0 auto;
 	min-width: 2.2em;
 	text-align: center;
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 }
 .dcs-complete-kind[data-kind='function'] {
@@ -1249,7 +1374,7 @@
 	gap: 8px;
 	margin-left: 12px;
 	overflow: hidden;
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 }
 .dcs-complete-title,
@@ -1264,7 +1389,7 @@
 .dcs-complete-note {
 	padding: 3px 6px;
 	border-top: 1px solid var(--vscode-editorSuggestWidget-border, var(--vscode-panel-border));
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 	white-space: normal;
 }
@@ -1333,7 +1458,7 @@
 	border-left: 3px solid var(--vscode-textLink-foreground);
 	border-radius: 4px;
 	background: var(--vscode-input-background);
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-notice.hidden {
 	display: none;
@@ -1376,7 +1501,7 @@
 	background: none;
 	color: var(--vscode-textLink-foreground);
 	font: inherit;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	text-align: left;
 	overflow-wrap: break-word;
 	cursor: pointer;
@@ -1399,7 +1524,7 @@
 .dcs-type-text {
 	flex: 1 1 auto;
 	min-width: 0;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	overflow-wrap: break-word;
 }
 .dcs-type-plates {
@@ -1435,7 +1560,7 @@
 	padding: 1px 4px 1px 8px;
 	border: 1px solid var(--vscode-panel-border);
 	border-radius: 999px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	background: color-mix(in srgb, var(--vscode-focusBorder) 10%, transparent);
 	overflow-wrap: break-word;
 }
@@ -1465,7 +1590,7 @@
 .dcs-type-more {
 	padding: 2px 8px 4px 34px;
 	color: var(--vscode-descriptionForeground);
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-type-qualifiers:empty {
 	display: none;
@@ -1473,7 +1598,7 @@
 .dcs-type-qerror {
 	margin: -4px 0 6px 158px;
 	color: var(--vscode-errorForeground);
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-type-qerror:empty {
 	display: none;
@@ -1493,7 +1618,7 @@
 	margin: 4px 0;
 }
 .dcs-type-value {
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	overflow-wrap: anywhere;
 }
 .dcs-type-value-box {
@@ -1506,7 +1631,7 @@
 	margin-top: 10px;
 	padding-top: 8px;
 	border-top: 1px solid var(--vscode-panel-border);
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	font-weight: 600;
 	overflow-wrap: anywhere;
 }
@@ -1522,7 +1647,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-wizard-steps {
 	display: flex;
@@ -1538,7 +1663,8 @@
 	border-bottom: 2px solid transparent;
 	color: var(--vscode-descriptionForeground);
 	font: inherit;
-	padding: 2px 4px;
+	padding: 2px 6px;
+	min-height: var(--ui-row-height);
 	cursor: pointer;
 }
 .dcs-wizard-step:hover {
@@ -1548,9 +1674,10 @@
 	outline: 1px solid var(--vscode-focusBorder);
 }
 .dcs-wizard-step-active {
-	color: var(--vscode-foreground);
+	color: var(--meta-bright);
+	background: var(--meta-head);
 	font-weight: 600;
-	border-bottom-color: var(--vscode-focusBorder);
+	border-bottom-color: var(--ui-active-border);
 }
 .dcs-wizard-step-sep {
 	color: var(--vscode-descriptionForeground);
@@ -1606,7 +1733,7 @@
 }
 .dcs-wizard-preview-line {
 	margin-top: 4px;
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 }
 .dcs-wizard-preview-line.dcs-warn {
@@ -1614,24 +1741,29 @@
 }
 .dcs-wizard-cards {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(10.5em, 100%), 1fr));
 	gap: 8px;
 }
 .dcs-wizard-card {
 	display: flex;
-	align-items: flex-start;
+	align-items: center;
 	gap: 8px;
-	padding: 10px;
-	border: 1px solid var(--vscode-panel-border);
-	border-radius: 6px;
+	padding: var(--ui-space-4);
+	background: var(--meta-head);
+	border: 1px solid var(--meta-line);
+	border-radius: var(--ui-radius-md);
 	cursor: pointer;
 }
+.dcs-wizard-card .dcs-icon { color: var(--meta-sky); }
+.dcs-wizard-card:has([value="table"]) .dcs-icon { color: var(--meta-green); }
+.dcs-wizard-card:has([value="chart"]) .dcs-icon { color: var(--meta-violet); }
 .dcs-wizard-card:hover {
 	border-color: var(--vscode-focusBorder);
 }
 .dcs-wizard-card-active {
-	border-color: var(--vscode-focusBorder);
-	background: color-mix(in srgb, var(--vscode-focusBorder) 12%, transparent);
+	border-color: var(--ui-active-border);
+	background: color-mix(in srgb, var(--ui-focus) 18%, var(--ui-bg));
+	color: var(--meta-bright);
 }
 .dcs-wizard-card-text {
 	display: flex;
@@ -1658,7 +1790,7 @@
 	min-width: 0;
 }
 .dcs-wizard-col-title {
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	font-weight: 600;
 	color: var(--vscode-descriptionForeground);
 }
@@ -1700,19 +1832,19 @@
 }
 .dcs-wizard-row-note {
 	color: var(--vscode-descriptionForeground);
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-wizard-row-select {
 	margin-left: auto;
 	max-width: 150px;
 	padding: 0 2px;
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-wizard-empty {
 	padding: 6px 8px;
 	color: var(--vscode-descriptionForeground);
 	font-style: italic;
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 }
 /* «Загрузка реквизитов…» под раскрытым полем: не выделяется и не подсвечивается */
 .dcs-wizard-row-info,
@@ -1754,7 +1886,7 @@
 	color: var(--vscode-foreground);
 	font: inherit;
 	font-weight: 600;
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	padding: 3px 8px;
 	cursor: pointer;
 }
@@ -1770,7 +1902,7 @@
 }
 .dcs-wizard-note {
 	min-height: 14px;
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 }
 .dcs-wizard-note:empty {
@@ -1804,7 +1936,7 @@
 }
 .dcs-wizard-chart-title {
 	font-weight: 600;
-	font-size: 11px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-descriptionForeground);
 	margin-bottom: 2px;
 }
@@ -1832,7 +1964,7 @@
 	flex-wrap: wrap;
 	margin-top: 8px;
 	color: var(--vscode-descriptionForeground);
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 }
 
 /*
@@ -1881,7 +2013,7 @@
 .dcs-qd-vtabs .tab {
 	padding: 10px 4px;
 	border-radius: 6px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	line-height: 1.2;
 }
 /* Длинное имя временной таблицы с многоточием, полное в подсказке вкладки */
@@ -1893,27 +2025,51 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+.dcs-qd-jumps, .dcs-qd-more { display: none; }
+.dcs-qd-expression { color: var(--ui-accent, var(--vscode-textLink-foreground)); font-weight: 600; width: 16px; text-align: center; }
 .dcs-qd-tabs {
 	flex-wrap: wrap;
 	margin-bottom: 0;
+	border-bottom: 1px solid var(--meta-line);
 }
 .dcs-qd-panel {
 	min-height: 0;
 }
 .dcs-qd-columns {
 	display: grid;
-	grid-template-columns: minmax(220px, 1.2fr) auto minmax(200px, 1fr) auto minmax(200px, 1fr);
+	grid-template-columns: minmax(210px, 1fr) auto minmax(200px, 1fr) auto minmax(200px, 1.14fr);
 	gap: 8px;
 	align-items: stretch;
 	min-height: 320px;
 }
 @media (max-width: 900px) {
+	.dcs-qd-navigation { display: flex; gap: 4px; align-items: center; }
+	.dcs-qd-navigation .dcs-qd-tabs { flex: 1; min-width: 0; }
+	.dcs-qd-navigation .dcs-qd-tabs [aria-selected=false] { display: none; }
+	.dcs-qd-navigation .dcs-qd-tabs [aria-selected=true] { min-width: 0; text-overflow: ellipsis; overflow: hidden; }
+	.dcs-qd-navigation .dcs-qd-more { display: block; width: 6em; min-width: 0; }
+	.dcs-qd-jumps { display: flex; position: sticky; top: 0; background: var(--ui-bg); z-index: 3; gap: 2px; flex-wrap: wrap; }
+	.dcs-qd-jumps button { padding: 3px 5px; }
+	.dcs-qd-columns .dcs-qd-col { scroll-margin-block-start: 3em; }
 	.dcs-qd-columns {
 		grid-template-columns: 1fr;
 	}
-	.dcs-qd-moves {
+	.dcs-qd-columns .dcs-qd-moves {
 		flex-direction: row;
 	}
+}
+@media (min-width: 901px) {
+	/* В первой вкладке все три списка прокручиваются независимо. */
+	.dcs-dialog-full > .dcs-dialog-body:has(.dcs-qd-columns) {
+		display: grid;
+		grid-template-rows: minmax(260px, 1fr) auto;
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.dcs-qd:has(.dcs-qd-columns) { height: 100%; align-items: stretch; }
+	.dcs-qd-panel:has(> .dcs-qd-columns) { flex: 1; }
+	.dcs-qd-columns { height: 100%; min-height: 240px; grid-template-rows: minmax(0, 1fr); }
+	.dcs-qd-columns .dcs-qd-toolbar { min-height: var(--ui-control-height); }
+	.dcs-qd-columns .dcs-qd-tree { max-height: none; }
 }
 .dcs-qd-col {
 	display: flex;
@@ -1923,9 +2079,9 @@
 	min-height: 0;
 }
 .dcs-qd-col-head {
-	font-size: 12px;
+	font-size: var(--ui-font-size);
 	font-weight: 600;
-	color: var(--vscode-foreground);
+	color: var(--meta-bright);
 }
 .dcs-qd-toolbar {
 	display: flex;
@@ -1957,6 +2113,96 @@
 .dcs-qd-row {
 	white-space: nowrap;
 }
+.dcs-qd-columns .dcs-qd-tree {
+	background: var(--ui-bg);
+	border-color: var(--meta-line);
+	grid-column: 1 / -1;
+}
+.dcs-qd-columns .ui-count { margin-inline-start: 6px; }
+@media (min-width: 1030px) {
+	.dcs-qd-columns .dcs-qd-col {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		grid-template-rows: auto minmax(0, 1fr);
+	}
+	.dcs-qd-columns .dcs-qd-col-head { align-self: center; }
+	.dcs-qd-columns .dcs-qd-toolbar { justify-content: flex-end; }
+	.dcs-qd-columns .dcs-qd-toolbar:has(.dcs-qd-search) { flex-wrap: nowrap; min-width: 0; }
+	.dcs-qd-columns .dcs-qd-search + button { flex: none; white-space: nowrap; }
+	.dcs-qd-columns :is(.dcs-plate, .struct-hint) { grid-column: 1 / -1; min-width: 0; }
+	.dcs-qd-columns .dcs-qd-col:has(.dcs-plate) { grid-template-rows: auto auto minmax(0, 1fr); }
+	.dcs-qd-columns .dcs-qd-col:has(.struct-hint) { grid-template-rows: auto auto auto minmax(0, 1fr); }
+}
+.dcs-qd-columns .dcs-qd-row {
+	box-sizing: border-box;
+	min-height: var(--ui-row-height);
+	gap: 4px;
+	padding-right: 6px;
+}
+.dcs-qd-columns .dcs-qd-row > :is(.dcs-tree-label, .dcs-tree-name) {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.dcs-qd-columns .dcs-qd-row > .dcs-tree-name { flex: 1 1 0; }
+.dcs-qd-columns .dcs-qd-move { min-width: 26px; padding: 3px; }
+.dcs-qd-columns .dcs-qd-back .dcs-icon { transform: rotate(180deg); }
+.dcs-qd-toolbar button[aria-pressed='true'] {
+	background: var(--vscode-inputOption-activeBackground);
+	color: var(--vscode-inputOption-activeForeground);
+	outline: 1px solid var(--vscode-inputOption-activeBorder);
+	outline-offset: -1px;
+}
+.dcs-qd-prefix { color: var(--meta-muted); }
+.dcs-tree-selected .dcs-qd-prefix { color: inherit; }
+.dcs-qd-columns .dcs-qd-row:focus-within .dcs-tree-label { white-space: normal; overflow-wrap: anywhere; }
+.dcs-qd-columns .dcs-tree-twist { color: inherit; }
+.dcs-qd-columns .dcs-qd-row[aria-expanded] .dcs-tree-twist {
+	display: grid;
+	place-items: center;
+	font-size: 0;
+	height: 16px;
+}
+.dcs-qd-columns .dcs-qd-row[aria-expanded] .dcs-tree-twist::before {
+	content: '';
+	width: 5px;
+	height: 5px;
+	border: solid currentColor;
+	border-width: 0 1px 1px 0;
+	transform: rotate(-45deg);
+}
+.dcs-qd-columns .dcs-qd-row[aria-expanded=true] .dcs-tree-twist::before { transform: rotate(45deg); }
+.dcs-qd-columns .dcs-qd-mark-slot { display: none; }
+.dcs-qd-columns .dcs-qd-mark { order: 0; }
+:is(.dcs-qd-icon-light, .dcs-qd-icon-dark) {
+	width: 16px;
+	height: 16px;
+	flex: none;
+}
+.dcs-qd-icon-dark { display: none; }
+:is(.vscode-dark, .vscode-high-contrast:not(.vscode-high-contrast-light)) .dcs-qd-icon-light { display: none; }
+:is(.vscode-dark, .vscode-high-contrast:not(.vscode-high-contrast-light)) .dcs-qd-icon-dark { display: block; }
+.dcs-qd-chosen {
+	margin-left: auto;
+	flex: none;
+	color: var(--ui-success);
+}
+.dcs-tree-selected .dcs-qd-chosen { color: inherit; }
+.dcs-qd-columns .dcs-tree-badge {
+	margin-inline-start: auto;
+	background: transparent;
+	color: var(--meta-muted);
+	font-size: inherit;
+}
+.dcs-qd-columns .dcs-qd-row[role=option] { padding-inline-start: var(--ui-space-4); gap: var(--ui-space-4); }
+.dcs-qd-columns .dcs-qd-row[role=option] > .dcs-tree-name { flex: 0 0 auto; max-width: 42%; }
+.dcs-qd-columns .dcs-qd-row[role=option]:focus > .dcs-tree-name { white-space: normal; overflow-wrap: anywhere; }
+.dcs-qd-columns [role=option] .dcs-tree-twist { display: none; }
+.dcs-qd-columns .dcs-tree-selected {
+	color: var(--ui-selection-fg);
+	background: var(--ui-selection-bg);
+}
+.dcs-qd-columns .dcs-qd-row.dcs-tree-selected > :is(.dcs-tree-name, .dcs-tree-badge) { color: inherit; }
 /*
  * Знак вида поля общего реквизита: в разметке после имени, на экране между стрелкой и именем. Строка
  * без знака держит пустое место той же ширины, чтобы имена одного уровня стояли ровно.
@@ -2020,7 +2266,7 @@
 	/* Живой регион стоит за телом окна, а не внутри .dcs-qd, поэтому отступ свой */
 	margin-top: 8px;
 	min-height: 1.2em;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
 }
 .dcs-qd-textonly {
@@ -2082,7 +2328,7 @@
  */
 .dcs-qd-vt-warn {
 	margin-top: 2px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-editorWarning-foreground, var(--vscode-errorForeground));
 	overflow-wrap: anywhere;
 }
@@ -2101,7 +2347,7 @@
 	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
 	border-radius: 4px;
 	background: var(--vscode-input-background);
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	max-height: calc(100vh - 320px);
 	overflow: auto;
 }
@@ -2160,7 +2406,7 @@
 .dcs-qd-cell-input {
 	min-width: 0;
 	padding: 1px 4px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 }
 .dcs-qd-cell-simple {
 	display: flex;
@@ -2288,7 +2534,7 @@
 
 .dcs-query-names {
 	margin-top: 4px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
 	overflow-wrap: anywhere;
 }
@@ -2300,7 +2546,7 @@
 /* Строка под текстом запроса набора: ошибка разбора, пустой текст или отказ записи */
 .dcs-query-status {
 	margin-top: 4px;
-	font-size: 12px;
+	font-size: var(--ui-compact-font-size);
 	overflow-wrap: anywhere;
 }
 .dcs-query-status-error {

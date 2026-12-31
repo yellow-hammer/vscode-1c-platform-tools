@@ -4,6 +4,7 @@
  * Страница вкладки — `resources/webview/spreadsheet.*`. Здесь только сетка листа.
  */
 
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -431,7 +432,7 @@ export function renderSpreadsheetHtml(
 		})),
 	}).replace(/</g, '\\u003c');
 	const chip = (area: (typeof areas)[number], index: number): string =>
-		`<button type="button" class="chip" data-area="${index}">${escapeHtml(area.name ?? '')}</button>`;
+		`<button type="button" class="chip" aria-pressed="false" data-area="${index}">${escapeHtml(area.name ?? '')}</button>`;
 	const sideAreas = areas
 		.map((area, index) => ((area.kind ?? 'rows') === 'columns' ? '' : chip(area, index)))
 		.join('');
@@ -447,7 +448,7 @@ export function renderSpreadsheetHtml(
 		READONLY_NEXT: escapeHtml(split > 0 ? readonlyReason.slice(split + 2) : ''),
 		TITLE: escapeHtml(title),
 		NONCE: nonce,
-		CSS: webviewFile(webviewDir, 'spreadsheet.css'),
+		CSS: [webviewFile(webviewDir, 'shared/ui.css'), webviewFile(webviewDir, 'spreadsheet.css')].join('\n'),
 		JS: webviewFile(webviewDir, 'spreadsheet.js'),
 		STATE_JSON: stateJson,
 		SIDE_AREAS: sideAreas,
@@ -466,10 +467,19 @@ export function renderSpreadsheetHtml(
  * @param webviewDir - Каталог ресурсов вкладки
  * @returns Страница с сообщением об ошибке
  */
-export function renderSpreadsheetMessageHtml(title: string, message: string, webviewDir: string): string {
+export function renderSpreadsheetMessageHtml(title: string, message: string, webviewDir: string, textSource = false): string {
+	const detail = message.replace(/^(?:Табличный документ не прочитан[.:]\s*)+/, '');
+	const parts: Record<string, string> = {
+		NONCE: randomUUID(),
+		UI_STYLES: webviewFile(webviewDir, 'shared/ui.css'),
+		TITLE: escapeHtml(title),
+		SOURCE_HIDDEN: textSource ? '' : ' hidden',
+		DETAILS_HIDDEN: detail ? '' : ' hidden',
+		MESSAGE: escapeHtml(detail)
+	};
 	return webviewFile(webviewDir, 'spreadsheet-error.html').replace(
-		/\{\{(TITLE|MESSAGE)\}\}/g,
-		(_match, key: string) => escapeHtml(key === 'TITLE' ? title : message)
+		/\{\{(TITLE|MESSAGE|NONCE|UI_STYLES|SOURCE_HIDDEN|DETAILS_HIDDEN)\}\}/g,
+		(_match, key: string) => parts[key]
 	);
 }
 

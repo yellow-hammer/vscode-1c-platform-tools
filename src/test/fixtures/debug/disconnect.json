@@ -1,0 +1,8 @@
+{
+	"type": "response",
+	"request_seq": 1,
+	"success": true,
+	"command": "disconnect",
+	"body": {},
+	"seq": 2
+}

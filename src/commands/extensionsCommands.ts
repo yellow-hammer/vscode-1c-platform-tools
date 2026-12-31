@@ -382,8 +382,8 @@ export class ExtensionsCommands extends BaseCommand {
 	): Promise<{ names: string[] } | { error: string; level: 'info' | 'error' }> {
 		const version = await this.vrunner.getVRunnerVersion();
 		const viaDesigner = version === undefined || !isAtLeast(version, VRUNNER_FEATURES.cli3);
-		const listRel = this.pathForCmd(path.join(this.vrunner.getOutPath(), `cfe-ib-list-${randomUUID()}`));
-		const listAbs = path.join(workspaceRoot, listRel);
+		const listDir = this.pathForCmd(path.join(this.vrunner.getOutPath(), `cfe-ib-list-${randomUUID()}`));
+		const listAbs = path.resolve(workspaceRoot, listDir);
 
 		if (viaDesigner) {
 			try {
@@ -394,7 +394,7 @@ export class ExtensionsCommands extends BaseCommand {
 			}
 		}
 
-		const read = () => this.runExtensionsListCommand(workspaceRoot, listRel, listAbs, viaDesigner, opts);
+		const read = () => this.runExtensionsListCommand(workspaceRoot, listDir, listAbs, viaDesigner, opts);
 		try {
 			if (opts?.wait === true) {
 				return await read();
@@ -416,13 +416,13 @@ export class ExtensionsCommands extends BaseCommand {
 	/**
 	 * Выполняет команду списка расширений и разбирает её результат.
 	 *
-	 * @param listRel - Каталог выгрузки относительно корня проекта (нужен 2.x)
+	 * @param listDir - Каталог выгрузки для vrunner 2.x
 	 * @param listAbs - Он же абсолютным путём
 	 * @param viaDesigner - Список снимается конфигуратором (vanessa-runner 2.x)
 	 */
 	private async runExtensionsListCommand(
 		workspaceRoot: string,
-		listRel: string,
+		listDir: string,
 		listAbs: string,
 		viaDesigner: boolean,
 		opts: CommandExecutionOptions | undefined
@@ -431,7 +431,7 @@ export class ExtensionsCommands extends BaseCommand {
 		const intent: VRunnerIntent = {
 			kind: 'infobase.listExtensions',
 			json: true,
-			out: listRel,
+			out: listDir,
 			common: ibConnectionParam
 		};
 		const steps = await this.vrunner.planIntent(intent, opts?.settingsFile, opts?.ibConnection);
@@ -640,7 +640,7 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const buildPath = this.vrunner.getOutPath();
-		const buildFullPath = path.join(workspaceRoot, buildPath);
+		const buildFullPath = path.resolve(workspaceRoot, buildPath);
 
 		const lines = await this.readObjlist(workspaceRoot);
 		if (!lines) {
@@ -678,6 +678,11 @@ export class ExtensionsCommands extends BaseCommand {
 			return;
 		}
 
+		const updateDb = await decideUpdateDb(opts);
+		if (updateDb === undefined) {
+			return;
+		}
+
 		if (!(await this.ensureDirectoryExists(buildFullPath, `Ошибка при создании каталога ${buildPath}`))) {
 			return;
 		}
@@ -699,11 +704,10 @@ export class ExtensionsCommands extends BaseCommand {
 			// Конфигуратору и обновлению БД нужно имя расширения из метаданных,
 			// а не имя каталога исходников
 			const additionalParam = `/LoadConfigFromFiles ${additionalPath(this.pathForCmd(extension.dir))} -Extension ${extension.name} -listFile ${additionalPath(listFilePrefix + listFileName)} -partial`;
-			// updatedb обновляет только основную конфигурацию, поэтому для расширения нужен updateext.
-			intents.push(
-				{ kind: 'run.designer', additional: additionalParam, common: ibConnectionParam },
-				{ kind: 'infobase.updateExtension', extensionName: extension.name, common: ibConnectionParam }
-			);
+			intents.push({ kind: 'run.designer', additional: additionalParam, common: ibConnectionParam });
+			if (updateDb) {
+				intents.push({ kind: 'infobase.updateExtension', extensionName: extension.name, common: ibConnectionParam });
+			}
 			batch.push({
 				end: intents.length,
 				prepare: async () => {
@@ -902,7 +906,7 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const buildPath = this.vrunner.getOutPath();
-		const cfePath = path.join(cwd, buildPath, BUILD_SUBDIRS.cfe);
+		const cfePath = path.resolve(cwd, buildPath, BUILD_SUBDIRS.cfe);
 
 		if (opts?.wait === true) {
 			try {
@@ -1183,7 +1187,7 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		// Файл зовётся по каталогу, как и у сборки: одно расширение, один файл
-		const directory = path.posix.join(this.vrunner.getOutPath(), BUILD_SUBDIRS.cfe);
+		const directory = path.join(this.vrunner.getOutPath(), BUILD_SUBDIRS.cfe);
 		const outputs = await this.resolveOutputs(
 			prepared.map((target): OutputTarget => ({
 				label: `расширения «${target.extensionName}»`,
@@ -1231,7 +1235,7 @@ export class ExtensionsCommands extends BaseCommand {
 			return selected;
 		}
 		const workspaceRoot = this.vrunner.getWorkspaceRoot();
-		const directory = path.posix.join(this.vrunner.getOutPath(), BUILD_SUBDIRS.cfe);
+		const directory = path.join(this.vrunner.getOutPath(), BUILD_SUBDIRS.cfe);
 		const outputs = await this.resolveOutputs(
 			selected.map((extension): OutputTarget => ({
 				label: `расширения «${extension.name}»`,
@@ -1387,8 +1391,8 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const buildPath = this.vrunner.getOutPath();
-		const buildDir = path.posix.join(buildPath.replace(/\\/g, '/'), BUILD_SUBDIRS.testsCfe);
-		const cfeBuildPath = path.join(cwd, buildPath, BUILD_SUBDIRS.testsCfe);
+		const buildDir = path.join(buildPath, BUILD_SUBDIRS.testsCfe);
+		const cfeBuildPath = path.resolve(cwd, buildDir);
 
 		if (opts?.wait === true) {
 			try {
@@ -1436,7 +1440,7 @@ export class ExtensionsCommands extends BaseCommand {
 			}
 			intents.push({
 				kind: 'cfe.decompileCfeFile',
-				file: this.pathForCmd(path.join(buildPath, BUILD_SUBDIRS.testsCfe, cfeFile)),
+				file: this.pathForCmd(path.join(buildDir, cfeFile)),
 				extensionName: target.extensionName,
 				out: this.pathForCmd(target.out),
 				common: ibConnectionParam,
@@ -1533,7 +1537,7 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const buildPath = this.vrunner.getOutPath();
-		const cfePath = path.join(cwd, buildPath, BUILD_SUBDIRS.testsCfe, cfeFile);
+		const cfePath = path.resolve(cwd, buildPath, BUILD_SUBDIRS.testsCfe, cfeFile);
 		// Файл заменяется только скачанным целиком: оборванная загрузка не портит прежний
 		const partPath = `${cfePath}.part`;
 		const status = showStatus(`Загрузка ${extension.label} ${release.tag}…`);
@@ -1613,7 +1617,7 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const buildPath = this.vrunner.getOutPath();
-		const cfeBuildPath = path.join(cwd, buildPath, BUILD_SUBDIRS.cfe);
+		const cfeBuildPath = path.resolve(cwd, buildPath, BUILD_SUBDIRS.cfe);
 
 		if (opts?.wait === true) {
 			try {

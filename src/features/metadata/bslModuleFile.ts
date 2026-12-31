@@ -6,6 +6,24 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { findHandlerLine } from '../../shared/bslDeclaration';
+
+/**
+ * Переходит к объявлению в текущем тексте модуля с учётом несохранённых правок.
+ * @param file Путь к модулю
+ * @param method Имя процедуры или функции
+ * @returns Промис, который разрешается после перехода или сообщения об отсутствии метода
+ */
+export async function openBslMethod(file: string, method: string): Promise<void> {
+	const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+	const line = findHandlerLine(doc.getText(), method);
+	if (line < 0) {
+		void vscode.window.showErrorMessage(`Метод «${method}» не найден.`);
+		return;
+	}
+	await vscode.window.showTextDocument(doc, { preview: false, selection: new vscode.Range(line, 0, line, 0) });
+}
 
 /** UTF-8 BOM: конфигуратор пишет модули с ним. */
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
