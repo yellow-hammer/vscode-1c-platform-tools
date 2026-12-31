@@ -42,7 +42,7 @@
 		byId('external').classList.toggle('hidden', !stale);
 		byId('reload').disabled = busy;
 		byId('saveBar').classList.toggle('hidden', !dirty && !error && !busy);
-		byId('save').disabled = busy || stale || !dirty;
+		byId('save').disabled = busy || stale || Boolean(initial.reason) || !dirty;
 		byId('reset').disabled = busy;
 		byId('status').textContent = error || (busy ? 'Сохранение…' : 'Есть несохранённые изменения');
 		byId('status').classList.toggle('save-status-error', Boolean(error));
@@ -144,8 +144,8 @@
 		return group;
 	}
 
-	function render() {
-		draft = structuredClone(original);
+	function render(values = original) {
+		draft = structuredClone(values);
 		byId('name').textContent = initial.name;
 		webviewUi.supportNotice(byId('warnings'), initial.reason, byId('locked'));
 		for (const id of ['general', 'daily', 'weekly', 'monthly', 'intervals']) {
@@ -192,6 +192,10 @@
 		switch (data.type) {
 			case 'saveRequested':
 				form.requestSubmit();
+				break;
+			case 'supportChanged':
+				initial.reason = data.reason;
+				render(draft);
 				break;
 			case 'externalChange':
 				stale = true;

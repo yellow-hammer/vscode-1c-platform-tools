@@ -54,7 +54,7 @@ import {
 } from './formAppearanceProperties';
 import { picturePreview, type ChoosePicture } from './metadataPicture';
 import { runMdSparrowMutation } from './mdSparrowMutationQueue';
-import { metadataFileVersion, watchMetadataFile } from './metadataFileChanges';
+import { metadataFileVersion, watchMetadataFile, watchMetadataSupport } from './metadataFileChanges';
 import {
 	formContentFileOf, formModuleNextTo, formOwnerFileOf, formatOfFile, helpDirectoryOf, objectDirectoryOf, objectFile,
 } from '../../shared/objectPaths';
@@ -420,7 +420,8 @@ async function resolveFormEditor(
 		readConfiguration('cf-configuration-properties-get'),
 		ensureMdObjectKindLabels(runtime, params.cwd),
 	]);
-	const readonlyReason = readonlyState?.reason;
+	let readonlyReason = readonlyState?.reason;
+	let readonlySource = readonlyState?.source;
 	const compatibilityMode: string | undefined = configuration?.exitCode === 0
 		? (JSON.parse(configuration.stdout) as { compatibilityMode?: string }).compatibilityMode : undefined;
 	await loadPreviewSources(initial);
@@ -467,7 +468,7 @@ async function resolveFormEditor(
 			title: params.title, formTitle: content.title ?? '', content, kindLabels: kinds, layoutDefaults: layoutDefaults(dictionary),
 			attributeTree,
 			...titles, ...previewFields(content, titles.dataPathTypes),
-			readonlyReason, readonlySource: readonlyState?.source,
+			readonlyReason, readonlySource,
 			containerKinds: catalog && [...new Set(catalog.flatMap((kind) => kind.parents ?? []))],
 			itemKindLabels: catalog && Object.fromEntries(catalog.map(({ type, label }) => [type, label])),
 			dirty: isFormDocumentDirty(document), version: contentVersion,
@@ -1011,6 +1012,20 @@ async function resolveFormEditor(
 			refresh();
 		}
 	});
+	if (!params.prototype) {
+		watchMetadataSupport(panel, () => file, async () => {
+			const state = await formReadonlyState(runtime, file, params.cwd);
+			if (!isOpen() || (state?.reason === readonlyReason && state?.source === readonlySource)) {
+				return;
+			}
+			readonlyReason = state?.reason;
+			readonlySource = state?.source;
+			publish();
+			if (panel.active || palette?.owner === file) {
+				palette?.refreshAccess(file, !readonlyReason, showSelection);
+			}
+		});
+	}
 	const saves = vscode.workspace.onDidSaveTextDocument((saved) => {
 		if (affectsFormDocument(document, saved)) {
 			publish();

@@ -9,7 +9,9 @@ import {
 	templateWriteConflict,
 	notifyMetadataFileMoved,
 	notifyMetadataFilesChanged,
+	notifyMetadataSupportChanged,
 	watchMetadataFile,
+	watchMetadataSupport,
 	type MetadataFileWatch,
 } from '../../features/metadata/metadataFileChanges';
 
@@ -76,6 +78,23 @@ function sleep(ms: number): Promise<void> {
 }
 
 suite('изменения файлов описаний', () => {
+	test('смену поддержки получают только открытые вкладки своей конфигурации', async () => {
+		const close = new vscode.EventEmitter<void>();
+		const panel = { onDidDispose: close.event } as vscode.WebviewPanel;
+		const root = path.dirname(path.dirname(FIXTURE));
+		let calls = 0;
+		watchMetadataSupport(panel, () => FIXTURE, async () => { calls++; });
+		notifyMetadataSupportChanged(path.join(root + '-copy', 'Configuration.xml'));
+		notifyMetadataSupportChanged(path.join(root, 'Configuration.xml'));
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.strictEqual(calls, 1);
+		close.fire();
+		close.dispose();
+		notifyMetadataSupportChanged(path.join(root, 'Configuration.xml'));
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.strictEqual(calls, 1);
+	});
+
 	teardown(() => {
 		for (const watch of watches.splice(0)) {
 			watch.dispose();

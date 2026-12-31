@@ -15,12 +15,43 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { directoryKey } from '../../shared/projectLayout';
+import { directoryKey, sameOrUnder } from '../../shared/projectLayout';
+import { logger } from '../../shared/logger';
+import { formatOfFile } from '../../shared/objectPaths';
 
 const changed = new vscode.EventEmitter<readonly string[]>();
 
 /** Файлы описаний, которые записала правка через md-sparrow. */
 export const onDidChangeMetadataFiles: vscode.Event<readonly string[]> = changed.event;
+
+const supportChanged = new vscode.EventEmitter<string>();
+
+/** У правил поддержки свой файл. Версия самого объекта при смене правила остаётся прежней. */
+export function notifyMetadataSupportChanged(configuration: string): void {
+	const dir = path.dirname(configuration);
+	supportChanged.fire(formatOfFile(configuration) === 'edt' ? path.dirname(dir) : dir);
+}
+
+/** Обновляет доступность правки открытой панели после смены правил её конфигурации. */
+export function watchMetadataSupport(
+	panel: vscode.WebviewPanel,
+	file: () => string,
+	refresh: () => Promise<void>
+): void {
+	let closed = false;
+	let pending = Promise.resolve();
+	const subscription = supportChanged.event((root) => {
+		if (sameOrUnder(file(), root)) {
+			pending = pending.then(() => closed ? undefined : refresh()).catch((error: unknown) => {
+				logger.scope('metadata').warn(`Не удалось обновить режим поддержки ${file()}: ${error}`);
+			});
+		}
+	});
+	panel.onDidDispose(() => {
+		closed = true;
+		subscription.dispose();
+	});
+}
 
 /** Есть ли в редакторе несохранённые изменения этого файла. */
 export function isMetadataFileDirty(file: string): boolean {

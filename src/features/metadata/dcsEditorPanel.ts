@@ -44,7 +44,7 @@ import {
 } from './dcsTargets';
 import { createDcsMetadataTreeCache } from './dcsMetadataTreeCache';
 import { closingDcsFlags, createDcsFlagQueue, dcsFlagPayload } from './dcsFlagEdits';
-import { metadataFileVersion, templateWriteConflict } from './metadataFileChanges';
+import { metadataFileVersion, templateWriteConflict, watchMetadataSupport } from './metadataFileChanges';
 import { mdSparrowFileReader } from './mdSparrowFileInfo';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import {
@@ -532,12 +532,11 @@ async function showDcsEditor(
 	await closingDcsFlags(input.templateXmlFsPath);
 	let version = await metadataFileVersion(input.templateXmlFsPath);
 	// У динамического списка временная схема, доступность правки определяет сама форма.
-	const [info, readonlyReason] = await Promise.all([
-		readInfo(),
-		input.formList ? undefined : supportReadonlyReason(
-			runtime, input.templateXmlFsPath, input.cwd, 'Схема компоновки доступна только для просмотра.'
-		),
-	]);
+	const readSupport = () => supportReadonlyReason(
+		runtime, input.templateXmlFsPath, input.cwd, 'Схема компоновки доступна только для просмотра.'
+	);
+	const [info, initialReason] = await Promise.all([readInfo(), input.formList ? undefined : readSupport()]);
+	let readonlyReason = initialReason;
 	if (typeof info === 'string') {
 		void vscode.window.showErrorMessage(`Схема компоновки не прочитана. ${info}`);
 		return;
@@ -591,6 +590,15 @@ async function showDcsEditor(
 		input.title,
 		readonlyReason
 	);
+	if (!input.formList) {
+		watchMetadataSupport(panel, () => input.templateXmlFsPath, async () => {
+			const reason = await readSupport();
+			if (isOpen() && reason !== readonlyReason) {
+				readonlyReason = reason;
+				await panel.webview.postMessage({ type: 'supportChanged', reason });
+			}
+		});
+	}
 
 	// Правки идут по одной в общей очереди; внутри задачи очереди новая задача не ставится — та ждала бы сама себя
 	const runMutation = input.enqueueMutation;

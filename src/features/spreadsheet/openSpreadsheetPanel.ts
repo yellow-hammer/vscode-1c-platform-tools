@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import * as vscode from 'vscode';
 import { beginOpenPanel, endOpenPanel, revealOpenPanel, renamedContentTitle, trackOpenContentPanel } from '../editors/openPanels';
-import { metadataFileVersion, watchMetadataFile, type MetadataFileWatch } from '../metadata/metadataFileChanges';
+import { metadataFileVersion, watchMetadataFile, watchMetadataSupport, type MetadataFileWatch } from '../metadata/metadataFileChanges';
 import { ensureMdSparrowRuntime } from '../metadata/mdSparrowBootstrap';
 import { runMdSparrowMutation } from '../metadata/mdSparrowMutationQueue';
 import { supportReadonlyReason } from '../metadata/mdSparrowParams';
@@ -134,6 +134,26 @@ export async function showSpreadsheet(
 		}
 	});
 
+	const render = () => {
+		if (sheet) {
+			const nonce = Math.random().toString(36).slice(2);
+			panel.webview.html = renderSpreadsheetHtml(sheet, input.title, nonce, dir, version, readonlyReason);
+		}
+	};
+	if (fromTree) {
+		watchMetadataSupport(panel, () => input.templateXmlFsPath, async () => {
+			const runtime = await ensureMdSparrowRuntime(context);
+			const reason = await supportReadonlyReason(runtime, input.templateXmlFsPath, input.cwd, 'Макет доступен только для просмотра.');
+			if (closed || reason === readonlyReason) {
+				return;
+			}
+			readonlyReason = reason;
+			render();
+			if (palette?.owner === owner) {
+				palette.refreshAccess(owner, !reason, showSelection);
+			}
+		});
+	}
 	const load = async (): Promise<void> => {
 		const file = input.templateXmlFsPath;
 		try {
@@ -150,8 +170,7 @@ export async function showSpreadsheet(
 			sheet = nextSheet;
 			version = nextVersion;
 			readonlyReason = reason;
-			const nonce = Math.random().toString(36).slice(2);
-			panel.webview.html = renderSpreadsheetHtml(sheet, input.title, nonce, dir, version, readonlyReason);
+			render();
 			watchFile();
 			if (palette?.owner === owner && (!palette.hasDraft || readonlyReason)) {
 				showSelection();

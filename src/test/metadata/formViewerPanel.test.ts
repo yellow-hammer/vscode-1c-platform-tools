@@ -222,7 +222,7 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		const window = Object.assign(new EventTarget(), { __FORM_DATA__: { content, version: 1, previewOnly } });
 		// В тесте нет движка раскладки и размеров панелей.
 		const script = new Function('window', 'document', 'webviewUi', 'acquireVsCodeApi', 'getComputedStyle', [read('shared/metadata-types.js'), read('shared/command-pictures.js'), read('form-viewer.js')].join('\n'));
-		script(window, document, { overflowTabs() {} }, () => ({ postMessage: (message: unknown) => messages.push(message) }),
+		script(window, document, { overflowTabs() {}, supportNotice() {} }, () => ({ postMessage: (message: unknown) => messages.push(message) }),
 			(node: Element) => ({ display: node.classList.contains('pv-table-head') ? 'flex' : 'block', flexDirection: 'row' }));
 
 		const receive = (data: unknown) => window.dispatchEvent(Object.assign(new Event('message'), { data }));

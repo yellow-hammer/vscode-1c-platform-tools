@@ -3,12 +3,13 @@
 	const initial = window.__INITIAL_DATA__ || {};
 	const sourceKind = window.__SOURCE_KIND__ || '';
 	const dictionaries = window.__DICTIONARIES__ || { enums: {}, labels: { values: {}, byProperty: {} } };
-	const support = window.__SUPPORT__ || null;
+	let support = window.__SUPPORT__ || null;
 	const statusEl = document.getElementById('status');
 
 	/** Поддержка поставщика: бейдж в шапке и запрет правки при полной поддержке. */
 	function applySupportState() {
 		const host = document.getElementById('originBadges');
+		host?.replaceChildren();
 		if (host && support && support.configurationState) {
 			const badge = document.createElement('span');
 			// корень закрыт своим правилом либо возможность изменения ещё не включена
@@ -29,25 +30,14 @@
 		}
 		const closed = support
 			&& (support.rootState === 'locked' || support.editingEnabled === false);
-		if (!closed) {
-			return;
-		}
-
-		const reason = support.editingEnabled === false
+		const reason = !closed ? '' : support.editingEnabled === false
 			? 'Конфигурация на поддержке, возможность изменения не включена: свойства только на просмотр.'
 				+ ' Включите возможность изменения в конфигураторе. Из дерева метаданных доступно только снятие с поддержки.'
 			: 'Корень конфигурации не редактируется: свойства только на просмотр.'
 				+ ' Смените правило поддержки корня конфигурации или снимите её с поддержки.';
 		webviewUi.supportNotice(document.getElementById('readonlyNotice'), reason);
-		for (const el of document.querySelectorAll('.edit-input')) {
-			el.disabled = true;
-		}
-		for (const el of document.querySelectorAll('#defaultRoles button, #usePurposes input')) {
-			el.disabled = true;
-		}
-		const save = document.getElementById('saveBtn');
-		if (save) {
-			save.disabled = true;
+		for (const el of document.querySelectorAll('.edit-input, #defaultRoles button, #usePurposes input, #saveBtn')) {
+			el.disabled = Boolean(closed);
 		}
 	}
 
@@ -262,6 +252,11 @@
 
 	window.addEventListener('message', (event) => {
 		const picked = event.data;
+		if (picked?.type === 'supportChanged') {
+			support = picked.support;
+			applySupportState();
+			return;
+		}
 		if (picked && typeof picked === 'object' && picked.type === 'rolePicked' && typeof picked.role === 'string') {
 			if (!selectedRoles.includes(picked.role)) {
 				selectedRoles.push(picked.role);
@@ -274,7 +269,7 @@
 		if (!msg || typeof msg !== 'object' || msg.type !== 'saved') {
 			return;
 		}
-		document.getElementById('saveBtn').disabled = false;
+		applySupportState();
 		// Ответ подтверждает снимок отправленных полей. Пользователь уже мог изменить их.
 		statusEl.textContent = !msg.ok ? 'Ошибка сохранения'
 			: JSON.stringify(collect()) === JSON.stringify(msg.payload) ? 'Сохранено' : 'Есть несохранённые изменения';

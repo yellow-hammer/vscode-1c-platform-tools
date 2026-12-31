@@ -222,6 +222,15 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		this.push();
 	}
 
+	/** При смене режима поддержки оставляет введённые значения в текущей палитре. */
+	refreshAccess(ownerId: string, editable: boolean, show: () => void): void {
+		if (this._ownerId === ownerId && this._hasDraft && this._onApply) {
+			void this._view?.webview.postMessage({ type: 'accessChanged', editable });
+			return;
+		}
+		show();
+	}
+
 	/** Правка во вкладке не должна сбрасывать ввод в других полях палитры. */
 	updateText(ownerId: string, key: string, value: string): void {
 		if (this._ownerId !== ownerId || !this._state) {

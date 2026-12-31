@@ -744,10 +744,8 @@
 	}
 
 	function renderReadonlyNotice() {
-		if (editable?.readonly) {
-			webviewUi.supportNotice(document.getElementById('readonlyNotice'),
-				model.origin?.readonlyReason || 'Объект открыт только на просмотр.');
-		}
+		webviewUi.supportNotice(document.getElementById('readonlyNotice'),
+			editable?.readonly ? model.origin?.readonlyReason || 'Объект открыт только на просмотр.' : '');
 	}
 
 	function renderWarnings() {
@@ -2141,7 +2139,7 @@
 			return a.name.localeCompare(b.name, 'ru');
 		});
 		// Права пишутся в файлы ролей: правку закрывает поддержка роли, а не объекта
-		const canEdit = Boolean(editable) && model_.editable === true;
+		const canEdit = Boolean(editable) && !editable.readonly && model_.editable === true;
 		contentRoot.textContent = '';
 
 		const controls = document.createElement('div');
@@ -3628,7 +3626,7 @@
 		if (!visible) {
 			return;
 		}
-		saveBtn.disabled = fileChildPending || saving || reloading || !dirty || Boolean(structError);
+		saveBtn.disabled = editable.readonly || fileChildPending || saving || reloading || !dirty || Boolean(structError);
 		resetBtn.disabled = fileChildPending || saving || reloading || (!dirty && !externalStale);
 		status.classList.toggle('save-status-error', Boolean(saveError) || Boolean(structError));
 		if (saving) {
@@ -3746,7 +3744,7 @@
 			}
 		});
 		saveBtn.addEventListener('click', function () {
-			if (fileChildPending || saving || reloading || !isDirty() || structValidationError() || dataEditors.validationError() || restrictionError()) {
+			if (editable.readonly || fileChildPending || saving || reloading || !isDirty() || structValidationError() || dataEditors.validationError() || restrictionError()) {
 				return;
 			}
 			saving = true;
@@ -3837,7 +3835,25 @@
 		});
 		window.addEventListener('message', function (event) {
 			const msg = event.data;
-			if (msg && msg.type === 'modelUpdated') {
+		if (editable && (msg?.type === 'supportChanged' || msg?.type === 'modelUpdated')) {
+			model.origin = msg.origin;
+			editable.readonly = Boolean(msg.readonly);
+			renderOriginBadges();
+			renderReadonlyNotice();
+		}
+		if (editable && msg?.type === 'supportChanged') {
+			editable.tabs = msg.editableTabs;
+			model.structureLists = msg.structureLists;
+			if (!editedStructure || (!editedStructure.lists.length && !isDirty())) {
+				editedStructure = structureEditsFromLists(model.structureLists);
+				structBaselineOrderKey = structOrderKey(editedStructure);
+			}
+			renderTabs();
+			renderContent();
+			renderSaveBar();
+			return;
+		}
+		if (msg && msg.type === 'modelUpdated') {
 				pendingInheritanceResets.clear();
 				dataEditors.reload();
 				criterionFields = undefined;
@@ -3863,11 +3879,6 @@
 				}
 				if (msg.roleRights && typeof msg.roleRights === 'object') {
 					model.roleRights = msg.roleRights;
-				}
-				if (msg.origin && typeof msg.origin === 'object') {
-					model.origin = msg.origin;
-					renderOriginBadges();
-					renderReadonlyNotice();
 				}
 				editedSubsystems.clear();
 				editedContent.clear();
@@ -4087,7 +4098,7 @@
 				const title = `<div class="section-title${idx > 0 ? ' section-title-spaced' : ''}">${escapeHtml(
 					list.title
 				)}${sectionCount(rows)}</div>`;
-				if (!list.editable) {
+				if (!list.editable || editable?.readonly) {
 					return title + structReadonlyListHtml(list);
 				}
 				return title + structEditListHtml(structEditIndex(list));

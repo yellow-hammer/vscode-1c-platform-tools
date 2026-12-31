@@ -505,7 +505,7 @@
 				vscode.postMessage({ type: 'draftChanged', dirty });
 			}
 			saveBar.classList.toggle('is-shown', editable);
-			saveBtn.disabled = draft.size === 0;
+			saveBtn.disabled = !editable || draft.size === 0;
 			if (draft.size > 0) {
 				saveStatus.classList.remove('is-error');
 				saveStatus.textContent = 'Изменено свойств: ' + draft.size;
@@ -562,7 +562,7 @@
 		});
 
 		function apply(saveDocument = false) {
-			if (draft.size === 0 && !saveDocument) { return; }
+			if (!editable || (draft.size === 0 && !saveDocument)) { return; }
 			saveBtn.disabled = true;
 			saveStatus.classList.remove('is-error');
 			saveStatus.textContent = current?.deferredSave && !saveDocument ? 'Применяем...' : 'Записываем...';
@@ -601,6 +601,10 @@
 					vscode.postMessage({ type: 'propertyFocused', key: message.focusKey });
 				}
 				saveStatus.textContent = '';
+			} else if (message.type === 'accessChanged') {
+				editable = message.editable;
+				syncSaveBar();
+				render();
 			} else if (message.type === 'textChanged') {
 				const row = current?.groups.flatMap((group) => group.rows).find((item) => item.key === message.key);
 				if (!row) { return; }
