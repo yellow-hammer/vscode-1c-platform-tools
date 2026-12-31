@@ -89,6 +89,27 @@ suite('Загрузка и выгрузка конфигурации и расш
 		]);
 	});
 
+	test('загрузка расширения по objlist.txt обновляет БД только по запросу', async () => {
+		await copySources();
+		await fs.mkdir(path.join(root, '.1cpt'));
+		await fs.writeFile(path.join(root, '.1cpt', 'objlist.txt'), 'src/cfe/МоёРасширение/Configuration.xml');
+		const extensions = new ExtensionsCommands(createMockExtensionContext());
+		const opts = { wait: false, extensions: ['МоёРасширение'] };
+		const batches: number[][] = [];
+		mock.method(VRunnerManager.getInstance(), 'executeVRunnerCommandsInSequence',
+			async (steps: string[][], options: { groups: { end: number }[] }) => {
+				calls.push(...steps);
+				batches.push(options.groups.map((group) => group.end));
+			});
+		await runWithProject(root, async () => {
+			await extensions.loadFromFilesByList({ ...opts, updateDb: false });
+			await extensions.loadFromFilesByList({ ...opts, updateDb: true });
+		});
+		assert.deepEqual(batches, [[1], [2]]);
+		assert.deepEqual(calls.map((args) => args.slice(0, 2)), [['run', 'designer'], ['run', 'designer'], ['infobase', 'update']]);
+		assert.deepEqual(calls[2].slice(2), ['--target', 'Расширение']);
+	});
+
 	test('в 2.x SHA нужен только для update-dev --git-increment', async () => {
 		version = '2.6.2';
 		const file = await copySources();

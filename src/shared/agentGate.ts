@@ -14,6 +14,7 @@ import type { StructuredCommandResult } from './commandExecutionTypes';
 const AGENT_OPTION_KEYS = [
 	'wait',
 	'projectPath',
+	'projectName',
 	'settingsFile',
 	'ibConnection',
 	'sha',

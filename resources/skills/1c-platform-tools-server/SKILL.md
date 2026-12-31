@@ -15,10 +15,10 @@ description: Автономный сервер 1С (ibsrv). Используй, 
 | Отладка | `1c-platform-tools.server.debug` | `server_debug` |
 | Журнал | `1c-platform-tools.server.showLogs` | `server_showLogs` |
 | Конфиг публикации | `1c-platform-tools.server.openConfig` | `server_openConfig` |
-| Открыть публикацию в браузере | `1c-platform-tools.server.openInBrowser` | `server_openInBrowser` |
-| Выбрать публикуемые сервисы | `1c-platform-tools.server.selectServices` | `server_selectServices` |
+| Открыть публикацию в браузере | `1c-platform-tools.server.openInBrowser` | `server_openInBrowser` возвращает отказ |
+| Выбрать публикуемые сервисы | `1c-platform-tools.server.selectServices` | `server_selectServices` возвращает отказ |
 
-`server_debug` поднимает сервер с портом отладки и подключает отладчик. Проверь адрес публикации и вызови выбранный обработчик HTTP- или веб-сервиса. Для OData запрос метаданных проверяет доступность публикации. Подтверждай останов только по стеку в прикладном коде.
+`server_debug` требует включённой настройки `1c-platform-tools.server.debug`, поднимает сервер с портом отладки и подключает отладчик. Проверь адрес публикации и вызови выбранный обработчик HTTP- или веб-сервиса. Для OData запрос метаданных проверяет доступность публикации. Подтверждай останов только по стеку в прикладном коде.
 
 Для OData в составе публикации нужен отмеченный сервис OData. Отмечает его человек: `server_selectServices` открывает окно выбора и параметров не принимает, агенту его не вызывай. Адрес опубликованного OData виден в `env_status`, поле `odata`. Меню сервера в MCP нет.
 

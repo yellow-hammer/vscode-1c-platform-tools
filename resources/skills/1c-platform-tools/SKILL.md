@@ -178,8 +178,8 @@ description: "Операции с платформой 1С в этом прое�
 | Отладка автономного сервера | `1c-platform-tools.server.debug` | `server_debug` |
 | Журнал автономного сервера | `1c-platform-tools.server.showLogs` | `server_showLogs` |
 | Конфиг публикации | `1c-platform-tools.server.openConfig` | `server_openConfig` |
-| Открыть публикацию в браузере | `1c-platform-tools.server.openInBrowser` | `server_openInBrowser` |
-| Выбрать публикуемые сервисы | `1c-platform-tools.server.selectServices` | `server_selectServices` |
+| Открыть публикацию в браузере | `1c-platform-tools.server.openInBrowser` | `server_openInBrowser` возвращает отказ |
+| Выбрать публикуемые сервисы | `1c-platform-tools.server.selectServices` | `server_selectServices` возвращает отказ |
 | Начать замер | `1c-platform-tools.debug.measure.start` | `debug_measure_start` |
 | Закончить замер | `1c-platform-tools.debug.measure.stop` | `debug_measure_stop` |
 | Очистить замер | `1c-platform-tools.debug.measure.clear` | `debug_measure_clear` |
@@ -216,7 +216,7 @@ description: "Операции с платформой 1С в этом прое�
 
 | Задача | Command ID | MCP |
 |---|---|---|
-| Импорт в EDT | `1c-platform-tools.edt.import` | `edt_import` |
+| Импорт в EDT | `1c-platform-tools.edt.import` | `edt_import` с именем проекта в `projectName` |
 | Выгрузка EDT в XML | `1c-platform-tools.edt.export` | `edt_export` |
 | Проверка EDT | `1c-platform-tools.edt.validate` | `edt_validate` |
 | Форматировать модули | `1c-platform-tools.edt.formatModules` | `edt_formatModules` |

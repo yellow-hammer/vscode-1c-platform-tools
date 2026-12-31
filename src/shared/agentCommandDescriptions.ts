@@ -136,6 +136,10 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		title: 'Проверить проект EDT и вернуть результат; на выгрузке конфигуратора и на vanessa-runner 2 команда отказывает',
 		category: TESTING,
 	},
+	'1c-platform-tools.edt.import': {
+		title: 'Импортировать выгрузку конфигуратора вместе с расширениями в проект 1C:EDT. Имя проекта передайте в projectName',
+		category: EDT,
+	},
 	'1c-platform-tools.edt.validate': {
 		title: 'Проверить проект EDT и показать замечания в Problems; таблица в ответ не входит',
 		category: EDT,
@@ -400,7 +404,15 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		category: SERVER,
 	},
 	'1c-platform-tools.server.debug': {
-		title: 'Запустить отладку через автономный сервер ibsrv',
+		title: 'Запустить отладку через автономный сервер ibsrv при включённой настройке server.debug',
+		category: SERVER,
+	},
+	'1c-platform-tools.server.openInBrowser': {
+		title: 'Открыть публикацию в браузере может только пользователь. Адрес доступен через env_status',
+		category: SERVER,
+	},
+	'1c-platform-tools.server.selectServices': {
+		title: 'Сервисы для публикации выбирает пользователь в меню автономного сервера',
 		category: SERVER,
 	},
 

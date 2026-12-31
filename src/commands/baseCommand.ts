@@ -67,7 +67,7 @@ export const INFOBASE_BUSY = 'Информационная база занята
  * @param succeeded - Раннер завершился успешно
  * @returns Собранные файлы и ошибка шага
  */
-export type FinishStep = (succeeded: boolean) => Promise<{ artifacts?: string[]; error?: string }>;
+export type FinishStep = (succeeded: boolean) => Promise<{ artifacts?: string[]; error?: string; exitCode?: number }>;
 
 /** Что добавить к запуску раннера. */
 interface RunExtras {
@@ -84,20 +84,26 @@ export interface OutputTarget extends BuildOutputTarget {
 	lazy?: Partial<Record<BuildOutputVariable, () => Promise<{ value: string } | { error: string }>>>;
 }
 
-/**
- * Сводит завершения в одно: сначала база возвращается держателю, затем результат
- * уходит в проект EDT.
- */
-function composeCompletion(
-	restore: (() => Promise<void>) | undefined,
-	after: (() => Promise<void>) | undefined
-): (() => Promise<void>) | undefined {
-	if (!restore && !after) {
-		return undefined;
+/** Импорт входит в результат команды. После ошибки vrunner выгрузка может быть неполной. */
+function withEdtImport(
+	importProjects: (() => Promise<EdtRunResult>) | undefined,
+	finish?: FinishStep
+): FinishStep | undefined {
+	if (!importProjects) {
+		return finish;
 	}
-	return async () => {
-		await restore?.();
-		await after?.();
+	return async (succeeded) => {
+		if (succeeded) {
+			try {
+				const result = await importProjects();
+				if (result.exitCode !== 0) {
+					return { exitCode: result.exitCode, error: result.error ?? edtExitMessage(result.exitCode) };
+				}
+			} catch (error) {
+				return { error: error instanceof Error ? error.message : String(error) };
+			}
+		}
+		return (await finish?.(succeeded)) ?? {};
 	};
 }
 
@@ -134,7 +140,7 @@ async function applyFinish(result: StructuredCommandResult, finish: FinishStep |
 	return {
 		...merged,
 		success: false,
-		exitCode: result.exitCode === 0 ? 1 : result.exitCode,
+		exitCode: result.exitCode || outcome.exitCode || 1,
 		stderr: [result.stderr, outcome.error].filter(Boolean).join('\n'),
 	};
 }
@@ -150,9 +156,12 @@ async function finishTracked(exitCode: number, finish: FinishStep | undefined): 
 	if (outcome.error === undefined) {
 		return exitCode;
 	}
-	log.error(outcome.error);
-	void vscode.window.showErrorMessage(outcome.error);
-	return exitCode === 0 ? 1 : exitCode;
+	// У задачи со своим кодом выхода причина уже показана в терминале или при отказе запуска.
+	if (outcome.exitCode === undefined) {
+		log.error(outcome.error);
+		void vscode.window.showErrorMessage(outcome.error);
+	}
+	return exitCode || outcome.exitCode || 1;
 }
 
 /**
@@ -633,25 +642,12 @@ export abstract class BaseCommand {
 		if (window === 'blocked') {
 			return opts?.wait === true ? this.executionError(INFOBASE_BUSY) : undefined;
 		}
-		const importExternals = intent.kind === 'epf.decompile' ? bridged.after : undefined;
-		const onComplete = composeCompletion(window.restore, importExternals ? undefined : bridged.after);
-		const finish: FinishStep | undefined = importExternals
-			? async (succeeded) => {
-				if (succeeded) {
-					try {
-						await importExternals();
-					} catch (error) {
-						return { error: error instanceof Error ? error.message : String(error) };
-					}
-				}
-				return (await extras?.finish?.(succeeded)) ?? {};
-			}
-			: extras?.finish;
+		const finish = withEdtImport(bridged.importProjects, extras?.finish);
 		const steps = await this.vrunner.planIntent(effective, opts?.settingsFile, opts?.ibConnection);
 		const notices = this.vrunner.consumePlanNotices();
 		const result = steps.length === 1
-			? await this.runVRunner(steps[0], opts, terminalName, artifact, commandId, true, onComplete, bridged.output, finish, extras?.preface)
-			: await this.runVRunnerSequential(steps, opts, terminalName, commandId, true, onComplete, bridged.output, finish, extras?.preface);
+			? await this.runVRunner(steps[0], opts, terminalName, artifact, commandId, true, window.restore, bridged.output, finish, extras?.preface)
+			: await this.runVRunnerSequential(steps, opts, terminalName, commandId, true, window.restore, bridged.output, finish, extras?.preface);
 		return this.appendNotices(withArtifacts(result, extras?.artifacts), notices);
 	}
 
@@ -760,7 +756,7 @@ export abstract class BaseCommand {
 	): Promise<
 		| {
 			intents: VRunnerIntent[];
-			after?: () => Promise<void>;
+			importProjects?: () => Promise<EdtRunResult>;
 			output?: TaskOutputChain;
 			stages?: readonly Pick<CommandGroup, 'prepare' | 'finish'>[];
 		}
@@ -829,7 +825,7 @@ export abstract class BaseCommand {
 		const owned = plans.flatMap(({ imports }) => imports.map(importWithBase));
 		return {
 			intents: rewritten,
-			after: owned.length > 0 ? async () => { await runEdtImports(owned, context); } : undefined,
+			importProjects: owned.length > 0 ? () => runEdtImports(owned, context) : undefined,
 			output,
 		};
 	}
@@ -1067,7 +1063,6 @@ export abstract class BaseCommand {
 	 * освободить по тем же намерениям, что ушли в план. Когда база свободна,
 	 * команда запускается как обычно, без ожидания завершения.
 	 *
-	 * @param argsList - Наборы аргументов vrunner (каждый — одна команда)
 	 * @param intents - Намерения, из которых построен план
 	 * @param options - Каталог запуска и имя терминала
 	 */
@@ -1105,26 +1100,23 @@ export abstract class BaseCommand {
 		}
 		const groups = batch?.map((group) => ({ ...group, end: intentEnds[group.end - 1] }));
 		const runOptions = { ...execution, output: bridged.output, groups };
-		if (waitForCompletion) {
-			let exitCode: number;
-			try {
-				exitCode = await this.vrunner.executeVRunnerCommandsInSequenceAndWait(argsList, runOptions);
-			} finally {
-				await window.restore?.();
-			}
-			if (exitCode === 0) {
-				await bridged.after?.();
-			}
-			return exitCode === 0;
-		}
-		const onComplete = composeCompletion(window.restore, bridged.after);
-		if (!onComplete) {
+		const finish = withEdtImport(bridged.importProjects);
+		if (!waitForCompletion && !window.restore && !finish) {
 			await this.vrunner.executeVRunnerCommandsInSequence(argsList, runOptions);
 			return;
 		}
-		void this.vrunner.executeVRunnerCommandsInSequenceAndWait(argsList, runOptions)
-			.catch((error) => log.error(`Ошибка запуска команды: ${(error as Error).message}`))
-			.finally(() => void onComplete());
+		const run = async () => {
+			try {
+				const exitCode = await this.vrunner.executeVRunnerCommandsInSequenceAndWait(argsList, runOptions);
+				return (await finishTracked(exitCode, finish)) === 0;
+			} finally {
+				await window.restore?.();
+			}
+		};
+		if (waitForCompletion) {
+			return run();
+		}
+		void run().catch((error) => log.error(`Ошибка запуска команды: ${(error as Error).message}`));
 	}
 
 	/**
@@ -1154,7 +1146,6 @@ export abstract class BaseCommand {
 		if (window === 'blocked') {
 			return opts?.wait === true ? this.executionError(INFOBASE_BUSY) : undefined;
 		}
-		const onComplete = composeCompletion(window.restore, bridged.after);
 		const prepare = extras?.prepare;
 		const groups = intentEnds.map((end, index): CommandGroup => {
 			const edt = bridged.stages?.[index];
@@ -1169,7 +1160,7 @@ export abstract class BaseCommand {
 		});
 		const onGroupSuccess = opts?.wait === true ? (index: number) => { succeeded.add(index); } : undefined;
 		const result = await this.runVRunnerSequential(
-			steps, opts, terminalName, commandId, true, onComplete, bridged.output, extras?.finish, extras?.preface, groups, onGroupSuccess
+			steps, opts, terminalName, commandId, true, window.restore, bridged.output, extras?.finish, extras?.preface, groups, onGroupSuccess
 		);
 		const artifacts = extras?.artifacts?.filter((_, index) => succeeded.has(index));
 		return this.appendNotices(withArtifacts(result, artifacts), notices);
