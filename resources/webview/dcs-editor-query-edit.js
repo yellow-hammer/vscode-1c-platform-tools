@@ -1408,14 +1408,15 @@
 			return copy;
 		}
 
-		function samePart(a, b) {
-			return Q.sameModel({ statements: [{ type: 'select', parts: [a] }] }, { statements: [{ type: 'select', parts: [b] }] });
+		function sameFields(a, b) {
+			const projection = (part) => ({ statements: [{ type: 'select', parts: [{ fields: part.fields }] }] });
+			return Q.sameModel(projection(a), projection(b));
 		}
 
 		/**
-		 * Модель для записи по ОК: в изменённых первых частях запросов простые поля получают явный КАК.
-		 * Неизменённые запросы не трогаются: сплайс выводит их исходным текстом. Запрос пакета сверяется
-		 * с исходным по original.index, новый считается изменённым.
+		 * При изменении списка полей первой части простые поля получают явный КАК.
+		 * Правки ограничений и условий не должны дописывать псевдонимы.
+		 * Запрос пакета сверяется с исходным по original.index, новый считается изменённым.
 		 */
 		function finalize(model, initial) {
 			const copy = clone(model);
@@ -1432,7 +1433,7 @@
 					before = initialStatements[i] || null;
 				}
 				const old = before && before.type !== 'drop' ? list(before.parts)[0] : null;
-				if (old && samePart(old, statement.parts[0])) {
+				if (old && sameFields(old, statement.parts[0])) {
 					return;
 				}
 				statement.parts[0] = explicitAliases(statement.parts[0]);

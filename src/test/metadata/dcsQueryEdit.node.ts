@@ -782,6 +782,11 @@ describe('Конструктор запроса: корпус ssl31', () => {
 				}
 			});
 			assert.ok(last >= 0, label);
+			const limited = parsed(query.text);
+			limited.statements[last].parts[0].top = 37;
+			const limitedText = Q.build(E.finalize(limited, model));
+			assert.ok(limitedText.includes(' ПЕРВЫЕ 37'), label);
+			assert.equal(limitedText.replace(' ПЕРВЫЕ 37', ''), query.text, label);
 			const address = { statement: last, part: 0 };
 			const result = frozen(model, () => ok(E.addField(model, address, '&ПроверкаКонструктора')));
 			const final = E.finalize(result.model, model);
