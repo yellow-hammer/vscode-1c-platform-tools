@@ -34,6 +34,12 @@ suite('карточки объектов: значения', () => {
 });
 
 suite('карточки объектов: разделы', () => {
+	test('карточка процесса читает признак включения из обеих версий вывода rac', () => {
+		assert.strictEqual(toReadonlyValues('process', { 'is-enable': 'yes' })['turned-on'], 'да');
+		assert.strictEqual(toReadonlyValues('process', { 'turned-on': 'no' })['turned-on'], 'нет');
+		assert.strictEqual(toReadonlyValues('process', {})['turned-on'], '');
+	});
+
 	test('все поля карточки только для чтения', () => {
 		for (const kind of ['process', 'manager', 'session', 'connection'] as const) {
 			for (const section of readonlySections(kind)) {

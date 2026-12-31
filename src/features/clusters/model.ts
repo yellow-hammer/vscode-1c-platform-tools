@@ -145,6 +145,11 @@ function field(record: RacRecord, key: string): string {
 	return record[key] ?? '';
 }
 
+/** У рабочего процесса rac встречаются оба имени признака «Включён». */
+export function processEnabledField(record: RacRecord): string {
+	return field(record, 'turned-on') || field(record, 'is-enable');
+}
+
 /**
  * Приводит логическое поле rac к boolean.
  *
@@ -203,8 +208,7 @@ export function toProcessInfo(record: RacRecord): ProcessInfo {
 		port: field(record, 'port'),
 		pid: field(record, 'pid'),
 		running: isRacFlagOn(field(record, 'running')),
-		// Поле переименовано в платформе 8.5: было is-enable, стало turned-on.
-		enabled: isRacFlagOn(field(record, 'turned-on') || field(record, 'is-enable')),
+		enabled: isRacFlagOn(processEnabledField(record)),
 		connections: field(record, 'connections'),
 		memorySize: field(record, 'memory-size'),
 		record,
@@ -306,7 +310,6 @@ export function toConnectionInfo(record: RacRecord): ConnectionInfo {
 		host: field(record, 'host'),
 		processId: field(record, 'process'),
 		infobaseId: field(record, 'infobase'),
-		// Поле переименовывалось между версиями платформы: сначала application, позже app-id.
 		application: field(record, 'application') || field(record, 'app-id'),
 		connectedAt: field(record, 'connected-at'),
 		sessionNumber: field(record, 'session-number'),
