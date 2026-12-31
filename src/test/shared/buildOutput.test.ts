@@ -89,6 +89,10 @@ suite('buildOutput', () => {
 		assert.deepStrictEqual(files([configuration], { outputDirectory: 'C:\\artifacts\\' }), ['C:/artifacts/1Cv8.cf']);
 		assert.deepStrictEqual(files([configuration], { outputDirectory: '/srv/artifacts' }), ['/srv/artifacts/1Cv8.cf']);
 		assert.deepStrictEqual(files([configuration], { outputDirectory: '../artifacts' }), ['../artifacts/1Cv8.cf']);
+		if (process.platform === 'win32') {
+			const target = { ...configuration, directory: '\\\\server\\share\\out' };
+			assert.deepStrictEqual(files([target], {}), ['//server/share/out/1Cv8.cf']);
+		}
 	});
 
 	test('одно имя у нескольких объектов - ошибка со списком', () => {

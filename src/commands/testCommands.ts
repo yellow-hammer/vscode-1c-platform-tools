@@ -941,13 +941,13 @@ export class TestCommands extends BaseCommand {
 	 * Каталоги из профиля и постоянные каталоги отчётов OneScript и 1bdd.
 	 *
 	 * @param workspaceRoot - Корень workspace
-	 * @param outPath - Путь к результатам сборки (относительно workspace)
+	 * @param outPath - Каталог результатов сборки
 	 * @returns Массив путей к результатам тестов (относительно workspace)
 	 */
 	private async getAllureResultPaths(workspaceRoot: string, outPath: string): Promise<string[]> {
 		const absoluteDirs = new Set<string>(await this.declaredResultDirs(workspaceRoot));
 		for (const name of [BUILD_SUBDIRS.onescript, '1bdd']) {
-			const dir = path.join(workspaceRoot, outPath, name);
+			const dir = path.resolve(workspaceRoot, outPath, name);
 			const names = await fs.readdir(dir).catch(() => undefined);
 			if (names && names.length > 0) {
 				absoluteDirs.add(dir);

@@ -98,9 +98,9 @@ export class ExternalFilesCommands extends BaseCommand {
 
 		const buildPath = this.vrunner.getOutPath();
 		const outputFolder = fileType === 'processor' ? BUILD_SUBDIRS.epf : BUILD_SUBDIRS.erf;
-		const outputFullPath = path.join(cwd, buildPath, outputFolder);
+		const outputPath = path.join(buildPath, outputFolder);
 		if (!(await this.ensureDirectoryForExecution(
-			outputFullPath,
+			path.resolve(cwd, outputPath),
 			opts,
 			`Ошибка при создании папки ${buildPath}/${outputFolder}`
 		))) {
@@ -110,7 +110,6 @@ export class ExternalFilesCommands extends BaseCommand {
 			return;
 		}
 
-		const outputPath = path.join(buildPath, outputFolder);
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
 		return this.runIntent(
 			{ kind: 'epf.build', src: srcFolder, out: outputPath, common: ibConnectionParam },
@@ -159,7 +158,7 @@ export class ExternalFilesCommands extends BaseCommand {
 
 		const workspaceRoot = this.vrunner.getWorkspaceRoot() ?? cwd;
 		const buildPath = this.vrunner.getOutPath();
-		const directory = path.posix.join(buildPath, fileType === 'processor' ? BUILD_SUBDIRS.epf : BUILD_SUBDIRS.erf);
+		const directory = path.join(buildPath, fileType === 'processor' ? BUILD_SUBDIRS.epf : BUILD_SUBDIRS.erf);
 		const outputs = await this.resolveOutputs(
 			externals.map((external): OutputTarget => ({
 				label: `${external.kind === 'report' ? 'внешнего отчёта' : 'внешней обработки'} «${external.name}»`,
@@ -177,7 +176,7 @@ export class ExternalFilesCommands extends BaseCommand {
 			return outputs;
 		}
 
-		const staging = path.posix.join(buildPath, BUILD_SUBDIRS.staging, fileType === 'processor' ? 'epf' : 'erf');
+		const staging = path.join(buildPath, BUILD_SUBDIRS.staging, fileType === 'processor' ? 'epf' : 'erf');
 		const stagingFull = path.resolve(cwd, staging);
 		try {
 			await fs.rm(stagingFull, { recursive: true, force: true });
@@ -242,7 +241,7 @@ export class ExternalFilesCommands extends BaseCommand {
 		const buildPath = this.vrunner.getOutPath();
 		const buildFolder = fileType === 'processor' ? BUILD_SUBDIRS.epf : BUILD_SUBDIRS.erf;
 		const inputPath = path.join(buildPath, buildFolder);
-		const inputFullPath = path.join(cwd, inputPath);
+		const inputFullPath = path.resolve(cwd, inputPath);
 
 		if (opts?.wait === true) {
 			try {
@@ -279,9 +278,8 @@ export class ExternalFilesCommands extends BaseCommand {
 			return;
 		}
 
-		const buildPath = this.vrunner.getOutPath();
-		const buildDir = path.dirname(buildPath);
-		const cacheFilePath = path.join(workspaceRoot, buildDir, 'cache.json');
+		// vrunner 2 хранит кэш в проекте независимо от каталога результатов.
+		const cacheFilePath = path.join(workspaceRoot, 'build', 'cache.json');
 
 		try {
 			await fs.unlink(cacheFilePath);

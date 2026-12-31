@@ -296,7 +296,7 @@ export function edtWorkspaceDir(
 	if (isEdtProject(workspaceRoot)) {
 		return path.join(edtTemporaryDir(workspaceRoot), DEFAULT_WORKSPACE_DIR);
 	}
-	return path.join(workspaceRoot, buildPath, DEFAULT_WORKSPACE_DIR);
+	return path.resolve(workspaceRoot, buildPath, DEFAULT_WORKSPACE_DIR);
 }
 
 /** Что запускаем. */

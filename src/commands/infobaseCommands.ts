@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { BaseCommand } from './baseCommand';
+import { projectRelativePath } from './projectScope';
 import {
 	getCreateEmptyInfobaseCommandName,
 	getUpdateConfigurationInInfobaseCommandName,
@@ -105,7 +106,7 @@ export class InfobaseCommands extends BaseCommand {
 
 		const buildPath = this.vrunner.getOutPath();
 		const dtFolder = path.join(buildPath, 'dt');
-		const dtFolderFullPath = path.join(cwd, dtFolder);
+		const dtFolderFullPath = path.resolve(cwd, dtFolder);
 
 		try {
 			await fs.mkdir(dtFolderFullPath, { recursive: true });
@@ -141,7 +142,7 @@ export class InfobaseCommands extends BaseCommand {
 		}
 
 		const buildPath = this.vrunner.getOutPath();
-		const dtFolder = path.join(workspaceRoot, buildPath, 'dt');
+		const dtFolder = path.resolve(workspaceRoot, buildPath, 'dt');
 
 		const fileUri = await vscode.window.showOpenDialog({
 			canSelectFiles: true,
@@ -157,11 +158,11 @@ export class InfobaseCommands extends BaseCommand {
 		}
 
 		const selectedFilePath = fileUri[0].fsPath;
-		const relativePath = path.relative(workspaceRoot, selectedFilePath);
+		const inputPath = projectRelativePath(workspaceRoot, selectedFilePath);
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
 		const cmd = getLoadInfobaseFromDtCommandName();
 		return this.runIntent(
-			{ kind: 'infobase.restoreDt', file: relativePath, common: ibConnectionParam },
+			{ kind: 'infobase.restoreDt', file: inputPath, common: ibConnectionParam },
 			opts, cmd.title, undefined, cmd.id
 		);
 	}

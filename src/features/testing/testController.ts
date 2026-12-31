@@ -27,7 +27,6 @@ import { RunQueue } from './runQueue';
 import { routeReportCases, RoutableFile } from './batchRouter';
 import { BUILD_SUBDIRS, DEFAULT_PATHS } from '../../shared/pathDefaults';
 import { formatLaunchPreface } from './launchPreface';
-import { hasProjectFile } from '../../shared/projectLayout';
 import { projectConfiguration } from '../../shared/projectConfiguration';
 import {
 	currentRoot,
@@ -282,7 +281,6 @@ export class TestingController implements vscode.Disposable {
 	 * отчёта раскладываются обратно по узлам-файлам.
 	 */
 	private readonly fileLabels = new Map<string, string>();
-	private runCounter = 0;
 	/** Таймер дебаунса пересборки */
 	private rebuildTimer: ReturnType<typeof setTimeout> | undefined;
 	/** Цепочка пересборок: гарантирует, что rebuild не выполняется конкурентно */
@@ -1974,55 +1972,15 @@ export class TestingController implements vscode.Disposable {
 		}
 	}
 
-	/**
-	 * Абсолютный путь к базовому каталогу временных отчётов прогонов
-	 *
-	 * Подкаталог testapi внутри каталога сборки: копия фильтра YAxUnit,
-	 * выбранные обработки xUnit и очистка прерванных прогонов.
-	 *
-	 * @param root - Корень проекта
-	 * @returns Абсолютный путь
-	 */
-	private reportsBaseDir(root: string): string {
-		const out = projectConfiguration(root).get<string>('path.out', DEFAULT_PATHS.out);
-		return path.join(root, out, BUILD_SUBDIRS.testapi);
-	}
-
-	/**
-	 * Удаляет базовый каталог отчётов проекта целиком
-	 *
-	 * Вызывается при старте, чтобы убрать каталоги, оставшиеся от прерванных
-	 * прогонов прошлых сессий. Папку без `packagedef` не трогает.
-	 */
-	public async cleanupAllReports(): Promise<void> {
-		if (!this.projectRoot || !hasProjectFile(this.projectRoot)) {
-			return;
-		}
-		const baseDir = this.reportsBaseDir(this.projectRoot);
-		try {
-			await fs.rm(baseDir, { recursive: true, force: true });
-		} catch (error) {
-			log.debug(`Очистка каталога отчётов ${baseDir} не удалась: ${(error as Error).message}`);
-		}
-	}
-
-	/**
-	 * Создаёт каталог отчёта прогона внутри workspace
-	 *
-	 * Каталог внутри workspace обязателен для Docker-режима: контейнер видит
-	 * только смонтированную рабочую область.
-	 */
+	/** В одном каталоге сборки могут идти прогоны из нескольких окон. */
 	private async createReportDir(adapterId: string, root: string): Promise<string | undefined> {
-		const baseDir = this.reportsBaseDir(root);
-
-		this.runCounter += 1;
-		const dir = path.join(baseDir, `${adapterId}-${Date.now()}-${this.runCounter}`);
-
+		const out = projectConfiguration(root).get<string>('path.out', DEFAULT_PATHS.out);
+		const baseDir = path.resolve(root, out, BUILD_SUBDIRS.testapi);
 		try {
-			await fs.mkdir(dir, { recursive: true });
-			return dir;
+			await fs.mkdir(baseDir, { recursive: true });
+			return await fs.mkdtemp(path.join(baseDir, `${adapterId}-`));
 		} catch (error) {
-			log.error(`Не удалось создать каталог отчёта ${dir}: ${(error as Error).message}`);
+			log.error(`Не удалось создать каталог отчёта в ${baseDir}: ${(error as Error).message}`);
 			return undefined;
 		}
 	}
@@ -2117,8 +2075,8 @@ export class TestingController implements vscode.Disposable {
 		}
 		try {
 			await fs.rm(reportDir, { recursive: true, force: true });
-		} catch {
-			// Не критично: каталог почистится при следующей активации
+		} catch (error) {
+			log.warn(`Не удалось удалить каталог отчёта ${reportDir}: ${(error as Error).message}`);
 		}
 	}
 

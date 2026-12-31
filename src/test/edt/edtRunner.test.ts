@@ -109,9 +109,15 @@ suite('запуск команд EDT', () => {
 	});
 
 	test('рабочая область по умолчанию лежит в каталоге сборки', () => {
-		const dir = edtWorkspaceDir('C:/проект', 'build', settings());
+		const root = path.resolve('проект');
+		const dir = edtWorkspaceDir(root, 'build', settings());
 
-		assert.strictEqual(dir, path.join('C:/проект', 'build', 'edt-workspace'));
+		assert.strictEqual(dir, path.join(root, 'build', 'edt-workspace'));
+	});
+
+	test('абсолютный каталог сборки задаёт рабочую область EDT вне проекта', () => {
+		const out = path.resolve('Общие сборки');
+		assert.strictEqual(edtWorkspaceDir(path.resolve('проект'), out, settings()), path.join(out, 'edt-workspace'));
 	});
 
 	test('у проекта EDT, открытого как рабочая область, рабочая область во временном каталоге', () => {
