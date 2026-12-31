@@ -1,0 +1,1 @@
+ОШИБКА - {Модуль C:\project\oscript_modules\vanessa-runner\src\core\Сервисы\Классы\РазборПараметровОтчетов.os / Ошибка в строке: 231 / Неизвестный формат отчёта: "junitx". Доступные форматы: junit, allure}
