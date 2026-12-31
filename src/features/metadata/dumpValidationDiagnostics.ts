@@ -16,19 +16,11 @@ export interface CfDumpFinding {
 	message: string;
 }
 
-/**
- * Виды находок, которые не ломают загрузку, а сообщают о беспорядке в выгрузке.
- *
- * Лишний файл, неизвестный тип, нарушенный порядок и расхождения служебного
- * файла версий платформа переживёт, поэтому это предупреждения. Всё остальное -
- * ошибки: объявленного объекта нет, ссылка ведёт в никуда, версии разъехались.
- */
+/** Лишний файл, неизвестный тип и нарушенный порядок не мешают загрузке. */
 const WARNING_KINDS = new Set([
 	'orphan-file',
 	'unknown-type',
 	'child-objects-order',
-	'dump-info-version',
-	'dump-info-extra',
 ]);
 
 /**
@@ -50,12 +42,18 @@ export class DumpValidationDiagnostics implements vscode.Disposable {
 	 *
 	 * @param cfRoot Каталог выгрузки
 	 * @param findings Находки проверки
+	 * @returns Количество находок, показанных в панели «Проблемы»
 	 */
-	publish(cfRoot: string, findings: readonly CfDumpFinding[]): void {
+	publish(cfRoot: string, findings: readonly CfDumpFinding[]): number {
 		this.clearRoot(cfRoot);
 
 		const byFile = new Map<string, vscode.Diagnostic[]>();
+		let count = 0;
 		for (const finding of findings) {
+			// Установленный отдельно md-sparrow может ещё проверять снимок предыдущей выгрузки.
+			if (finding.kind === 'dump-info-version' || finding.kind === 'dump-info-extra') {
+				continue;
+			}
 			const relative = finding.path === '' ? 'Configuration.xml' : finding.path;
 			const file = path.join(cfRoot, relative);
 			const target = existsOrConfiguration(file, cfRoot);
@@ -75,7 +73,9 @@ export class DumpValidationDiagnostics implements vscode.Disposable {
 
 		for (const [file, diagnostics] of byFile) {
 			this.collection.set(vscode.Uri.file(file), diagnostics);
+			count += diagnostics.length;
 		}
+		return count;
 	}
 
 	/** Снимает находки по одной выгрузке. */

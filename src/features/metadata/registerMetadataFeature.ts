@@ -2910,8 +2910,7 @@ export function registerMetadataFeature(
 							return;
 						}
 						const findings = JSON.parse(res.stdout.trim() || '[]') as CfDumpFinding[];
-						dumpValidation.publish(root, findings);
-						total += findings.length;
+						total += dumpValidation.publish(root, findings);
 					}
 					if (total === 0) {
 						notifyQuiet(
