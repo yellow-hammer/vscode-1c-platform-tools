@@ -16,7 +16,7 @@ import { logger } from '../shared/logger';
 import { commandSupportsWait } from '../shared/mcpCommandPolicy';
 import { commandTitle } from '../shared/commandCatalog';
 import { readPipelines, readPipelinesForUpdate, writePipelines, pipelinesFilePath } from '../shared/pipelines/pipelineFile';
-import { isOneScriptProject } from '../shared/workspaceProjects';
+import { isOneScriptProject, projectRootKey } from '../shared/workspaceProjects';
 import {
 	mergePipelineTemplates,
 	mergeSummary,
@@ -144,20 +144,21 @@ export class PipelineCommands extends BaseCommand {
 			return this.rejectIfWait(opts, environmentProblem) ?? this.offerLaunchFix(environmentProblem);
 		}
 
-		if (this.running.has(pipeline.id)) {
+		const runKey = `${projectRootKey(workspaceRoot)}\0${pipeline.id}`;
+		if (this.running.has(runKey)) {
 			const message = `Пайплайн «${pipeline.name}» уже выполняется`;
 			return this.rejectIfWait(opts, message) ?? this.showInfo(message);
 		}
 
-		this.running.add(pipeline.id);
+		this.running.add(runKey);
 		let result: PipelineRunResult;
 		try {
-			emitPipelineRunEvent({ kind: 'start', pipelineId: pipeline.id });
+			emitPipelineRunEvent(workspaceRoot, { kind: 'start', pipelineId: pipeline.id });
 			result = await this.execute(pipeline, workspaceRoot, run, opts);
 		} finally {
-			this.running.delete(pipeline.id);
+			this.running.delete(runKey);
 		}
-		emitPipelineRunEvent({
+		emitPipelineRunEvent(workspaceRoot, {
 			kind: 'finish',
 			pipelineId: pipeline.id,
 			success: result.success,
@@ -442,13 +443,13 @@ export class PipelineCommands extends BaseCommand {
 
 		const observer = {
 			onNodeStart: (node: PipelineNode, number: number): void => {
-				emitPipelineRunEvent({ kind: 'nodeStart', pipelineId: pipeline.id, nodeId: node.id, number });
+				emitPipelineRunEvent(workspaceRoot, { kind: 'nodeStart', pipelineId: pipeline.id, nodeId: node.id, number });
 			},
 			onNodeRetry: (node: PipelineNode, attempt: number): void => {
 				log.warn(`Шаг «${nodeLabel(node, commandTitle)}» упал, попытка ${attempt + 1}`);
 			},
 			onNodeFinish: (outcome: NodeOutcome): void => {
-				emitPipelineRunEvent({ kind: 'nodeFinish', pipelineId: pipeline.id, outcome });
+				emitPipelineRunEvent(workspaceRoot, { kind: 'nodeFinish', pipelineId: pipeline.id, outcome });
 				const statusText = outcome.status === 'ok' ? 'выполнен' : 'ошибка';
 				const attemptsText = outcome.attempts ? `, попыток ${outcome.attempts}` : '';
 				log.info(

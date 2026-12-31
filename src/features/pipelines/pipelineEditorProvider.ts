@@ -17,7 +17,7 @@ import * as vscode from 'vscode';
 import { saveEditorText } from '../editors/saveDocument';
 import { logger } from '../../shared/logger';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
-import { runWithProject } from '../../shared/workspaceProjects';
+import { runWithProject, sameProjectRoot } from '../../shared/workspaceProjects';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { readCommandCatalog, CommandCatalogEntry } from '../../shared/commandCatalog';
 import { parsePipelines, serializePipelines } from '../../shared/pipelines/pipelineFile';
@@ -136,8 +136,10 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 					post();
 				}
 			}),
-			onPipelineRunEvent((event) => {
-				void webviewPanel.webview.postMessage({ type: 'run', event });
+			onPipelineRunEvent(({ projectRoot, event }) => {
+				if (sameProjectRoot(projectRoot, root)) {
+					void webviewPanel.webview.postMessage({ type: 'run', event });
+				}
 			}),
 			launchFiles,
 			launchFiles.onDidCreate(post),
