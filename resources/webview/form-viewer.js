@@ -904,15 +904,13 @@
 		}
 		// Ширина строки включает общую колонку подписей. После переноса состав колонки меняется.
 		alignLabelColumns(host);
-		let folded = false;
 		// Мерить надо от внешних групп к вложенным: свёрнутая внешняя меняет ширину вложенным.
-		for (const group of host.querySelectorAll('.pv-group.is-if-possible')) {
+		for (const group of groups) {
 			// Пробный перенос не даёт длинной строке раздвинуть родительскую колонку.
 			const rows = Array.from(group.children).filter((child) => child.offsetHeight);
 			// Разная высота и вертикальное выравнивание не означают перенос строки.
 			const wrapped = rows.some((child, i) => i > 0 && child.offsetLeft < rows[i - 1].offsetLeft + rows[i - 1].offsetWidth - 1);
 			if (wrapped || group.scrollWidth > group.clientWidth + 1) {
-				folded = true;
 				group.classList.remove('is-horizontal');
 				group.classList.add('is-vertical', 'is-folded');
 			}
@@ -921,8 +919,6 @@
 		for (const framed of host.querySelectorAll('.pv-groupbox')) {
 			placeGroupTitle(framed);
 		}
-		alignGroupTitles(host);
-		if (folded) { alignLabelColumns(host); }
 	}
 
 	/**
@@ -971,7 +967,6 @@
 	function alignLabelColumns(host) {
 		for (const label of host.querySelectorAll('.pv-label.is-aligned')) {
 			label.style.width = '';
-			label.classList.remove('is-aligned');
 			label.parentElement.style.removeProperty('--column-width');
 			label.classList.remove('is-aligned', 'is-titles-right');
 		}
@@ -1032,6 +1027,10 @@
 		let controlWidth = 0;
 		for (const label of labels) {
 			width = Math.max(width, label.offsetWidth);
+			if (label.parentElement.parentElement.classList.contains('is-vertical')) {
+				const fixed = parseFloat(label.nextElementSibling?.style.width);
+				if (fixed) { controlWidth = Math.max(controlWidth, fixed); }
+			}
 		}
 		for (const label of labels) {
 			label.classList.add('is-aligned');
