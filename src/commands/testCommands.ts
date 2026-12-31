@@ -367,12 +367,12 @@ export class TestCommands extends BaseCommand {
 		}
 		const errors = await this.readSyntaxCheckErrors(reportPath, workspaceRoot, startedAtMs);
 		if (!errors) {
-			// Без пояснения пустой errors читался бы как «ошибок нет»
+			// В начале stdout: последнюю строку вывода пайплайн показывает как причину сбоя
 			return {
 				...result,
-				stderr: [
-					result.stderr,
+				stdout: [
 					`Отчёт синтаксического контроля не найден, не обновился или повреждён (ожидался: ${reportPath}); список ошибок неизвестен.`,
+					result.stdout,
 				].filter(Boolean).join(NL),
 			};
 		}
