@@ -411,6 +411,20 @@ suite('metadataObjectPropertiesPanel: командный интерфейс по
 		assert.strictEqual(first.roles.length, 2);
 	});
 
+	test('возврат к автоматической видимости удаляет только изменённое исключение без ролей', () => {
+		const { visibility, contentCommand } = JSON.parse(readFileSync(fixturePath('metadata', 'subsystem-visibility.json'), 'utf8'));
+		const [first, second] = visibility;
+		const defaults = visibility.map(({ command }: { command: string }) => ({ command, common: true }));
+		const edits = [first.command, second.command, contentCommand].map((command) => ({ command, common: true }));
+		assert.deepStrictEqual(applyCommandVisibilityEdits(edits, visibility, defaults), [
+			{ ...first, value: 'true' },
+			{ command: contentCommand, value: 'true' },
+		]);
+		const resetRoles = first.roles.map(({ role }: { role: string }) => ({ command: first.command, role, common: false, value: null }));
+		const hidden = defaults.map((entry: { command: string }) => ({ command: entry.command, common: false }));
+		assert.deepStrictEqual(applyCommandVisibilityEdits(resetRoles, visibility, hidden), [second]);
+	});
+
 	test('общая видимость меняется без потери исключений по ролям и соседних команд', () => {
 		const { visibility, contentCommand } = JSON.parse(readFileSync(fixturePath('metadata', 'subsystem-visibility.json'), 'utf8'));
 		const [first, second] = visibility;

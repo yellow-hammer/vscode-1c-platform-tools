@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { commandInterfaceFile, commandInterfaceWriteConflict } from '../../features/metadata/metadataObjectPropertiesPanel';
 import { runMdSparrowParamsMutation, type MdSparrowParams } from '../../features/metadata/mdSparrowParams';
 import {
 	isMetadataFileDirty,
@@ -175,6 +176,43 @@ suite('изменения файлов описаний', () => {
 		notifyMetadataFilesChanged([file]);
 		await restored;
 	});
+
+	for (const [format, descriptor, relative] of [
+		['1C:Конфигуратор', 'Раздел.xml', 'Раздел/Ext/CommandInterface.xml'],
+		['1C:EDT', 'Раздел/Раздел.mdo', 'Раздел/CommandInterface.cmi'],
+	]) {
+		test(`${format} защищает командный интерфейс при создании, правке и удалении файла`, async () => {
+			const root = temporaryDirectory('metadata-commands-');
+			const owner = path.join(root, descriptor);
+			const file = path.join(root, relative);
+			assert.strictEqual(commandInterfaceFile(owner), file);
+			const watch = watchMetadataFile(file, await metadataFileVersion(file), SETTLE_MS, root);
+			watches.push(watch);
+			assert.strictEqual(await commandInterfaceWriteConflict(owner, watch), undefined);
+
+			fs.mkdirSync(path.dirname(file), { recursive: true });
+			fs.writeFileSync(file, '');
+			assert.ok(await commandInterfaceWriteConflict(owner, watch));
+			await watch.remember();
+			assert.strictEqual(await commandInterfaceWriteConflict(owner, watch), undefined);
+
+			const doc = await vscode.workspace.openTextDocument(file);
+			const edit = new vscode.WorkspaceEdit();
+			edit.insert(doc.uri, doc.positionAt(0), ' ');
+			try {
+				assert.ok(await vscode.workspace.applyEdit(edit));
+				assert.ok(await commandInterfaceWriteConflict(owner, watch));
+				assert.strictEqual(fs.statSync(file).size, 0);
+			} finally {
+				await doc.save();
+			}
+			assert.ok(await commandInterfaceWriteConflict(owner, watch));
+			await watch.remember();
+			assert.strictEqual(await commandInterfaceWriteConflict(owner, watch), undefined);
+			fs.unlinkSync(file);
+			assert.ok(await commandInterfaceWriteConflict(owner, watch));
+		});
+	}
 
 	test('несохранённая правка относится только к открытому файлу', async () => {
 		const { file, watch } = await watched();

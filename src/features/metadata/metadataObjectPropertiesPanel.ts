@@ -2709,6 +2709,24 @@ interface SubsystemCommands {
 	allowedCommands?: string[];
 }
 
+/** Отдельный файл, который меняет вкладка командного интерфейса подсистемы. */
+export function commandInterfaceFile(owner: string): string {
+	const directory = objectDirectoryOf(owner);
+	return formatOfFile(owner) === 'edt'
+		? path.join(directory, 'CommandInterface.cmi')
+		: path.join(directory, 'Ext', 'CommandInterface.xml');
+}
+
+/** Проверяет версию, с которой составили списки команд в открытой панели. */
+export async function commandInterfaceWriteConflict(owner: string, watch?: MetadataFileWatch): Promise<string | undefined> {
+	if (await watch?.isCurrent()) {
+		return undefined;
+	}
+	return isMetadataFileDirty(commandInterfaceFile(owner))
+		? 'Сохраните или отмените правки в файле командного интерфейса.'
+		: 'Командный интерфейс изменился. Перечитайте свойства.';
+}
+
 function readCommandInterface(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	params: OpenMetadataObjectPropertiesParams,
@@ -2985,13 +3003,17 @@ function buildSubsystemsModel(
  *
  * @param edits - Изменённые флажки
  * @param stored - Видимость из файла перед записью
+ * @param defaults - Автоматическая видимость команд состава из md-sparrow
  * @returns Полная секция видимости с учётом правок
  */
 export function applyCommandVisibilityEdits(
 	edits: readonly unknown[],
-	stored: readonly CommandVisibilityEntry[]
+	stored: readonly CommandVisibilityEntry[],
+	defaults: readonly Pick<CommandDefault, 'command' | 'common'>[] = []
 ): CommandVisibilityEntry[] {
 	const entries = new Map(stored.map((entry) => [entry.command, entry]));
+	const automatic = new Map(defaults.map(({ command, common }) => [command, String(common)]));
+	const changed = new Set<string>();
 	for (const item of edits) {
 		if (isRecord(item) && typeof item.command === 'string' && typeof item.common === 'boolean') {
 			const { command, common } = item;
@@ -3009,9 +3031,12 @@ export function applyCommandVisibilityEdits(
 			} else {
 				entries.set(command, { ...current, command, value: String(common) });
 			}
+			changed.add(command);
 		}
 	}
-	return [...entries.values()];
+	// Удаляем переопределение только после применения всех исключений по ролям.
+	return [...entries.values()].filter((entry) => !changed.has(entry.command)
+		|| entry.roles?.length || automatic.get(entry.command) !== entry.value);
 }
 
 /** Полное размещение команд после правок: команда, группа, способ; null без правок. */
@@ -3209,6 +3234,8 @@ async function openMetadataObjectPropertiesEditorInner(
 	const subsystems = buildSubsystemsModel(subsystemNodes, params, propsDto, structureDto);
 	const scheduleAware = await withScheduleCandidates(runtime, params, schema, propsDto, candidates);
 	const refContent = await loadRefContentModel(runtime, params, schema, propsDto);
+	const commandsFile = propsDto?.kind === 'subsystem' ? commandInterfaceFile(params.objectXmlFsPath) : undefined;
+	const commandsVersion = commandsFile && await metadataFileVersion(commandsFile);
 	const commandInterface = await loadCommandInterfaceModel(runtime, params, schema, propsDto);
 	const rights: PanelRightsState = {};
 	const rightsFile = propsDto?.kind === 'role' ? roleRightsFile(params.objectXmlFsPath) : undefined;
@@ -3535,6 +3562,11 @@ async function openMetadataObjectPropertiesEditorInner(
 		const relatedWatches = await Promise.all(relatedFiles.map(async (file) =>
 			watchMetadataFile(file, await metadataFileVersion(file), undefined, source.dir)
 		));
+		const commandsWatch = commandsFile && commandsVersion
+			? watchMetadataFile(commandsFile, commandsVersion, undefined, source.dir) : undefined;
+		if (commandsWatch) {
+			relatedWatches.push(commandsWatch);
+		}
 		if (rightsFile && rightsVersion) {
 			rights.role = watchMetadataFile(rightsFile, rightsVersion, undefined, source.dir);
 			relatedWatches.push(rights.role);
@@ -3555,7 +3587,8 @@ async function openMetadataObjectPropertiesEditorInner(
 			watch,
 			rights,
 			subsystems,
-			relatedWatches
+			relatedWatches,
+			commandsWatch
 		);
 	}
 
@@ -4626,7 +4659,8 @@ function registerEditableSaveHandler(
 	watch: MetadataFileWatch,
 	rights: PanelRightsState,
 	subsystemsModel?: MetadataPanelSubsystemsModel,
-	relatedWatches: MetadataFileWatch[] = []
+	relatedWatches: MetadataFileWatch[] = [],
+	commandsWatch?: MetadataFileWatch
 ): void {
 	const watches = [watch, ...relatedWatches];
 	const enqueue = params.enqueueMutation ?? (<T,>(fn: () => Promise<T>): Promise<T> => fn());
@@ -4875,12 +4909,13 @@ function registerEditableSaveHandler(
 		if (objectRightsEdits.length > 0) {
 			add('cf-object-rights-set', { edits: objectRightsEdits });
 		}
-		if (Array.isArray(msg.commandVisibility) && msg.commandVisibility.length > 0) {
+		const visibilityEdits = Array.isArray(msg.commandVisibility) ? msg.commandVisibility : [];
+		if (visibilityEdits.length > 0) {
 			const current = await readCommandInterface(runtime, params, schema);
 			if (!current.ok) {
 				throw new Error(toUserFacingReadError(current.error).slice(0, ERR_PREVIEW));
 			}
-			const visibility = applyCommandVisibilityEdits(msg.commandVisibility, current.value.visibility);
+			const visibility = applyCommandVisibilityEdits(visibilityEdits, current.value.visibility, current.value.commandDefaults);
 			add('cf-md-subsystem-command-visibility-set', visibility);
 		}
 		const commandInterface = [
@@ -5028,6 +5063,12 @@ function registerEditableSaveHandler(
 		}
 		if (predefined) {
 			add('cf-md-predefined-set', predefined);
+		}
+		if (visibilityEdits.length > 0 || commandInterface.some(({ edits }) => edits !== null)) {
+			const conflict = await commandInterfaceWriteConflict(params.objectXmlFsPath, commandsWatch);
+			if (conflict) {
+				throw new Error(conflict);
+			}
 		}
 		if (rights.role && !(await rights.role.isCurrent())) {
 			throw new Error('Права роли изменились. Перечитайте свойства.');
