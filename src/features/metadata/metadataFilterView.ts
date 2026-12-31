@@ -53,7 +53,8 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 	constructor(
 		private readonly _context: vscode.ExtensionContext,
 		private readonly _readSubsystems: () => Promise<SubsystemRoot[]>,
-		private readonly _onSelectionChanged: (selection: FilterSelection) => void
+		private readonly _onSelectionChanged: (selection: FilterSelection) => void,
+		private readonly _onSubsystemsLoaded?: (roots: readonly SubsystemRoot[]) => void
 	) {}
 
 	get roots(): readonly SubsystemNode[] {
@@ -115,6 +116,7 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 			const roots = await this._readSubsystems();
 			if (!this._reloadRequested) {
 				this._roots = roots;
+				this._onSubsystemsLoaded?.(roots);
 				if (this._checked.size) {
 					const paths = subsystemPaths(roots);
 					const selected = [...this._checked].map((path) => paths.get(directoryKey(path)));

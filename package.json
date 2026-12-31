@@ -1219,6 +1219,18 @@
         "category": "1С: Метаданные"
       },
       {
+        "command": "1c-platform-tools.metadata.openServiceHandler",
+        "title": "Открыть обработчик",
+        "shortTitle": "Обработчик",
+        "category": "1С: Метаданные"
+      },
+      {
+        "command": "1c-platform-tools.metadata.openCommandModule",
+        "title": "Открыть модуль команды",
+        "shortTitle": "Модуль команды",
+        "category": "1С: Метаданные"
+      },
+      {
         "command": "1c-platform-tools.metadata.openFormModule",
         "title": "Открыть модуль формы",
         "shortTitle": "Модуль формы",
@@ -3183,6 +3195,14 @@
           "when": "false"
         },
         {
+          "command": "1c-platform-tools.metadata.openServiceHandler",
+          "when": "false"
+        },
+        {
+          "command": "1c-platform-tools.metadata.openCommandModule",
+          "when": "false"
+        },
+        {
           "command": "1c-platform-tools.metadata.openFormModule",
           "when": "false"
         },
@@ -4526,6 +4546,16 @@
         {
           "command": "1c-platform-tools.metadata.openValueManagerModule",
           "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )mdValModule( |$)/",
+          "group": "1_open@2"
+        },
+        {
+          "command": "1c-platform-tools.metadata.openServiceHandler",
+          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )mdServiceHandler( |$)/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "1c-platform-tools.metadata.openCommandModule",
+          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )mdCommandModule( |$)/",
           "group": "1_open@2"
         },
         {

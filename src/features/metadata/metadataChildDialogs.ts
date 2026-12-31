@@ -1,6 +1,25 @@
 import * as vscode from 'vscode';
 
 /**
+ * Проверяет написание имени до обращения к md-sparrow. Занятость и стандартные
+ * реквизиты проверяет сама библиотека по полному составу объекта.
+ *
+ * @param input Введённое имя
+ * @param currentName Текущее имя при переименовании
+ * @returns Причина отказа или null для допустимого имени
+ */
+export function validateMetadataName(input: string, currentName?: string): string | null {
+	const name = input.trim();
+	if (!name) {
+		return 'Введите имя.';
+	}
+	if (!/^[\p{L}_][\p{L}\p{Nd}_]*$/u.test(name)) {
+		return 'Используйте буквы, цифры и подчёркивание. Имя не должно начинаться с цифры.';
+	}
+	return name === currentName ? 'Укажите имя, отличающееся от текущего.' : null;
+}
+
+/**
  * Запрашивает имя нового или переименованного узла состава.
  *
  * @param title Заголовок диалога
@@ -12,10 +31,9 @@ export async function askChildName(title: string, value?: string): Promise<strin
 		title,
 		value,
 		placeHolder: 'Имя',
-		validateInput: (input) => (!input.trim() ? 'Введите имя.' : null),
+		validateInput: (input) => validateMetadataName(input, value),
 	});
-	const trimmed = name?.trim();
-	return trimmed && trimmed !== value ? trimmed : undefined;
+	return name?.trim();
 }
 
 /**

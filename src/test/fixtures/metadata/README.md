@@ -26,6 +26,15 @@
 выбрали три разных документа. В фикстуре оставлены список выбора в порядке Конфигуратора,
 основная таблица, обе командные панели и три кнопки из ответа `cf-form-content-get` после выгрузки.
 
+## service-structure.json
+
+Срезы `cf-md-object-structure-get` из БСП 3.1 для `HTTPServices/Биллинг.xml`,
+`WebServices/RemoteAdministrationOfExchange.xml` и `Sequences/_ДемоДвижениеТоваров.xml`.
+Вызов `md-sparrow read-json --params params.json` с полями `op`, `objectXml`
+и `schemaVersion: "V2_20"`. Для одноимённых файлов `.mdo` из проекта 1C:EDT
+с пустой версией схемы состав совпал. Оставили два шаблона с методом «Добавить»
+и две операции, одна из них без параметров.
+
 ## journal-list-bar.json
 
 В той же форме журнала в Конфигураторе 8.3.27.2214 на скрытую командную панель списка

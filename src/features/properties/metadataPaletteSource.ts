@@ -162,7 +162,12 @@ interface PaletteTarget {
 	/** Вид объекта метаданных: у объектов спека зависит от него. */
 	readonly objectType?: string;
 	/** Узел состава объекта: реквизит, табличная часть, значение перечисления. */
-	readonly child?: { readonly nodeKind: string; readonly name: string; readonly tabularSection?: string };
+	readonly child?: {
+		readonly nodeKind: string;
+		readonly name: string;
+		readonly tabularSection?: string;
+		readonly handler?: string;
+	};
 	/** Объект поставщика без возможности изменения: палитра только показывает. */
 	readonly locked?: boolean;
 }
@@ -213,7 +218,7 @@ function targetFor(item: vscode.TreeItem): PaletteTarget | undefined {
 			filePath: owner.resourceUri.fsPath,
 			cwd: owner.metadataRootAbs ?? path.dirname(owner.resourceUri.fsPath),
 			schemaFrom: owner.configurationXmlAbs ?? owner.resourceUri.fsPath,
-			child: { nodeKind: item.nodeKind, name: item.name, tabularSection: item.tabularSectionName },
+			child: { nodeKind: item.nodeKind, name: item.name, tabularSection: item.tabularSectionName, handler: item.handler },
 			locked: childNodeSupport(owner.support, item.support, false) === 'locked',
 		};
 	}
@@ -345,6 +350,10 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 						return types && { value: JSON.stringify(types), summary: childTypesLabel(types, kindLabels) };
 					}
 					return editChoiceList(key, value);
+				} : undefined,
+				target.child?.handler ? async () => {
+					await vscode.commands.executeCommand('1c-platform-tools.metadata.openServiceHandler', selected);
+					return undefined;
 				} : undefined
 			);
 		} catch (e) {
@@ -392,6 +401,15 @@ async function state(target: PaletteTarget, { tabs, dto, choice, configurationLa
 				groups[index] = { ...group, rows: group.rows.map((row) => row.key === 'picture' ? { ...row, preview } : row) };
 			});
 		}
+	}
+	if (target.child?.handler && groups[0]) {
+		const { handler, nodeKind } = target.child;
+		const row = {
+			key: 'handler', label: nodeKind === 'operation' ? 'Имя процедуры' : 'Обработчик',
+			kind: 'text' as const, value: handler, readonly: true,
+			actions: [{ id: 'open', label: handler, link: true }],
+		};
+		groups[0] = { ...groups[0], rows: [...groups[0].rows, row] };
 	}
 	const node = target.child ? dto as ChildNodeDto : undefined;
 	if (node?.types && groups[0]) {

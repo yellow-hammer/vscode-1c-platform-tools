@@ -46,3 +46,13 @@ export function declaresMethod(line: string, name: string): boolean {
 	const declared = declaredMethodName(line);
 	return declared !== undefined && declared.toLowerCase() === name.toLowerCase();
 }
+
+/**
+ * Находит объявление процедуры или функции обработчика.
+ * @param moduleText Текст модуля
+ * @param handler Имя обработчика
+ * @returns Номер строки с нуля или -1, если метод не найден
+ */
+export function findHandlerLine(moduleText: string, handler: string): number {
+	return moduleText.split(/\r?\n/).findIndex((line) => declaresMethod(line, handler));
+}

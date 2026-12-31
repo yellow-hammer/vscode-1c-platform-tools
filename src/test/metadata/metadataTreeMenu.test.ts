@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import { edtProjectsDir } from '../../features/edt/edtRunner';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
-import { childNodeContextValue, MetadataSourceTreeItem, MetadataTreeDataProvider } from '../../features/metadata/metadataTreeView';
+import { childNodeContextValue, MetadataLeafTreeItem, MetadataSourceTreeItem, MetadataTreeDataProvider } from '../../features/metadata/metadataTreeView';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
 const VIEW = '1c-platform-tools-metadata-tree';
@@ -80,7 +80,7 @@ const NODES = {
 	objectForm: childNodeContextValue('form'),
 	template: childNodeContextValue('template'),
 	dimension: 'metadataChild_dimension mdChildEdit mdChildTyped mdChildDuplicate',
-	command: 'metadataChild_command mdChildEdit',
+	command: childNodeContextValue('command'),
 	enumValue: 'metadataChild_value mdChildEdit mdChildDuplicate',
 	edtSource: 'metadataSourceConfigLike metadataMainRoot mdEdt',
 	edtCatalog: 'metadataObjectProperties mdObjModule mdMgrModule mdEdt',
@@ -88,6 +88,26 @@ const NODES = {
 };
 
 suite('контекстное меню дерева метаданных', () => {
+	test('меню команд, последовательностей, ботов и сервисов открывает модуль своего вида', () => {
+		const { extensionUri } = createMockExtensionContext();
+		const contextOf = (type: string, name: string) => new MetadataLeafTreeItem(
+			'main', 'common', undefined, type, name, `${type}s/${name}.xml`, undefined,
+			extensionUri.fsPath, extensionUri, undefined, undefined
+		).contextValue!;
+		const commands = contributes().menus['view/item/context'].filter((entry) => entry.when?.includes(VIEW));
+		const available = (node: string, id: string) => commands.some((entry) =>
+			entry.command === `1c-platform-tools.metadata.${id}` && evaluateWhen(entry.when!, node));
+		assert.ok(available(contextOf('CommonCommand', 'ОбщаяКоманда1'), 'openCommandModule'));
+		assert.ok(available(NODES.command, 'openCommandModule'));
+		assert.ok(!available(NODES.objectForm, 'openCommandModule'));
+		assert.ok(available(contextOf('Bot', 'Бот1'), 'openModule'));
+		assert.ok(available(contextOf('IntegrationService', 'СервисИнтеграции1'), 'openModule'));
+		assert.ok(available(contextOf('Sequence', 'Последовательность1'), 'openRecordSetModule'));
+		assert.ok(available(contextOf('Sequence', 'Последовательность1'), 'addChildNode'));
+		assert.ok(!available(contextOf('HTTPService', 'Биллинг'), 'addChildNode'));
+		assert.ok(!available(contextOf('InformationRegister', 'Цены'), 'addChildNode'));
+	});
+
 	test('«Свойства» есть ровно у тех узлов, у которых свойства бывают', () => {
 		const withProperties = [
 			NODES.source,

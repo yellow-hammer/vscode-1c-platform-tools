@@ -41,7 +41,7 @@ import {
 	type ChildMutationMode,
 	type MutatableChildKind,
 } from './metadataChildMutations';
-import { askChildName, askDcsTemplate, confirmChildDelete } from './metadataChildDialogs';
+import { askChildName, askDcsTemplate, confirmChildDelete, validateMetadataName } from './metadataChildDialogs';
 import { runMdSparrowMutation } from './mdSparrowMutationQueue';
 import { isMetadataFileDirty, metadataFileVersion } from './metadataFileChanges';
 import { stopMdSparrowResidents } from './mdSparrowRunner';
@@ -59,6 +59,7 @@ import { childNodeDtoList } from '../properties/childNodePropertiesSpec';
 import { editModuleQuery } from './moduleQuery';
 import { openFormViewer, openObjectFormViewer, registerFormEditor } from './formViewerPanel';
 import {
+	commandModuleFileOf,
 	configurationModuleFile,
 	edtProjectDirOf,
 	formContentFileOf,
@@ -70,7 +71,7 @@ import {
 	templateContentFileOf,
 	templateDescriptorFileOf,
 } from '../../shared/objectPaths';
-import { ensureBslModuleFile } from './bslModuleFile';
+import { ensureBslModuleFile, openBslMethod } from './bslModuleFile';
 import type { PropertyPaletteViewProvider } from '../properties/propertyPaletteView';
 import { registerMetadataPaletteSource } from '../properties/metadataPaletteSource';
 import {
@@ -678,22 +679,23 @@ export function registerMetadataFeature(
 		}
 	}
 
-	async function openFormModuleFromTree(item?: MetadataLeafTreeItem | MetadataObjectNodeTreeItem): Promise<void> {
+	async function openChildModuleFromTree(
+		item: MetadataLeafTreeItem | MetadataObjectNodeTreeItem | undefined,
+		kind: 'form' | 'command'
+	): Promise<void> {
 		const node = item ?? metadataTreeView.selection[0];
-		if (node instanceof MetadataObjectNodeTreeItem && node.nodeKind === 'form') {
-			const owner = node.owner;
-			if (!owner.resourceUri) {
-				void vscode.window.showInformationMessage('У формы нет объекта-владельца.');
-				return;
-			}
-			await openOrCreateModuleFile(formModuleFileOf(owner.resourceUri.fsPath, node.name));
+		if (node instanceof MetadataObjectNodeTreeItem && node.nodeKind === kind && node.owner.resourceUri) {
+			const moduleFile = kind === 'form' ? formModuleFileOf : commandModuleFileOf;
+			await openOrCreateModuleFile(moduleFile(node.owner.resourceUri.fsPath, node.name));
 			return;
 		}
-		if (node instanceof MetadataLeafTreeItem && isMetadataCommonForm(node.objectType)) {
-			await openObjectModuleOfKind(node, 'form');
+		if (node instanceof MetadataLeafTreeItem) {
+			await openObjectModuleOfKind(node, kind);
 			return;
 		}
-		void vscode.window.showInformationMessage('Выберите форму в дереве метаданных.');
+		void vscode.window.showInformationMessage(kind === 'form'
+			? 'Выберите форму в дереве метаданных.'
+			: 'Выберите команду в дереве метаданных.');
 	}
 
 	/** Состав подчинённых объектов от md-sparrow: у формы и макета оттуда вид и файл содержимого. */
@@ -1653,16 +1655,7 @@ export function registerMetadataFeature(
 							title: 'Переименование внешнего файла',
 							placeHolder: 'Новое имя',
 							value: node.name,
-							validateInput: (value) => {
-								const trimmed = value.trim();
-								if (trimmed.length === 0) {
-									return 'Введите имя.';
-								}
-								if (trimmed === node.name) {
-									return 'Укажите имя, отличающееся от текущего.';
-								}
-								return null;
-							},
+							validateInput: (value) => validateMetadataName(value, node.name),
 						});
 						if (!nextName) {
 							return;
@@ -1702,16 +1695,7 @@ export function registerMetadataFeature(
 						title: 'Переименование объекта',
 						placeHolder: 'Новое имя объекта',
 						value: node.name,
-						validateInput: (value) => {
-							const trimmed = value.trim();
-							if (trimmed.length === 0) {
-								return 'Введите имя объекта.';
-							}
-							if (trimmed === node.name) {
-								return 'Укажите имя, отличающееся от текущего.';
-							}
-							return null;
-						},
+						validateInput: (value) => validateMetadataName(value, node.name),
 					});
 					if (!nextName) {
 						return;
@@ -1854,12 +1838,7 @@ export function registerMetadataFeature(
 							title: 'Дублирование внешнего файла',
 							placeHolder: 'Имя копии',
 							value: `${node.name}Копия`,
-							validateInput: (value) => {
-								if (value.trim().length === 0) {
-									return 'Введите имя.';
-								}
-								return null;
-							},
+							validateInput: validateMetadataName,
 						});
 						if (!nextName) {
 							return;
@@ -1899,12 +1878,7 @@ export function registerMetadataFeature(
 						title: 'Дублирование объекта',
 						placeHolder: 'Имя копии',
 						value: `${node.name}Копия`,
-						validateInput: (value) => {
-							if (value.trim().length === 0) {
-								return 'Введите имя объекта.';
-							}
-							return null;
-						},
+						validateInput: validateMetadataName,
 					});
 					if (!nextName) {
 						return;
@@ -1943,7 +1917,7 @@ export function registerMetadataFeature(
 		),
 		registerMetadataCommand(
 			'1c-platform-tools.metadata.addChildNode',
-			async (item?: MetadataObjectNodeTreeItem | MetadataObjectSectionTreeItem) => {
+			async (item?: MetadataObjectNodeTreeItem | MetadataObjectSectionTreeItem | MetadataLeafTreeItem) => {
 				await runMdSparrowMutation(async () => {
 					const selected = item ?? metadataTreeView.selection[0];
 					// Добавляют внутрь раздела; табличная часть - тоже раздел, для своих реквизитов
@@ -1954,9 +1928,10 @@ export function registerMetadataFeature(
 						leaf = selected.owner;
 						kind = 'tabularAttribute';
 						tabularSection = selected.name;
-					} else if (selected instanceof MetadataObjectSectionTreeItem) {
-						leaf = selected.owner;
-						kind = childKindOfSection(selected.sectionKind);
+					} else if (selected instanceof MetadataObjectSectionTreeItem || selected instanceof MetadataLeafTreeItem) {
+						leaf = selected instanceof MetadataLeafTreeItem ? selected : selected.owner;
+						const section = selected instanceof MetadataLeafTreeItem ? selected.directSection : selected.sectionKind;
+						kind = section && childKindOfSection(section);
 						if (!kind) {
 							void vscode.window.showWarningMessage('В этот раздел добавление не поддерживается.');
 							return;
@@ -2073,7 +2048,7 @@ export function registerMetadataFeature(
 					const newName = await vscode.window.showInputBox({
 						title: 'Имя копии',
 						value: `${node.name}Копия`,
-						validateInput: (value) => (!value.trim() ? 'Введите имя.' : null),
+						validateInput: validateMetadataName,
 					});
 					if (!newName) {
 						return;
@@ -2157,12 +2132,19 @@ export function registerMetadataFeature(
 				}
 				const managed = await resolveModulePathForSource(source, 'ManagedApplicationModule.bsl');
 				const ordinary = await resolveModulePathForSource(source, 'OrdinaryApplicationModule.bsl');
-				const modulePath = managed ?? ordinary;
-				if (!modulePath) {
+				if (!managed && !ordinary) {
 					void vscode.window.showInformationMessage('Модуль приложения не найден.');
 					return;
 				}
-				await openTextFile(modulePath);
+				const modulePath = managed && ordinary
+					? (await vscode.window.showQuickPick([
+						{ label: 'Управляемое приложение', file: managed },
+						{ label: 'Обычное приложение', file: ordinary },
+					], { title: 'Открыть модуль приложения' }))?.file
+					: managed ?? ordinary;
+				if (modulePath) {
+					await openTextFile(modulePath);
+				}
 			}
 		),
 		registerMetadataCommand(
@@ -2202,8 +2184,28 @@ export function registerMetadataFeature(
 			(item?: MetadataLeafTreeItem) => openObjectModuleOfKind(item, 'module')
 		),
 		registerMetadataCommand(
+			'1c-platform-tools.metadata.openServiceHandler',
+			async (item?: MetadataObjectNodeTreeItem) => {
+				const node = item ?? metadataTreeView.selection[0];
+				if (!(node instanceof MetadataObjectNodeTreeItem) || !node.handler || !node.owner.resourceUri) {
+					void vscode.window.showInformationMessage('Выберите метод или операцию с обработчиком.');
+					return;
+				}
+				try {
+					await openBslMethod(moduleFileOf(node.owner.resourceUri.fsPath, 'module'), node.handler);
+				} catch (error) {
+					logger.scope('metadata').error(String(error));
+					void vscode.window.showErrorMessage(`Не удалось открыть модуль сервиса «${node.owner.name}».`);
+				}
+			}
+		),
+		registerMetadataCommand(
+			'1c-platform-tools.metadata.openCommandModule',
+			(item?: MetadataLeafTreeItem | MetadataObjectNodeTreeItem) => openChildModuleFromTree(item, 'command')
+		),
+		registerMetadataCommand(
 			'1c-platform-tools.metadata.openFormModule',
-			(item?: MetadataLeafTreeItem | MetadataObjectNodeTreeItem) => openFormModuleFromTree(item)
+			(item?: MetadataLeafTreeItem | MetadataObjectNodeTreeItem) => openChildModuleFromTree(item, 'form')
 		),
 		registerMetadataCommand(
 			'1c-platform-tools.metadata.open',
@@ -2735,8 +2737,7 @@ export function registerMetadataFeature(
 				const name = await vscode.window.showInputBox({
 					title: 'Новое расширение',
 					prompt: 'Имя расширения',
-					validateInput: (value) =>
-						value.trim() === '' ? 'Имя обязательно' : undefined,
+					validateInput: validateMetadataName,
 				});
 				if (!name) {
 					return;

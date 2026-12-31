@@ -60,7 +60,7 @@ import { metadataFileVersion, watchMetadataFile, watchMetadataSupport } from './
 import {
 	formContentFileOf, formModuleNextTo, formOwnerFileOf, formatOfFile, helpDirectoryOf, objectDirectoryOf, objectFile,
 } from '../../shared/objectPaths';
-import { declaredMethodName, declaresMethod } from '../../shared/bslDeclaration';
+import { declaredMethodName, findHandlerLine } from '../../shared/bslDeclaration';
 
 /** Обработчик события формы или элемента. */
 export interface FormEventDto {
@@ -2845,12 +2845,6 @@ async function openFormModuleAt(
 	const position = new vscode.Position(line, 0);
 	editor.selection = new vscode.Selection(position, position);
 	editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
-}
-
-/** Номер строки объявления процедуры или функции обработчика (-1, если не нашли). */
-export function findHandlerLine(moduleText: string, handler: string): number {
-	const lines = moduleText.split(/\r?\n/);
-	return lines.findIndex((line) => declaresMethod(line, handler));
 }
 
 interface FormViewerViewModel {
