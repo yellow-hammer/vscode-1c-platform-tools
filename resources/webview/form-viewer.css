@@ -573,7 +573,7 @@ body.vscode-high-contrast {
 /* В строке у каждого поля должно остаться место для подписи и кнопок выбора.
    Группу «горизонтальная, если возможно» при нехватке места перестроит просмотр. */
 
-.pv-group.is-horizontal>.pv-field {
+.pv-group.is-horizontal>.pv-field:not(.is-auto-stacked) {
 	min-width: max-content;
 }
 
@@ -979,7 +979,6 @@ body.vscode-high-contrast {
 	height: 11px;
 }
 
-.pv-decoration,
 .pv-button,
 .pv-radio {
 	white-space: normal;
@@ -1438,15 +1437,8 @@ button.pv-commandbar-more:hover {
 	padding-inline: 3px;
 }
 
-/* Шапка и строки идут одной шириной: колонки с записанной шириной складываются в неё целиком. */
-.pv-table-head,
-.pv-table-row {
-	min-width: 100%;
-}
-
 .pv-table-cell {
-	flex: 1 1 0;
-	min-width: 6em;
+	flex: 1 1 auto;
 	padding: 3px 6px;
 	font-size: 12px;
 	border-right: 1px solid var(--vscode-panel-border);
@@ -1457,7 +1449,7 @@ button.pv-commandbar-more:hover {
 
 /* Группа колонок: вертикальная стоит ярусами, горизонтальная разводит колонки под общий заголовок. */
 .pv-table-colgroup {
-	flex: 1 1 0;
+	flex: 1 1 auto;
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
@@ -1501,18 +1493,6 @@ button.pv-commandbar-more:hover {
 
 .pv-table-head .pv-table-colgroup>.pv-column-title {
 	border-bottom: 1px solid var(--vscode-panel-border);
-}
-
-.pv-table:not(.no-horizontal-lines)>.pv-table-row+.pv-table-row {
-	border-top: 1px solid var(--vscode-panel-border);
-}
-
-.pv-table.is-striped> :nth-child(even of .pv-table-row) {
-	background: var(--vscode-list-hoverBackground);
-}
-
-.pv-table.no-vertical-lines :is(.pv-table-cell, .pv-table-colgroup) {
-	border-right: none;
 }
 
 .pv-radio {
@@ -2436,6 +2416,7 @@ button.attribute-toggle:focus-visible {
 }
 
 .pv-group.is-stacked-row>.is-auto-stacked>.pv-label {
+	min-width: 0;
 	white-space: normal;
 	overflow-wrap: anywhere;
 }
