@@ -20,6 +20,8 @@ const TYPE_DIRECTORIES: Record<string, string> = {
 	ОбщийМодуль: COMMON_MODULES_DIRECTORY,
 	HTTPСервис: 'HTTPServices',
 	WebСервис: 'WebServices',
+	Бот: 'Bots',
+	СервисИнтеграции: 'IntegrationServices',
 	ОбщаяФорма: 'CommonForms',
 	ОбщаяКоманда: 'CommonCommands',
 	Справочник: 'Catalogs',

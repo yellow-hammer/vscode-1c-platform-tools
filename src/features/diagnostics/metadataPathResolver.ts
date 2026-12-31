@@ -17,9 +17,11 @@
 
 import type { SourceFormat } from '../../shared/projectLayout';
 import {
+	commandModuleFileOf,
 	formModuleFile,
 	METADATA_TYPES,
 	moduleFile,
+	objectFile,
 	typeDirectory,
 	type ModuleKind,
 } from '../../shared/objectPaths';
@@ -32,6 +34,7 @@ const SUFFIX_MODULES: Record<string, ModuleKind> = {
 	МодульМенеджера: 'manager',
 	МодульОбъекта: 'object',
 	МодульНабораЗаписей: 'recordSet',
+	МодульМенеджераЗначения: 'valueManager',
 	МодульЗначения: 'valueManager',
 };
 
@@ -45,6 +48,8 @@ const SINGLE_MODULES: Record<string, ModuleKind> = {
 	ОбщийМодуль: 'module',
 	HTTPСервис: 'module',
 	WebСервис: 'module',
+	Бот: 'module',
+	СервисИнтеграции: 'module',
 	ОбщаяКоманда: 'command',
 };
 
@@ -83,6 +88,11 @@ export function resolveBslPathFromMetadata(
 	// Подчинённая форма: Тип.Объект.Форма.ИмяФормы.Форма
 	if (segments.length === 5 && segments[2] === 'Форма' && suffix === 'Форма') {
 		return formModuleFile(format, type, objectName, segments[3]);
+	}
+
+	if (segments.length === 5 && segments[2] === 'Команда' && suffix === 'МодульКоманды') {
+		const owner = objectFile(format, type, objectName);
+		return owner && segments[3] ? commandModuleFileOf(owner, segments[3]).replaceAll('\\', '/') : undefined;
 	}
 
 	if (segments.length !== 3) {
