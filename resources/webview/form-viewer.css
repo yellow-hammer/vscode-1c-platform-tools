@@ -720,6 +720,23 @@ body.vscode-high-contrast {
 }
 
 /* Поле с кнопками: кнопки платформа рисует вплотную к правому краю поля ввода. */
+.pv-form > .pv-group > .pv-field.is-auto-max-width:not(.is-date-width) {
+	max-width: 50%;
+}
+
+.pv-field.is-date-width {
+	width: fit-content;
+}
+
+.pv-field.is-date-width > .pv-control {
+	flex: none;
+	width: 122px;
+}
+
+.pv-field.is-document-date > .pv-control {
+	width: 182px;
+}
+
 .pv-control {
 	display: flex;
 	flex: 1;
@@ -828,6 +845,10 @@ body.vscode-high-contrast {
 	margin-left: 0;
 }
 
+.pv-group.is-vertical > .pv-button:not(.is-stretched, .is-fixed-width) {
+	width: fit-content;
+}
+
 .pv-button {
 	white-space: nowrap;
 	min-width: max-content;
@@ -854,6 +875,42 @@ body.vscode-high-contrast {
 	text-align: center;
 	line-height: 1;
 }
+
+.pv-button.pv-create-copy,
+.pv-button.pv-movements {
+	position: relative;
+	width: 30px;
+	height: 26px;
+}
+
+.pv-create-copy::after {
+	content: '+';
+	position: absolute;
+	left: 5px;
+	bottom: 3px;
+	background: #218739;
+	color: white;
+	border-radius: 50%;
+	font: bold 10px/10px sans-serif;
+	width: 10px;
+}
+
+.pv-movements span {
+	position: absolute;
+	top: 3px;
+	left: 5px;
+	font: bold 10px/1 sans-serif;
+	color: var(--vscode-textLink-foreground);
+}
+
+.pv-movements span + span {
+	top: 12px;
+	left: 13px;
+	color: var(--vscode-errorForeground);
+}
+
+.is-designer .pv-movements span:first-child { color: #1768af; }
+.is-designer .pv-movements span:last-child { color: #b32626; }
 
 /* Кнопку по умолчанию платформа выделяет цветом; в теме редактора это акцентный цвет кнопки. */
 .pv-button.is-default {
@@ -951,6 +1008,7 @@ body.vscode-high-contrast {
 	flex-shrink: 0;
 }
 
+.pv-form > .pv-commandbar > .pv-commandbar-additions,
 .pv-table .pv-commandbar-additions {
 	flex: 1 1 9em;
 	justify-content: flex-end;
@@ -1091,6 +1149,10 @@ body.vscode-high-contrast {
 
 .is-designer .pv-table-grid {
 	--vscode-list-hoverBackground: #f4f6f8;
+}
+
+.is-designer .pv-table-grid,
+.is-designer .pv-sheet-paper {
 	color-scheme: light;
 	scrollbar-color: #9b9b9b #f5f5f5;
 }
@@ -1139,6 +1201,10 @@ body.vscode-high-contrast {
 	padding-block: 6px;
 }
 
+.pv-table-head .pv-narrow-column {
+	padding-inline: 3px;
+}
+
 .pv-table-cell {
 	flex: 1 1 auto;
 	padding: 3px 6px;
@@ -1176,6 +1242,25 @@ body.vscode-high-contrast {
 	display: flex;
 	flex: 1;
 	min-width: 0;
+}
+
+/* Общая подпись не меняет суммарную ширину подчинённых колонок. */
+.pv-table-head .pv-column-title {
+	contain: inline-size;
+	flex: none;
+	border-right: none;
+}
+
+.pv-table-grid .pv-table-cell {
+	box-sizing: border-box;
+}
+
+.pv-table-head .pv-table-cell {
+	min-height: 2.25em;
+}
+
+.pv-table-head .pv-table-colgroup > .pv-column-title {
+	border-bottom: 1px solid var(--vscode-panel-border);
 }
 
 
@@ -1723,9 +1808,17 @@ button.attribute-toggle:focus-visible { outline: 1px solid var(--vscode-focusBor
 .pv-group.is-horizontal > [data-group-x="Right"],
 .pv-group.is-horizontal > [data-group-x="Center"] { margin-left: auto; }
 .pv-group.is-horizontal > [data-group-x="Center"] { margin-right: auto; }
+.pv-group.is-horizontal > [data-group-x="Left"]:last-child { margin-right: auto; }
 .pv-group.is-vertical > [data-group-y="Bottom"],
 .pv-group.is-vertical > [data-group-y="Center"] { margin-top: auto; }
 .pv-group.is-vertical > [data-group-y="Center"] { margin-bottom: auto; }
+.pv-group.is-vertical > [data-group-y="Top"]:last-child { margin-bottom: auto; }
+
+.pv-group.is-horizontal > [data-group-x].is-stretched,
+.pv-group.is-vertical > [data-group-y].is-stretched-down {
+	flex-grow: 0;
+	flex-basis: auto;
+}
 
 .pv-group.is-vertical > [data-group-x="Left"],
 .pv-group.is-horizontal > [data-group-y="Top"] { align-self: flex-start; }
@@ -1734,8 +1827,28 @@ button.attribute-toggle:focus-visible { outline: 1px solid var(--vscode-focusBor
 .pv-group.is-vertical > [data-group-x="Right"],
 .pv-group.is-horizontal > [data-group-y="Bottom"] { align-self: flex-end; }
 
-.pv-group.is-vertical > .is-stretched:is([data-group-x], .pv-field),
-.pv-group.is-horizontal > .is-stretched-down[data-group-y] { align-self: stretch; }
+.pv-group.is-vertical:not(.has-x) > .pv-field.is-stretched:not([data-group-x]) { align-self: stretch; }
+
+.pv-group.is-horizontal.is-stacked-row:not(.has-y) {
+	align-items: flex-end;
+}
+
+.pv-group.is-stacked-row > .pv-group.is-stacked-row {
+	flex: var(--pv-fields) 1 0;
+}
+
+.pv-group.is-stacked-row > .is-auto-stacked > .pv-label {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.pv-group.is-stacked-row:not(.has-y) > .pv-decoration:not([data-group-y]) {
+	align-self: flex-start;
+}
+
+.pv-group.is-stacked-row > .pv-decoration:not(.is-fixed-width) {
+	width: min-content;
+}
 .pv-group.is-horizontal.has-proportions > :not(.is-fixed-width) { flex: 1 1 0; }
 .pv-group.is-horizontal.has-proportions > :first-child:not(.is-fixed-width) { flex-grow: var(--pv-first-weight); }
 .pv-groupbox.no-left-margin > .pv-group.is-framed { border-left: none; padding-left: 0; }
@@ -1775,6 +1888,26 @@ button.attribute-toggle:focus-visible { outline: 1px solid var(--vscode-focusBor
 .pv-month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; }
 .pv-month strong, .pv-months-panel { grid-column: 1 / -1; text-align: center; }
 .pv-input.pv-sheet { min-height: 9em; position: relative; overflow: hidden; padding: 0; }
+.pv-field.is-sheet > .pv-control { align-self: stretch; }
+.pv-sheet-paper {
+	position: absolute;
+	inset: 0;
+	overflow: auto;
+	background: white;
+	color: #1a1a1a;
+	color-scheme: light;
+}
+.pv-sheet-paper table { border-collapse: collapse; table-layout: fixed; }
+.pv-sheet-paper :is(td, th) {
+	box-sizing: border-box;
+	padding: 0 3px;
+	font: 10pt/17px Arial, sans-serif;
+	white-space: nowrap;
+	overflow: hidden;
+	text-align: left;
+}
+.pv-sheet.has-grid .pv-sheet-paper td { border: 1px solid #d4d4d4; }
+.pv-sheet-paper :is(th, .rn) { background: #eee; color: #555; text-align: center; }
 .pv-sheet.is-large { zoom: 1.25; }
 .pv-sheet.has-grid {
 	--line: color-mix(in srgb, currentColor 20%, transparent);

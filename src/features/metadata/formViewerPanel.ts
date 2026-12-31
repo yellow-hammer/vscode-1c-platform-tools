@@ -10,6 +10,8 @@ import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { XMLParser } from 'fast-xml-parser';
+import { formSheetPreviews } from '../spreadsheet/formSpreadsheet';
+import { readSpreadsheet } from '../spreadsheet/readSpreadsheet';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import { runMdSparrowParamsRead, type MdSparrowParams } from './mdSparrowParams';
 import { mdSparrowFileReader, type MdSparrowFileReader } from './mdSparrowFileInfo';
@@ -138,6 +140,7 @@ export interface FormAttributeDto {
 
 /** Содержимое формы, как его отдаёт md-sparrow. */
 export interface FormContentDto {
+	sheetPreviews?: Record<string, string>;
 	commandAppearance?: Record<string, { representation?: string; picture?: FormStructuredProperty }>;
 	title?: string;
 	/**
@@ -393,11 +396,20 @@ async function resolveFormEditor(
 	const pictures = new Map<string, string | undefined>();
 	const read = async (snapshot: string) => {
 		const model = await readFormContent(runtime, snapshot, schema, params.cwd);
-		if (model.commands?.length && formatOfFile(file) !== 'edt') {
+		const sheets = (model.attributes ?? []).flatMap(a => a.name && a.type?.types?.includes('mxl:SpreadsheetDocument') ? [a.name] : []);
+		if ((model.commands?.length || sheets.length) && formatOfFile(file) !== 'edt') {
 			try {
-				model.commandAppearance = formCommandAppearance(await fs.readFile(snapshot, 'utf8'));
+				const xml = await fs.readFile(snapshot, 'utf8');
+				if (model.commands?.length) {
+					model.commandAppearance = formCommandAppearance(xml);
+				}
+				if (sheets.length) {
+					model.sheetPreviews = await formSheetPreviews(xml, sheets,
+						template => readSpreadsheet(runtime, template, schema, params.cwd),
+						(name, error) => log.warn(`Не удалось прочитать лист ${name}: ${errorText(error)}`));
+				}
 			} catch (error) {
-				log.debug(`Не удалось прочитать оформление команд формы: ${errorText(error)}`);
+				log.warn(`Не удалось прочитать оформление формы: ${errorText(error)}`);
 			}
 		}
 		if (pictureRoot) {

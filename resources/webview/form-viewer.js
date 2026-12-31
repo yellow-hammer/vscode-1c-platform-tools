@@ -234,6 +234,11 @@
 				continue;
 			}
 			out.set(attribute.name, (attribute.type || {}).types || []);
+			// У отдельной формы документа нет описания стандартных реквизитов владельца.
+			const datePath = attribute.name + '.Date';
+			if (!out.has(datePath) && attribute.type?.types?.some((type) => type.startsWith('cfg:DocumentObject.'))) {
+				out.set(datePath, ['xs:dateTime']);
+			}
 			for (const column of attribute.columns || []) {
 				if (column.name) {
 					out.set(attribute.name + '.' + column.name, (column.type || {}).types || []);
@@ -640,7 +645,6 @@
 		viewport.append(form);
 		host.append(viewport);
 		updatePreviewSelection();
-		stackTightLabels(host);
 		layoutPreview(host, form, root, { scrollLeft, scrollTop });
 	}
 
@@ -652,6 +656,9 @@
 		form.style.transform = '';
 		form.style.width = '';
 		form.style.minWidth = '';
+		form.style.minHeight = '';
+		fitColumnHeaders(host);
+		stackTightLabels(host);
 		foldTightGroups(host);
 		alignGroupTitles(host);
 		alignLabelColumns(host);
@@ -684,22 +691,49 @@
 	}
 
 	// В узкой строке с несколькими полями переносим автоматические подписи над полями.
-	// Группы с минимальной шириной в один знак пропускаем: их размер задаёт содержимое.
 	function stackTightLabels(host) {
-		for (const row of host.querySelectorAll('.pv-group.is-horizontal.is-nowrap:not(.is-if-possible)')) {
-			const fields = Array.from(row.children).filter((child) => child.classList.contains('pv-field'));
-			if (fields.length < 2 || fields.some((sibling) => sibling.classList.contains('is-stretched') && !sibling.classList.contains('is-auto-title'))) {
+		const selector = '.pv-group.is-horizontal.is-nowrap:not(.is-if-possible)';
+		for (const field of host.querySelectorAll('.is-auto-stacked')) {
+			field.classList.remove('is-auto-stacked', 'is-title-top');
+			field.classList.add('is-title-left');
+		}
+		for (const group of host.querySelectorAll('.is-stacked-row')) {
+			group.classList.remove('is-stacked-row');
+			group.style.removeProperty('--pv-fields');
+		}
+		for (const row of host.querySelectorAll(selector)) {
+			if (row.classList.contains('is-stacked-row')) {
+				continue;
+			}
+			const children = Array.from(row.children);
+			const nested = children.filter((child) => child.matches(selector) && !child.style.width
+				&& Array.from(child.children).every((part) => part.matches('.pv-field, .pv-decoration')));
+			const parts = children.flatMap((child) => nested.includes(child) ? Array.from(child.children) : [child]);
+			const fields = parts.filter((child) => child.matches('.pv-field.is-auto-title.is-title-left'));
+			if (fields.length < 2) {
 				continue;
 			}
 			const column = row.closest('[data-column-width]');
-			if (!column || row.scrollWidth <= Number(column.dataset.columnWidth) + 1) {
+			const available = column ? Number(column.dataset.columnWidth) : row.clientWidth;
+			// Для обычного ввода резервируем 10em, у фиксированных полей сохраняем их ширину.
+			const inputs = fields.filter((field) => field.matches('.is-stretched:not(.pv-checkbox)'));
+			const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+			const preferred = parts.reduce((sum, part) => {
+				if (!inputs.includes(part)) {
+					return sum + part.offsetWidth;
+				}
+				return sum + part.firstElementChild.offsetWidth + 10 * parseFloat(getComputedStyle(part).fontSize);
+			}, gap * (parts.length - 1));
+			if (row.scrollWidth <= available + 1 && (inputs.length < 2 || preferred <= available)) {
 				continue;
 			}
+			for (const group of [row, ...nested]) {
+				group.classList.add('is-stacked-row');
+				group.style.setProperty('--pv-fields', String(group.querySelectorAll(':scope > .pv-field.is-stretched').length));
+			}
 			for (const field of fields) {
-				if (field.classList.contains('is-auto-title') && field.classList.contains('is-title-left')) {
-					field.classList.remove('is-title-left');
-					field.classList.add('is-title-top');
-				}
+				field.classList.remove('is-title-left');
+				field.classList.add('is-title-top', 'is-auto-stacked');
 			}
 		}
 	}
@@ -951,11 +985,15 @@
 	 * Для растягиваемого многострочного поля заданная ширина служит верхней границей. Надпись, картинку и кнопку
 	 * платформа держит по размеру содержимого, поэтому им место достаётся только с растяжением,
 	 * записанным в файле. Незаписанное свойство решает умолчание вида: у таблицы оно уже растянутое,
-	 * у поля - «авто», и место такому полю достаётся, а группе со значением «авто» нет.
+	 * у группы «авто» зависит от растяжения видимых дочерних элементов.
 	 */
-	function canStretch(item) {
+	function canStretch(node) {
+		const item = node.item;
 		if (item.horizontalStretch === 'true') {
 			return true;
+		}
+		if (item.type === 'InputField' && autoChoiceKind(item.dataPath) === 'calendar') {
+			return false;
 		}
 		if (item.width && !isMultiline(item)) {
 			return false;
@@ -964,6 +1002,9 @@
 			return false;
 		}
 		const value = stretchValue(item);
+		if (item.type === 'UsualGroup' && value === 'auto') {
+			return visibleNodes(node.children).some(canStretch);
+		}
 		if (value === undefined || value === 'false') {
 			return false;
 		}
@@ -980,7 +1021,7 @@
 	 */
 	function stretchRow(children, boxes) {
 		for (let i = 0; i < children.length; i += 1) {
-			if (canStretch(children[i].item)) {
+			if (canStretch(children[i])) {
 				boxes[i].classList.add('is-stretched');
 			}
 			// В строке высоту делить не с кем: растянутый элемент занимает её целиком.
@@ -1006,7 +1047,10 @@
 		if (item.verticalStretch === 'false' || CONTENT_SIZED_TYPES.has(item.type)) {
 			return false;
 		}
-		if (item.height && item.type !== 'Table' && !CONTAINER_TYPES.has(item.type)) {
+		if (item.type === 'Table' || item.type === 'SpreadSheetDocumentField' || isMultiline(item)) {
+			return true;
+		}
+		if (item.height && !CONTAINER_TYPES.has(item.type)) {
 			return false;
 		}
 		const value = effective(item, 'VerticalStretch', item.verticalStretch);
@@ -1559,7 +1603,7 @@
 
 	function titleSide(item) {
 		const location = item.titleLocation || written(item, 'TitleLocation');
-		if (isMultiline(item) && (!location || location === 'Auto')) {
+		if ((isMultiline(item) || item.type === 'SpreadSheetDocumentField') && (!location || location === 'Auto')) {
 			return 'top';
 		}
 		return TITLE_SIDES[effective(item, 'TitleLocation', location)] || 'left';
@@ -1640,9 +1684,39 @@
 		input.classList.add('pv-sheet');
 		input.classList.toggle('has-grid', setting(item, 'ShowGrid') === 'true');
 		input.classList.toggle('is-large', setting(item, 'ViewScalingMode') === 'Large');
-		if (setting(item, 'ShowHeaders') === 'true') {
+		const sheet = own(content.sheetPreviews, item.dataPath);
+		const headers = setting(item, 'ShowHeaders') === 'true';
+		const names = setting(item, 'ShowRowAndColumnNames') !== 'false';
+		if (sheet) {
+			const paper = element('div', 'pv-sheet-paper');
+			paper.innerHTML = sheet;
+			for (const part of paper.querySelectorAll('[data-sheet-style]')) {
+				part.style.cssText = part.dataset.sheetStyle;
+				part.removeAttribute('data-sheet-style');
+			}
+			if (headers) {
+				for (const table of paper.querySelectorAll('table')) {
+					const columns = table.querySelector('colgroup');
+					const gutter = element('col');
+					gutter.style.width = '36px';
+					columns.prepend(gutter);
+					table.style.width = (parseFloat(table.style.width) + 36) + 'px';
+					if (table === paper.firstElementChild) {
+						const head = table.createTHead().insertRow();
+						for (let i = 0; i < columns.children.length; i++) {
+							head.append(element('th', '', names && i ? String(i) : ''));
+						}
+					}
+					for (const row of table.tBodies[0].rows) {
+						row.prepend(element('th', '', names ? String(Number(row.dataset.row) + 1) : ''));
+					}
+				}
+			}
+			input.append(paper);
+			return;
+		}
+		if (headers) {
 			input.classList.add('has-headers');
-			const names = setting(item, 'ShowRowAndColumnNames') !== 'false';
 			const top = element('div', 'pv-sheet-top');
 			const side = element('div', 'pv-sheet-side');
 			for (let index = 1; index <= 40; index += 1) {
@@ -1657,6 +1731,18 @@
 		const row = element('div', 'pv-field');
 		const control = element('div', 'pv-control');
 		const item = node.item;
+		if (item.type === 'InputField') {
+			if (setting(item, 'AutoMaxWidth') !== 'false' && !item.width) {
+				row.classList.add('is-auto-max-width');
+			}
+			if (item.horizontalStretch !== 'true' && autoChoiceKind(item.dataPath) === 'calendar' && !item.width) {
+				row.classList.add('is-date-width');
+				if (item.dataPath?.endsWith('.Date') && dataTypes.get(item.dataPath.slice(0, -5))
+					?.some((type) => type.startsWith('cfg:DocumentObject.'))) {
+					row.classList.add('is-document-date');
+				}
+			}
+		}
 		const input = element('div', 'pv-input', '');
 		alignContent(input, item);
 		if (item.readOnly === true || setting(item, 'ReadOnly') === 'true') {
@@ -1672,6 +1758,7 @@
 			previewCalendar(input, item);
 		}
 		if (item.type === 'SpreadSheetDocumentField') {
+			row.classList.add('is-sheet');
 			previewSheet(input, item);
 		}
 		if (item.type === 'ProgressBarField' || item.type === 'TrackBarField') {
@@ -1712,7 +1799,7 @@
 			if (node.item.width) {
 				control.style.setProperty('--pv-field-width', widthPx(node.item.width));
 			}
-		} else if (node.item.width && !canStretch(node.item)) {
+		} else if (node.item.width && !canStretch(node)) {
 			control.style.flex = 'none';
 			control.style.width = widthPx(node.item.width);
 		} else if (isMultiline(node.item) && node.item.width) {
@@ -2016,7 +2103,7 @@
 			return previewGroup(node);
 		}
 		const box = element('div', 'pv-pages is-' + tabsSide(representation));
-		if (pages.some((page) => visibleNodes(page.children).some((child) => canStretch(child.item)))) {
+		if (pages.some((page) => visibleNodes(page.children).some(canStretch))) {
 			box.classList.add('has-flexible-page');
 		}
 		const strip = element('div', 'pv-tabs');
@@ -2158,6 +2245,19 @@
 		return box;
 	}
 
+	function documentListButtons() {
+		const create = element('button', 'pv-button is-standard', 'Создать');
+		const copy = element('button', 'pv-button is-standard is-picture pv-create-copy');
+		copy.append(icon('page'));
+		const history = element('button', 'pv-button is-standard is-picture pv-movements');
+		history.append(element('span', '', 'Дт'), element('span', '', 'Кт'));
+		for (const [button, label] of [[copy, 'Создать из копии'], [history, 'История движения документов']]) {
+			button.title = label;
+			button.setAttribute('aria-label', label);
+		}
+		return [create, copy, history];
+	}
+
 	/**
 	 * Кнопки, которыми платформа наполняет панель самой формы.
 	 *
@@ -2176,9 +2276,17 @@
 		const after = [];
 		const right = [];
 		const prefix = ownsFormSet(item) ? 'Form.StandardCommand.' : 'Form.Item.StandardCommand.';
+		const main = content.attributes?.find((attribute) => attribute.main);
+		let documentList = ownsFormSet(item) && main?.type?.types?.includes('cfg:DynamicList')
+			&& (main.mainTable || main.dynamicList?.mainTable)?.startsWith('Document.');
 		for (const button of standardCommandSet(item)) {
 			const name = button.command ? prefix + button.command : '';
 			const label = button.label || commandTitles[name] || button.command || '';
+			if (documentList && !label && button.representation === 'Picture' && !button.submenu) {
+				before.push(...documentListButtons());
+				documentList = false;
+				continue;
+			}
 			// Значка у команды нет, и назвать её нечем: на месте подписи встаёт нейтральная точка.
 			const box = label
 				? element('button', 'pv-button is-standard', button.submenu ? label + ' ▾' : label)
@@ -2500,11 +2608,11 @@
 	 * ярусами внутри одной колонки таблицы, горизонтальная разводит их соседними колонками под общим
 	 * заголовком, «в ячейке» ставит их рядом в одной ячейке.
 	 */
-	function tableColumnHead(node) {
+	function tableColumnHead(node, parentTitle = '') {
 		const item = node.item;
 		const columns = columnGroupChildren(node);
 		if (columns.length === 0) {
-			return tableHeadCell(node, columnTitle(item));
+			return tableHeadCell(node, columnTitle(item, parentTitle));
 		}
 		if (columnGrouping(item) === 'InCell') {
 			return tableHeadCell(node, inCellTitle(columns), 'is-incell-head');
@@ -2516,11 +2624,13 @@
 			}
 			return box;
 		}
-		// Полосы с общим заголовком над горизонтальной группой платформа не рисует: её колонки
-		// просто стоят соседними, а собственный заголовок группы в шапку не попадает.
+		const title = setting(item, 'ShowInHeader') === 'true' ? columnTitle(item) : '';
+		if (title) {
+			box.append(tableHeadCell(node, title, 'pv-column-title'));
+		}
 		const row = element('div', 'pv-table-colgroup-row');
 		for (const column of columns) {
-			row.append(tableColumnHead(column));
+			row.append(tableColumnHead(column, title));
 		}
 		box.append(row);
 		return box;
@@ -2584,8 +2694,24 @@
 	 * Со снятым расположением заголовка платформа шапку колонки не подписывает: служебная колонка
 	 * отступа стоит с пустой шапкой, хотя заголовок у элемента записан.
 	 */
-	function columnTitle(item) {
-		return titleSide(item) === 'none' ? '' : fieldLabel(item);
+	function columnTitle(item, parentTitle = '') {
+		if (titleSide(item) === 'none') {
+			return '';
+		}
+		let title = fieldLabel(item);
+		if (item.title || own(dataPathTitles, item.dataPath) || sharedTitles.has(item.dataPath)) {
+			return title;
+		}
+		title = title.replace(/([а-яё])([0-9]+)$/i, '$1 $2');
+		if (item.dataPath?.endsWith('.LineNumber')) {
+			return 'N';
+		}
+		// В автоматически полученной подписи не повторяем имя группы над колонкой.
+		if (parentTitle && title.startsWith(parentTitle + ' ')) {
+			const short = title.slice(parentTitle.length + 1);
+			return short.charAt(0).toUpperCase() + short.slice(1);
+		}
+		return title;
 	}
 
 	function columnGroupChildren(node) {
@@ -2605,6 +2731,25 @@
 		return effective(item, 'Group', written(item, 'Group') || item.group);
 	}
 
+	// При автоматическом максимуме колонка может стать шире ради заголовка.
+	// Одинаковый размер нужен шапке, строкам и подвалу, включая вложенные колонки.
+	function fitColumnHeaders(host) {
+		for (const grid of host.querySelectorAll('.pv-table-grid')) {
+			const widths = new Map();
+			for (const cell of grid.querySelectorAll('.pv-table-head .pv-auto-column[data-drop-item]')) {
+				if (cell.scrollWidth > cell.clientWidth) {
+					widths.set(cell.dataset.dropItem, cell.scrollWidth + cell.offsetWidth - cell.clientWidth + 1);
+				}
+			}
+			for (const cell of grid.querySelectorAll('.pv-auto-column[data-drop-item]')) {
+				const width = widths.get(cell.dataset.dropItem);
+				if (width) {
+					cell.style.minWidth = width + 'px';
+				}
+			}
+		}
+	}
+
 	/**
 	 * Ширина колонки в знаках.
 	 *
@@ -2617,8 +2762,13 @@
 			cell.style.boxSizing = 'border-box';
 			cell.style.textAlign = 'center';
 		} else if (item.width && item.horizontalStretch !== 'true') {
-			// Колонке в один знак платформа отводит ровно знак: у поля такой нижней границы нет.
-			const px = Math.max(8, Number(item.width) * 8) + 'px';
+			// Ширина в знаках описывает данные. К ним добавляется постоянная часть
+			// ячейки. Размеры подобраны по колонкам шириной 4 и 30 в Конфигураторе.
+			const px = Math.round(Number(item.width) * 7.5 + 28) + 'px';
+			cell.classList.toggle('pv-narrow-column', Number(item.width) <= 4);
+			if (item.horizontalStretch !== 'false' && setting(item, 'AutoMaxWidth') !== 'false') {
+				cell.classList.add('pv-auto-column');
+			}
 			cell.style.flex = 'none';
 			cell.style.width = px;
 			cell.style.minWidth = px;
@@ -3382,8 +3532,9 @@
 		let minimum = 1;
 		if (form && form.offsetWidth) {
 			const viewport = form.parentElement;
+			form.style.minHeight = '';
 			const width = Math.max(form.offsetWidth, form.scrollWidth);
-			const height = Math.max(1, form.offsetHeight, form.scrollHeight);
+			let height = Math.max(1, form.offsetHeight, form.scrollHeight);
 			const style = getComputedStyle(host);
 			const paddingX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
 			const paddingY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
@@ -3407,6 +3558,11 @@
 			form.dataset.scale = String(scale);
 			form.style.transform = 'scale(' + scale + ')';
 			viewport.style.width = Math.ceil(width * scale) + 'px';
+			// Панели и обычные поля сохраняют высоту, остаток делят растягиваемые элементы.
+			if (form.querySelector('.pv-table.is-stretched-down, .pv-field:is(.is-multiline, .is-sheet).is-stretched-down')) {
+				form.style.minHeight = Math.max(0, Math.floor((host.clientHeight - paddingY) / scale)) + 'px';
+				height = Math.max(height, form.offsetHeight, form.scrollHeight);
+			}
 			const scaledHeight = Math.ceil(height * scale);
 			viewport.style.height = scaledHeight + 'px';
 			// Центрируем только при наличии свободного места, сохраняя доступ к верхнему краю.
