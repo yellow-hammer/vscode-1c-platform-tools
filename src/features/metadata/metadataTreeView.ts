@@ -465,7 +465,8 @@ export class MetadataLeafTreeItem extends vscode.TreeItem {
 		public readonly supportGeneration?: string,
 		/** Синоним объекта: по нему ищут в дереве, в подписи он не показывается. */
 		public readonly synonym?: string,
-		templateContentKind?: string
+		templateContentKind?: string,
+		public readonly inExtension = false
 	) {
 		const absFromRelativePath =
 			relativePath && relativePath.length > 0
@@ -501,10 +502,15 @@ export class MetadataLeafTreeItem extends vscode.TreeItem {
 			this.contextValue = 'metadataLeafNoFile';
 			this.tooltip = name;
 		}
-		// Стабильные токены по виду объекта, а не по наличию файла: набор пунктов меню
-		// у объекта одного вида всегда одинаковый.
+		// Команды модулей зависят от вида объекта, команды заимствования и правки от его принадлежности.
 		if (abs) {
 			const tokens: string[] = [];
+			if (isAdopted(objectBelonging)) {
+				tokens.push('mdAdopted');
+			}
+			if (inExtension) {
+				tokens.push('mdExtensionObject');
+			}
 			const moduleKinds = OBJECT_MODULE_KINDS_BY_TYPE[normalizedObjectType];
 			if (moduleKinds) {
 				tokens.push(...moduleKinds.map((kind) => OBJECT_MODULE_DESCRIPTORS[kind].contextToken));
@@ -834,16 +840,27 @@ export function childNodeSupport(
 	return ownerSupport === 'locked' ? 'locked' : ownSupport;
 }
 
+type BorrowSource = Pick<MetadataLeafTreeItem, 'objectType' | 'inExtension' | 'objectBelonging'>;
+
+export function canBorrowMetadataObject(owner: BorrowSource): boolean {
+	const kind = normalizeMetadataObjectType(owner.objectType);
+	return !owner.inExtension && !isAdopted(owner.objectBelonging)
+		&& kind !== 'ExternalReport' && kind !== 'ExternalDataProcessor';
+}
+
 /**
  * contextValue узла состава: вид узла плюс токены возможностей.
  *
  * Меню отбирает по токенам, поэтому подключение нового вида к md-sparrow не
  * требует правки условий в манифесте.
  */
-export function childNodeContextValue(nodeKind: MetadataNodeKind): string {
+export function childNodeContextValue(nodeKind: MetadataNodeKind, owner?: BorrowSource): string {
 	const parts = [`metadataChild_${nodeKind}`];
 	if (nodeKind === 'form') {
 		parts.push('metadataObjectForm', 'mdFormModule');
+		if (owner && canBorrowMetadataObject(owner)) {
+			parts.push('mdBorrowForm');
+		}
 	}
 	if (childKindIsMutatable(nodeKind)) {
 		parts.push('mdChildEdit');
@@ -876,7 +893,7 @@ export class MetadataObjectNodeTreeItem extends vscode.TreeItem {
 	) {
 		super(label, hasChildren ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
 		this.contextValue = withFormatToken(
-			childNodeContextValue(nodeKind),
+			childNodeContextValue(nodeKind, owner),
 			owner.configurationXmlAbs ?? owner.resourceUri?.fsPath
 		);
 		const ownFile = nodeKind === 'form' || nodeKind === 'template';
@@ -1848,7 +1865,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 					for (const it of g.items) {
 						flat.push(
 							createMetadataLeaf(
-								src.id,
+								src,
 								g.id,
 								undefined,
 								it,
@@ -1915,7 +1932,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 						const leaves: MetadataLeafTreeItem[] = [];
 						for (const it of sg.items) {
 							const leaf = createMetadataLeaf(
-								src.id,
+								src,
 								g.id,
 								sg.id,
 								it,
@@ -1935,7 +1952,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 					for (const it of g.items) {
 						flatLeaves.push(
 							createMetadataLeaf(
-								src.id,
+								src,
 								g.id,
 								undefined,
 								it,
@@ -1954,7 +1971,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 					for (const it of g.items) {
 						leaves.push(
 							createMetadataLeaf(
-								src.id,
+								src,
 								g.id,
 								undefined,
 								it,
@@ -2802,7 +2819,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 }
 
 function createMetadataLeaf(
-	sourceId: string,
+	source: MetadataSourceDto,
 	groupId: string,
 	subgroupId: string | undefined,
 	item: MetadataItemDto,
@@ -2815,7 +2832,7 @@ function createMetadataLeaf(
 ): MetadataLeafTreeItem {
 	const rel = item.relativePath?.length ? item.relativePath : undefined;
 	return new MetadataLeafTreeItem(
-		sourceId,
+		source.id,
 		groupId,
 		subgroupId,
 		item.objectType,
@@ -2831,7 +2848,8 @@ function createMetadataLeaf(
 		supportRulesOpen,
 		supportGeneration,
 		item.synonym,
-		item.templateContentKind
+		item.templateContentKind,
+		source.kind === 'extension'
 	);
 }
 

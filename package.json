@@ -4670,17 +4670,17 @@
         },
         {
           "command": "1c-platform-tools.metadata.renameObject",
-          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )(metadataObjectProperties(Subsystem)?|metadataLeafFile)( |$)/",
+          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )(metadataObjectProperties(Subsystem)?|metadataLeafFile)( |$)/ && !(viewItem =~ /(^| )mdAdopted( |$)/)",
           "group": "5_edit@1"
         },
         {
           "command": "1c-platform-tools.metadata.duplicateObject",
-          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )(metadataObjectProperties(Subsystem)?|metadataLeafFile)( |$)/",
+          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )(metadataObjectProperties(Subsystem)?|metadataLeafFile)( |$)/ && !(viewItem =~ /(^| )mdAdopted( |$)/)",
           "group": "5_edit@2"
         },
         {
           "command": "1c-platform-tools.cfe.borrowObject",
-          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )metadataObjectProperties( |$)/",
+          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )(metadataObjectProperties|mdBorrowForm)( |$)/ && !(viewItem =~ /(^| )mdExtensionObject( |$)/)",
           "group": "3_create@9"
         },
         {

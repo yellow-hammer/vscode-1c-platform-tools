@@ -590,7 +590,8 @@
 			const kind = documentName ? typeLabel(node.item.type) + ' · ' + documentName : typeLabel(node.item.type);
 			const name = node.item.name || kind;
 			const nameLabel = element('span', 'tree-name', name);
-			nameLabel.title = name;
+			nameLabel.title = node.item.borrowed ? name + ' (основная конфигурация)' : name;
+			if (node.item.borrowed) { row.classList.add('is-borrowed'); }
 			const kindLabel = element('span', 'tree-type', kind);
 			kindLabel.title = kind;
 			row.append(nameLabel, kindLabel);
@@ -1112,12 +1113,12 @@
 	}
 
 	function visibleByDefault(item) {
-		return item.visible !== false && item.userVisible !== false;
+		return (item.visible ?? (item.attached || effective(item, 'Visible') !== 'false')) && item.userVisible !== false;
 	}
 
 	function applyPreviewState(box, item) {
 		box.classList.toggle('pv-hidden', !visibleByDefault(item));
-		box.classList.toggle('pv-disabled', item.enabled === false);
+		box.classList.toggle('pv-disabled', !(item.enabled ?? (item.attached || effective(item, 'Enabled') !== 'false')));
 	}
 
 	/** Явные RGB и параметры шрифта, доступные в схематичном превью. */
@@ -2406,7 +2407,7 @@
 				dataTarget(row, 'commands', command.name);
 				const action = element('span', 'data-note');
 				if (command.action) {
-					action.append(handlerLink(command.action));
+					action.append(command.inherited ? command.action : handlerLink(command.action));
 				}
 				row.append(action);
 				list.append(row);
@@ -2472,7 +2473,7 @@
 			: metadataTypes.icon(info.kind);
 		row.append(mark, element('span', 'data-name', name));
 		const noteText = [info.title, extra].filter(Boolean).join(', ');
-		row.append(element('span', 'data-note', [info.text, extra].filter(Boolean).join(', ')));
+		row.append(element('span', 'data-note', [info.text || (type ? 'Произвольный' : ''), extra].filter(Boolean).join(', ')));
 		row.title = [name, noteText].filter(Boolean).join(' · ');
 		return row;
 	}
@@ -2485,6 +2486,24 @@
 			vscode.postMessage({ type: 'openHandler', handler: handler });
 		});
 		return button;
+	}
+
+	function removable(item) {
+		return structural(item) && !containsBorrowed(item);
+	}
+
+	function containsBorrowed(item) {
+		return item.borrowed || item.items?.some(containsBorrowed);
+	}
+
+	function dataEntry(kind, name) {
+		const [root, column] = name.split('.');
+		const entry = content[kind === 'binding' ? 'attributes' : kind]?.find((value) => value.name === root);
+		return column && kind === 'attributes' ? entry?.columns?.find((value) => value.name === column) : entry;
+	}
+
+	function removableData(entry) {
+		return entry && !entry.inherited && !entry.borrowed;
 	}
 
 	function structural(item) {
@@ -2545,7 +2564,7 @@
 		});
 		row.addEventListener('contextmenu', (event) => {
 			const item = target.kind === 'item' ? findNode(tree, 'id:' + target.id)?.item : undefined;
-			const remove = structural(item) ? [['Удалить', () => run({ type: 'delete', selection: target })]] : [];
+			const remove = removable(item) ? [['Удалить', () => run({ type: 'delete', selection: target })]] : [];
 			const add = target.kind === 'form' || structural(item) || container(item)
 				? [['Добавить', () => run({ type: 'addItem', target })]] : [];
 			event.preventDefault();
@@ -2554,7 +2573,7 @@
 			vscode.postMessage({ type: 'contextEvents', version: data.version, selection: target, seq: ++menuSequence });
 		});
 		row.addEventListener('keydown', (event) => {
-			if (event.key === 'Delete' && target.kind === 'item' && structural(findNode(tree, 'id:' + target.id)?.item)) {
+			if (event.key === 'Delete' && target.kind === 'item' && removable(findNode(tree, 'id:' + target.id)?.item)) {
 				event.preventDefault();
 				run({ type: 'delete', selection: target });
 			}
@@ -2566,6 +2585,11 @@
 			return;
 		}
 		const target = { kind, name };
+		const entry = dataEntry(kind, name);
+		if (entry?.inherited || entry?.borrowed) {
+			row.classList.add(entry.inherited ? 'is-inherited' : 'is-borrowed');
+			row.title = [row.title, entry.inherited ? 'Основная конфигурация' : 'Заимствовано в расширение'].filter(Boolean).join(' · ');
+		}
 		row.dataset.dataName = name;
 		row.dataset.dataKind = kind;
 		if (kind !== 'binding') {
@@ -2581,6 +2605,17 @@
 			[...document.querySelectorAll('[data-data-name]')]
 				.find((candidate) => candidate.dataset.dataName === name)?.focus({ preventScroll: true });
 		});
+		if (entry?.inherited) {
+			row.addEventListener('contextmenu', (event) => {
+				selectTarget(target);
+				const actions = kind === 'binding' ? [] : [['Свойства', () => showProperties(target)]];
+				if (editable() && kind === 'attributes' && !name.includes('.')) {
+					actions.unshift(['Добавить в расширение', () => run({ type: 'borrowAttribute', name })]);
+				}
+				showMenu(event, actions);
+			});
+			return;
+		}
 		if (kind === 'attributes' || kind === 'binding') {
 			makeDraggable(row, { kind: 'attribute', path: name });
 		} else if (kind === 'commands' && data.containerKinds) {
@@ -2590,12 +2625,12 @@
 			selectTarget(target);
 			const place = kind === 'attributes' || kind === 'binding' || (kind === 'commands' && data.containerKinds)
 				? [['Разместить на форме', () => placeData(kind, name)]] : [];
-			const remove = kind === 'binding' ? [] : [['Удалить', () => run({ type: 'delete', selection: target })]];
+			const remove = kind === 'binding' || !removableData(entry) ? [] : [['Удалить', () => run({ type: 'delete', selection: target })]];
 			const properties = kind === 'binding' ? [] : [['Свойства', () => showProperties(target)]];
 			showMenu(event, [...(editable() ? [...place, ...remove] : []), ...properties]);
 		});
 		row.addEventListener('keydown', (event) => {
-			if (event.key === 'Delete' && kind !== 'binding' && event.target === row) {
+			if (event.key === 'Delete' && kind !== 'binding' && removableData(entry) && event.target === row) {
 				event.preventDefault();
 				run({ type: 'delete', selection: target });
 			}
@@ -2943,18 +2978,20 @@
 		const dataTab = ['attributes', 'parameters'].includes(state.dataTab) ||
 			(state.dataTab === 'commands' && state.commandGroup === 'form');
 		const binding = state.dataTab === 'attributes' && (chosenData || dataSelection?.kind === 'binding');
+		const entry = dataSelection && (chosenData || binding) && dataEntry(dataSelection.kind, dataSelection.name);
 		const actions = {
 			addItem: [true, !item || structural(item) || container(item)],
 			editItem: [true, Boolean(item) || selection?.kind === 'form'],
-			deleteItem: [true, structural(item)],
+			deleteItem: [true, removable(item)],
 			moveItemUp: [true, Boolean(previous)],
 			moveItemDown: [true, Boolean(next)],
 			addData: [dataTab, true],
-			addColumn: [Boolean(isTable), true],
+			borrowAttribute: [state.dataTab === 'attributes' && content.adopted, Boolean(table?.inherited)],
+			addColumn: [Boolean(isTable), !table?.inherited],
 			editData: [dataTab, chosenData],
-			deleteData: [dataTab, chosenData],
+			deleteData: [dataTab, chosenData && removableData(entry)],
 			placeAttribute: [state.dataTab === 'attributes' || (state.dataTab === 'commands' && data.containerKinds),
-				binding || (chosenData || dataSelection?.kind === 'commandReference') && state.dataTab === 'commands'],
+				!entry?.inherited && (binding || (chosenData || dataSelection?.kind === 'commandReference') && state.dataTab === 'commands')],
 			saveForm: [true, data.dirty],
 		};
 		for (const button of document.querySelectorAll('#dataBody .row-event-action')) {
@@ -2999,6 +3036,8 @@
 		});
 	}
 	document.getElementById('addData').addEventListener('click', () => run({ type: 'addData', tab: state.dataTab }));
+	document.getElementById('borrowAttribute').addEventListener('click', () =>
+		run({ type: 'borrowAttribute', name: dataSelection?.name }));
 	document.getElementById('addColumn').addEventListener('click', () =>
 		run({ type: 'addData', tab: 'attributes', parent: dataSelection?.name }));
 	document.getElementById('deleteData').addEventListener('click', () => run({ type: 'delete', selection: dataSelection }));

@@ -1360,6 +1360,24 @@ button.attribute-toggle:focus-visible { outline: 1px solid var(--vscode-focusBor
 	text-align: start;
 }
 
+.data-row.is-inherited:not(.is-selected) {
+	color: var(--meta-muted);
+}
+.tree-row.is-borrowed .item-icon,
+.data-row.is-borrowed .item-icon {
+	position: relative;
+}
+.is-borrowed .item-icon::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	bottom: 0;
+	width: 5px;
+	height: 5px;
+	background: var(--vscode-editorWarning-foreground);
+	border: 1px solid var(--vscode-editor-background);
+}
+
 .data-row.is-main .data-name {
 	font-weight: 600;
 }

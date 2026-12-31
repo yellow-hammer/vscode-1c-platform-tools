@@ -9,6 +9,8 @@ export interface ModuleQuery {
 	end: number;
 	text: string;
 	prefix: string;
+	/** Исходные переводы строк и отступы до разделителя включительно. */
+	separators: string[];
 	caret: number;
 	eol: string;
 }
@@ -38,14 +40,50 @@ export function moduleQueryAt(source: string, offset: number): ModuleQuery | und
 		const indent = /^[ \t]*/.exec(source.slice(source.lastIndexOf('\n', start) + 1, start))![0];
 		const prefix = /\n([ \t]*\|)/.exec(raw)?.[1] ?? indent + '|';
 		const caret = raw.slice(1, offset - start).replaceAll('""', '"').replace(/\r?\n[ \t]*\|/g, '\n').length;
-		return { start, end, text, prefix, caret, eol: source.includes('\r\n') ? '\r\n' : '\n' };
+		const separators = raw.match(/\r?\n[ \t]*\|/g) ?? [];
+		return { start, end, text, prefix, separators, caret, eol: source.includes('\r\n') ? '\r\n' : '\n' };
 	}
 	return undefined;
 }
 
+// Сопоставляем строки между правками по уникальным строкам запроса. Для одинаковых
+// строк сохраняем исходный порядок, для добавленных берём отступ соседнего поля.
+function queryLineSources(before: string[], after: string[]): number[] {
+	const positions = new Map<string, number>();
+	before.forEach((line, index) => positions.set(line, positions.has(line) ? -1 : index));
+	const sources: number[] = [];
+	let next = 0;
+	const fill = (end: number, limit: number) => {
+		while (sources.length < end) {
+			sources.push(Math.min(next++, limit - 1));
+		}
+		next = limit;
+	};
+	let tail = 0;
+	while (tail < Math.min(before.length, after.length) && before.at(-1 - tail) === after.at(-1 - tail)) {
+		tail++;
+	}
+	for (let i = 0; i < after.length - tail; i++) {
+		const index = positions.get(after[i]);
+		if (index !== undefined && index >= next && index < before.length - tail) {
+			fill(i, index);
+			sources.push(next++);
+		}
+	}
+	fill(after.length - tail, before.length - tail);
+	fill(after.length, before.length);
+	return sources;
+}
+
 /** Кодирует результат конструктора обратно в строку модуля с исходными отступами. */
 export function moduleQueryLiteral(query: ModuleQuery, text: string): string {
-	return '"' + text.replaceAll('"', '""').replace(/\r?\n/g, query.eol + query.prefix) + '"';
+	const after = text.split(/\r?\n/);
+	const sources = queryLineSources(query.text.split('\n'), after);
+	return '"' + after.map((line, index) => {
+		const source = sources[index];
+		const separator = query.separators[source - 1] ?? query.eol + query.prefix;
+		return (index === 0 ? '' : separator) + line.replaceAll('"', '""');
+	}).join('') + '"';
 }
 
 /** Конструктор редактирует временную схему. В модуль попадает одна отменяемая правка. */

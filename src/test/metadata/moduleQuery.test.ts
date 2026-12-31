@@ -23,6 +23,24 @@ suite('конструктор в модуле', () => {
 		assert.ok(checked > 0);
 	});
 
+	test('точечная правка, вставка и удаление сохраняют разные отступы строк', () => {
+		const raw = '"\r\n\t|ВЫБРАТЬ\r\n\t|\tПоле\r\n    |ИЗ\r\n    |\tТаблица"';
+		const query = moduleQueryAt(raw, raw.indexOf('Поле'))!;
+		assert.equal(moduleQueryLiteral(query, query.text), raw);
+		assert.equal(moduleQueryLiteral(query, query.text.replace('Поле', 'Другое')), raw.replace('Поле', 'Другое'));
+		assert.equal(moduleQueryLiteral(query, query.text.replace('Поле', 'Поле,\n\tНовое')), raw.replace('Поле', 'Поле,\r\n\t|\tНовое'));
+		assert.equal(moduleQueryLiteral(query, query.text.replace('\tПоле\n', '')), raw.replace('\t|\tПоле\r\n', ''));
+	});
+
+	test('вставка поля и правка условия сохраняют разделители между ними', () => {
+		const raw = '"ВЫБРАТЬ\r\n\t|\tКод\n    |ИЗ\r\n  |\tТаблица\r\n\t|ГДЕ Код = 1"';
+		const query = moduleQueryAt(raw, raw.indexOf('Код'))!;
+		const after = query.text.replace('Код\n', 'Код,\n\tИмя\n').replace('= 1', '= 2');
+		const result = raw.replace('Код\n', 'Код,\r\n\t|\tИмя\n').replace('= 1', '= 2');
+		assert.equal(moduleQueryLiteral(query, after), result);
+		assert.equal(moduleQueryLiteral(moduleQueryAt(result, result.indexOf('Имя'))!, query.text), raw);
+	});
+
 	test('обрабатывает только строку под курсором, без комментариев и склейки', () => {
 		const source = '// "SELECT 0"\nA = "Строка"; B = "SELECT ""X"""; C = "ВЫБРАТЬ 2";';
 		for (const value of ['SELECT 0', 'Строка', 'B =']) {

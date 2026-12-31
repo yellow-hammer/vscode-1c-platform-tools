@@ -1,7 +1,9 @@
 import * as assert from 'assert';
+import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { DumpValidationDiagnostics, CfDumpFinding } from '../../features/metadata/dumpValidationDiagnostics';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 suite('Проверка выгрузки: находки в Problems', () => {
 	const cfRoot = path.join(__dirname, 'нет-такого-каталога', 'src', 'cf');
@@ -47,6 +49,24 @@ suite('Проверка выгрузки: находки в Problems', () => {
 
 		assert.strictEqual(found[0].severity, vscode.DiagnosticSeverity.Warning);
 		diagnostics.dispose();
+	});
+
+	test('из ответа прежнего md-sparrow учитывает только находки по исходникам', () => {
+		const findings = JSON.parse(fs.readFileSync(
+			fixturePath('metadata', 'validate-dump-with-snapshot.json'), 'utf8'
+		)) as CfDumpFinding[];
+		const snapshot = findings.filter(finding => finding.path === 'ConfigDumpInfo.xml');
+		assert.deepEqual(snapshot.map(finding => finding.kind), ['dump-info-version', 'dump-info-extra']);
+		const configuration = vscode.Uri.file(path.join(cfRoot, 'Configuration.xml'));
+		const diagnostics = new DumpValidationDiagnostics();
+		try {
+			assert.strictEqual(diagnostics.publish(cfRoot, findings), 1);
+			assert.deepEqual(vscode.languages.getDiagnostics(configuration).map(d => d.code), ['missing-file']);
+			assert.strictEqual(diagnostics.publish(cfRoot, snapshot), 0);
+			assert.deepEqual(vscode.languages.getDiagnostics(configuration), []);
+		} finally {
+			diagnostics.dispose();
+		}
 	});
 
 	test('повторная проверка снимает прежние находки этой выгрузки', () => {

@@ -3,6 +3,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { commandInterfaceFile, commandInterfaceWriteConflict } from '../../features/metadata/metadataObjectPropertiesPanel';
+import { runMdSparrowParamsMutation, type MdSparrowParams } from '../../features/metadata/mdSparrowParams';
 import {
 	isMetadataFileDirty,
 	metadataFileVersion,
@@ -194,6 +196,43 @@ suite('изменения файлов описаний', () => {
 		await restored;
 	});
 
+	for (const [format, descriptor, relative] of [
+		['1C:Конфигуратор', 'Раздел.xml', 'Раздел/Ext/CommandInterface.xml'],
+		['1C:EDT', 'Раздел/Раздел.mdo', 'Раздел/CommandInterface.cmi'],
+	]) {
+		test(`${format} защищает командный интерфейс при создании, правке и удалении файла`, async () => {
+			const root = temporaryDirectory('metadata-commands-');
+			const owner = path.join(root, descriptor);
+			const file = path.join(root, relative);
+			assert.strictEqual(commandInterfaceFile(owner), file);
+			const watch = watchMetadataFile(file, await metadataFileVersion(file), SETTLE_MS, root);
+			watches.push(watch);
+			assert.strictEqual(await commandInterfaceWriteConflict(owner, watch), undefined);
+
+			fs.mkdirSync(path.dirname(file), { recursive: true });
+			fs.writeFileSync(file, '');
+			assert.ok(await commandInterfaceWriteConflict(owner, watch));
+			await watch.remember();
+			assert.strictEqual(await commandInterfaceWriteConflict(owner, watch), undefined);
+
+			const doc = await vscode.workspace.openTextDocument(file);
+			const edit = new vscode.WorkspaceEdit();
+			edit.insert(doc.uri, doc.positionAt(0), ' ');
+			try {
+				assert.ok(await vscode.workspace.applyEdit(edit));
+				assert.ok(await commandInterfaceWriteConflict(owner, watch));
+				assert.strictEqual(fs.statSync(file).size, 0);
+			} finally {
+				await doc.save();
+			}
+			assert.ok(await commandInterfaceWriteConflict(owner, watch));
+			await watch.remember();
+			assert.strictEqual(await commandInterfaceWriteConflict(owner, watch), undefined);
+			fs.unlinkSync(file);
+			assert.ok(await commandInterfaceWriteConflict(owner, watch));
+		});
+	}
+
 	test('несохранённая правка относится только к открытому файлу', async () => {
 		const { file, watch } = await watched();
 		const doc = await vscode.workspace.openTextDocument(file);
@@ -209,6 +248,37 @@ suite('изменения файлов описаний', () => {
 		}
 		assert.ok(!isMetadataFileDirty(file));
 	});
+
+	for (const [format, root, module, descriptor] of [
+		['1C:Конфигуратор', 'designer/src/cf', 'ОбщийТест/Ext/Module.bsl', 'ОбщийТест.xml'],
+		['1C:EDT', 'edt-workspace/ssl31/src', 'ОбщийТест/Module.bsl', 'ОбщийТест/ОбщийТест.mdo'],
+	]) {
+		test(`${format} защищает несохранённый модуль при переносе и удалении владельца`, async () => {
+			const folder = temporaryDirectory('metadata-move-');
+			const source = path.resolve(__dirname, '../../../src/test/fixtures/projectLayout', root, 'CommonModules', module);
+			const file = path.join(folder, module);
+			fs.mkdirSync(path.dirname(file), { recursive: true });
+			fs.copyFileSync(source, file);
+			const document = await vscode.workspace.openTextDocument(file);
+			const edit = new vscode.WorkspaceEdit();
+			edit.insert(document.uri, document.positionAt(0), ' ');
+			const runtime = { java: '', jarPath: '', javaVersion: 25 };
+			const objectXml = path.join(folder, descriptor);
+			const rename: MdSparrowParams = { op: 'cf-md-object-rename', objectXml, oldName: 'ОбщийТест', newName: 'Копия' };
+			const remove: MdSparrowParams = { op: 'cf-md-object-delete', objectXml, name: 'ОбщийТест' };
+			try {
+				assert.ok(await vscode.workspace.applyEdit(edit));
+				for (const params of [rename, { op: 'batch' as const, operations: [remove] }]) {
+					const result = await runMdSparrowParamsMutation(runtime, params);
+					assert.strictEqual(result.exitCode, 2);
+					assert.ok(result.stderr.includes(path.basename(file)));
+				}
+				assert.deepStrictEqual(fs.readFileSync(file), fs.readFileSync(source));
+			} finally {
+				await document.save();
+			}
+		});
+	}
 
 	test('переименование объекта помнится, пока файла нет на месте', async () => {
 		const { file, watch } = await watched();

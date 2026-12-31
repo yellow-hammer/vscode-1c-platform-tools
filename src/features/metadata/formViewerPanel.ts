@@ -10,6 +10,8 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
+import { resolveProjectLayout } from '../../shared/projectLayout';
+import { baseFormSource, canDeleteFormItem, inheritedFormContent, type FormDataOrigin } from './formInheritance';
 import { metadataHeaderIcon } from './metadataIcons';
 import { loadWebviewTemplate, webviewUiScriptUri } from '../../shared/webviewTemplate';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
@@ -93,6 +95,7 @@ export type FormItemPropertyDictionary = Record<string, FormItemPropertySpecDto[
 
 /** Элемент формы с вложенными элементами. */
 export interface FormItemDto {
+	borrowed?: boolean;
 	excludedCommands?: string[];
 	type?: string;
 	attached?: boolean;
@@ -134,7 +137,7 @@ export interface FormValueType {
 	binaryDataQualifiers?: { length?: string; allowedLength?: string };
 }
 
-export interface FormAttributeDto {
+export interface FormAttributeDto extends FormDataOrigin {
 	name?: string;
 	title?: string;
 	type?: FormValueType;
@@ -149,6 +152,7 @@ export interface FormAttributeDto {
 
 /** Содержимое формы, как его отдаёт md-sparrow. */
 export interface FormContentDto {
+	adopted?: boolean;
 	title?: string;
 	/** Пути с проверкой заполнения с учётом типов реквизитов текущей формы. */
 	requiredPaths?: string[];
@@ -166,8 +170,8 @@ export interface FormContentDto {
 	commandInterface?: FormInterfaceItem[];
 	items?: FormItemDto[];
 	attributes?: FormAttributeDto[];
-	commands?: { name?: string; title?: string; toolTip?: string; action?: string; picture?: FormStructuredProperty }[];
-	parameters?: { name?: string; type?: FormValueType; key?: boolean }[];
+	commands?: (FormDataOrigin & { name?: string; title?: string; toolTip?: string; action?: string; picture?: FormStructuredProperty })[];
+	parameters?: (FormDataOrigin & { name?: string; type?: FormValueType; key?: boolean })[];
 	events?: FormEventDto[];
 }
 
@@ -402,19 +406,43 @@ async function resolveFormEditor(
 		panel.dispose();
 		return;
 	}
-	const read = (snapshot: string) => readFormContent(runtime, snapshot, schema, params);
+	const ownerFile = params.ownerFile ?? formOwnerFileOf(file);
+	const ownerVersion = ownerFile && await metadataFileVersion(ownerFile);
+	const readLocal = (snapshot: string) => readFormContent(runtime, snapshot, schema, params);
+	const initialRead = document.isDirty ? withFormSnapshot(document, document.getText(), readLocal) : readLocal(file);
+	const baseRead = initialRead.then(async (initial) => {
+		if (!initial.adopted) { return; }
+		const root = vscode.workspace.getWorkspaceFolder(document.uri)?.uri.fsPath;
+		if (!root) { return; }
+		try {
+			const source = baseFormSource(await resolveProjectLayout(root), file);
+			if (!source) { return; }
+			const baseParams = { ...params, ...source, ownerFile: formOwnerFileOf(source.formXmlFsPath) };
+			const baseSchema = await formSchemaFlag(context, { ...baseParams, schemaFlag: undefined }, mdSparrowFileReader(runtime));
+			if (baseSchema === undefined) { return; }
+			const base = await readFormContent(runtime, source.formXmlFsPath, baseSchema, baseParams);
+			return { base, baseParams, baseSchema };
+		} catch (error) {
+			log.warn('Не удалось прочитать основную форму: ' + errorText(error));
+			return;
+		}
+	});
+	const read = async (snapshot: string) => {
+		const local = await readLocal(snapshot);
+		const source = await baseRead;
+		return source ? inheritedFormContent(local, source.base) : local;
+	};
 	const readBuffer = () => withFormSnapshot(document, document.getText(), read);
 	let contentVersion = document.version;
 	const readConfiguration = (op: 'cf-configuration-properties-get' | 'cf-list-all-child-objects') =>
 		params.cfgPath ? runMdSparrowParamsRead(runtime, {
 			op, configurationXml: params.cfgPath, schemaVersion: schema,
 		}, { cwd: params.cwd }) : undefined;
-	const ownerFile = params.ownerFile ?? formOwnerFileOf(file);
-	const ownerVersion = ownerFile && await metadataFileVersion(ownerFile);
 	const [initial, dictionary, { getTitles, previewFields, isSection, loadGlobals, loadPreviewSources, commonPictures, journals }, readonlyState, catalog, configuration] = await Promise.all([
-		document.isDirty ? readBuffer() : read(file),
+		Promise.all([initialRead, baseRead]).then(([local, source]) =>
+			source ? inheritedFormContent(local, source.base) : local),
 		loadItemPropertyDictionary(runtime, schema, params.cwd, file),
-		loadTitleSource(runtime, params, schema),
+		baseRead.then((source) => loadTitleSource(runtime, params, schema, source)),
 		params.prototype ? undefined : formReadonlyState(runtime, file, params.cwd),
 		readFormItemKinds(runtime, file, schema, params.cwd),
 		readConfiguration('cf-configuration-properties-get'),
@@ -462,6 +490,9 @@ async function resolveFormEditor(
 			titles.dataPathTitles, ownerTypes, titles.tableKinds, listFields);
 		return { titles, attributeTree };
 	};
+	const bindingTree = () => formData().attributeTree
+		.filter((node) => !findFormAttribute(content, node.path)?.inherited)
+		.map((node) => ({ ...node, children: node.children.filter((child) => !findFormAttribute(content, child.path)?.inherited) }));
 	const viewModel = () => {
 		const { titles, attributeTree } = formData();
 		return {
@@ -634,7 +665,7 @@ async function resolveFormEditor(
 			}
 			const mobile = key === 'MobileDeviceCommandBarContent';
 			return pickNestedProperty(propertyLabel(key), fields, value, {
-				path: (path) => pickFormDataPath(formData().attributeTree, path, false),
+				path: (path) => pickFormDataPath(bindingTree(), path, false),
 				options: mobile ? async () => mobileCommands(content.items ?? []) : nestedOptions,
 			}, mobile);
 		}
@@ -643,7 +674,7 @@ async function resolveFormEditor(
 			if (targetVersion() !== document.version) {
 				throw new Error('Форма изменилась. Выберите свойство снова.');
 			}
-			const tree = formData().attributeTree;
+			const tree = bindingTree();
 			const path = await pickFormDataPath(tree, value, Boolean(value && editableSpec(spec)));
 			return path === undefined ? undefined : { value: path, summary: path || 'Выбрать…' };
 		}
@@ -724,6 +755,10 @@ async function resolveFormEditor(
 			return;
 		} else if (target && target.kind !== 'binding' && 'name' in target) {
 			const entry = dataEntry(target);
+			if (entry?.inherited) {
+				palette.show(file, formDataProperties(target.kind, entry, kinds, commonPictures));
+				return;
+			}
 			if (entry) {
 				let dataTarget = target;
 				const applyDataEdits = (edits: Readonly<Record<string, string>>, save?: boolean, settings?: ListSettingsChange) =>
@@ -1250,6 +1285,19 @@ async function resolveFormEditor(
 					updateSelection({ kind: 'item', id: message.id });
 					return;
 				}
+				case 'borrowAttribute': {
+					const source = await baseRead;
+					const attribute = content.attributes?.find((entry) => entry.name === message.name);
+					if (readonlyReason || !attribute?.inherited || !params.cfgPath || !source?.baseParams.cfgPath) {
+						throw new Error('Выберите реквизит основной формы.');
+					}
+					await apply([{
+						op: 'cf-form-attribute-borrow', name: message.name, configurationXml: params.cfgPath,
+						mainConfigurationXml: source.baseParams.cfgPath,
+					}]);
+					updateSelection({ kind: 'attributes', name: message.name });
+					return;
+				}
 				case 'addData': {
 					const operation = prepareNewData(content, message.tab, message.parent);
 					if (operation) {
@@ -1262,9 +1310,15 @@ async function resolveFormEditor(
 				case 'delete': {
 					const target = message.selection;
 					if (target.kind === 'item') {
-						requireStructuralItem(content, target.id);
+						if (!canDeleteFormItem(requireStructuralItem(content, target.id))) {
+							throw new Error('Нельзя удалить заимствованный элемент формы.');
+						}
 						await apply([{ op: 'cf-form-item-delete', itemId: target.id }]);
 					} else if (target.kind !== 'form' && target.kind !== 'binding' && dataEntry(target)) {
+						const entry = dataEntry(target);
+						if (entry?.inherited || entry?.borrowed) {
+							throw new Error('Нельзя удалить данные основной формы.');
+						}
 						const linked = formItemsUsingData(content.items ?? [], target.kind, target.name);
 						if (linked.length > 0) {
 							const remove = 'Удалить вместе с элементами';
@@ -1296,7 +1350,7 @@ async function resolveFormEditor(
 					const local = content.commands?.find((entry) => entry.name === message.name);
 					const { standard, globalCommands, dataPathTypes, parameterPaths } = getTitles(content, true);
 					const known = Object.hasOwn(standard, message.name) || Object.hasOwn(globalCommands, message.name);
-					if (!button || !acceptsFormItem(button, placement.parent) || (!local && !known)) {
+					if (local?.inherited || !button || !acceptsFormItem(button, placement.parent) || (!local && !known)) {
 						throw new Error('В этом месте нельзя разместить кнопку команды.');
 					}
 					const commandName = local ? `Form.Command.${local.name}` : message.name;
@@ -2085,10 +2139,12 @@ export function standardPreviewFields(content: FormContentDto, types: Record<str
 async function loadTitleSource(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	params: OpenFormViewerParams,
-	schema: string
+	schema: string,
+	source?: { baseParams: OpenFormViewerParams; baseSchema: string }
 ) {
 	const objectXml = params.ownerFile ?? formOwnerFileOf(params.formXmlFsPath);
-	const [result, standardCommands, hasHelp, owner] = await Promise.all([
+	const original = source?.baseParams.ownerFile;
+	const [result, standardCommands, hasHelp, owner, originalResult] = await Promise.all([
 		objectXml && runMdSparrowParamsRead(
 			runtime, { op: 'cf-md-object-structure-get', objectXml,
 				schemaVersion: formatOfFile(objectXml) === 'edt' ? '' : schema }, { cwd: params.cwd }
@@ -2098,11 +2154,17 @@ async function loadTitleSource(
 		objectXml && runMdSparrowParamsRead(runtime, {
 			op: 'cf-md-object-get', objectXml, schemaVersion: formatOfFile(objectXml) === 'edt' ? '' : schema,
 		}, { cwd: params.cwd }),
+		original && runMdSparrowParamsRead(runtime, {
+			op: 'cf-md-object-structure-get', objectXml: original, schemaVersion: source.baseSchema,
+		}, { cwd: params.cwd }),
 	]);
 	let structure: OwnerStructureDto = {};
 	if (result && result.exitCode === 0) {
 		try {
 			structure = JSON.parse(result.stdout) as OwnerStructureDto;
+			if (originalResult && originalResult.exitCode === 0) {
+				structure = inheritedOwner(JSON.parse(originalResult.stdout) as OwnerStructureDto, structure);
+			}
 		} catch {
 			log.warn('форма: структура объекта не разобрана, подписи останутся именами элементов');
 		}
@@ -2325,7 +2387,7 @@ function prepareNewData(
 		return undefined;
 	}
 	const table = tab === 'attributes' && parent ? findFormAttribute(content, parent) : undefined;
-	if (parent && (!hasFormColumns(table?.type) || parent.includes('.'))) {
+	if (parent && (table?.inherited || !hasFormColumns(table?.type) || parent.includes('.'))) {
 		throw new Error('Выберите реквизит типа «Таблица значений» или «Дерево значений».');
 	}
 	const entries = parent ? table?.columns : content[tab];
@@ -2380,7 +2442,7 @@ function itemPropertyOperations(
 	const specs = itemSpecs(item, dictionary);
 	const operations: MdSparrowParams[] = [];
 	const changes = Object.entries(edits).flatMap<FormItemPropertyChange>(([property, value]) => {
-		if (property === 'name' && canChangeStructure(item)) {
+		if (property === 'name' && !item.borrowed && canChangeStructure(item)) {
 			const name = value.trim();
 			const problem = formNameError(name, names, item.name);
 			if (problem) {
@@ -2434,6 +2496,9 @@ function placeFormAttribute(
 	content: FormContentDto, titles: FormTitles, dataPath: string, placement: FormPlacement, catalog: readonly FormItemKindOption[] | undefined
 ): MdSparrowParams {
 	const entry = findFormAttribute(content, dataPath);
+	if (entry?.inherited || findFormAttribute(content, dataPath.split('.')[0])?.inherited) {
+		throw new Error('Сначала заимствуйте реквизит в расширение в Конфигураторе.');
+	}
 	const columns = new Set((entry?.columns ?? []).flatMap((column) => column.name ? [`${dataPath}.${column.name}`] : []));
 	const table = isFormTable(entry?.type) || Object.hasOwn(titles.tableKinds, dataPath);
 	if (!entry && !Object.hasOwn(titles.dataPathTitles, dataPath) && !Object.hasOwn(titles.dataPathTypes, dataPath) && !table) {
@@ -2673,7 +2738,7 @@ export function formItemProperties(
 		}
 		const structured = item.structuredProperties?.[spec.name];
 		const appearance = isFormAppearanceKind(spec.kind) ? spec.kind : undefined;
-		const readonly = spec.name === 'name' ? !canChangeStructure(item) : !binding && !editableSpec(spec, structured);
+		const readonly = spec.name === 'name' ? item.borrowed || !canChangeStructure(item) : !binding && !editableSpec(spec, structured);
 		const hint = readonly ? (structured ? 'Составное свойство можно изменить в Конфигураторе.' :
 			spec.name === 'id' ? 'Идентификатор назначает платформа.' : 'Свойство доступно только для чтения.')
 			: !structured && written[spec.name] === undefined ? 'Используется значение по умолчанию.' : undefined;
@@ -2831,6 +2896,23 @@ interface OwnerAttributeDto {
 }
 
 /** Структура объекта-владельца: нужны имена, синонимы и типы реквизитов. */
+function inheritedOwner(base: OwnerStructureDto, local: OwnerStructureDto): OwnerStructureDto {
+	function merge<T extends { name?: string }>(source: T[] = [], current: T[] = []): T[] {
+		return [...new Map([...source, ...current].map((entry) => [entry.name, entry])).values()];
+	}
+	return {
+		...local,
+		attributes: merge(base.attributes, local.attributes),
+		tabularSections: merge(base.tabularSections, local.tabularSections).map((table) => ({
+			...table, attributes: merge(base.tabularSections?.find((other) => other.name === table.name)?.attributes, table.attributes),
+		})),
+		commands: [...new Set([...(base.commands ?? []), ...(local.commands ?? [])])],
+		commandSynonyms: { ...base.commandSynonyms, ...local.commandSynonyms },
+		childSynonyms: { ...base.childSynonyms, ...local.childSynonyms },
+		standardAttributeSynonyms: { ...base.standardAttributeSynonyms, ...local.standardAttributeSynonyms },
+	};
+}
+
 interface OwnerStructureDto {
 	kind?: string;
 	internalName?: string;
@@ -2974,6 +3056,8 @@ export type LayoutDefaults = Record<string, Record<string, string>>;
 
 /** Свойства, от которых зависит вид превью; остальные умолчания webview не нужны. */
 const LAYOUT_PROPERTIES = [
+	'Visible',
+	'Enabled',
 	'Header',
 	'HorizontalLines',
 	'UseAlternationRowColor',

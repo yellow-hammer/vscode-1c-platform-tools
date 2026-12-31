@@ -46,6 +46,8 @@ export interface PropertyRow {
 	readonly readonly?: boolean;
 	/** От значения зависит состав строк: выбор перестраивает панель, не записывая файл. */
 	readonly rebuilds?: boolean;
+	/** Предложить пустому заголовку текст по имени реквизита формы. */
+	readonly suggestTitle?: boolean;
 	readonly editorLabel?: string;
 	/** Пояснение к свойству: показывается внизу панели у выделенной строки. */
 	readonly hint?: string;

@@ -9,6 +9,12 @@ import { pickValueTypes } from '../properties/childNodeTypePicker';
 import type { PropertyPaletteState, PropertyRow } from '../properties/propertyPaletteView';
 import { dynamicListGroup, FORM_DYNAMIC_LIST_TYPE, isDynamicList, type FormDynamicList } from './formDynamicList';
 
+// В форме строка без квалификаторов имеет неограниченную длину.
+const FORM_TYPE_DEFAULTS: typeof TYPE_DEFAULT_QUALIFIERS = {
+	...TYPE_DEFAULT_QUALIFIERS,
+	'xs:string': { stringQualifiers: { length: '0', allowedLength: 'VARIABLE' } },
+};
+
 export const FORM_ITEM_KINDS = [
 	{ kind: 'input', type: 'InputField', label: 'Поле ввода', name: 'Поле' },
 	{ kind: 'check', type: 'CheckBoxField', label: 'Поле флажка', name: 'Флажок' },
@@ -59,6 +65,7 @@ export type FormRequest = { version?: number } & (
 	| { type: 'select' | 'showProperties'; selection?: FormSelection }
 	| { type: 'contextEvents'; selection: Extract<FormSelection, {kind: 'item' | 'form'}>; seq: number }
 	| { type: 'addItem'; target?: FormSelection }
+	| { type: 'borrowAttribute'; name: string }
 	| { type: 'addData'; tab: FormDataTab; parent?: string }
 	| { type: 'delete'; selection: FormSelection }
 	| { type: 'moveItem'; id: string; target?: string; position: FormItemPosition }
@@ -299,7 +306,7 @@ export async function pickFormValueType(
 	if (selected.size === original.length && original.every((value) => selected.has(value))) {
 		return undefined;
 	}
-	const defaults = Object.assign({}, ...Array.from(selected, (type) => TYPE_DEFAULT_QUALIFIERS[type] ?? {})) as FormValueType;
+	const defaults = Object.assign({}, ...Array.from(selected, (type) => FORM_TYPE_DEFAULTS[type] ?? {})) as FormValueType;
 	const isTypeSet = (value: string) => value === 'cfg:AnyIBRef'
 		|| value.startsWith('cfg:DefinedType.') || current?.typeSets?.includes(value);
 	return {
@@ -317,7 +324,7 @@ export async function pickFormValueType(
 function qualifierRows(type?: FormValueType): PropertyRow[] {
 	return TYPE_QUALIFIER_GROUPS.filter(({ type: kind }) => type?.types?.includes(kind)).flatMap(({ type: kind, group, fields }) => {
 		const values: Record<string, string | undefined> = type?.[group]
-			?? TYPE_DEFAULT_QUALIFIERS[kind]?.[group] as Record<string, string | undefined> ?? {};
+			?? FORM_TYPE_DEFAULTS[kind]?.[group] as Record<string, string | undefined> ?? {};
 		return fields.map(({ key, label, options }) => ({
 			key: `${group}.${key}`, label, value: values[key], kind: options ? 'select' : 'number', options,
 		}));
@@ -335,7 +342,7 @@ export function editedFormValueType(
 			continue;
 		}
 		const values: Record<string, unknown> = {
-			...TYPE_DEFAULT_QUALIFIERS[kind]?.[group] as object,
+			...FORM_TYPE_DEFAULTS[kind]?.[group] as object,
 			...type[group],
 		};
 		let groupChanged = false;
@@ -388,11 +395,15 @@ export function formDataProperties(
 	tab: FormDataTab, entry: {
 		name?: string; title?: string; toolTip?: string; type?: FormValueType; key?: boolean; action?: string;
 		main?: boolean; savedData?: boolean; dynamicList?: FormDynamicList; picture?: FormStructuredProperty;
+		borrowed?: boolean; inherited?: boolean;
 	},
 	kinds?: Readonly<Record<string, string>>,
 	commonPictures?: ReadonlyMap<string, string | undefined>
 ): PropertyPaletteState {
-	const rows: PropertyRow[] = [{ key: 'name', label: 'Имя', kind: 'text', value: entry.name }];
+	const rows: PropertyRow[] = [{
+		key: 'name', label: 'Имя', kind: 'text', value: entry.name,
+		suggestTitle: tab === 'attributes' && !entry.title, readonly: entry.borrowed || entry.inherited,
+	}];
 	if (tab !== 'parameters') {
 		rows.push({ key: 'title', label: 'Заголовок', kind: 'multiline', value: entry.title });
 	}
@@ -431,6 +442,12 @@ export function formDataProperties(
 	}
 	const groups = [{ title: 'Основные', rows }, ...(isDynamicList(entry.type) && tab === 'attributes'
 		? [dynamicListGroup(entry.dynamicList, kinds)] : [])];
+	if (entry.inherited) {
+		return {
+			title: entry.name ?? FORM_DATA_TABS[tab].label, subtitle: 'Основная конфигурация',
+			groups: groups.map((group) => ({ ...group, rows: group.rows.map((row) => ({ ...row, readonly: true, actions: undefined })) })),
+		};
+	}
 	return { title: entry.name ?? FORM_DATA_TABS[tab].label, subtitle: FORM_DATA_TABS[tab].label, deferredSave: true, groups };
 }
 
