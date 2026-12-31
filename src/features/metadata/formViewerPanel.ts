@@ -424,7 +424,7 @@ async function resolveFormEditor(
 		params.cfgPath ? runMdSparrowParamsRead(runtime, {
 			op, configurationXml: params.cfgPath, schemaVersion: schema,
 		}, { cwd: params.cwd }) : undefined;
-	const [initial, dictionary, { getTitles, isSection }, readonlyReason, catalog, configuration] = await Promise.all([
+	const [initial, dictionary, { getTitles, isSection, structure, objectXml }, readonlyReason, catalog, configuration] = await Promise.all([
 		document.isDirty ? readBuffer() : read(file),
 		loadItemPropertyDictionary(runtime, schema, params.cwd, file),
 		loadTitleSource(runtime, params, schema),
@@ -610,7 +610,30 @@ async function resolveFormEditor(
 
 	const paletteEventAction = (
 		target: FormEventTarget, version: () => number, setVersion: () => void, properties: () => PropertyPaletteState
-	) => (key: string, action: string) => runMdSparrowMutation(async () => {
+	) => (key: string, action: string, value?: string) => runMdSparrowMutation(async () => {
+		if (action === 'revealData' && value) {
+			if (version() !== document.version || selection !== target) {
+				throw new Error('Форма изменилась. Выберите свойство снова.');
+			}
+			const [root, ...fields] = value.split('.');
+			const attribute = content.attributes?.find((entry) => entry.name === root);
+			if (fields.length && attribute?.main && objectXml && readsOwner(attribute, structure)
+				&& !attribute.dynamicList?.customQuery && !findFormAttribute(content, value)) {
+				await vscode.commands.executeCommand('1c-platform-tools.metadata.revealInTree', vscode.Uri.file(objectXml), fields);
+			} else {
+				let nodes = attributeTree(getTitles(content));
+				for (const part of value.split('.')) {
+					const node = nodes.find((entry) => entry.name === part);
+					if (!node) {
+						throw new Error('Реквизит формы не найден.');
+					}
+					nodes = node.children;
+				}
+				panel.reveal(panel.viewColumn);
+				await panel.webview.postMessage({ type: 'revealData', name: value, keepDraft: palette?.hasDraft });
+			}
+			return undefined;
+		}
 		if (!key.startsWith('event.') || (action !== 'open' && action !== 'create' && action !== 'assign')) {
 			return undefined;
 		}
@@ -1426,7 +1449,7 @@ async function loadTitleSource(
 			autoCommandBarKnown: knowsAutoCommandBar(content, standardCommands),
 		};
 	};
-	return { getTitles, isSection };
+	return { getTitles, isSection, structure, objectXml };
 }
 
 function allDataTypes(content: FormContentDto, titles: FormTitles): string[] {
@@ -1800,13 +1823,15 @@ export function formItemProperties(
 		const value = spec.name === 'name' ? item.name : spec.name === 'id' ? item.id
 			: (Object.hasOwn(written, spec.name) ? written[spec.name] : undefined) ?? spec.defaultValue;
 		const binding = spec.name === 'DataPath' && Boolean(item.id);
-		const dataPath = binding || spec.name.endsWith('DataPath') && editableSpec(spec);
+		const navigation = spec.name === 'DataPath' || spec.name === 'FooterDataPath';
+		const dataPath = navigation || spec.name.endsWith('DataPath') && editableSpec(spec);
 		const structured = item.structuredProperties?.[spec.name];
 		const appearance = isFormAppearanceKind(spec.kind) ? spec.kind : undefined;
 		const row: PropertyRow = {
 			key: spec.name,
 			label: propertyLabel(spec.name),
 			kind: dataPath ? 'list' : controlKind(spec.kind),
+			actions: navigation ? [{ id: 'revealData', label: '↗', title: 'Перейти к объекту' }] : undefined,
 			value: binding ? item.dataPath || value : appearance ? structured && JSON.stringify(structured) : value || undefined,
 			summary: dataPath ? (binding && item.dataPath) || value || 'Выбрать…' : appearance && formAppearanceSummary(appearance, structured, value),
 			readonly: spec.name === 'name' ? !canChangeStructure(item) : !binding && !editableSpec(spec, structured),

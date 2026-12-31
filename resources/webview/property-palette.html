@@ -194,6 +194,16 @@
 		text-align: left;
 		cursor: pointer;
 	}
+	.row-actions.with-list {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+	}
+	.with-list .list-button {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 	.row-actions {
 		display: flex;
 		flex-wrap: wrap;
@@ -412,7 +422,7 @@
 			if (row.kind === 'list') {
 				const button = element('button', 'list-button', listSummaries.get(row.key) ?? row.summary ?? '…');
 				button.type = 'button';
-				button.title = row.label;
+				button.title = row.actions && draftValue(row) ? button.textContent : row.label;
 				button.addEventListener('click', () => vscode.postMessage({
 					type: 'editList', key: row.key, value: draftValue(row), edits: Object.fromEntries(draft)
 				}));
@@ -481,8 +491,12 @@
 			}
 			line.append(label);
 			const value = element('div', 'row-value');
-			if (row.actions) {
+			if (row.actions && (row.kind !== 'list' || draftValue(row))) {
 				const actions = element('div', 'row-actions');
+				if (row.kind === 'list') {
+					actions.classList.add('with-list');
+					actions.append(editable && !row.readonly ? editor(row, line) : element('span', null, row.summary));
+				}
 				for (const action of row.actions) {
 					if (action.requiresEditable && (!editable || row.readonly)) { continue; }
 					const button = element('button', 'row-action' + (action.link ? ' is-link' : ''), action.label);
@@ -491,7 +505,7 @@
 					button.title = action.title || action.label;
 					button.setAttribute('aria-label', button.title);
 					button.addEventListener('click', () =>
-						vscode.postMessage({ type: 'rowAction', key: row.key, action: action.id }));
+						vscode.postMessage({ type: 'rowAction', key: row.key, action: action.id, value: draftValue(row) }));
 					actions.append(button);
 				}
 				value.append(actions);

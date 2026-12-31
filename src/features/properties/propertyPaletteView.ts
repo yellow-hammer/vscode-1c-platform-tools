@@ -71,7 +71,7 @@ export type PropertyApplyHandler = (edits: PropertyEdits, saveDocument?: boolean
 export type PropertyPreviewHandler = (edits: PropertyEdits) => Promise<PropertyPaletteState | undefined>;
 
 export type PropertyListEditor = (key: string, value: string, edits: PropertyEdits) => Promise<{ value: string; summary: string } | undefined>;
-export type PropertyActionHandler = (key: string, action: string) => Promise<PropertyPaletteState | undefined>;
+export type PropertyActionHandler = (key: string, action: string, value?: string) => Promise<PropertyPaletteState | undefined>;
 
 /** Группа свойств: заголовок и строки в порядке источника. */
 export interface PropertyGroup {
@@ -164,7 +164,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 			} else if (msg?.type === 'editList' && typeof msg.key === 'string' && typeof msg.value === 'string') {
 				void this.editList(msg.key, msg.value, msg.edits ?? {});
 			} else if (msg?.type === 'rowAction' && typeof msg.key === 'string' && typeof msg.action === 'string') {
-				void this.rowAction(msg.key, msg.action);
+				void this.rowAction(msg.key, msg.action, typeof msg.value === 'string' ? msg.value : undefined);
 			} else if (msg?.type === 'focus') {
 				this.setInputFocused(true);
 			} else if (msg?.type === 'blur') {
@@ -290,7 +290,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		}
 	}
 
-	private async rowAction(key: string, actionId: string): Promise<void> {
+	private async rowAction(key: string, actionId: string, value?: string): Promise<void> {
 		const handler = this._onAction;
 		const row = this._state?.groups.flatMap((group) => group.rows).find((item) => item.key === key);
 		const action = row?.actions?.find(({ id }) => id === actionId);
@@ -299,7 +299,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		}
 		this._previewRevision++;
 		try {
-			const state = await handler(key, actionId);
+			const state = await handler(key, actionId, value ?? row?.value);
 			if (state && handler === this._onAction) {
 				this._state = state;
 				void this._view?.webview.postMessage({ type: 'rebuilt', state });

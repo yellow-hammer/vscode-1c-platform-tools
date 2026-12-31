@@ -3448,6 +3448,29 @@
 			vscode.postMessage({ type: 'save' });
 			return;
 		}
+		if (message?.type === 'revealData') {
+			const parts = message.name.split('.');
+			while (parts.length > 1) {
+				parts.pop();
+				state.expandedAttributes.add(parts.join('.'));
+			}
+			document.querySelector('#dataTabs [data-tab="attributes"]').click();
+			const row = [...document.querySelectorAll('#dataBody [data-data-name]')]
+				.find((entry) => entry.dataset.dataName === message.name);
+			if (row) {
+				const target = { kind: row.dataset.dataKind, name: message.name };
+				if (message.keepDraft) {
+					dataSelection = target;
+					row.classList.add('is-selected');
+					updateActions();
+				} else {
+					selectTarget(target);
+				}
+				row.focus();
+				row.scrollIntoView({ block: 'nearest' });
+			}
+			return;
+		}
 		if (message?.type === 'operationDone') {
 			busy = false;
 			updateActions();
