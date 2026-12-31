@@ -44,54 +44,6 @@
 	const sectionExpansion = new WeakMap();
 	let editFilter = '';
 
-	/** Синоним из имени по правилу 1С: «ВалютаБанка» → «Валюта банка», «БИКБанка» → «БИК банка». */
-	function synonymFromName(name) {
-		const text = String(name || '').trim();
-		if (!text) {
-			return '';
-		}
-		const words = [];
-		let current = '';
-		const isUpper = (ch) => ch !== ch.toLowerCase() && ch === ch.toUpperCase();
-		const isLower = (ch) => ch !== ch.toUpperCase() && ch === ch.toLowerCase();
-		const isDigit = (ch) => ch >= '0' && ch <= '9';
-		for (let i = 0; i < text.length; i++) {
-			const ch = text[i];
-			if (ch === '_') {
-				if (current) {
-					words.push(current);
-					current = '';
-				}
-				continue;
-			}
-			if (current) {
-				const prev = current[current.length - 1];
-				const next = i + 1 < text.length ? text[i + 1] : '';
-				const boundary =
-					(isUpper(ch) && isLower(prev)) ||
-					(isDigit(ch) !== isDigit(prev)) ||
-					(isUpper(ch) && isUpper(prev) && next && isLower(next));
-				if (boundary) {
-					words.push(current);
-					current = '';
-				}
-			}
-			current += ch;
-		}
-		if (current) {
-			words.push(current);
-		}
-		return words
-			.map((word, idx) => {
-				if (idx === 0) {
-					return word;
-				}
-				const isAbbrev = word.length > 1 && word === word.toUpperCase() && !isDigit(word[0]);
-				return isAbbrev ? word : word.toLowerCase();
-			})
-			.join(' ');
-	}
-
 	/** Правится хотя бы один список состава. */
 	function structureEditable(lists) {
 		const items = lists && Array.isArray(lists.lists) ? lists.lists : [];

@@ -268,6 +268,7 @@
 		<span id="saveStatus" role="status" class="save-status"></span>
 		<button id="saveBtn" class="ui-button primary" type="button" disabled>Сохранить</button>
 	</div>
+	<script nonce="{{UI_NONCE}}" src="{{SHARED_URI}}/metadata-name.js"></script>
 	<script nonce="{{UI_NONCE}}" src="{{SHARED_URI}}/command-pictures.js"></script>
 	<script nonce="{{UI_NONCE}}" src="{{SHARED_URI}}/picture-picker.js"></script>
 	<script nonce="{{UI_NONCE}}">
@@ -285,6 +286,7 @@
 		let editable = false;
 		let selectedKey;
 		let alphabetical = false;
+		let titleEdited = false;
 		// Правки копятся до кнопки: в конфигураторе свойство тоже применяется не по каждому нажатию.
 		const draft = new Map();
 		const listSummaries = new Map();
@@ -331,13 +333,26 @@
 		 * Правка держится, только пока отличается от того, что показано: иначе строка снова обычная.
 		 * Перерисовки нет намеренно - иначе редактор терял бы фокус на каждом изменении.
 		 */
-		function edit(row, line, value) {
+		function setDraft(row, line, value) {
 			if (value === (initialValues.get(row.key) ?? row.value ?? '')) {
 				draft.delete(row.key);
 			} else {
 				draft.set(row.key, value);
 			}
-			line.classList.toggle('is-changed', draft.has(row.key));
+			line?.classList.toggle('is-changed', draft.has(row.key));
+		}
+
+		function edit(row, line, value) {
+			setDraft(row, line, value);
+			if (row.suggestTitle && !titleEdited) {
+				const title = current.groups.flatMap(group => group.rows).find(item => item.key === 'title');
+				if (title && !title.readonly) {
+					const field = document.getElementById('property-title');
+					const suggested = draft.has(row.key) ? synonymFromName(value) : '';
+					if (field) { field.value = suggested; }
+					setDraft(title, field?.closest('.row'), suggested);
+				}
+			}
 			syncSaveBar();
 			if (row.rebuilds) {
 				// Состав строк зависит от значения: просим пересобрать показ, файл не трогаем
@@ -387,7 +402,10 @@
 				field.rows = 3;
 				field.setAttribute('aria-label', row.label);
 				field.value = draftValue(row);
-				field.addEventListener('input', () => edit(row, line, field.value));
+				field.addEventListener('input', () => {
+					if (row.key === 'title') { titleEdited = true; }
+					edit(row, line, field.value);
+				});
 				if (row.editorLabel) {
 					const group = element('div');
 					const button = element('button', 'list-button', row.editorLabel);
@@ -576,6 +594,7 @@
 			editable = canEdit;
 			saveBtn.textContent = state?.deferredSave ? 'Применить' : 'Записать';
 			draft.clear();
+			titleEdited = false;
 			listSummaries.clear();
 			initialValues.clear();
 			for (const group of state?.groups ?? []) {

@@ -55,17 +55,19 @@ async function stat(file: string): Promise<Awaited<ReturnType<typeof fs.lstat>> 
 }
 
 function conflict(file: string): Error {
-	return new Error(`Проверьте файл настроек динамического списка «${file}» и повторите действие.`);
+	return new Error(`Проверьте связанный файл «${file}» и повторите действие.`);
 }
 
-async function readFile(directory: string, relative: string): Promise<Buffer | undefined> {
+async function readFile(directory: string, relative: string, missing?: Set<string>): Promise<Buffer | undefined> {
 	const parts = relative.split(path.sep);
 	const file = parts.pop()!;
 	for (const part of parts) {
 		directory = path.join(directory, part);
 		const info = await stat(directory);
 		if (!info) {
-			return undefined;
+			if (!missing) { return undefined; }
+			missing.add(directory);
+			continue;
 		}
 		if (!info.isDirectory()) {
 			throw conflict(relative);
@@ -107,12 +109,12 @@ export async function changedDynamicListFiles(directory: string, files: readonly
 
 /** Ресурсы и буфер попадают в одну операцию Undo. Существующие файлы проверяются перед записью. */
 export async function addDynamicListEdits(
-	edit: vscode.WorkspaceEdit, directory: string, files: readonly DynamicListFile[]
+	edit: vscode.WorkspaceEdit, directory: string, files: readonly DynamicListFile[], missing?: Set<string>
 ): Promise<void> {
 	for (const { relativePath, before, after } of files) {
 		const uri = vscode.Uri.file(path.join(directory, relativePath));
 		const document = vscode.workspace.textDocuments.find(({ uri: opened }) => uri.toString() === opened.toString());
-		if (document?.isDirty || !equal(await readFile(directory, relativePath), before) || before && after) {
+		if (document?.isDirty || !equal(await readFile(directory, relativePath, missing), before) || before && after) {
 			throw conflict(relativePath);
 		}
 		if (after) {

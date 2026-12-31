@@ -3,7 +3,62 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { withFormSnapshot } from '../../features/metadata/formEditingDocument';
+import { withBorrowSnapshot, withFormSnapshot } from '../../features/metadata/formEditingDocument';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
+
+suite('Заимствование реквизита формы', () => {
+	for (const edt of [false, true]) {
+		const format = edt ? '1C:EDT' : '1C:Конфигуратор';
+		test(format + ' передаёт связанные файлы в черновик по одному разу', async () => {
+			const root = await fs.mkdtemp(path.join(os.tmpdir(), 'form-borrow-'));
+			try {
+				const source = edt ? fixturePath('projectLayout', 'edt-workspace', 'ssl31', 'src')
+					: fixturePath('projectLayout', 'designer', 'src', 'cf');
+				const config = edt ? 'Configuration/Configuration.mdo' : 'Configuration.xml';
+				const catalog = edt ? 'Catalogs/Валюты/Валюты.mdo' : 'Catalogs/Валюты.xml';
+				const form = path.join(root, 'CommonForms', 'Форма', edt ? 'Form.form' : 'Ext/Form.xml');
+				await fs.mkdir(path.dirname(form), { recursive: true });
+				await fs.writeFile(form, '');
+				if (edt) {
+					const base = path.join(path.dirname(form), 'BaseForm');
+					await fs.mkdir(base);
+					await fs.copyFile(form, path.join(base, 'Form.form'));
+				} else {
+					await fs.copyFile(fixturePath('workspace-templates', 'full-1c-project', 'src', 'cfe',
+						'Расширение1', 'ConfigDumpInfo.xml'), path.join(root, 'ConfigDumpInfo.xml'));
+				}
+				for (const file of [config, catalog]) {
+					await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true });
+					await fs.copyFile(path.join(source, file), path.join(root, file));
+				}
+				const document = await vscode.workspace.openTextDocument(form);
+				const plan: Parameters<typeof withBorrowSnapshot>[4] = { root, changes: [], created: [] };
+				const configuration = path.join(root, config);
+				await withBorrowSnapshot(document, '', configuration, [catalog, catalog, config], plan, async (_, copy) => {
+					const stage = edt ? path.dirname(path.dirname(copy)) : path.dirname(copy);
+					const staged = path.join(stage, catalog);
+					assert.deepEqual(await fs.readFile(staged), await fs.readFile(path.join(root, catalog)));
+					await assert.rejects(fs.stat(path.join(stage, 'ConfigDumpInfo.xml')), { code: 'ENOENT' });
+					await fs.appendFile(staged, '\n');
+				});
+				const changed = plan.changes.filter(({ snapshot, after }) => snapshot.before !== after);
+				const files = changed.map(({ snapshot }) => path.relative(root, snapshot.document.uri.fsPath));
+				assert.deepEqual(files, [path.normalize(catalog)]);
+				assert.equal(plan.changes.length, edt ? 3 : 2);
+				assert.deepEqual(plan.created, []);
+				for (const { snapshot } of plan.changes) {
+					assert.deepEqual(await fs.readFile(snapshot.document.uri.fsPath), snapshot.disk);
+				}
+				const unexpected = async () => assert.fail('Недопустимая зависимость попала в черновик');
+				await assert.rejects(withBorrowSnapshot(document, '', configuration, ['../file'], plan, unexpected), /путь формы/);
+				await assert.rejects(withBorrowSnapshot(document, '', configuration, [path.relative(root, form)], plan, unexpected),
+					/сама форма/);
+			} finally {
+				await fs.rm(root, { recursive: true, force: true });
+			}
+		});
+	}
+});
 
 suite('Редактор заимствованной формы EDT', () => {
 	test('передаёт сохранённую форму в черновик как отдельный файл', async () => {

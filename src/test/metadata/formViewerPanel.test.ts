@@ -1,3 +1,4 @@
+import { canDeleteFormItem, inheritedFormContent } from '../../features/metadata/formInheritance';
 import { nestedChange } from '../../features/metadata/formNestedProperties';
 import * as assert from 'assert';
 import * as path from 'path';
@@ -43,6 +44,45 @@ function journalListBar() {
 	assert.strictEqual(bar.items?.length, 2);
 	return { content, table, bar };
 }
+
+suite('Состав заимствованной формы', () => {
+	test('заполняет пропуски только для унаследованных элементов и не меняет исходные данные', () => {
+		const { table, bar } = journalListBar();
+		const original = bar.items![0];
+		const base = { items: [table], attributes: [{ name: table.dataPath, main: true }] };
+		const borrowed = { ...original, borrowed: true, properties: { CommandName: '0' } };
+		const local = {
+			adopted: true, attributes: [], items: [
+				{ ...table, borrowed: true, dataPath: undefined, items: [] },
+				{ ...bar, items: [borrowed] },
+			],
+		};
+		const content = inheritedFormContent(local, base);
+		assert.strictEqual(content.items![0].dataPath, table.dataPath);
+		assert.strictEqual(content.items![1].items![0].properties?.CommandName, original.properties?.CommandName);
+		assert.strictEqual(content.attributes![0].inherited, true);
+		assert.strictEqual(canDeleteFormItem(content.items![1]), false);
+		assert.strictEqual(borrowed.properties.CommandName, '0');
+		assert.deepStrictEqual(local.attributes, []);
+		assert.strictEqual(local.items[0].dataPath, undefined);
+		assert.ok(formDataProperties('attributes', content.attributes![0]).groups.every((g) => g.rows.every((row) => row.readonly)));
+	});
+
+	test('сохраняет собственную привязку, заголовок и несовпадающий элемент', () => {
+		const { table } = journalListBar();
+		const local = {
+			adopted: true,
+			attributes: [{ name: table.dataPath, borrowed: true, title: table.name }],
+			items: [{ ...table, borrowed: true, dataPath: table.name }, { ...table, name: table.type, borrowed: true, dataPath: undefined }],
+		};
+		const result = inheritedFormContent(local, { items: [table], attributes: [{ name: table.dataPath }] });
+		assert.deepStrictEqual(result.items?.map((item) => item.dataPath), [table.name, undefined]);
+		assert.strictEqual(result.attributes?.length, 1);
+		assert.strictEqual(result.attributes![0].title, table.name);
+		assert.strictEqual(result.attributes![0].inherited, undefined);
+		assert.strictEqual(inheritedFormContent(local, {}).attributes?.length, 1);
+	});
+});
 
 suite('Порядок элементов формы', () => {
 	const content = currencyListForm();
@@ -144,6 +184,17 @@ suite('Просмотр формы: разметка и скрипт', () => {
 	function read(name: string): string {
 		return fs.readFileSync(path.join(webviewRoot, name), 'utf8');
 	}
+
+	test('подсказка синонима в карточке и палитре совпадает с Конфигуратором', () => {
+		const examples: Record<string, string> = JSON.parse(fs.readFileSync(
+			fixturePath('metadata', 'name-synonyms.json'), 'utf8'
+		));
+		const suggest = new Function('name', read('shared/metadata-name.js') + '\nreturn synonymFromName(name);');
+		assert.ok(Object.keys(examples).length > 0);
+		for (const [name, expected] of Object.entries(examples)) {
+			assert.strictEqual(suggest(name), expected, name);
+		}
+	});
 
 	function openForm(previewOnly = false) {
 		class Element extends EventTarget {
@@ -1754,6 +1805,13 @@ suite('Редактор формы: размещение и запись', () =>
 		assert.strictEqual(acceptsFormItem(button, bar), true);
 		assert.strictEqual(acceptsFormItem(field, bar), false);
 		assert.strictEqual(acceptsFormItem(button, { type: 'Pages' }), false);
+	});
+
+	test('изменение допустимой длины реквизита формы не ограничивает строку десятью символами', () => {
+		const type = { types: ['xs:string'] };
+		assert.deepStrictEqual(editedFormValueType(type, { 'stringQualifiers.allowedLength': 'VARIABLE' }), {
+			...type, stringQualifiers: { length: '0', allowedLength: 'VARIABLE' },
+		});
 	});
 
 	test('правка квалификатора сохраняет остальные части составного типа', () => {

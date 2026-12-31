@@ -32,10 +32,11 @@ function contributes(): {
  */
 function evaluateWhen(expression: string, viewItem: string): boolean {
 	const regexLiteral = String.raw`\/(?:[^/\\]|\\.)*\/[a-z]*`;
+	// В !(viewItem =~ /…/) отрицание относится ко всему сравнению, в левую часть входит только ключ.
 	let code = expression;
 	code = code.replace(/1c-platform-tools\.[A-Za-z.]+/g, 'false');
-	code = code.replace(new RegExp(`(\\S+)\\s*=~\\s*(${regexLiteral})`, 'g'), (_, left, re) => `(${re}.test(${left}))`);
-	code = code.replace(new RegExp(`(\\S+)\\s*!~\\s*(${regexLiteral})`, 'g'), (_, left, re) => `(!${re}.test(${left}))`);
+	code = code.replace(new RegExp(`([\\w.-]+)\\s*=~\\s*(${regexLiteral})`, 'g'), (_, left, re) => `(${re}.test(${left}))`);
+	code = code.replace(new RegExp(`([\\w.-]+)\\s*!~\\s*(${regexLiteral})`, 'g'), (_, left, re) => `(!${re}.test(${left}))`);
 	code = code.replace(/(==|!=)\s*'([^']*)'/g, (_, op, value) => `${op} ${JSON.stringify(value)}`);
 	code = code.replace(/(==|!=)\s*([A-Za-z0-9_.-]+)/g, (_, op, value) =>
 		value === 'true' || value === 'false' ? `${op} ${value}` : `${op} ${JSON.stringify(value)}`
@@ -391,6 +392,34 @@ suite('контекстное меню дерева метаданных', () =>
 		}
 		for (const viewItem of [NODES.tabularSection, NODES.command, NODES.enumValue, NODES.objectForm, NODES.catalog]) {
 			assert.ok(!menuFor(viewItem).includes('Изменить тип'), `лишнее «Изменить тип» у ${viewItem}`);
+		}
+	});
+
+	test('заимствование доступно только для форм основной конфигурации', () => {
+		for (const format of ['mdDesigner', 'mdEdt']) {
+			const available = (objectType: string, inExtension: boolean, objectBelonging?: string) =>
+				menuFor(childNodeContextValue('form', { objectType, inExtension, objectBelonging }) + ' ' + format)
+					.includes('Добавить объект в расширение');
+			assert.ok(available('Document', false));
+			assert.ok(!available('Document', true));
+			assert.ok(!available('Document', true, 'Adopted'));
+			assert.ok(!available('ExternalDataProcessor', false));
+			assert.ok(!available('ExternalReport', false));
+		}
+	});
+
+	test('команды расширения учитывают принадлежность объекта в обоих форматах', () => {
+		for (const node of [NODES.catalog, NODES.edtCatalog]) {
+			const own = menuFor(node + ' mdExtensionObject');
+			const adopted = menuFor(node + ' mdExtensionObject mdAdopted');
+			for (const menu of [own, adopted]) {
+				assert.ok(!menu.includes('Добавить объект в расширение'));
+				assert.ok(menu.includes('Свойства') && menu.includes('Удалить'));
+			}
+			for (const command of ['Переименовать', 'Дублировать']) {
+				assert.ok(own.includes(command));
+				assert.ok(!adopted.includes(command));
+			}
 		}
 	});
 
