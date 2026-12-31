@@ -3,6 +3,11 @@ src/**
 **/*.ts
 **/*.tsx
 
+# Из out нужны только две точки входа esbuild. Локальные сборки и проверки остаются на диске.
+out/**
+!out/extension.js
+!out/webviews/metadataErCanvas/index.js
+
 # Конфигурация разработки
 .vscode/**
 .vscode-test/**
