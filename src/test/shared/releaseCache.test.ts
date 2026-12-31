@@ -190,6 +190,22 @@ suite('кэш внешнего компонента', () => {
 		});
 	}
 
+	test('после сбоя GitHub повторная проверка ждёт своего срока, ручное обновление доступно сразу', async () => {
+		const installed = await installReleaseAsset(baseDir, spec, { tag: 'v1.0.0', assetName: 'файл.bin', sourceFile });
+		const stamp = path.join(baseDir, spec.cacheSubdir, spec.stampName);
+		fs.utimesSync(stamp, 0, 0);
+		const request = mock.method(globalThis, 'fetch', async () => { throw new Error('нет сети'); });
+
+		assert.deepStrictEqual(await ensureReleaseComponent(baseDir, spec, 'token'), installed);
+		assert.deepStrictEqual(await ensureReleaseComponent(baseDir, spec, 'token'), installed);
+		assert.strictEqual(request.mock.callCount(), 1);
+		await assert.rejects(ensureReleaseComponent(baseDir, spec, 'token', true), /нет сети/);
+		assert.strictEqual(request.mock.callCount(), 2);
+		fs.utimesSync(stamp, 0, 0);
+		assert.deepStrictEqual(await ensureReleaseComponent(baseDir, spec, 'token'), installed);
+		assert.strictEqual(request.mock.callCount(), 3);
+	});
+
 	test('файл, совпавший с описанием релиза, встаёт в кэш, без суммы и размера тоже', async () => {
 		for (const described of [{ size, digest }, { size, digest: null }, {}]) {
 			mock.method(globalThis, 'fetch', async (url: string) =>
