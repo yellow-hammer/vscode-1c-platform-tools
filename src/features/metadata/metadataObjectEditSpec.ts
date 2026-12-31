@@ -150,6 +150,7 @@ const STATE_KEYS_BY_FIELD: Readonly<Record<string, string>> = {
 	manager: 'managerModule',
 	recordSet: 'recordSetModule',
 	valueManager: 'valueManagerModule',
+	command: 'commandModule',
 	toolTip: 'tooltip',
 };
 
@@ -3621,7 +3622,7 @@ export function buildCommonCommandEditTabs(): MetadataEditTabSpec[] {
 						{ path: 'internalName', label: 'Имя', control: 'text', readonly: true },
 						{ path: 'synonym', label: 'Синоним', control: 'text' },
 						{ path: 'comment', label: 'Комментарий', control: 'text' },
-						{ path: 'commandModule', label: 'Модуль команды', control: 'moduleLink' },
+						{ path: 'command', label: 'Модуль команды', control: 'moduleLink' },
 					],
 				},
 				{

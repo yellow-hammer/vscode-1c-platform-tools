@@ -1,0 +1,54 @@
+{
+	"http": {
+		"kind": "httpService",
+		"internalName": "Биллинг",
+		"urlTemplates": [
+			"СчетНаОплату",
+			"УстановитьНастройки"
+		],
+		"urlTemplateMethods": {
+			"СчетНаОплату": [
+				{
+					"name": "Добавить",
+					"handler": "СчетНаОплатуДобавить"
+				},
+				{
+					"name": "Изменить",
+					"handler": "СчетНаОплатуИзменить"
+				}
+			],
+			"УстановитьНастройки": [
+				{
+					"name": "Добавить",
+					"handler": "УстановитьНастройкиДобавить"
+				}
+			]
+		}
+	},
+	"web": {
+		"kind": "webService",
+		"internalName": "RemoteAdministrationOfExchange",
+		"operations": [
+			"GetExchangePlans",
+			"PrepareExchangeExecution"
+		],
+		"operationParameters": {
+			"GetExchangePlans": [],
+			"PrepareExchangeExecution": [
+				"Scenario"
+			]
+		},
+		"operationHandlers": {
+			"GetExchangePlans": "ПолучитьПланыОбменаКонфигурации",
+			"PrepareExchangeExecution": "ЗапланироватьВыполнениеОбменаДанными"
+		}
+	},
+	"sequence": {
+		"kind": "sequence",
+		"internalName": "_ДемоДвижениеТоваров",
+		"dimensions": [
+			"Номенклатура",
+			"МестоХранения"
+		]
+	}
+}

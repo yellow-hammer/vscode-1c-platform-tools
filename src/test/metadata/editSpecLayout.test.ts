@@ -1,4 +1,5 @@
 import * as assert from 'node:assert';
+import { isModuleKind } from '../../shared/objectPaths';
 import {
 	buildBusinessProcessEditTabs,
 	buildCatalogEditTabs,
@@ -62,6 +63,13 @@ function fieldLabels(tabs: readonly MetadataEditTabSpec[], tabTitle: string, gro
 }
 
 suite('metadataObjectEditSpec: канон раскладки', () => {
+	test('кнопка общей команды передаёт поддерживаемый вид модуля', () => {
+		const field = buildCommonCommandEditTabs().flatMap((tab) => tab.groups)
+			.flatMap((group) => group.fields).find((field) => field.control === 'moduleLink');
+		assert.strictEqual(field?.path, 'command');
+		assert.ok(isModuleKind(field.path));
+	});
+
 	test('все группы построителей известны канону', () => {
 		const unknown = new Set<string>();
 		for (const [, tabs] of byKind) {

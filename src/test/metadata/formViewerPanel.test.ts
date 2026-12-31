@@ -4,8 +4,8 @@ import * as assert from 'assert';
 import * as path from 'path';
 import * as fs from 'node:fs';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
+import { findHandlerLine } from '../../shared/bslDeclaration';
 import {
-	findHandlerLine,
 	formItemProperties,
 	dataPathTitles,
 	dataPathTypes,

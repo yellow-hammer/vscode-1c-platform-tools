@@ -26,7 +26,7 @@ import { offerGithubTokenOnRateLimit } from '../../shared/githubToken';
 import { configurationScope, type ConfigurationScope } from '../../shared/activeConfiguration';
 import { detectProjectKind } from '../../shared/projectKind';
 import { directoryKey, externalEntry, PROJECT_FILE, resolveProjectLayout, type ExternalRoot, type ProjectLayout } from '../../shared/projectLayout';
-import type { SubsystemFilterResult } from './metadataSubsystemFilter';
+import type { SubsystemFilterResult, SubsystemNode } from './metadataSubsystemFilter';
 import { readExternalVersions } from './sourceVersions';
 import { affectsLibrary, loadOneScriptLibrary, type OneScriptLibrary } from './oneScriptLibrary';
 import {
@@ -48,6 +48,7 @@ import {
 	childSupportElementKey,
 } from './metadataChildMutations';
 import {
+	METADATA_DIRECT_CHILD_TYPES,
 	METADATA_OBJECT_NON_EXPANDABLE_TYPES,
 	METADATA_SECTION_TITLE_BY_SOURCE,
 	METADATA_OBJECT_SECTION_SOURCES_BY_TYPE,
@@ -83,7 +84,10 @@ interface MdObjectStructureDto {
 	readonly recalculations?: string[];
 	readonly addressingAttributes?: string[];
 	readonly operations?: string[];
+	readonly operationParameters?: Record<string, string[]>;
+	readonly operationHandlers?: Record<string, string>;
 	readonly urlTemplates?: string[];
+	readonly urlTemplateMethods?: Record<string, Array<{ name: string; handler: string }>>;
 	readonly channels?: string[];
 	readonly tables?: string[];
 	readonly cubes?: string[];
@@ -101,6 +105,7 @@ export type ObjectModuleKind =
 	| 'manager'
 	| 'recordset'
 	| 'valueManager'
+	| 'command'
 	| 'module'
 	| 'form';
 
@@ -114,6 +119,7 @@ const OBJECT_MODULE_DESCRIPTORS: Record<ObjectModuleKind, ObjectModuleDescriptor
 	manager: { contextToken: 'mdMgrModule' },
 	recordset: { contextToken: 'mdRecModule' },
 	valueManager: { contextToken: 'mdValModule' },
+	command: { contextToken: 'mdCommandModule' },
 	module: { contextToken: 'mdModule' },
 	form: { contextToken: 'mdFormModule' },
 };
@@ -139,6 +145,7 @@ const OBJECT_MODULE_KINDS_BY_TYPE: Record<string, ObjectModuleKind[]> = {
 	AccumulationRegister: ['recordset', 'manager'],
 	AccountingRegister: ['recordset', 'manager'],
 	CalculationRegister: ['recordset', 'manager'],
+	Sequence: ['recordset'],
 	Queue: ['manager'],
 	DocumentJournal: ['manager'],
 	Enum: ['manager'],
@@ -146,6 +153,9 @@ const OBJECT_MODULE_KINDS_BY_TYPE: Record<string, ObjectModuleKind[]> = {
 	SettingsStorage: ['manager'],
 	Constant: ['valueManager', 'manager'],
 	CommonModule: ['module'],
+	CommonCommand: ['command'],
+	Bot: ['module'],
+	IntegrationService: ['module'],
 	HTTPService: ['module'],
 	WebService: ['module'],
 	CommonForm: ['form'],
@@ -442,6 +452,8 @@ function templateMenuToken(kind: string | undefined): 'mdDcs' | 'mdSpreadsheet' 
 
 /** Лист: объект метаданных или внешний отчёт/обработка. */
 export class MetadataLeafTreeItem extends vscode.TreeItem {
+	readonly directSection?: MetadataSectionKind;
+
 	constructor(
 		public readonly sourceId: string,
 		public readonly groupId: string,
@@ -477,12 +489,12 @@ export class MetadataLeafTreeItem extends vscode.TreeItem {
 			absFromRelativePath ??
 			inferMetadataObjectXmlAbsPath(normalizedObjectType, name, metadataRootAbs);
 		const hasObjectPath = !!abs;
-		const hasMetadataStructure = hasObjectPath && canExpandMetadataObject(normalizedObjectType);
+		const sections = sectionSpecsForObjectType(normalizedObjectType);
 		const hasNestedSubsystems =
 			hasObjectPath && normalizedObjectType === 'Subsystem' && hasNestedSubsystemChildren(abs);
 		super(
 			name,
-			hasMetadataStructure || hasNestedSubsystems
+			(hasObjectPath && sections.length > 0) || hasNestedSubsystems
 				? vscode.TreeItemCollapsibleState.Collapsed
 				: vscode.TreeItemCollapsibleState.None
 		);
@@ -510,6 +522,12 @@ export class MetadataLeafTreeItem extends vscode.TreeItem {
 			}
 			if (inExtension) {
 				tokens.push('mdExtensionObject');
+			}
+			if (sections.length === 1 && METADATA_DIRECT_CHILD_TYPES.has(normalizedObjectType)) {
+				this.directSection = sections[0].kind;
+				if (childKindOfSection(this.directSection)) {
+					tokens.push('mdSectionAdd');
+				}
 			}
 			const moduleKinds = OBJECT_MODULE_KINDS_BY_TYPE[normalizedObjectType];
 			if (moduleKinds) {
@@ -769,8 +787,9 @@ const MD_SPARROW_STRUCTURE_SUPPORTED_OBJECT_TYPES = new Set<string>(
 );
 
 export class MetadataObjectSectionTreeItem extends vscode.TreeItem {
+	readonly children: MetadataObjectNodeTreeItem[] = [];
+
 	constructor(
-		public readonly key: string,
 		public readonly sectionKind: MetadataSectionKind,
 		label: string,
 		hasChildren: boolean,
@@ -874,24 +893,34 @@ export function childNodeContextValue(nodeKind: MetadataNodeKind, owner?: Borrow
 	if (nodeKind === 'tabularSection') {
 		parts.push('mdChildAdd');
 	}
+	if (nodeKind === 'command') {
+		parts.push(OBJECT_MODULE_DESCRIPTORS.command.contextToken);
+	}
 	return parts.join(' ');
 }
 
+type MetadataNodeParent = MetadataLeafTreeItem | MetadataObjectSectionTreeItem | MetadataObjectNodeTreeItem;
+
 export class MetadataObjectNodeTreeItem extends vscode.TreeItem {
+	readonly children: MetadataObjectNodeTreeItem[] = [];
+	readonly name: string;
+	readonly handler?: string;
+	readonly owner: MetadataLeafTreeItem;
+
 	constructor(
-		public readonly key: string,
 		public readonly nodeKind: MetadataNodeKind,
-		public readonly name: string,
-		label: string,
-		hasChildren: boolean,
+		item: StructureItem,
 		extensionUri: vscode.Uri,
-		public readonly owner: MetadataLeafTreeItem,
+		public readonly parent: MetadataNodeParent,
 		public readonly tabularSectionName?: string,
 		/** Своё правило поддержки: у формы и макета оно отдельное от объекта. */
-		public readonly support?: string,
-		templateContentKind?: string
+		public readonly support?: string
 	) {
-		super(label, hasChildren ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
+		super(item.name, item.nested?.items.length ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
+		const owner = parent instanceof MetadataLeafTreeItem ? parent : parent.owner;
+		this.owner = owner;
+		this.name = item.name;
+		this.handler = item.handler;
 		this.contextValue = withFormatToken(
 			childNodeContextValue(nodeKind, owner),
 			owner.configurationXmlAbs ?? owner.resourceUri?.fsPath
@@ -910,6 +939,16 @@ export class MetadataObjectNodeTreeItem extends vscode.TreeItem {
 			return;
 		}
 		this.iconPath = ownerAwareIcon(metadataNodeKindIcon(nodeKind, extensionUri), owner, support, ownFile);
+		if (item.handler) {
+			this.contextValue += ' mdServiceHandler';
+		}
+		if (nodeKind === 'httpMethod' || nodeKind === 'operation' || nodeKind === 'operationParameter' || nodeKind === 'urlTemplate') {
+			this.command = {
+				command: '1c-platform-tools.metadata.openProperties',
+				title: 'Свойства',
+				arguments: [this],
+			};
+		}
 		if (nodeKind === 'form') {
 			this.command = {
 				command: '1c-platform-tools.metadata.openForm',
@@ -918,7 +957,7 @@ export class MetadataObjectNodeTreeItem extends vscode.TreeItem {
 			};
 		}
 		if (nodeKind === 'template') {
-			const token = templateMenuToken(templateContentKind);
+			const token = templateMenuToken(item.templateContentKind);
 			if (token) {
 				this.contextValue = `${this.contextValue} ${token}`;
 			}
@@ -967,10 +1006,6 @@ function sectionSpecsForObjectType(objectType: string): readonly MetadataSection
 	return OBJECT_SECTION_SPEC_BY_TYPE[normalizedObjectType] ?? [];
 }
 
-function canExpandMetadataObject(objectType: string): boolean {
-	return sectionSpecsForObjectType(objectType).length > 0;
-}
-
 /**
  * Есть ли у подсистемы вложенные.
  *
@@ -993,15 +1028,37 @@ function hasNestedSubsystemChildren(subsystemFile: string): boolean {
 	}
 }
 
-function objectStructureItemsForSection(dto: MdObjectStructureDto, source: MetadataSectionSpec['source']): string[] {
+interface StructureItem {
+	readonly name: string;
+	readonly handler?: string;
+	readonly templateContentKind?: string;
+	readonly nested?: { kind: MetadataNodeKind; items: readonly StructureItem[] };
+}
+
+function objectStructureItemsForSection(dto: MdObjectStructureDto, source: MetadataSectionSpec['source']): StructureItem[] {
 	switch (source) {
 		case 'attributes':
 		case 'forms':
 		case 'templates':
+			return dto[source];
 		case 'tabularSections':
-			return dto[source].map((item) => item.name);
+			return dto.tabularSections.map(({ name, attributes }) => ({
+				name, nested: { kind: 'tabularAttribute', items: attributes },
+			}));
+		case 'urlTemplates':
+			return (dto.urlTemplates ?? []).map((name) => ({
+				name, nested: { kind: 'httpMethod', items: dto.urlTemplateMethods?.[name] ?? [] },
+			}));
+		case 'operations':
+			return (dto.operations ?? []).map((name) => ({
+				name, handler: dto.operationHandlers?.[name],
+				nested: {
+					kind: 'operationParameter',
+					items: (dto.operationParameters?.[name] ?? []).map((parameter) => ({ name: parameter })),
+				},
+			}));
 		default:
-			return dto[source] ?? [];
+			return (dto[source] ?? []).map((name) => ({ name }));
 	}
 }
 
@@ -1397,10 +1454,9 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	private readonly _flatLeavesBySource = new Map<string, MetadataLeafTreeItem[]>();
 	/** Узлы о версии выгрузки под расширениями чужого формата. */
 	private readonly _notesBySource = new Map<string, MetadataSourceNoteTreeItem>();
-	private readonly _objectSectionsByLeaf = new Map<string, MetadataObjectSectionTreeItem[]>();
-	private readonly _objectNodesBySection = new Map<string, MetadataObjectNodeTreeItem[]>();
-	private readonly _tabularAttrsByNode = new Map<string, MetadataObjectNodeTreeItem[]>();
-	private readonly _nestedSubsystemChildrenByLeaf = new Map<string, MetadataSubsystemChildTreeItem[]>();
+	private readonly _objectChildrenByLeaf = new Map<string, vscode.TreeItem[]>();
+	private readonly _nestedSubsystems = new Map<string, { names: string[]; items?: MetadataSubsystemChildTreeItem[] }>();
+	private readonly _changedForSearch = new Set<vscode.TreeItem>();
 	/** Конфигурация, чей состав прочитан в дерево. */
 	private _contentConfigurationDir: string | undefined;
 	/** Расширения, чей состав прочитан в дерево. Пусто, пока дерево ещё не читали. */
@@ -1693,10 +1749,9 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		this._leavesBySubgroup.clear();
 		this._flatLeavesBySource.clear();
 		this._notesBySource.clear();
-		this._objectSectionsByLeaf.clear();
-		this._objectNodesBySection.clear();
-		this._tabularAttrsByNode.clear();
-		this._nestedSubsystemChildrenByLeaf.clear();
+		this._objectChildrenByLeaf.clear();
+		this._nestedSubsystems.clear();
+		this._changedForSearch.clear();
 		this._osGeneration++;
 		this._osGroups = [];
 		this._osTasks = undefined;
@@ -1778,6 +1833,22 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		this._onDidChange.fire(undefined);
 	}
 
+	/**
+	 * Для поиска используем состав, уже прочитанный для панели фильтров.
+	 * @param roots Подсистемы всех источников с полными путями к описаниям
+	 */
+	setSubsystems(roots: readonly SubsystemNode[]): void {
+		this._nestedSubsystems.clear();
+		const visit = (node: SubsystemNode) => {
+			this._nestedSubsystems.set(directoryKey(node.xmlPath), { names: node.children.map((child) => child.name) });
+			node.children.forEach(visit);
+		};
+		roots.forEach(visit);
+		if (this._textFilter) {
+			this._onDidChange.fire(undefined);
+		}
+	}
+
 	setSubsystemFilter(filter: SubsystemFilterResult): void {
 		this._subsystemFilter = filter;
 		this._onDidChange.fire(undefined);
@@ -1797,6 +1868,10 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (next?.query === this._textFilter?.query) {
 			return;
 		}
+		for (const item of this._changedForSearch) {
+			item.collapsibleState = vscode.TreeItemCollapsibleState.Collapsed;
+		}
+		this._changedForSearch.clear();
 		this._textFilter = next;
 		this._onDidChange.fire(undefined);
 	}
@@ -1826,10 +1901,8 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		this._leavesBySubgroup.clear();
 		this._flatLeavesBySource.clear();
 		this._notesBySource.clear();
-		this._objectSectionsByLeaf.clear();
-		this._objectNodesBySection.clear();
-		this._tabularAttrsByNode.clear();
-		this._nestedSubsystemChildrenByLeaf.clear();
+		this._objectChildrenByLeaf.clear();
+		this._nestedSubsystems.clear();
 		for (const src of dto.sources) {
 			const cfgRel = src.configurationXmlRelativePath;
 			const cfgAbs = cfgRel.length > 0 ? path.join(workspaceRoot, cfgRel) : undefined;
@@ -1992,6 +2065,14 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	}
 
 	getTreeItem(element: vscode.TreeItem): vscode.TreeItem {
+		// VS Code сохраняет свёрнутое состояние по id, даже если изменился collapsibleState.
+		if (this._textFilter && element instanceof MetadataSourceTreeItem) {
+			return { ...element, id: `search:${element.sourceId}`, collapsibleState: vscode.TreeItemCollapsibleState.Expanded };
+		}
+		if (this._changedForSearch.has(element) && element instanceof MetadataLeafTreeItem
+			&& element.collapsibleState === vscode.TreeItemCollapsibleState.Expanded) {
+			return { ...element, id: `search:${element.sourceId}:${element.resourceUri}` };
+		}
 		return element;
 	}
 
@@ -2244,15 +2325,12 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (element instanceof MetadataLeafTreeItem) {
 			if (normalizeMetadataObjectType(element.objectType) === 'Subsystem') {
 				const children = await this.loadNestedSubsystemChildren(element);
-				return children.filter((item) => this.isLeafAllowedByObjectFilters(item));
+				return this.filterLeaves(children);
 			}
-			return this.loadObjectStructureSections(element);
+			return this.loadObjectChildren(element);
 		}
-		if (element instanceof MetadataObjectSectionTreeItem) {
-			return this._objectNodesBySection.get(element.key) ?? [];
-		}
-		if (element instanceof MetadataObjectNodeTreeItem && element.nodeKind === 'tabularSection') {
-			return this._tabularAttrsByNode.get(element.key) ?? [];
+		if (element instanceof MetadataObjectSectionTreeItem || element instanceof MetadataObjectNodeTreeItem) {
+			return element.children;
 		}
 		return [];
 	}
@@ -2295,12 +2373,10 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 
 	/** При поиске ветки с совпадениями раскрыты: иначе результат надо разворачивать руками. */
 	private expandWhenSearching(item: vscode.TreeItem): void {
-		if (item.collapsibleState === vscode.TreeItemCollapsibleState.None) {
-			return;
+		if (this._textFilter && item.collapsibleState === vscode.TreeItemCollapsibleState.Collapsed) {
+			this._changedForSearch.add(item);
+			item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
 		}
-		item.collapsibleState = this._textFilter
-			? vscode.TreeItemCollapsibleState.Expanded
-			: vscode.TreeItemCollapsibleState.Collapsed;
 	}
 
 	/**
@@ -2322,8 +2398,8 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (item instanceof OneScriptTaskTreeItem) {
 			return !this.textMatches(String(item.label ?? ''));
 		}
-		if (item instanceof MetadataSubsystemChildTreeItem) {
-			return this.isHiddenByFilter(item.parentLeaf) || !this.isLeafAllowedByObjectFilters(item);
+		if (item instanceof MetadataSubsystemChildTreeItem && this.isHiddenByFilter(item.parentLeaf)) {
+			return true;
 		}
 		const leaf = item instanceof MetadataObjectNodeTreeItem || item instanceof MetadataObjectSectionTreeItem
 			? item.owner
@@ -2345,9 +2421,18 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (!this._textFilter) {
 			return true;
 		}
-		// Синоним участвует в поиске, но в подписи узла его не показываем
-		const haystack = `${leaf.name} ${leaf.synonym ?? ''}`.toLowerCase();
-		return this._textFilter.terms.every((term) => haystack.includes(term));
+		const matches = this.textMatches(`${leaf.name} ${leaf.synonym ?? ''}`);
+		if (normalizeMetadataObjectType(leaf.objectType) !== 'Subsystem') {
+			return matches;
+		}
+		const children = this.cachedNestedSubsystemChildren(leaf);
+		const hasMatches = children?.some((child) =>
+			this.isLeafAllowedByObjectFilters(child) && this.isLeafAllowedByTextFilter(child));
+		if (children?.length) {
+			this._changedForSearch.add(leaf);
+			leaf.collapsibleState = hasMatches ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.None;
+		}
+		return matches || !!hasMatches;
 	}
 
 	private anySourceHasMatches(): boolean {
@@ -2496,30 +2581,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			return element.owner;
 		}
 		if (element instanceof MetadataObjectNodeTreeItem) {
-			if (element.nodeKind === 'tabularAttribute') {
-				for (const [nodeKey, children] of this._tabularAttrsByNode.entries()) {
-					if (children.some((it) => it.key === element.key)) {
-						for (const sectionNodes of this._objectNodesBySection.values()) {
-							const parent = sectionNodes.find((it) => it.key === nodeKey);
-							if (parent) {
-								return parent;
-							}
-						}
-					}
-				}
-				return undefined;
-			}
-			for (const [sectionKey, children] of this._objectNodesBySection.entries()) {
-				if (children.some((it) => it.key === element.key)) {
-					for (const sections of this._objectSectionsByLeaf.values()) {
-						const parent = sections.find((it) => it.key === sectionKey);
-						if (parent) {
-							return parent;
-						}
-					}
-				}
-			}
-			return undefined;
+			return element.parent;
 		}
 		if (element instanceof MetadataSourceNoteTreeItem) {
 			return this._sourceItems.find((s) => s.sourceId === element.sourceId);
@@ -2547,7 +2609,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		return undefined;
 	}
 
-	private async loadObjectStructureSections(leaf: MetadataLeafTreeItem): Promise<vscode.TreeItem[]> {
+	private async loadObjectChildren(leaf: MetadataLeafTreeItem): Promise<vscode.TreeItem[]> {
 		if (!leaf.resourceUri) {
 			return [];
 		}
@@ -2556,7 +2618,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			return [];
 		}
 		const leafKey = `${leaf.sourceId}|${leaf.groupId}|${leaf.subgroupId ?? ''}|${leaf.objectType}|${leaf.name}`;
-		const cached = this._objectSectionsByLeaf.get(leafKey);
+		const cached = this._objectChildrenByLeaf.get(leafKey);
 		if (cached) {
 			return cached;
 		}
@@ -2597,94 +2659,38 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			const elementKey = childSupportElementKey(nodeKind, name, tabularSection);
 			return elementKey ? childStates.get(elementKey) : undefined;
 		};
-		const sections: MetadataObjectSectionTreeItem[] = [];
-		for (const spec of sectionSpecs) {
-			if (spec.source === 'tabularSections') {
-				const tabularSections = dto.tabularSections;
-				const tsSection = new MetadataObjectSectionTreeItem(
-					`${leafKey}|${spec.kind}`,
-					spec.kind,
-					`${spec.title} (${tabularSections.length})`,
-					tabularSections.length > 0,
-					this._context.extensionUri,
-					leaf
-				);
-				sections.push(tsSection);
-				const tsNodes: MetadataObjectNodeTreeItem[] = [];
-				for (const ts of tabularSections) {
-					const node = new MetadataObjectNodeTreeItem(
-						`${tsSection.key}|${ts.name}`,
-						'tabularSection',
-						ts.name,
-						ts.name,
-						ts.attributes.length > 0,
-						this._context.extensionUri,
-						leaf,
-						ts.name,
-						childSupport('tabularSection', ts.name)
-					);
-					tsNodes.push(node);
-					this._tabularAttrsByNode.set(
-						node.key,
-						ts.attributes.map(
-							(it, index) =>
-								new MetadataObjectNodeTreeItem(
-									`${node.key}|${it.name}|${index}`,
-									'tabularAttribute',
-									it.name,
-									it.name,
-									false,
-									this._context.extensionUri,
-									leaf,
-									ts.name,
-									childSupport('tabularAttribute', it.name, ts.name)
-								)
-						)
-					);
-				}
-				this._objectNodesBySection.set(tsSection.key, tsNodes);
-				continue;
+		const buildNodes = (
+			parent: MetadataNodeParent,
+			kind: MetadataNodeKind,
+			items: readonly StructureItem[]
+		): MetadataObjectNodeTreeItem[] => items.map((item) => {
+			const tabularSection = kind === 'tabularSection' ? item.name
+				: parent instanceof MetadataObjectNodeTreeItem ? parent.tabularSectionName : undefined;
+			const node = new MetadataObjectNodeTreeItem(
+				kind, item, this._context.extensionUri, parent, tabularSection, childSupport(kind, item.name, tabularSection)
+			);
+			if (item.nested) {
+				node.children.push(...buildNodes(node, item.nested.kind, item.nested.items));
 			}
-
+			return node;
+		});
+		const children = sectionSpecs.flatMap<vscode.TreeItem>((spec) => {
 			const items = objectStructureItemsForSection(dto, spec.source);
-			const templateKinds = new Map<string, string>();
-			if (spec.nodeKind === 'template') {
-				for (const template of dto.templates) {
-					if (template.templateContentKind) {
-						templateKinds.set(template.name, template.templateContentKind);
-					}
-				}
+			if (leaf.directSection === spec.kind) {
+				return buildNodes(leaf, spec.nodeKind, items);
 			}
 			const section = new MetadataObjectSectionTreeItem(
-				`${leafKey}|${spec.kind}`,
 				spec.kind,
 				`${spec.title} (${items.length})`,
 				items.length > 0,
 				this._context.extensionUri,
 				leaf
 			);
-			sections.push(section);
-			this._objectNodesBySection.set(
-				section.key,
-				items.map(
-					(itemName, index) =>
-						new MetadataObjectNodeTreeItem(
-							`${section.key}|${itemName}|${index}`,
-							spec.nodeKind,
-							itemName,
-							itemName,
-							false,
-							this._context.extensionUri,
-							leaf,
-							undefined,
-							childSupport(spec.nodeKind, itemName),
-							templateKinds.get(itemName)
-						)
-				)
-			);
-		}
-		this._objectSectionsByLeaf.set(leafKey, sections);
-		return sections;
+			section.children.push(...buildNodes(section, spec.nodeKind, items));
+			return section;
+		});
+		this._objectChildrenByLeaf.set(leafKey, children);
+		return children;
 	}
 
 	/**
@@ -2750,8 +2756,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (!leaf.resourceUri || !leaf.configurationXmlAbs || !leaf.metadataRootAbs) {
 			return [];
 		}
-		const leafKey = this.leafCacheKey(leaf);
-		const cached = this._nestedSubsystemChildrenByLeaf.get(leafKey);
+		const cached = this.cachedNestedSubsystemChildren(leaf);
 		if (cached) {
 			return cached;
 		}
@@ -2770,22 +2775,21 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			const nestedNames = Array.isArray(dto.nestedSubsystems)
 				? dto.nestedSubsystems.filter((x): x is string => typeof x === 'string')
 				: [];
-			const children: MetadataSubsystemChildTreeItem[] = [];
-			for (const nestedName of nestedNames) {
-				const child = this.deriveNestedSubsystemLeaf(leaf, nestedName);
-				if (child) {
-					children.push(child);
-				}
-			}
-			this._nestedSubsystemChildrenByLeaf.set(leafKey, children);
-			return children;
+			this._nestedSubsystems.set(directoryKey(leaf.resourceUri.fsPath), { names: nestedNames });
+			return this.cachedNestedSubsystemChildren(leaf) ?? [];
 		} catch {
 			return [];
 		}
 	}
 
-	private leafCacheKey(leaf: MetadataLeafTreeItem): string {
-		return `${leaf.sourceId}|${leaf.groupId}|${leaf.subgroupId ?? ''}|${leaf.objectType}|${leaf.name}|${leaf.relativePath ?? ''}`;
+	private cachedNestedSubsystemChildren(leaf: MetadataLeafTreeItem): MetadataSubsystemChildTreeItem[] | undefined {
+		const entry = leaf.resourceUri && this._nestedSubsystems.get(directoryKey(leaf.resourceUri.fsPath));
+		if (!entry) {
+			return undefined;
+		}
+		entry.items ??= entry.names.map((name) => this.deriveNestedSubsystemLeaf(leaf, name))
+			.filter((item) => item !== undefined);
+		return entry.items;
 	}
 
 	private deriveNestedSubsystemLeaf(parentLeaf: MetadataLeafTreeItem, nestedName: string): MetadataSubsystemChildTreeItem | undefined {

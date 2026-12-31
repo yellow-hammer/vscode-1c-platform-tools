@@ -1,6 +1,5 @@
 import * as assert from 'node:assert';
-import { declaredMethodName, declaresMethod, isMethodDeclaration } from '../../shared/bslDeclaration';
-import { findHandlerLine } from '../../features/metadata/formViewerPanel';
+import { declaredMethodName, declaresMethod, findHandlerLine, isMethodDeclaration } from '../../shared/bslDeclaration';
 import { adjustBreakpointLine } from '../../features/debug/bslBreakpoints';
 
 suite('объявления BSL', () => {

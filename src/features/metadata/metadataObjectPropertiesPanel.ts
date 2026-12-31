@@ -17,17 +17,17 @@ import { loadWebviewTemplate, webviewUiScriptUri } from '../../shared/webviewTem
 import { openJobSchedule } from './jobSchedulePanel';
 import { registerFormPanel } from '../editors/formPanels';
 import { beginOpenPanel, endOpenPanel, revealOpenPanel, trackOpenPanel } from '../editors/openPanels';
-import { findHandlerLine, openFormViewer, openObjectFormViewer, type OpenFormViewerParams } from './formViewerPanel';
-import { ensureBslModuleFile } from './bslModuleFile';
+import { openFormViewer, openObjectFormViewer, type OpenFormViewerParams } from './formViewerPanel';
+import { ensureBslModuleFile, openBslMethod } from './bslModuleFile';
 import {
 	commandModuleFileOf,
 	commonModuleMethod,
 	formatOfFile,
+	isModuleKind,
 	moduleFileOf,
 	formContentFileOf, formModuleNextTo,
 	objectDirectoryOf,
 	objectFile,
-	type ModuleKind,
 } from '../../shared/objectPaths';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import { isMetadataFileDirty, metadataFileVersion, watchMetadataFile, watchMetadataSupport, type MetadataFileWatch } from './metadataFileChanges';
@@ -4499,15 +4499,6 @@ export function applySynonymEdits(dto: Record<string, unknown>, edits: MetadataS
 	setEditedSynonyms(dto.tabularSections, edits.tabularSections);
 }
 
-/** Виды модулей объекта, которые панель предлагает открыть. */
-const PANEL_MODULE_KINDS: ReadonlySet<string> = new Set<ModuleKind>([
-	'object',
-	'manager',
-	'module',
-	'valueManager',
-	'recordSet',
-]);
-
 /** Открывает модуль команды объекта, создавая пустой файл при отсутствии. */
 async function openCommandModuleFromPanel(objectXmlFsPath: string, commandName: string): Promise<void> {
 	await openModuleFile(commandModuleFileOf(objectXmlFsPath, commandName), 'Создан пустой модуль команды');
@@ -4515,10 +4506,11 @@ async function openCommandModuleFromPanel(objectXmlFsPath: string, commandName: 
 
 /** Открывает модуль объекта заданного вида, создавая пустой файл при отсутствии. */
 async function openObjectModuleFromPanel(objectXmlFsPath: string, moduleKind: string): Promise<void> {
-	if (!PANEL_MODULE_KINDS.has(moduleKind)) {
+	if (!isModuleKind(moduleKind)) {
+		void vscode.window.showErrorMessage('Не удалось открыть модуль. Неизвестный вид модуля.');
 		return;
 	}
-	const modulePath = moduleFileOf(objectXmlFsPath, moduleKind as ModuleKind);
+	const modulePath = moduleFileOf(objectXmlFsPath, moduleKind);
 	await openModuleFile(modulePath, `Создан пустой модуль: ${path.basename(modulePath)}`);
 }
 
@@ -4543,14 +4535,7 @@ async function openCommonModuleMethod(params: OpenMetadataObjectPropertiesParams
 		void vscode.window.showErrorMessage('Укажите метод общего модуля.');
 		return;
 	}
-	const file = vscode.Uri.file(path.join(params.cwd, target.file));
-	const doc = await vscode.workspace.openTextDocument(file);
-	const line = findHandlerLine(doc.getText(), target.method);
-	if (line < 0) {
-		void vscode.window.showErrorMessage(`Метод «${target.method}» не найден.`);
-		return;
-	}
-	await vscode.window.showTextDocument(doc, { preview: false, selection: new vscode.Range(line, 0, line, 0) });
+	await openBslMethod(path.join(params.cwd, target.file), target.method);
 }
 
 function fileExists(file: string): Promise<boolean> {

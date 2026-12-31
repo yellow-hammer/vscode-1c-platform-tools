@@ -20,6 +20,8 @@ const TYPE_DIRECTORIES: Record<string, string> = {
 	ОбщийМодуль: COMMON_MODULES_DIRECTORY,
 	HTTPСервис: 'HTTPServices',
 	WebСервис: 'WebServices',
+	Бот: 'Bots',
+	СервисИнтеграции: 'IntegrationServices',
 	ОбщаяФорма: 'CommonForms',
 	ОбщаяКоманда: 'CommonCommands',
 	Справочник: 'Catalogs',
@@ -75,6 +77,15 @@ const MODULE_FILES = {
 
 /** Вид модуля объекта. */
 export type ModuleKind = keyof typeof MODULE_FILES;
+
+/**
+ * Проверяет вид модуля, полученный от панели свойств.
+ * @param kind Вид модуля из сообщения панели
+ * @returns Известно ли имя файла для этого вида модуля
+ */
+export function isModuleKind(kind: string): kind is ModuleKind {
+	return Object.hasOwn(MODULE_FILES, kind);
+}
 
 /** Русские типы метаданных, известные раскладке. */
 export const METADATA_TYPES: readonly string[] = Object.keys(TYPE_DIRECTORIES);
