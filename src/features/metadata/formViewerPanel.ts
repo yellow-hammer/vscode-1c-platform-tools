@@ -1015,6 +1015,9 @@ async function resolveFormEditor(
 			selection = message.selection;
 			showSelection();
 			if (message.type === 'showProperties') {
+				if (typeof message.focusKey === 'string') {
+					palette?.focusProperty(file, message.focusKey);
+				}
 				void vscode.commands.executeCommand(`${PROPERTY_PALETTE_VIEW_ID}.focus`);
 			}
 			return;

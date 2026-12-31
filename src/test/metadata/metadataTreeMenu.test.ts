@@ -414,9 +414,18 @@ suite('контекстное меню дерева метаданных', () =>
 		}
 	});
 
-	test('у группы и узла без файла меню пустое', () => {
+	test('поиск ссылок доступен для именованных объектов, в том числе без отдельного файла', () => {
+		const entries = contributes().menus['view/item/context'] ?? [];
+		const search = entries.find((entry) => entry.command === '1c-platform-tools.metadata.findReferences');
+		assert.ok(search?.when);
+		for (const node of [NODES.catalog, NODES.commonModule, NODES.commonForm, NODES.subsystem, NODES.role,
+			NODES.externalArtifact, NODES.attribute, NODES.edtAttribute, NODES.leafNoFile]) {
+			assert.ok(evaluateWhen(search.when, node), node);
+		}
+	});
+
+	test('у группы без создания и служебного раздела меню пустое', () => {
 		assert.deepStrictEqual(menuFor(NODES.groupWithoutCreate), []);
-		assert.deepStrictEqual(menuFor(NODES.leafNoFile), []);
 		assert.deepStrictEqual(menuFor(NODES.otherSection), []);
 	});
 });

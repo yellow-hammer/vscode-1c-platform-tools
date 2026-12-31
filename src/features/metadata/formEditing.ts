@@ -52,7 +52,7 @@ export type FormSelection =
 	| { kind: 'binding'; name: string };
 
 export type FormRequest = { version?: number } & (
-	| { type: 'select' | 'showProperties'; selection?: FormSelection }
+	| { type: 'select' | 'showProperties'; selection?: FormSelection; focusKey?: string }
 	| { type: 'contextEvents'; selection: Extract<FormSelection, {kind: 'item' | 'form'}>; seq: number }
 	| { type: 'addItem'; target?: FormSelection }
 	| { type: 'addData'; tab: FormDataTab; parent?: string }

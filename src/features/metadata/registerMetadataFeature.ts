@@ -46,6 +46,7 @@ import { runMdSparrowMutation } from './mdSparrowMutationQueue';
 import { stopMdSparrowResidents } from './mdSparrowRunner';
 import type { MetadataFilterViewProvider } from './metadataFilterView';
 import { MetadataSearchViewProvider } from './metadataSearchView';
+import { referenceTarget } from './metadataReferences';
 import {
 	mdObjectKindLabels,
 	openMetadataObjectPropertiesEditor,
@@ -1583,6 +1584,36 @@ export function registerMetadataFeature(
 				return;
 			}
 			return vscode.commands.executeCommand('1c-platform-tools.tasks.runOscript', item.label);
+		}),
+		registerMetadataCommand('1c-platform-tools.metadata.findReferences', async (item?: vscode.TreeItem) => {
+			const target = item ?? metadataTreeView.selection[0];
+			const root = currentRoot();
+			if (root && (target instanceof MetadataLeafTreeItem || target instanceof MetadataObjectNodeTreeItem)) {
+				const runtime = await ensureMdSparrowRuntime(context);
+				if (!runtime) {
+					return;
+				}
+				const schemas = new Map<string, string>();
+				await metadataSearchProvider.findReferences(root, referenceTarget(target), {
+					tree: metadataTreeProvider,
+					palette: propertyPaletteProvider,
+					read: async (leaf, params) => {
+						const cfg = leaf.configurationXmlAbs;
+						let schema = schemas.get(cfg ?? '');
+						if (schema === undefined) {
+							schema = cfg ? await mdSparrowSchemaFlagFromConfigurationXml(cfg) : await mainSchemaFlag();
+							if (schema !== undefined) {
+								schemas.set(cfg ?? '', schema);
+							}
+						}
+						const result = await runMdSparrowJson<unknown>(runtime, { ...params, schemaVersion: schema }, leaf.metadataRootAbs ?? root);
+						if (!result.ok) {
+							throw new Error(result.error);
+						}
+						return result.value;
+					},
+				});
+			}
 		}),
 		registerMetadataCommand('1c-platform-tools.metadata.revealInTree', async (uri?: vscode.Uri, fields?: string[]) => {
 			await revealMetadataObjectInTree(uri ?? vscode.window.activeTextEditor?.document.uri, fields);
@@ -3142,6 +3173,7 @@ export function registerMetadataFeature(
 		}),
 		// Дерево показывает состав текущего проекта
 		onDidChangeCurrentProject(() => {
+			metadataSearchProvider.closeReferences();
 			const refreshing = metadataTreeProvider.refreshForCurrentProject();
 			metadataFilterProvider.resetForProject();
 			void vscode.window.withProgress({ location: { viewId: METADATA_TREE_VIEW_ID } }, () => refreshing);

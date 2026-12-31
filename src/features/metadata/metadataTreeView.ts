@@ -115,7 +115,7 @@ const METADATA_OBJECT_TYPE_ALIASES: Record<string, string> = {
 	Queues: 'Queue',
 };
 
-function normalizeMetadataObjectType(objectType: string): string {
+export function normalizeMetadataObjectType(objectType: string): string {
 	return METADATA_OBJECT_TYPE_ALIASES[objectType] ?? objectType;
 }
 
@@ -2515,6 +2515,23 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		}
 		const directory = METADATA_OBJECT_XML_SUBDIR_BY_TYPE[type];
 		return refs.has(`${type}.${leaf.name}`) || refs.has(leaf.name) || (!!directory && refs.has(`${directory}/${leaf.name}.xml`));
+	}
+
+	/** Снимок владельцев файлов для массового поиска без повторного обхода дерева. */
+	fileOwners(): ReadonlyMap<string, MetadataLeafTreeItem> {
+		const owners = new Map<string, MetadataLeafTreeItem>();
+		for (const group of [this._flatLeavesBySource, this._leavesByGroup, this._leavesBySubgroup]) {
+			for (const leaves of group.values()) {
+				for (const leaf of leaves) {
+					const file = leaf.resourceUri?.fsPath;
+					if (file) {
+						owners.set(directoryKey(file), leaf);
+						owners.set(directoryKey(objectDirectoryOf(file)), leaf);
+					}
+				}
+			}
+		}
+		return owners;
 	}
 
 	/**

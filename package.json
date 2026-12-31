@@ -294,7 +294,7 @@
           "id": "1c-platform-tools-metadata-search",
           "name": "Поиск",
           "when": "1c-platform-tools.is1CProject == true",
-          "initialSize": 1,
+          "initialSize": 3,
           "visibility": "collapsed"
         },
         {
@@ -1154,6 +1154,12 @@
         "command": "1c-platform-tools.metadata.openSessionModule",
         "title": "Открыть модуль сеанса",
         "shortTitle": "Модуль сеанса",
+        "category": "1С: Метаданные"
+      },
+      {
+        "command": "1c-platform-tools.metadata.findReferences",
+        "title": "Найти ссылки на объект",
+        "shortTitle": "Поиск ссылок на объект",
         "category": "1С: Метаданные"
       },
       {
@@ -3102,6 +3108,10 @@
           "when": "false"
         },
         {
+          "command": "1c-platform-tools.metadata.findReferences",
+          "when": "false"
+        },
+        {
           "command": "1c-platform-tools.metadata.openObjectModule",
           "when": "false"
         },
@@ -4431,6 +4441,11 @@
           "command": "1c-platform-tools.metadata.openSessionModule",
           "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )metadataSourceConfigLike( |$)/",
           "group": "1_open@4"
+        },
+        {
+          "command": "1c-platform-tools.metadata.findReferences",
+          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )(metadataObjectProperties(Subsystem)?|metadataLeafFile|metadataLeafNoFile|metadataChild_[a-zA-Z]+)( |$)/",
+          "group": "1_open@9"
         },
         {
           "command": "1c-platform-tools.metadata.openObjectModule",
