@@ -127,7 +127,6 @@ import { metadataCompileTarget, metadataVersionTarget, sourceDirectoryOf, type M
 import { setSourceVersions } from './sourceVersions';
 import { ArtifactCommands } from '../../commands/artifactCommands';
 import { pickProjectDirectory } from '../../commands/baseCommand';
-import { projectRelativePath } from '../../commands/projectScope';
 
 export interface RegisterMetadataFeatureParams {
 	context: vscode.ExtensionContext;
@@ -2986,16 +2985,22 @@ export function registerMetadataFeature(
 				let occupied = false;
 				try {
 					occupied = (await fs.promises.readdir(cfRoot)).length > 0;
-				} catch {
-					/* каталога ещё нет */
+				} catch (error) {
+					if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+						logger.scope('metadata').error(`Не удалось прочитать каталог выгрузки ${cfRoot}: ${error}`);
+						void vscode.window.showErrorMessage('Не удалось прочитать каталог выгрузки.');
+						return;
+					}
 				}
 				if (occupied) {
+					const recreate = fs.existsSync(configurationXmlPath);
+					const action = recreate ? 'Пересоздать' : 'Очистить';
 					const answer = await vscode.window.showWarningMessage(
-						`Каталог ${projectRelativePath(workspaceRoot, cfRoot)} не пуст. Всё его содержимое будет удалено. Продолжить?`,
+						recreate ? 'Пересоздать конфигурацию?' : 'Очистить каталог?',
 						{ modal: true },
-						'Продолжить'
+						action
 					);
-					if (answer !== 'Продолжить') {
+					if (answer !== action) {
 						return;
 					}
 				}
