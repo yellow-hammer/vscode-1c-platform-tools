@@ -1,4 +1,5 @@
 import * as assert from 'node:assert';
+import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { mock } from 'node:test';
 import * as vscode from 'vscode';
@@ -40,8 +41,8 @@ suite('список дел: скан проектов', () => {
 	teardown(() => restoreConfiguration());
 
 	/** Дела модуля с заданным текстом: тег, строка и сообщение. */
-	const scanText = (lines: string[]) => {
-		const uri = vscode.Uri.file(path.join(PROJECT, 'tests', 'Проверка.os'));
+	const scanText = (lines: string[], extension = 'os') => {
+		const uri = vscode.Uri.file(path.join(PROJECT, 'tests', `Проверка.${extension}`));
 		const document = { uri, getText: () => lines.join('\n') } as unknown as vscode.TextDocument;
 		return (scanTodoDocument({ root: PROJECT, excludeDirs: [SUB_PROJECT] }, document) ?? []).map(
 			(entry) => `${entry.tag}:${entry.line} ${entry.message}`
@@ -75,6 +76,16 @@ suite('список дел: скан проектов', () => {
 			'// TODO: следующее',
 		]), ['TODO:1 проверить', 'СДЕЛАТЬ:2 исправить TODO', 'TODO:4 следующее']);
 	});
+
+	for (const extension of ['bsl', 'os']) {
+		test(`.${extension}: метка после подписи в комментарии и двойной слеш в строке`, async () => {
+			const text = await fs.readFile(fixturePath('todo', 'comments.os'), 'utf8');
+			assert.deepStrictEqual(scanText(text.split(/\r?\n/), extension), [
+				'TODO:1 первое', 'TODO:2 второе', 'TODO:3 третье', 'TODO:4 четвёртое',
+				'FIXME:6 проверить', 'TODO:9 между строками', 'TODO:10 после строки',
+			]);
+		});
+	}
 
 	test('тег внутри слова не считается делом ни в латинице, ни в кириллице', () => {
 		settings['todo.tags'] = ['BUG', 'СДЕЛАТЬ'];
