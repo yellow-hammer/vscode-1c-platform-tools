@@ -244,7 +244,8 @@ suite('Просмотр формы: разметка и скрипт', () => {
 			}
 			querySelectorAll() { return []; }
 			querySelector() { return new Element(); }
-			scrollIntoView() {}
+			scrollRequests = 0;
+			scrollIntoView() { this.scrollRequests++; }
 			toggleAttribute(key: string, force: boolean) { if (force) { this.setAttribute(key, ""); } else { this.removeAttribute(key); } }
 			private attributes = new Map<string, string>();
 			setAttribute(name: string, value: string) { this.attributes.set(name, value); }
@@ -297,6 +298,48 @@ suite('Просмотр формы: разметка и скрипт', () => {
 				type: 'showProperties', selection: { kind: 'item', id: item.id }, focusKey: key, version: 1,
 			});
 		}
+	});
+
+	test('выбор колонки из дерева прокручивает предпросмотр, обновление формы сохраняет позицию', () => {
+		const { hosts, content, receive } = openForm();
+		const column = content.items[2].items!.filter(canChangeStructure).at(-1)!;
+		const row = hosts.formElementItems.find(column)!;
+		row.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Enter' }));
+		assert.strictEqual(hosts.preview.find(column)?.scrollRequests, 1);
+		receive({ type: 'content', model: { content, version: 2 }, selection: { kind: 'item', id: column.id } });
+		assert.strictEqual(hosts.preview.find(column)?.scrollRequests, 0);
+	});
+
+	test('ограничения таблицы действуют и при автозаполнении, и при восстановлении команд из набора', () => {
+		const { hosts, receive } = openForm();
+		const { table, tableCommandBar }: { table: FormItemDto; tableCommandBar: Record<string, unknown[]> } =
+			JSON.parse(fs.readFileSync(fixturePath('metadata', 'form-table-commands.json'), 'utf8'));
+		const content = { items: [table] };
+		const bar = table.items!.find(item => item.type === 'AutoCommandBar')!;
+		const commands = ['Add', 'MoveUp', 'MoveDown'];
+		const tableKinds = { [table.dataPath!]: 'ObjectTablePart' };
+		const standard = formStandardChoices(content, {}, tableKinds);
+		assert.ok(standard['Form.Item.' + table.name + '.StandardCommand.Add']);
+		let version = 1;
+		function check(expected: string[]) {
+			for (const source of [standard, {}]) {
+				receive({ type: 'content', model: { content, standard: source, tableKinds, tableCommandBar, version: ++version } });
+				const panel = hosts.preview.find(bar)!;
+				const shown = commands.filter(name => panel.countText(name) || panel.findAttribute('aria-label', name));
+				assert.deepStrictEqual(shown, expected);
+			}
+		}
+		check(commands);
+		table.readOnly = true;
+		check([]);
+		table.readOnly = false;
+		table.properties = { ChangeRowOrder: 'false' };
+		check(['Add']);
+		table.properties = { ChangeRowSet: 'false' };
+		check(['MoveUp', 'MoveDown']);
+		table.properties = {};
+		table.excludedCommands = commands;
+		check([]);
 	});
 
 	function renderForm(content: { items: FormItemDto[] }) { return openForm(false, content); }

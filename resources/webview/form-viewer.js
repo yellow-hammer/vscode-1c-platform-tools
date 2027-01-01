@@ -484,7 +484,7 @@
 		scrollToSelectedItem();
 	}
 
-	function selectTarget(target, { showPalette = false, keepDataSelection = false, remote = false, focusKey, focusRange } = {}) {
+	function selectTarget(target, { showPalette = false, keepDataSelection = false, remote = false, reveal = false, focusKey, focusRange } = {}) {
 		selection = target;
 		state.selected = target?.kind === 'item' ? 'id:' + target.id : null;
 		if (target?.kind === 'item' || target?.kind === 'form') {
@@ -504,6 +504,9 @@
 		updatePreviewSelection();
 		// Вкладки одной ширины могут иметь разную высоту.
 		applyZoom(preview, preview.querySelector('.pv-form'));
+		if (reveal && visiblePanes().preview) {
+			selectedPreviewItem?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		}
 		if (!previewOnly) { updateActions(); }
 		if (!remote) {
 			vscode.postMessage({ type: showPalette ? 'showProperties' : 'select', selection, ...(focusKey && { focusKey }), ...(focusRange && { focusRange }), version: data.version });
@@ -597,8 +600,7 @@
 
 	function treeNodes(nodes) {
 		// В дереве можно вернуть видимость даже скрытой группе или странице.
-		return showServiceItems ? nodes : nodes.filter(({ item }) => !SERVICE_TYPES.has(item.type));
-		const shown = showServiceItems ? nodes : visibleNodes(nodes);
+		const shown = showServiceItems ? nodes : nodes.filter(({ item }) => !SERVICE_TYPES.has(item.type));
 		// В 1C:EDT панель записана после содержимого. В дереве она всегда первая.
 		const bar = shown.findIndex(node => node.item.type === 'AutoCommandBar');
 		return bar > 0 ? [shown[bar], ...shown.slice(0, bar), ...shown.slice(bar + 1)] : shown;
@@ -2512,8 +2514,8 @@
 				box.textContent = button.command === 'MoveUp' ? '⬆' : '⬇';
 				box.title = label;
 				box.setAttribute('aria-label', label);
-			} else if (name && button.representation === 'Picture') {
-				previewCommandIcon(box, name, button.picture);
+			} else if (name && (button.representation === 'Picture' || button.representation === 'PictureAndText')) {
+				previewCommandIcon(box, name, button.picture, button.representation === 'PictureAndText');
 			}
 			if (button.defaultButton) {
 				box.classList.add('is-default');
@@ -2551,9 +2553,20 @@
 			}
 		};
 		collect(item.items);
-		const available = command => !placedCommands.has(prefix + command) && !source?.excludedCommands?.includes(command);
 		const list = kind === 'DynamicList';
 		const rows = !form && ['ObjectTablePart', 'ValueTree', 'ValueTable'].includes(kind);
+		const placed = rows ? tablePlacedCommands.get(table) : undefined;
+		function available(command) {
+			if (placedCommands.has(prefix + command) || placed?.has(command) || source?.excludedCommands?.includes(command)) {
+				return false;
+			}
+			const move = command === 'MoveUp' || command === 'MoveDown';
+			if (!rows || !source || (!move && command !== 'Add')) {
+				return true;
+			}
+			return source.readOnly !== true && setting(source, 'ReadOnly') !== 'true'
+				&& setting(source, move ? 'ChangeRowOrder' : 'ChangeRowSet') !== 'false';
+		}
 		if (!list && !rows) {
 			return set.filter(button => !button.command || available(button.command));
 		}
@@ -2561,25 +2574,16 @@
 		const buttons = primary.filter(command => available(command) && own(data.standard, prefix + command))
 			.map(command => ({ command, defaultButton: command === 'Choose', ...standardButton(prefix + command) }));
 		if (buttons.length || list) {
-			return buttons.concat(set.filter(button => button.label || (button.command && !primary.includes(button.command) && available(button.command))));
+			return buttons.concat(set.filter(button => button.command
+				? !primary.includes(button.command) && available(button.command)
+				: button.label));
 		}
-		const placed = tablePlacedCommands.get(table);
 		const anonymous = set.filter(entry => !entry.command && !entry.label && entry.representation === 'Picture');
 		const moves = kind === 'ObjectTablePart' && anonymous.length === 2 ? ['MoveUp', 'MoveDown'] : [];
 		return set.map((entry) => {
 			const move = moves[anonymous.indexOf(entry)];
 			return move ? { ...entry, command: move } : entry;
-		}).filter((entry) => {
-			if (entry.command && placed?.has(entry.command)) {
-				return false;
-			}
-			const move = entry.command === 'MoveUp' || entry.command === 'MoveDown';
-			if (!source || (!move && entry.command !== 'Add')) {
-				return true;
-			}
-			return source.readOnly !== true && setting(source, 'ReadOnly') !== 'true'
-					&& setting(source, move ? 'ChangeRowOrder' : 'ChangeRowSet') !== 'false';
-		});
+		}).filter(entry => !entry.command || available(entry.command));
 	}
 
 	/**
@@ -3466,7 +3470,7 @@
 	function treeTarget(row, target) {
 		row.addEventListener('dblclick', () => showProperties(target));
 		rowAction(row, () => {
-			selectTarget(target);
+			selectTarget(target, { reveal: true });
 			const key = target.kind === 'item' ? target.id : undefined;
 			const host = document.getElementById('elementsTree');
 			const updated = key === undefined ? host.querySelector('.tree-row') :
@@ -4012,7 +4016,7 @@
 				if (state.structureTab !== 'elements') { byId('structureTabs').querySelector('[data-tab="elements"]').click(); }
 				if (expandTreePath('id:' + message.selection.id)) { renderTree(); }
 			}
-			selectTarget(message.selection, { remote: true, keepDataSelection: true });
+			selectTarget(message.selection, { remote: true, keepDataSelection: true, reveal: previewOnly });
 			if (!previewOnly) { scrollToSelectedItem(); }
 			return;
 		}
@@ -4159,7 +4163,7 @@
 			const key = 'id:' + point.itemId;
 			if (!nodeChain(key).length) { return; }
 			if (expandTreePath(key)) { renderTree(); }
-			selectTarget({ kind: 'item', id: point.itemId }, { showPalette: true, focusKey });
+			selectTarget({ kind: 'item', id: point.itemId }, { showPalette: true, focusKey, reveal: true });
 			scrollToSelectedItem();
 			return;
 		}
