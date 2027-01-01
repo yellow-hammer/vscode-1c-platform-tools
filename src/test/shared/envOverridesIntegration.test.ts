@@ -13,6 +13,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { LOCAL_OVERRIDES_FILE } from '../../shared/envProfiles';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { writeLocalRunner } from '../fixtures/helpers/vrunnerStub';
 
 /** Профиль env.json — файл vanessa-runner 2.x. */
@@ -199,6 +200,60 @@ suite('строка подключения команды с явным файл
 			}
 		});
 	});
+
+	for (const version of ['2.6.1', '3.1.0']) {
+		test(`ссылка на файл vrunner ${version} учитывает профиль вызова и приоритет подключения`, async () => {
+			const v3 = version.startsWith('3');
+			const profile = v3 ? 'autumn-properties' : 'env';
+			const source = fixturePath('launchProfiles', 'linked', v3 ? 'v3' : 'v2');
+			const linked = path.join(root, 'tools', 'vrunner.json');
+			const other = `${profile}.dev.json`;
+			const qa = `${profile}.qa.json`;
+			writeLocalRunner(root, version);
+			fs.cpSync(fixturePath('launchProfiles', 'linked', 'HEAD'), path.join(root, '.git', 'HEAD'));
+			fs.cpSync(source, root, { recursive: true });
+			fs.copyFileSync(fixturePath('launchProfiles', `${profile}.bom.json`), path.join(root, other));
+
+			await vrunner.runWithProjectRoot(root, async () => {
+				const plan = async (file?: string, connection?: string) => {
+					const [args] = await vrunner.planIntent({ kind: 'cf.loadFromSrc', src: 'src/cf', updateDb: false }, file, connection);
+					const flags = args.filter((arg) => arg === '--ibconnection');
+					assert.ok(flags.length <= 1, args.join(' '));
+					if (flags.length) {
+						const target = connection ?? await vrunner.getConfiguredIbConnection(file);
+						assert.strictEqual(args[args.indexOf('--ibconnection') + 1], target);
+					}
+					return args;
+				};
+				assert.ok((await plan()).includes('/F./build/linked'));
+				if (v3) {
+					const [sessions] = await vrunner.planIntent({ kind: 'session.list' });
+					assert.ok(!sessions.includes('--ibconnection'));
+				}
+				fs.copyFileSync(fixturePath('launchProfiles', 'environment', 'autumn-properties.json'), linked);
+				assert.ok(!(await plan()).includes('--ibconnection'));
+				fs.copyFileSync(path.join(source, 'tools', 'vrunner.qa.json'), linked);
+				assert.ok((await plan()).includes('/F./qa-feature-ib'));
+				fs.copyFileSync(fixturePath('launchProfiles', 'linked', LOCAL_OVERRIDES_FILE), path.join(root, LOCAL_OVERRIDES_FILE));
+				assert.ok((await plan()).includes('/F./local'));
+				await vrunner.setActiveEnvOverrides({ ibConnection: '/F./tmp' });
+				try {
+					const temporary = await plan();
+					assert.ok(temporary.includes('/F./tmp') && temporary.includes('local-user') && temporary.includes('local-password'));
+					assert.ok(!vrunner.consumePlanNotices().join('\n').includes('local-password'));
+					const explicit = await plan(undefined, '/F./call');
+					assert.ok(explicit.includes('/F./call') && !explicit.includes('--db-user') && !explicit.includes('--db-pwd'));
+					const separate = await plan(other);
+					assert.ok(separate.includes(other) && !separate.includes('--ibconnection') && !separate.includes('local-user'));
+					fs.copyFileSync(path.join(source, 'tools', 'vrunner.json'), linked);
+					assert.ok((await plan(qa)).includes('/F./qa-feature-ib'));
+					assert.ok((await plan(qa, '/F./call')).includes('/F./call'));
+				} finally {
+					await vrunner.setActiveEnvOverrides(undefined);
+				}
+			});
+		});
+	}
 
 	test('строка подключения не задана, пока её нет ни в профиле, ни в перекрытиях', async () => {
 		writeJson(root, 'env.json', { default: { '--v8version': '8.3.27' } });

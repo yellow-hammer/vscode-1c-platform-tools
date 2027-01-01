@@ -67,9 +67,9 @@ export function applyLinkedCommands(
 	linked: Record<string, unknown>,
 	schema: SettingsSchema
 ): Record<string, unknown> {
+	const connection = linkedIbConnection(linked);
 	if (schema === 'v2') {
 		const result: Record<string, unknown> = { ...profile };
-		const connection = connectionOf(linked);
 		if (connection) {
 			const profileDefault = isRecord(result.default) ? { ...result.default } : {};
 			profileDefault['--ibconnection'] = connection;
@@ -85,7 +85,6 @@ export function applyLinkedCommands(
 	const result: Record<string, unknown> = { ...profile };
 	const profileV = isRecord(result.vrunner) ? { ...result.vrunner } : {};
 	const linkedV = isRecord(linked.vrunner) ? linked.vrunner : {};
-	const connection = connectionOf(linked);
 	if (connection) {
 		profileV.ibconnection = connection;
 	}
@@ -98,14 +97,20 @@ export function applyLinkedCommands(
 	return result;
 }
 
-function connectionOf(linked: Record<string, unknown>): string | undefined {
+/**
+ * Формат связанного файла может отличаться от формата профиля.
+ *
+ * @param linked - Разобранный файл vrunner
+ * @returns Строка подключения или undefined, если база не указана
+ */
+export function linkedIbConnection(linked: Record<string, unknown>): string | undefined {
 	const v3 = isRecord(linked.vrunner) ? linked.vrunner.ibconnection : undefined;
 	if (typeof v3 === 'string' && v3.trim().length > 0) {
-		return v3;
+		return v3.trim();
 	}
 	const v2 = isRecord(linked.default) ? linked.default['--ibconnection'] : undefined;
 	if (typeof v2 === 'string' && v2.trim().length > 0) {
-		return v2;
+		return v2.trim();
 	}
 	return undefined;
 }

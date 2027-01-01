@@ -1,0 +1,6 @@
+{
+	"vrunner": {
+		"settings": "autumn-properties.local.json",
+		"ibconnection": "/F./build/ib"
+	}
+}
