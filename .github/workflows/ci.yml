@@ -1,4 +1,4 @@
-# Линт, компиляция, тесты и сборка VSIX в PR и в main.
+# Линт, компиляция, тесты, сборка VSIX и сайта документации в PR и в main.
 name: CI
 
 on:
@@ -43,6 +43,24 @@ jobs:
 
       - name: Собрать VSIX
         run: npm run package
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Получить код
+        uses: actions/checkout@v7
+
+      - name: Установить Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Установить зависимости
+        run: npm ci
+
+      - name: Собрать сайт документации
+        run: npm run docs:build
 
   # Живой разбор argv и кодировки вывода. Очередь macOS не должна задерживать PR.
   processes:
@@ -89,7 +107,7 @@ jobs:
 
   dependabot-merge:
     name: Автослияние patch-обновлений Dependabot
-    needs: [test, processes]
+    needs: [test, docs, processes]
     if: >-
       success() && github.event_name == 'pull_request' &&
       github.repository == 'yellow-hammer/vscode-1c-platform-tools' &&
