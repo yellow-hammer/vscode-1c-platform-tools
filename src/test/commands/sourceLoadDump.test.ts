@@ -71,6 +71,40 @@ suite('Загрузка и выгрузка конфигурации и расш
 		]);
 	});
 
+	test('опечатка в явном списке отменяет всю операцию до запуска vrunner', async () => {
+		await copySources();
+		mock.method(VRunnerManager.getInstance(), 'getOutPath', () => 'build/out');
+		const folder = path.join(root, 'build/out/cfe');
+		await fs.mkdir(folder, { recursive: true });
+		await fs.writeFile(path.join(folder, 'МоёРасширение.cfe'), '');
+		const extensions = new ExtensionsCommands(createMockExtensionContext());
+		const opts = { wait: true, extensions: ['МоёРасширение', 'Опечатка'], updateDb: true };
+		await runWithProject(root, async () => {
+			for (const run of [
+				() => extensions.loadFromSrc('load', opts),
+				() => extensions.compile(opts),
+				() => extensions.updateInInfobase(opts),
+				() => extensions.loadFromCfe(opts),
+				() => extensions.decompile(opts),
+			]) {
+				const result = await run();
+				assert.equal(result?.success, false);
+				assert.match(result.stderr, /Опечатка/);
+				assert.match(result.stderr, /МоёРасширение/);
+				assert.deepEqual(calls, []);
+			}
+		});
+	});
+
+	test('явный выбор принимает разные имена одного расширения без повторного запуска', async () => {
+		await copySources();
+		const extensions = new ExtensionsCommands(createMockExtensionContext());
+		const opts = { wait: true, extensions: ['моёрасширение', 'Расширение', 'src/cfe/МоёРасширение/'], updateDb: true };
+		const result = await runWithProject(root, () => extensions.loadFromSrc('load', opts));
+		assert.ok(result?.success);
+		assert.equal(calls.length, 1);
+	});
+
 	test('загрузка изменений расширения сохраняет выбор каталога, имя из метаданных и режим обновления БД', async () => {
 		await copySources();
 		const extensions = new ExtensionsCommands(createMockExtensionContext());
