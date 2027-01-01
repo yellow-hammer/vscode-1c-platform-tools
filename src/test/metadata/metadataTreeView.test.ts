@@ -796,6 +796,93 @@ suite('metadataTreeView: ошибка чтения дерева', () => {
 	});
 });
 
+suite('metadataTreeView: состав объекта не прочитан', () => {
+	function leafOf(type: string, file: string): MetadataLeafTreeItem {
+		return new MetadataLeafTreeItem(
+			'cf', 'common', undefined, type, 'Объект', file,
+			undefined, 'C:/ws', createMockExtensionContext().extensionUri, 'C:/ws/src/cf/Configuration.xml', 'C:/ws/src/cf'
+		);
+	}
+
+	function provider(): MetadataTreeDataProvider {
+		const created = new MetadataTreeDataProvider(createMockExtensionContext());
+		(created as unknown as { _workspaceRoot: string })._workspaceRoot = 'C:/ws';
+		return created;
+	}
+
+	test('повторное чтение после сворачивания убирает ошибку и возвращает состав', async () => {
+		const tree = provider();
+		const leaf = leafOf('HTTPService', 'src/cf/HTTPServices/Биллинг.xml');
+		const structures = JSON.parse(fs.readFileSync(fixturePath('metadata', 'service-structure.json'), 'utf8')) as
+			{ http: unknown };
+		const changes: boolean[] = [];
+		tree.onDidChangeReadErrors((active) => changes.push(active));
+		const refreshed: unknown[] = [];
+		tree.onDidChangeTreeData((element) => refreshed.push(element));
+		let reads = 0;
+		(tree as unknown as { loadObjectStructure(): Promise<unknown> }).loadObjectStructure = async () => {
+			if (++reads === 1) {
+				throw new Error('Не удалось прочитать файл');
+			}
+			return structures.http;
+		};
+
+		assert.deepStrictEqual(await tree.getChildren(leaf), []);
+		tree.refreshFailedRead(leaf);
+		assert.deepStrictEqual(changes, [true]);
+		assert.strictEqual((await tree.getChildren(leaf)).length, 2);
+		tree.refreshFailedRead(leaf);
+		await tree.getChildren(leaf);
+		assert.strictEqual(reads, 2);
+		assert.deepStrictEqual(changes, [true, false]);
+		assert.deepStrictEqual(refreshed, [leaf]);
+	});
+
+	test('поиск возвращает подсистему, журнал доступен до исправления последнего файла', async () => {
+		const tree = provider();
+		const leaf = leafOf('Subsystem', 'src/cf/Subsystems/Объект.xml');
+		const other = leafOf('Subsystem', 'src/cf/Subsystems/Вторая.xml');
+		const internals = tree as unknown as {
+			loadNestedSubsystemChildren(): Promise<unknown[]>;
+			findLeafForFile(): MetadataLeafTreeItem;
+		};
+		const changes: boolean[] = [];
+		tree.onDidChangeReadErrors((active) => changes.push(active));
+		internals.loadNestedSubsystemChildren = async () => {
+			throw new Error('файл повреждён');
+		};
+		internals.findLeafForFile = () => leaf;
+		assert.ok(leaf.resourceUri);
+		const nested = path.join(path.dirname(leaf.resourceUri.fsPath), 'Объект', 'Subsystems', 'Вложенная.xml');
+		assert.strictEqual(await tree.findNodeForFile(nested), leaf);
+		assert.deepStrictEqual(await tree.getChildren(leaf), []);
+		await tree.getChildren(other);
+		internals.loadNestedSubsystemChildren = async () => [];
+		await tree.getChildren(other);
+		assert.deepStrictEqual(changes, [true]);
+		await tree.getChildren(leaf);
+		assert.deepStrictEqual(changes, [true, false]);
+	});
+
+	test('обновление сбрасывает ошибки и игнорирует запоздалый сбой', async () => {
+		const tree = provider();
+		const changes: boolean[] = [];
+		tree.onDidChangeReadErrors((active) => changes.push(active));
+		const internals = tree as unknown as {
+			loadObjectStructure(): Promise<never>;
+			selectedRoot(): undefined;
+		};
+		internals.selectedRoot = () => undefined;
+		internals.loadObjectStructure = async () => { throw new Error('файл повреждён'); };
+		const leaf = leafOf('Catalog', 'src/cf/Catalogs/Объект.xml');
+		await tree.getChildren(leaf);
+		const pending = tree.getChildren(leaf);
+		await tree.refresh();
+		await pending;
+		assert.deepStrictEqual(changes, [true, false]);
+	});
+});
+
 suite('metadataTreeView: раскладка проекта', () => {
 	const LAYOUTS = path.resolve(__dirname, '..', '..', '..', 'src', 'test', 'fixtures', 'projectLayout');
 

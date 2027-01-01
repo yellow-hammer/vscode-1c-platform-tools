@@ -2103,9 +2103,8 @@ export function registerMetadataFeature(
 				await vscode.env.clipboard.writeText(item.noticeText);
 			}
 		}),
-		registerMetadataCommand('1c-platform-tools.metadata.showLog', () => {
-			logger.show();
-		}),
+		registerMetadataCommand('1c-platform-tools.metadata.showLog', () => logger.show()),
+		registerMetadataCommand('1c-platform-tools.metadata.showReadErrors', () => logger.show()),
 		registerMetadataCommand(
 			'1c-platform-tools.metadata.openExternalConnectionModule',
 			async (item?: MetadataSourceTreeItem) => {

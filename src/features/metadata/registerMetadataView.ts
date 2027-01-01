@@ -76,6 +76,9 @@ export function registerMetadataView(
 	context.subscriptions.push(
 		metadataTreeView,
 		bindProjectDescription(metadataTreeView),
+		metadataTreeProvider.onDidChangeReadErrors((active) => {
+			void vscode.commands.executeCommand('setContext', '1c-platform-tools.metadata.hasReadErrors', active);
+		}),
 		bindSubsystemFilterMessage(metadataTreeProvider, metadataTreeView),
 		registerMetadataLibrariesView(context),
 		vscode.workspace.onDidSaveTextDocument(({ uri }) => {
@@ -97,6 +100,7 @@ export function registerMetadataView(
 			if (id !== undefined) {
 				metadataTreeProvider.rememberSourceExpanded(id, false);
 			}
+			metadataTreeProvider.refreshFailedRead(e.element);
 		})
 	);
 
@@ -130,7 +134,7 @@ export function registerMetadataView(
 		})
 	);
 
-	registerMetadataGitFilter(context, metadataTreeProvider, metadataFilterProvider);
+	registerMetadataGitFilter(context, metadataTreeProvider, metadataFilterProvider, metadataTreeView);
 
 	const syncMetadataCatalogSelectionContext = (): void => {
 		const has = metadataTreeView.selection.some(
