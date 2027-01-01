@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { commandInterfaceFile, commandInterfaceWriteConflict } from '../../features/metadata/metadataObjectPropertiesPanel';
 import { runMdSparrowParamsMutation, type MdSparrowParams } from '../../features/metadata/mdSparrowParams';
 import {
@@ -274,6 +275,36 @@ suite('изменения файлов описаний', () => {
 					assert.ok(result.stderr.includes(path.basename(file)));
 				}
 				assert.deepStrictEqual(fs.readFileSync(file), fs.readFileSync(source));
+			} finally {
+				await document.save();
+			}
+		});
+	}
+
+	for (const [kind, directory, descriptor, edited] of [
+		['внешней обработки', 'mixed-externals/src/epf/Печать', 'Печать.xml', 'Печать/Ext/ObjectModule.bsl'],
+		['внешнего отчёта', 'designer/src/erf/ОтчётПоОстаткам', 'ОстаткиПоСкладам.xml', 'ОстаткиПоСкладам.xml'],
+	]) {
+		test(`правки ${kind} защищены при переименовании и удалении`, async () => {
+			const folder = temporaryDirectory('external-move-');
+			const source = fixturePath('projectLayout', directory);
+			fs.cpSync(source, folder, { recursive: true });
+			const file = path.join(folder, edited);
+			const objectXml = path.join(folder, descriptor);
+			const document = await vscode.workspace.openTextDocument(file);
+			const edit = new vscode.WorkspaceEdit();
+			edit.insert(document.uri, document.positionAt(0), ' ');
+			const runtime = { java: '', jarPath: '', javaVersion: 25 };
+			const rename: MdSparrowParams = { op: 'external-artifact-rename', objectXml, newName: 'Копия' };
+			const remove: MdSparrowParams = { op: 'external-artifact-delete', objectXml };
+			try {
+				assert.ok(await vscode.workspace.applyEdit(edit));
+				for (const params of [rename, remove, { op: 'batch' as const, operations: [remove] }]) {
+					const result = await runMdSparrowParamsMutation(runtime, params);
+					assert.strictEqual(result.exitCode, 2);
+					assert.ok(result.stderr.includes(path.basename(file)));
+				}
+				assert.deepStrictEqual(fs.readFileSync(file), fs.readFileSync(path.join(source, edited)));
 			} finally {
 				await document.save();
 			}
