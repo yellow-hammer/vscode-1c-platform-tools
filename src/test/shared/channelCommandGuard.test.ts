@@ -43,6 +43,30 @@ suite('канал исполняет только опубликованные �
 });
 
 suite('канал: проект вызова', () => {
+	test('текст обоих потоков приходит без кодов терминала, данные команды остаются исходными', async () => {
+		const fixture = await detectedProjects([PROJECT]);
+		const original = {
+			success: false, exitCode: 1,
+			stdout: 'Настройки xUnit  \u001b[33mreportsxunit не задан\u001b[0m\n',
+			stderr: '\u001b[1;31mОшибка\u001b[0m\r\nСтрока 2',
+			data: { value: '\u001b[32m' },
+		};
+		try {
+			const response = await handleExecuteCommand(
+				{ id: '7', method: 'executeCommand' },
+				{ commandId: '1c-platform-tools.test.xunit', projectPath: PROJECT, args: [{ wait: true }] },
+				{ projects: fixture.source, executeCommand: async () => original }
+			);
+			const { commandResult } = response.result as { commandResult: StructuredCommandResult };
+			assert.strictEqual(commandResult.stdout, 'Настройки xUnit  reportsxunit не задан\n');
+			assert.strictEqual(commandResult.stderr, 'Ошибка\r\nСтрока 2');
+			assert.deepStrictEqual(commandResult.data, original.data);
+			assert.ok(original.stdout.includes('\u001b'));
+		} finally {
+			fixture.instance.dispose();
+		}
+	});
+
 	test('при частичной ошибке канал передаёт список собранных расширений', async () => {
 		const fixture = await detectedProjects([PROJECT]);
 		const artifacts = ['build/out/cfe/One.cfe', 'build/out/cfe/Three.cfe'];
