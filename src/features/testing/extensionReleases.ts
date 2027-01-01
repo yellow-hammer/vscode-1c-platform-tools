@@ -47,6 +47,8 @@ export interface ExtensionRelease {
 	readonly prerelease: boolean;
 	readonly assetName: string;
 	readonly assetUrl: string;
+	readonly size?: number;
+	readonly digest?: string;
 }
 
 /** Адрес списка релизов в GitHub API. */
@@ -83,6 +85,8 @@ export function parseExtensionReleases(response: unknown, extension: ReleasedExt
 				prerelease: item.prerelease === true,
 				assetName: asset.name as string,
 				assetUrl: asset.browser_download_url as string,
+				size: typeof asset.size === 'number' && asset.size > 0 ? asset.size : undefined,
+				digest: typeof asset.digest === 'string' ? asset.digest : undefined,
 			});
 		}
 	}

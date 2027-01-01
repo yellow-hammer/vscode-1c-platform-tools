@@ -68,7 +68,7 @@ import { showTextTask } from '../features/tasks/vrunnerTask';
 import { CONVERTED_CONFIGURATION_DIR, convertSourcesWithEdt, designerExtensionBase } from '../features/edt/edtConvert';
 import { EDT_NOT_FOUND_MESSAGE, readEdtSettings, resolveEdt } from '../features/edt/edtRunner';
 import { readSourceProperty } from '../features/metadata/sourceProperties';
-import { fetchJson, githubHeaders, resolveGithubToken, showStatus, streamDownload } from '../shared/githubReleaseLoader';
+import { downloadMatchesAsset, fetchJson, githubHeaders, resolveGithubToken, showStatus, streamDownload } from '../shared/githubReleaseLoader';
 import { installExtensionLicenses } from '../features/testing/extensionLicenses';
 import {
 	latestExtensionRelease,
@@ -1539,17 +1539,25 @@ export class ExtensionsCommands extends BaseCommand {
 		const buildPath = this.vrunner.getOutPath();
 		const cfePath = path.resolve(cwd, buildPath, BUILD_SUBDIRS.testsCfe, cfeFile);
 		// Файл заменяется только скачанным целиком: оборванная загрузка не портит прежний
-		const partPath = `${cfePath}.part`;
+		const partPath = `${cfePath}.${randomUUID()}.part`;
 		const status = showStatus(`Загрузка ${extension.label} ${release.tag}…`);
 		try {
 			await streamDownload(release.assetUrl, partPath, { ...headers, Accept: 'application/octet-stream' });
+			const matches = await downloadMatchesAsset(partPath, release);
+			if (!matches) {
+				const message = matches === false
+					? `Скачанный файл ${release.assetName} не совпадает с релизом. Проверьте сеть и прокси.`
+					: `Не удалось проверить ${release.assetName}. В релизе нет контрольной суммы и размера файла.`;
+				log.warn(`${extension.label} ${release.tag}: ${message}`);
+				return this.reportExportPrepareFailure(message, opts, 'error');
+			}
 			await fs.rename(partPath, cfePath);
 		} catch (error) {
-			await fs.rm(partPath, { force: true }).catch(() => undefined);
 			log.warn(`${extension.label} ${release.tag} не загружен: ${String(error)}`);
 			return this.reportExportPrepareFailure(offlineHint(extension), opts, 'error');
 		} finally {
 			status.dispose();
+			await fs.rm(partPath, { force: true }).catch(() => undefined);
 		}
 		log.info(`${extension.label} ${release.tag} загружен в ${cfePath}`);
 
