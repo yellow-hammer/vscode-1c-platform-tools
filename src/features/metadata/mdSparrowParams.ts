@@ -406,18 +406,22 @@ export async function runMdSparrowParamsMutation(
 ): Promise<MdSparrowRunResult> {
 	const operations = params.operations ?? [params];
 	const moves = operations.flatMap(movedFilesOf);
-	if (moves.length > 0) {
-		// Вместе с объектом уходят все его модули, формы и макеты. В 1C:Конфигураторе
-		// само описание лежит рядом с каталогом содержимого, в 1C:EDT внутри него.
-		const affected = [...moves];
-		for (const { op, objectXml, configurationXml } of operations) {
-			if (objectXml && (op === 'cf-md-object-rename' || op === 'cf-md-object-delete')) {
-				affected.push({ from: objectDirectoryOf(objectXml), directory: true });
-				if (configurationXml) {
-					affected.push({ from: configurationXml });
-				}
+	const affected = [...moves];
+	for (const { op, objectXml, configurationXml } of operations) {
+		if (!objectXml) {
+			continue;
+		}
+		if (op === 'external-artifact-rename' || op === 'external-artifact-delete') {
+			// md-sparrow переносит или удаляет весь каталог, имя которого может отличаться от имени XML.
+			affected.push({ from: path.dirname(objectXml), directory: true });
+		} else if (op === 'cf-md-object-rename' || op === 'cf-md-object-delete') {
+			affected.push({ from: objectDirectoryOf(objectXml), directory: true });
+			if (configurationXml) {
+				affected.push({ from: configurationXml });
 			}
 		}
+	}
+	if (affected.length > 0) {
 		const unsaved = vscode.workspace.textDocuments.find((document) => {
 			if (!document.isDirty || document.uri.scheme !== 'file') {
 				return false;
