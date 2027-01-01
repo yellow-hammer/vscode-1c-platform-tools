@@ -7,6 +7,7 @@
  * @module dependencyModel
  */
 
+import { countWord } from '../../shared/countWord';
 import type { PackageDependency } from '../../shared/packagedef';
 import type { InstalledPackage } from './installedPackages';
 import type { DeposPackageDiagnosis, DeposPackageProblem, DeposVersionUpdate } from './deposReport';
@@ -400,12 +401,5 @@ function reachingDirects(
 }
 
 function countLabel(count: number, one: string, few: string, many: string): string {
-	const mod10 = count % 10;
-	const mod100 = count % 100;
-	const word = mod10 === 1 && mod100 !== 11
-		? one
-		: mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)
-			? few
-			: many;
-	return `${count} ${word}`;
+	return `${count} ${countWord(count, one, few, many)}`;
 }
