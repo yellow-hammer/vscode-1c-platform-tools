@@ -55,15 +55,33 @@ function buildTagRegex(tags: string[]): RegExp {
 	return new RegExp(`${WORD_BOUNDARY}(?:${escaped.join('|')})${WORD_BOUNDARY}`, 'giu');
 }
 
-/**
- * Проверяет, что вхождение тега допустимо для типа файла:
- * .md — любой текст; .feature — только строки-комментарии (#); остальные — после // или <!--.
- */
-function isCommentLine(uri: vscode.Uri, line: string, tagMatchIndex: number): boolean {
-	const ext = (uri.fsPath.split('.').pop() ?? '').toLowerCase();
-	if (ext === 'md') {return true;}
+/** В продолжении многострочного литерала после `|` мы уже внутри строки. */
+function bslCommentStart(line: string): number {
+	let inString = line.trimStart().startsWith('|');
+	for (let i = 0; i < line.length; i++) {
+		if (line[i] === '"') {
+			// Удвоенная кавычка переключает состояние дважды.
+			inString = !inString;
+		} else if (!inString && line.startsWith('//', i)) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+/** Проверяет, что вхождение тега допустимо для типа файла. */
+function isCommentLine(ext: string, line: string, tagMatchIndex: number): boolean {
+	if (ext === 'bsl' || ext === 'os') {
+		const start = bslCommentStart(line);
+		return start !== -1 && tagMatchIndex >= start + 2;
+	}
+	if (ext === 'md') {
+		return true;
+	}
 	if (ext === 'feature') {
-		if (!line.trimStart().startsWith('#')) {return false;}
+		if (!line.trimStart().startsWith('#')) {
+			return false;
+		}
 		const before = line.slice(0, tagMatchIndex).trim();
 		return before === '' || before === '#' || before.startsWith('# ');
 	}
@@ -73,12 +91,13 @@ function isCommentLine(uri: vscode.Uri, line: string, tagMatchIndex: number): bo
 
 function scanFile(uri: vscode.Uri, content: string, regex: RegExp, root: string): TodoEntry[] {
 	const entries: TodoEntry[] = [];
+	const ext = (uri.fsPath.split('.').pop() ?? '').toLowerCase();
 	const lines = content.split(/\r?\n/);
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i];
 		regex.lastIndex = 0;
 		let match = regex.exec(line);
-		while (match && !isCommentLine(uri, line, match.index)) {
+		while (match && !isCommentLine(ext, line, match.index)) {
 			match = regex.exec(line);
 		}
 		if (match) {
