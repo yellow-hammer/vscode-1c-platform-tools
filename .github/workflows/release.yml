@@ -57,10 +57,10 @@ jobs:
         with:
           fetch-depth: 0 # нужно для git-cliff
 
-      - name: Установить Node.js 22
+      - name: Установить Node.js 24
         uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'npm'
 
       - name: Установить зависимости

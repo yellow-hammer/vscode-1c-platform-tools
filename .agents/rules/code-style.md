@@ -5,7 +5,7 @@
 - **tsconfig**: strict mode, target ES2022, module Node16 (см. `tsconfig.json`)
 - Импорты размещай в начале файла. Для модулей Node.js используй префикс `node:`, например `node:path` или `node:fs/promises`.
 - ESLint: camelCase/PascalCase, фигурные скобки, строгое равенство
-- Требования: Node.js >=20 (package.json engines), версию VS Code см. в engines.vscode
+- Требования: Node.js >=24.5.0 (package.json engines), версию VS Code см. в engines.vscode
 
 ## Логирование и ошибки
 
