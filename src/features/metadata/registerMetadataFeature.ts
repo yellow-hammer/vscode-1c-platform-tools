@@ -21,7 +21,7 @@ import { createOneScriptPackageMember } from './oneScriptPackageCreate';
 import { newEdtExtensionDir, NO_PLACE_FOR_EDT_EXTENSION } from '../extensions/extensionRoots';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { addBspRegistration } from './bspRegistration';
+import { addBspRegistration, registerBspForAgent } from './bspRegistration';
 import {
 	ensureMdSparrowRuntime,
 	type MdSparrowRuntime,
@@ -120,7 +120,8 @@ import {
 } from './metadataTreeView';
 import { notifyQuiet } from '../../shared/notify';
 import { isGithubRateLimit, offerGithubTokenOnRateLimit } from '../../shared/githubToken';
-import { uiOnlyHandler } from '../../shared/agentGate';
+import { isAgentOptions, uiOnlyHandler } from '../../shared/agentGate';
+import type { CommandExecutionOptions } from '../../shared/commandExecutionTypes';
 import { describeComponentState, readComponentStates, updateComponents } from '../../shared/componentsRegistry';
 import { CfDumpFinding, DumpValidationDiagnostics } from './dumpValidationDiagnostics';
 import { metadataCompileTarget, metadataVersionTarget, sourceDirectoryOf, type MetadataCompileKind } from './metadataCompileTarget';
@@ -2436,7 +2437,14 @@ export function registerMetadataFeature(
 		),
 		registerMetadataCommand(
 			'1c-platform-tools.epf.addBspRegistration',
-			async (item?: MetadataLeafTreeItem) => {
+			async (item?: unknown) => {
+				if (isAgentOptions(item)) {
+					const result = await registerBspForAgent(currentRoot(), item as CommandExecutionOptions);
+					if (result.success && result.artifact) {
+						metadataTreeProvider.refreshExternalModule(result.artifact);
+					}
+					return result;
+				}
 				const node = resolveSelectedMetadataLeaf(item instanceof MetadataLeafTreeItem ? item : undefined);
 				if (!node?.resourceUri) {
 					void vscode.window.showInformationMessage('Выберите внешний отчёт или обработку.');

@@ -25,7 +25,7 @@ description: Тестирование 1С и OneScript. Используй, ко
 | Синтаксический контроль | `1c-platform-tools.syntaxCheck.run` | `syntaxCheck_run` | результат |
 | Обновить ошибки в Problems | `1c-platform-tools.syntaxCheck.refresh` | `syntaxCheck_refresh` | без исхода |
 | Очистить ошибки в Problems | `1c-platform-tools.syntaxCheck.clear` | `syntaxCheck_clear` | без исхода |
-| Отчёт Allure | `1c-platform-tools.test.allure` | `test_allure` | отказ |
+| Отчёт Allure | `1c-platform-tools.test.allure` | `test_allure` | результат |
 | Включить фреймворки | `1c-platform-tools.test.configure` | `test_configure` | результат |
 | Собрать unit-тесты | `1c-platform-tools.test.compileEpf` | `test_compileEpf` | результат |
 | Разобрать unit-тесты | `1c-platform-tools.test.decompileEpf` | `test_decompileEpf` | результат |
@@ -76,7 +76,7 @@ OneUnit (`execute -d <каталог> -r`) включает подкаталог
 
 ## Allure и отчёт мутаций
 
-`test_allure` при `wait: true` отвечает «Allure-отчёт открывается в браузере; wait: true недоступен» и отчёт не строит. С `wait: false` отчёт строится и открывается в браузере.
+`test_allure` строит отчёт и возвращает путь к нему. Если пользователь попросил открыть отчёт в браузере, передай `wait: false`.
 
 `test_mutatos` возвращает итог прогона и пути отчётов. Команда `1c-platform-tools.test.mutatosReport` открывает HTML у человека и в MCP не публикуется. `1c-platform-tools.test.mutatosItem` — пункт меню узла панели, инструмента нет.
 

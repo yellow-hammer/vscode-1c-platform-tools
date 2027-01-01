@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { mock } from 'node:test';
 import { ConfigurationCommands } from '../../commands/configurationCommands';
 import { ExtensionsCommands } from '../../commands/extensionsCommands';
+import { runCommandGroups, type CommandGroup } from '../../shared/commandGroups';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { parseVRunnerVersion } from '../../shared/vrunnerVersion';
 import { runWithProject } from '../../shared/workspaceProjects';
@@ -123,10 +124,61 @@ suite('Загрузка и выгрузка конфигурации и расш
 		]);
 	});
 
+	test('обе загрузки по списку возвращают результат и не подменяют отсутствующий список полной загрузкой', async () => {
+		await copySources();
+		const extensions = new ExtensionsCommands(createMockExtensionContext());
+		const opts = { wait: true, updateDb: false, extensions: ['МоёРасширение'] };
+		await runWithProject(root, async () => {
+			for (const command of [commands, extensions]) {
+				const missing = await command.loadFromFilesByList(opts);
+				assert.equal(missing?.success, false);
+				assert.match(missing?.stderr ?? '', /\.1cpt[\\/]objlist\.txt/);
+			}
+			assert.equal(calls.length, 0);
+			await copyList();
+			const cf = await commands.loadFromFilesByList(opts);
+			assert.ok(cf?.success, cf?.stderr);
+			const cfe = await extensions.loadFromFilesByList(opts);
+			assert.ok(cfe?.success, cfe?.stderr);
+		});
+		assert.equal(calls.length, 2);
+		assert.ok(calls[0].includes('--list'));
+		assert.match(calls[1].join(' '), /-Extension Расширение -listFile .* -partial/);
+	});
+
+	test('сбой частичной загрузки отменяет обновление БД и освобождает временный список', async () => {
+		await copySources();
+		await copyList();
+		const runner = VRunnerManager.getInstance();
+		mock.method(runner, 'getOutPath', () => 'build/out');
+		const out = path.join(root, 'build/out');
+		mock.method(runner, 'executeVRunnerBatch', async (steps: string[][], options: { groups: CommandGroup[] }) => {
+			assert.equal(steps.length, 2);
+			const exitCode = await runCommandGroups(options.groups, async (index) => {
+				calls.push(steps[index]);
+				const files = await fs.readdir(out);
+				assert.equal(files.length, 1);
+				assert.equal(await fs.readFile(path.join(out, files[0]), 'utf8'), 'Configuration.xml');
+				return 7;
+			}, {});
+			return { success: false, exitCode, stdout: '', stderr: 'Ошибка загрузки' };
+		});
+		const extensions = new ExtensionsCommands(createMockExtensionContext());
+		const result = await runWithProject(root, () => extensions.loadFromFilesByList({ wait: true, updateDb: true }));
+		assert.equal(result?.exitCode, 7);
+		assert.equal(result?.stderr, 'Ошибка загрузки');
+		assert.equal(calls.length, 1);
+		assert.deepEqual(await fs.readdir(out), []);
+	});
+
+	async function copyList() {
+		await fs.mkdir(path.join(root, '.1cpt'));
+		await fs.copyFile(fixturePath('projectLayout', 'designer', 'objlist.txt'), path.join(root, '.1cpt', 'objlist.txt'));
+	}
+
 	test('загрузка расширения по objlist.txt обновляет БД только по запросу', async () => {
 		await copySources();
-		await fs.mkdir(path.join(root, '.1cpt'));
-		await fs.writeFile(path.join(root, '.1cpt', 'objlist.txt'), 'src/cfe/МоёРасширение/Configuration.xml');
+		await copyList();
 		const extensions = new ExtensionsCommands(createMockExtensionContext());
 		const opts = { wait: false, extensions: ['МоёРасширение'] };
 		const batches: number[][] = [];

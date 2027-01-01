@@ -45,6 +45,36 @@ suite('Служебные файлы через MCP', () => {
 		});
 	}
 
+	test('отдельный файл создаётся один раз, ошибка записи возвращается агенту', async () => {
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), 'service-files-mcp-'));
+		const runner = VRunnerManager.getInstance();
+		mock.method(runner, 'getExtensionPath', () => path.resolve(__dirname, '../../..'));
+		mock.method(runner, 'setActiveEnvProfileId', async () => {});
+		try {
+			const command = new ServiceFilesCommands();
+			const opts = { wait: true, projectPath: root };
+			for (const id of ['gitignore', 'gitattributes', 'env'] as const) {
+				const name = id === 'env' ? 'env.json' : `.${id}`;
+				const file = path.join(root, name);
+				const made = await command.createFile(id, opts);
+				assert.ok(made?.success, made?.stderr);
+				assert.deepEqual(made.data, { created: [name] });
+				assert.ok((await fs.stat(file)).size > 0);
+				const again = await command.createFile(id, opts);
+				assert.ok(again?.success);
+				assert.deepEqual(again.data, { created: [] });
+				await fs.unlink(file);
+				await fs.mkdir(file);
+				const failed = await command.createFile(id, opts);
+				assert.equal(failed?.success, false);
+				assert.ok(failed?.stderr.includes(name));
+			}
+		} finally {
+			mock.restoreAll();
+			await fs.rm(root, { recursive: true, force: true });
+		}
+	});
+
 	test('базовый набор сообщает записанные файлы, повтор и ошибку записи', async () => {
 		const root = await fs.mkdtemp(path.join(os.tmpdir(), 'service-files-mcp-'));
 		const vrunner = VRunnerManager.getInstance();

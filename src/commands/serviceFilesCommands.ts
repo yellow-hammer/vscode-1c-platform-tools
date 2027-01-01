@@ -375,24 +375,21 @@ export class ServiceFilesCommands extends BaseCommand {
 	}
 
 	/**
-	 * Создаёт .gitignore для проекта 1С (если его нет)
+	 * Создаёт один служебный файл. В окне можно выбрать секции профиля или открыть готовый файл.
+	 *
+	 * @param id - Служебный файл
+	 * @param opts - Параметры вызова агента
+	 * @returns Промис, который разрешается результатом создания для агента
 	 */
-	async createGitignore(): Promise<void> {
-		await this.ensure('gitignore');
-	}
-
-	/**
-	 * Создаёт .gitattributes (если его нет)
-	 */
-	async createGitattributes(): Promise<void> {
-		await this.ensure('gitattributes');
-	}
-
-	/**
-	 * Создаёт базовый env.json (если его нет)
-	 */
-	async createEnvJson(): Promise<void> {
-		await this.ensure('env');
+	async createFile(id: 'gitignore' | 'gitattributes' | 'env', opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		if (!opts) {
+			return this.ensure(id);
+		}
+		const spec = id === 'env' ? resolveLaunchProfileSpec('v2') : getServiceFileSpec(id);
+		if (!spec) {
+			return this.executionError('Не найден шаблон служебного файла.');
+		}
+		return this.createFiles(opts, spec);
 	}
 
 	/**
@@ -400,17 +397,23 @@ export class ServiceFilesCommands extends BaseCommand {
 	 * Профиль пишется со всеми секциями команд.
 	 */
 	async createRecommendedSet(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const workspaceRoot = opts?.wait ? this.getExecutionCwd(opts) : this.ensureWorkspace();
+		return this.createFiles(opts);
+	}
+
+	private async createFiles(opts?: CommandExecutionOptions, file?: ServiceFileSpec): Promise<StructuredCommandResult | void> {
+		const workspaceRoot = this.getExecutionCwd(opts);
 		if (!workspaceRoot) {
-			return opts?.wait ? this.executionError('Откройте проект для создания служебных файлов.') : undefined;
+			return this.missingWorkspace(opts);
 		}
-		const specs = serviceFilesFor(isOneScriptProject(workspaceRoot)).filter((spec) => spec.recommended);
+		const specs = file ? [file] : serviceFilesFor(isOneScriptProject(workspaceRoot)).filter((spec) => spec.recommended);
 		const created: string[] = [];
 		try {
 			for (const spec of specs) {
 				if (spec.id === 'launchProfile') {
-					await this.vrunner.getVRunnerVersion();
-					const schema = this.vrunner.getActiveSettingsSchema();
+					if (!file) {
+						await this.vrunner.getVRunnerVersion();
+					}
+					const schema = file ? 'v2' : this.vrunner.getActiveSettingsSchema();
 					const profileName = baseSettingsFileName(schema);
 					const written = await createMissingFile(path.join(workspaceRoot, profileName), async () => {
 						const content = schema === 'v3'
@@ -431,9 +434,9 @@ export class ServiceFilesCommands extends BaseCommand {
 				}
 			}
 		} catch (error) {
-			const message = `Не удалось создать базовый набор: ${(error as Error).message}`;
+			const message = `Не удалось создать ${file?.relPath ?? 'базовый набор'}: ${(error as Error).message}`;
 			log.error(message);
-			if (opts?.wait) {
+			if (file || opts?.wait) {
 				return { ...this.executionError(message), stdout: created.join(', '), data: { created } };
 			}
 			void vscode.window.showErrorMessage(message);
@@ -442,6 +445,10 @@ export class ServiceFilesCommands extends BaseCommand {
 			if (created.length > 0) {
 				this.refreshTree();
 			}
+		}
+		if (file) {
+			const stdout = created.length > 0 ? `Создан ${file.relPath}` : `Файл ${file.relPath} уже есть`;
+			return { success: true, exitCode: 0, stdout, stderr: '', data: { created } };
 		}
 		const message = created.length > 0
 			? `Базовый набор служебных файлов готов, созданы: ${created.join(', ')}`

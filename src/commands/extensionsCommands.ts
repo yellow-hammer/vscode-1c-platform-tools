@@ -631,49 +631,22 @@ export class ExtensionsCommands extends BaseCommand {
 	 * Частичная загрузка расширений из objlist.txt. Временный список удаляется по завершении обработки расширения.
 	 */
 	async loadFromFilesByList(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const reject = this.rejectIfWait(
-			opts,
-			'Частичная загрузка расширений по objlist выполняется в несколько шагов. Параметр wait: true недоступен'
-		);
-		if (reject) {
-			return reject;
+		const workspaceRoot = this.getExecutionCwd(opts);
+		if (!workspaceRoot) {
+			return this.missingWorkspace(opts);
 		}
-
-		const workspaceRoot = this.ensureWorkspace();
-		if (!workspaceRoot || !(await this.ensureOscriptForExecution(opts))) {
-			return;
+		const lines = await this.readObjlist(workspaceRoot, opts);
+		if (!Array.isArray(lines)) {
+			return lines;
 		}
-		if (!(await this.vrunner.ensureProfileSettingsFile(true))) {
-			return;
-		}
-
-		const buildPath = this.vrunner.getOutPath();
-		const buildFullPath = path.resolve(workspaceRoot, buildPath);
-
-		const lines = await this.readObjlist(workspaceRoot);
-		if (!lines) {
-			return;
-		}
-
-		const extensions = await this.requireExtensions('solution', opts);
-		if (!Array.isArray(extensions)) {
-			return;
-		}
-		// Список объектов знает раскладку выгрузки: проекту EDT его не подать
-		if (extensions.some((extension) => extension.format === 'edt')) {
-			return this.reportUnavailable(
-				'Загрузка по objlist.txt работает только с выгрузкой конфигуратора, а расширения в формате 1С:EDT.',
-				opts
-			);
-		}
-
-		const selected = await this.selectExtensions(extensions, opts);
+		const selected = await this.chooseExtensions(opts, 'solution');
 		if (!Array.isArray(selected)) {
 			return selected;
 		}
-		if (selected.length === 0) {
-			return this.reportEmptySelection(
-				`Расширений ${emptySelectionSource('solution', opts)} в рабочей области нет`,
+		// Список объектов знает раскладку выгрузки: проекту EDT его не подать
+		if (selected.some((extension) => extension.format === 'edt')) {
+			return this.reportUnavailable(
+				'Загрузка по objlist.txt доступна только для расширений в формате 1C:Конфигуратор.',
 				opts
 			);
 		}
@@ -681,8 +654,7 @@ export class ExtensionsCommands extends BaseCommand {
 		const pathsByExtension = this.pathsByExtensionFromObjlist(workspaceRoot, selected, lines);
 		if (pathsByExtension.size === 0) {
 			log.info('В objlist.txt нет путей в каталогах расширений');
-			vscode.window.showInformationMessage('В objlist.txt нет путей из каталогов расширений.');
-			return;
+			return this.reportEmptySelection('В objlist.txt нет путей из каталогов расширений.', opts);
 		}
 
 		const updateDb = await decideUpdateDb(opts);
@@ -690,8 +662,10 @@ export class ExtensionsCommands extends BaseCommand {
 			return;
 		}
 
-		if (!(await this.ensureDirectoryExists(buildFullPath, `Ошибка при создании каталога ${buildPath}`))) {
-			return;
+		const buildPath = this.vrunner.getOutPath();
+		const buildFullPath = path.resolve(workspaceRoot, buildPath);
+		if (!(await this.ensureDirectoryForExecution(buildFullPath, opts))) {
+			return this.rejectIfWait(opts, 'Не удалось создать каталог списков расширений.');
 		}
 
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
@@ -728,18 +702,7 @@ export class ExtensionsCommands extends BaseCommand {
 			});
 		}
 
-		if (intents.length === 0) {
-			return;
-		}
-
-		await this.runPlanned(intents, {
-			cwd: workspaceRoot,
-			name: commandName.title,
-			appendOverrides: false,
-			settingsFile: opts?.settingsFile,
-			ibConnection: opts?.ibConnection,
-			batch,
-		});
+		return this.runExtensionBatch(intents, opts, commandName.title, undefined, { batch });
 	}
 
 	/**
