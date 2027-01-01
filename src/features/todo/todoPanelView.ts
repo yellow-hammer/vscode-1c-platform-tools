@@ -6,6 +6,7 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { countWord } from '../../shared/countWord';
 import { directoryKey } from '../../shared/projectLayout';
 import { projectScanRoots, sameProjectRoot, type ProjectScanRoot } from '../../shared/workspaceProjects';
 import {
@@ -82,15 +83,8 @@ function getIconForTag(tag: string): vscode.ThemeIcon {
 	return new vscode.ThemeIcon('primitive-dot', new vscode.ThemeColor(colorId));
 }
 
-/** Склонение «пункт» для числа (1 пункт, 2 пункта, 5 пунктов). */
 function pluralPoints(count: number): string {
-	if (count === 1) {
-		return 'пункт';
-	}
-	if (count >= 2 && count <= 4) {
-		return 'пункта';
-	}
-	return 'пунктов';
+	return countWord(count, 'пункт', 'пункта', 'пунктов');
 }
 
 /**
