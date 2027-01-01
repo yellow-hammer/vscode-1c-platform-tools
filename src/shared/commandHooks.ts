@@ -1,19 +1,17 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
-import { exec } from 'node:child_process';
-import { promisify } from 'node:util';
 import type { StructuredCommandResult } from './commandExecutionTypes';
+import { runShellStep } from './shellStep';
 import { logger } from './logger';
 import { envName } from './ovmPaths';
 import { VRunnerManager } from './vrunnerManager';
 import { projectRootKey, runWithProject } from './workspaceProjects';
 import { untrustedWorkspaceBlocks, WORKSPACE_TRUST_REQUIRED } from './workspaceTrust';
 
-const execAsync = promisify(exec);
 const log = logger.scope('hooks');
 
 const HOOKS_FILE = path.join('.1cpt', 'hooks.json');
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_SECONDS = 30;
 
 /** Объектная форма описания одного действия хука */
 interface HookAction {
@@ -99,6 +97,7 @@ function normalizeSteps(step: HookStep | HookStep[] | undefined): HookAction[] {
 interface HookStepResult {
 	exitCode: number;
 	output: string;
+	timeoutMessage?: string;
 }
 
 async function runStep(
@@ -110,22 +109,9 @@ async function runStep(
 	if (untrustedWorkspaceBlocks(`хук: ${step.command}`)) {
 		return { exitCode: 1, output: WORKSPACE_TRUST_REQUIRED };
 	}
-	const timeoutMs = (step.timeout ?? DEFAULT_TIMEOUT_MS / 1000) * 1000;
-	try {
-		const { stdout, stderr } = await execAsync(step.command, {
-			cwd,
-			env,
-			timeout: timeoutMs,
-			maxBuffer: 10 * 1024 * 1024,
-			windowsHide: true,
-		});
-		const output = [stdout, stderr].filter(Boolean).join('\n');
-		return { exitCode: 0, output };
-	} catch (err: unknown) {
-		const e = err as { code?: number | string; stdout?: string; stderr?: string };
-		const output = [e.stdout, e.stderr].filter(Boolean).join('\n');
-		return { exitCode: typeof e.code === 'number' ? e.code : 1, output };
-	}
+	const timeout = step.timeout ?? DEFAULT_TIMEOUT_SECONDS;
+	const { exitCode, stdout, stderr, timeoutMessage } = await runShellStep(step.command, cwd, env, timeout);
+	return { exitCode, output: [stdout, stderr].filter(Boolean).join('\n'), timeoutMessage };
 }
 
 async function runPhase(
@@ -145,7 +131,8 @@ async function runPhase(
 			continue;
 		}
 		log.info(`[${phaseName}] ${step.command}`);
-		const { exitCode, output } = await runStep(step, env, cwd);
+		const result = await runStep(step, env, cwd);
+		const { exitCode, output, timeoutMessage } = result;
 		if (output) {
 			for (const line of output.split('\n')) {
 				if (line.trim()) {
@@ -154,9 +141,10 @@ async function runPhase(
 			}
 		}
 		if (exitCode !== 0) {
-			log.warn(`[${phaseName}] завершился с кодом ${exitCode}`);
+			const reason = timeoutMessage ?? `завершился с кодом ${exitCode}`;
+			log.warn(`[${phaseName}] ${reason}`);
 			if (!step.continueOnError) {
-				return { exitCode, output };
+				return result;
 			}
 		}
 	}
@@ -278,7 +266,7 @@ export async function runWithHooks(opts: RunWithHooksOptions): Promise<Structure
 			success: false,
 			exitCode: failure.exitCode,
 			stdout: '',
-			stderr: ['Команда не запущена из-за ошибки хука pre.', failure.output].filter(Boolean).join('\n'),
+			stderr: ['Команда не запущена из-за ошибки хука pre.', failure.timeoutMessage, failure.output].filter(Boolean).join('\n'),
 		};
 	}
 
@@ -323,12 +311,12 @@ export async function runHookPhaseDry(
 			continue;
 		}
 		lines.push(`> ${step.command}`);
-		const { exitCode, output } = await runStep(step, env, workspaceRoot);
+		const { exitCode, output, timeoutMessage } = await runStep(step, env, workspaceRoot);
 		if (output.trim() !== '') {
 			lines.push(output.trim());
 		}
 		if (exitCode !== 0) {
-			lines.push(`шаг завершился с кодом ${exitCode}`);
+			lines.push(timeoutMessage ?? `шаг завершился с кодом ${exitCode}`);
 			if (step.continueOnError !== true) {
 				return { success: false, output: lines.join('\n') };
 			}

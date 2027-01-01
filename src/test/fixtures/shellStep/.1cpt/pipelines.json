@@ -1,0 +1,29 @@
+{
+	"version": 2,
+	"pipelines": [
+		{
+			"id": "timeout",
+			"name": "Загрузка",
+			"nodes": [
+				{ "id": "load", "name": "Загрузить", "type": "shell", "script": "echo Loading 1 of 20 && node wait.cjs", "timeout": 1 }
+			],
+			"edges": []
+		},
+		{
+			"id": "failure",
+			"name": "Ошибка программы",
+			"nodes": [
+				{ "id": "fail", "name": "Проверить", "type": "shell", "script": "echo failure && exit 7", "timeout": 30 }
+			],
+			"edges": []
+		},
+		{
+			"id": "retry",
+			"name": "Повтор после остановки",
+			"nodes": [
+				{ "id": "write", "type": "shell", "script": "node child.cjs", "timeout": 2, "retry": 1 }
+			],
+			"edges": []
+		}
+	]
+}

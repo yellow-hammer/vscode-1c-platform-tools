@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import { spawn, exec, type ChildProcess } from 'node:child_process';
+import { spawn, execFile, type ChildProcess } from 'node:child_process';
+import { promisify } from 'node:util';
 import { processAlive } from './cacheDir';
 import { logger } from './logger';
 import { ProcessOutputDecoder } from './processOutput';
@@ -7,6 +8,7 @@ import { pidSignalSender, signalUntilExit, waitProcessGone } from './processTerm
 import { untrustedWorkspaceBlocks, WORKSPACE_TRUST_REQUIRED } from './workspaceTrust';
 
 const log = logger.scope('process');
+const execFileAsync = promisify(execFile);
 
 /**
  * Результат выполнения отменяемого процесса
@@ -65,6 +67,8 @@ export interface CancellableProcessOptions {
 	env?: NodeJS.ProcessEnv;
 	/** Токен отмены: при срабатывании дерево процессов завершается принудительно */
 	token?: vscode.CancellationToken;
+	/** Предел в байтах для каждого потока. При превышении останавливаем процесс с ошибкой. */
+	maxBuffer?: number;
 	/** Колбэк живого вывода: вызывается на каждый чанк stdout и stderr */
 	onOutput?: (chunk: string, stream: 'stdout' | 'stderr') => void;
 	/** Уборка при отмене: дерево процессов завершается после неё, если процесс ещё не вышел сам */
@@ -99,11 +103,12 @@ async function killProcessTree(child: ChildProcess): Promise<void> {
 	}
 	log.info(`Отмена: завершаю дерево процессов pid ${pid}`);
 	if (process.platform === 'win32') {
-		exec(`taskkill /pid ${pid} /t /f`, (error) => {
-			if (error) {
-				log.warn(`taskkill для pid ${pid} завершился с ошибкой: ${error.message}`);
-			}
-		});
+		// Оболочка может закрыться раньше, чем taskkill закончит работу с её потомками.
+		try {
+			await execFileAsync('taskkill', ['/pid', String(pid), '/t', '/f'], { windowsHide: true });
+		} catch (error) {
+			log.warn(`taskkill для pid ${pid} завершился с ошибкой: ${(error as Error).message}`);
+		}
 	} else {
 		try {
 			await signalUntilExit(
@@ -171,7 +176,7 @@ async function executeCommand(command: ProcessCommand, options?: CancellableProc
 	return new Promise((resolve) => {
 		let stdout = '';
 		let stderr = '';
-		let cancellation: Promise<void> | undefined;
+		let stopping: { reason: 'token' | 'maxBuffer'; done: Promise<void> } | undefined;
 		let settled = false;
 
 		const spawnOptions = {
@@ -200,36 +205,52 @@ async function executeCommand(command: ProcessCommand, options?: CancellableProc
 			}
 			settled = true;
 			cancellationSubscription?.dispose();
-			const cancelled = cancellation !== undefined;
-			if (cancelled) {
-				await cancellation;
+			if (stopping) {
+				await stopping.done;
 				options?.onCancelled?.();
 			}
 			resolve({
-				success: exitCode === 0 && !cancelled,
+				success: exitCode === 0 && !stopping,
 				stdout,
 				stderr,
-				exitCode,
-				cancelled
+				exitCode: stopping?.reason === 'maxBuffer' ? -1 : exitCode,
+				cancelled: stopping?.reason === 'token'
 			});
 		};
 
-		const cancellationSubscription = options?.token?.onCancellationRequested(() => {
-			cancellation = cleanUpOnCancel().then(() => killProcessTree(child));
-		});
+		// Уборка и завершение дерева выполняются один раз. Сохраняем первую причину остановки.
+		const stop = (reason: 'token' | 'maxBuffer') => {
+			stopping ??= { reason, done: cleanUpOnCancel().then(() => killProcessTree(child)) };
+		};
+		const cancellationSubscription = options?.token?.onCancellationRequested(() => stop('token'));
+
+		// Как у exec, считаем байты до декодирования отдельно для каждого потока.
+		const bytes = { stdout: 0, stderr: 0 };
+		const limit = (chunk: Buffer, stream: 'stdout' | 'stderr'): Buffer => {
+			if (options?.maxBuffer === undefined) {
+				return chunk;
+			}
+			const remaining = options.maxBuffer - bytes[stream];
+			if (chunk.length > remaining) {
+				stop('maxBuffer');
+				chunk = chunk.subarray(0, remaining);
+			}
+			bytes[stream] += chunk.length;
+			return chunk;
+		};
 
 		// Кодировку выбирает декодер: на Windows консольные программы пишут не в UTF-8
 		const stdoutDecoder = new ProcessOutputDecoder();
 		const stderrDecoder = new ProcessOutputDecoder();
 		child.stdout?.on('data', (chunk: Buffer) => {
-			const text = stdoutDecoder.push(chunk);
+			const text = stdoutDecoder.push(limit(chunk, 'stdout'));
 			if (text !== '') {
 				stdout += text;
 				options?.onOutput?.(text, 'stdout');
 			}
 		});
 		child.stderr?.on('data', (chunk: Buffer) => {
-			const text = stderrDecoder.push(chunk);
+			const text = stderrDecoder.push(limit(chunk, 'stderr'));
 			if (text !== '') {
 				stderr += text;
 				options?.onOutput?.(text, 'stderr');
