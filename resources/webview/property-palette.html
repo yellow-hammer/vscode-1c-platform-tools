@@ -763,9 +763,21 @@
 				reset(message.state, message.editable === true);
 				if (message.focusKey) {
 					const row = Array.from(list.querySelectorAll('.row')).find(el => el.dataset.propertyKey === message.focusKey);
-					const control = row?.querySelector('input, select, textarea');
-					control?.focus();
-					control?.select?.();
+					if (row) {
+						row.click();
+						row.scrollIntoView({ block: 'center' });
+						const control = row.querySelector('input, select, textarea, .list-button');
+						row.tabIndex = -1;
+						(control && !control.disabled ? control : row).focus({ preventScroll: true });
+						if (control instanceof HTMLTextAreaElement && message.focusRange) {
+							const { start, length } = message.focusRange;
+							control.setSelectionRange(start, start + length);
+							const line = control.value.slice(0, start).split('\n').length - 1;
+							control.scrollTop = line * (parseFloat(getComputedStyle(control).lineHeight) || 18) - control.clientHeight / 2;
+						} else {
+							control?.select?.();
+						}
+					}
 					vscode.postMessage({ type: 'propertyFocused', key: message.focusKey });
 				}
 				saveStatus.textContent = '';

@@ -1501,7 +1501,7 @@ button.pv-commandbar-more:hover {
 
 .pv-selected {
 	outline: 2px solid var(--pick);
-	outline-offset: 1px;
+	outline-offset: -2px;
 }
 
 .pv-unknown {

@@ -80,6 +80,7 @@
 	}
 	#hits span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	#hits span:first-child { font-weight: 600; }
+	#hits span:first-child, #hits .reference-field { white-space: normal; overflow-wrap: anywhere; }
 	#hits mark {
 		color: inherit;
 		background: var(--vscode-editor-findMatchHighlightBackground);
@@ -94,7 +95,7 @@
 	</label>
 	<section id="refs" hidden>
 		<header><strong id="target"></strong><button id="close" title="Закрыть результаты" aria-label="Закрыть результаты">×</button></header>
-		<input id="filter" type="search" placeholder="Отбор по пути и тексту…" aria-label="Отбор по пути и тексту" />
+		<input id="filter" type="search" placeholder="Отбор по объекту и тексту…" aria-label="Отбор по объекту и тексту" />
 		<output id="status"></output>
 		<nav id="pages" hidden>
 			<button id="previous" aria-label="Предыдущая страница">←</button>
@@ -138,19 +139,20 @@
 			byId('previous').disabled = data.page === 0;
 			byId('next').disabled = data.page + 1 >= data.pages;
 			data.rows.forEach((hit, index) => {
-				const location = hit.location || hit.file + ':' + (hit.line + 1) + ':' + (hit.column + 1);
-				const title = location + '\n' + hit.text + (hit.location ? '\n' + hit.file : '');
+				const location = hit.location;
+				const title = location + '\n' + hit.text + (hit.line !== undefined ? '\nСтолбец ' + (hit.column + 1) : '');
 				const old = hits.children[index];
 				if (old?.title === title) { return; }
 				const button = document.createElement('button');
 				button.title = title;
 				const path = document.createElement('span');
-				path.textContent = hit.location || location.split(/[\\/]/).filter(part => !['Ext', 'Forms'].includes(part)).slice(-3).join('/');
+				path.textContent = location;
 				const excerpt = document.createElement('span');
+				if (hit.line === undefined) { excerpt.className = 'reference-field'; }
 				const match = document.createElement('mark');
 				match.textContent = hit.text.slice(hit.offset, hit.offset + data.name.length);
 				const prefix = hit.text.slice(0, hit.offset);
-				excerpt.append(!hit.location && prefix.length > 18 ? '…' + prefix.slice(-18) : prefix, match, hit.text.slice(hit.offset + data.name.length));
+				excerpt.append(hit.line !== undefined && prefix.length > 18 ? '…' + prefix.slice(-18) : prefix, match, hit.text.slice(hit.offset + data.name.length));
 				button.append(path, excerpt);
 				button.onclick = () => {
 					hits.querySelector('[aria-current]')?.removeAttribute('aria-current');

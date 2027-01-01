@@ -420,6 +420,12 @@
 	outline-offset: -2px;
 }
 .ui-root :is(.ui-link, .edit-module-link):focus-visible { outline-offset: 2px; }
+.ui-root .ui-reference-target {
+	outline: 2px solid var(--vscode-focusBorder);
+	outline-offset: -2px;
+	background-color: var(--vscode-editor-findMatchHighlightBackground);
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.ui-root :where(.ui-controls, .ui-bar, .ui-tabs) * {
 		animation: none !important;

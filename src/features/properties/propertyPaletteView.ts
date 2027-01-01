@@ -103,6 +103,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	private _state: PropertyPaletteState | undefined;
 	/** Кто последним показал свойства: чужой источник не гасит чужое выделение. */
 	private _focusKey: string | undefined;
+	private _focusRange?: { start: number; length: number };
 	private _ownerId: string | undefined;
 	private _onApply: PropertyApplyHandler | undefined;
 	private _onPreview: PropertyPreviewHandler | undefined;
@@ -134,9 +135,10 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		return this._hasDraft;
 	}
 
-	focusProperty(ownerId: string, key: string): void {
+	focusProperty(ownerId: string, key: string, range?: { start: number; length: number }): void {
 		if (this._ownerId === ownerId) {
 			this._focusKey = key;
+			this._focusRange = range;
 			this.push();
 		}
 	}
@@ -382,6 +384,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		void this._view?.webview.postMessage({
 			type: 'state',
 			focusKey: this._focusKey,
+			focusRange: this._focusKey ? this._focusRange : undefined,
 			state: this._state,
 			editable: this._onApply !== undefined,
 		}).then((delivered) => {

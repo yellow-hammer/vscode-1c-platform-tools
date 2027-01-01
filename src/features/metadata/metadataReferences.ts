@@ -1,18 +1,27 @@
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { revealReference } from '../editors/openPanels';
+import type { PropertyPaletteViewProvider } from '../properties/propertyPaletteView';
 import { logger } from '../../shared/logger';
 import { directoryKey } from '../../shared/projectLayout';
 import { formContentFileOf, formModuleNextTo } from '../../shared/objectPaths';
 import type { FormContentDto } from './formViewerPanel';
 import type { MdSparrowParams } from './mdSparrowParams';
 import {
-	MetadataLeafTreeItem, MetadataObjectNodeTreeItem, MetadataSourceTreeItem, MetadataTreeDataProvider, normalizeMetadataObjectType,
+	MetadataLeafTreeItem, MetadataObjectNodeTreeItem, MetadataObjectSectionTreeItem, MetadataSourceTreeItem, MetadataTreeDataProvider, normalizeMetadataObjectType,
 	objectChildFromFilePath, objectModuleFilePath,
 } from './metadataTreeView';
-import { bslOffsets, formReferences, propertyReferences, type ReferencePoint, ReferenceTarget } from './referenceMatcher';
+import { bslOffsets, formReferences, propertyReferences, kindLabel, targetLabel, type ReferencePoint, ReferenceTarget } from './referenceMatcher';
 
 const log = logger.scope('metadataReferences');
+
+const moduleLabels: Record<string, string> = {
+	ObjectModule: 'Модуль объекта', ManagerModule: 'Модуль менеджера', Module: 'Модуль',
+	RecordSetModule: 'Модуль набора записей', ValueManagerModule: 'Модуль менеджера значения',
+	ManagedApplicationModule: 'Модуль управляемого приложения', OrdinaryApplicationModule: 'Модуль обычного приложения',
+	SessionModule: 'Модуль сеанса', ExternalConnectionModule: 'Модуль внешнего соединения', CommandModule: 'Модуль команды',
+};
 
 export interface MetadataReference {
 	file: string;
@@ -21,11 +30,13 @@ export interface MetadataReference {
 	offset: number;
 	text: string;
 	location?: string;
+	point?: ReferencePoint;
 	editor?: 'openProperties' | 'openForm' | 'openDcs';
 }
 
 export interface ReferenceContext {
 	tree: MetadataTreeDataProvider;
+	palette: PropertyPaletteViewProvider;
 	read: (leaf: MetadataLeafTreeItem | MetadataSourceTreeItem, params: MdSparrowParams) => Promise<unknown>;
 }
 
@@ -38,7 +49,25 @@ export function referenceTarget(node: MetadataLeafTreeItem | MetadataObjectNodeT
 	};
 }
 
-export async function openReference(tree: MetadataTreeDataProvider, root: string, hit: MetadataReference, length: number): Promise<void> {
+async function referenceChild(tree: MetadataTreeDataProvider, leaf: MetadataLeafTreeItem, point: ReferencePoint) {
+	const sections = await tree.getChildren(leaf);
+	const section = sections.find((item) => item instanceof MetadataObjectSectionTreeItem && item.sectionKind === point.section);
+	if (!section) {
+		return undefined;
+	}
+	let parent = section;
+	for (const name of point.names) {
+		const children = await tree.getChildren(parent);
+		const child = children.find((item) => item instanceof MetadataObjectNodeTreeItem && item.name === name);
+		if (!child) {
+			return undefined;
+		}
+		parent = child;
+	}
+	return parent instanceof MetadataObjectNodeTreeItem ? parent : undefined;
+}
+
+export async function openReference({ tree, palette }: ReferenceContext, root: string, hit: MetadataReference, length: number): Promise<void> {
 	const file = path.join(root, hit.file);
 	if (hit.line !== undefined && hit.column !== undefined && /\.bsl$/i.test(file)) {
 		const start = new vscode.Position(hit.line, hit.column);
@@ -53,7 +82,26 @@ export async function openReference(tree: MetadataTreeDataProvider, root: string
 	if (!hit.editor) {
 		throw new Error('Для ссылки не найден редактор.');
 	}
+	const point = hit.point;
+	const inStructure = point && /^type/i.test(point.key) && ['attributes', 'tabularSections', 'dimensions', 'resources'].includes(point.section);
+	if (point && !inStructure && node instanceof MetadataLeafTreeItem && hit.editor === 'openProperties' && point.names.length) {
+		const child = await referenceChild(tree, node, point);
+		if (child) {
+			await vscode.commands.executeCommand('1c-platform-tools.metadata.openProperties', child);
+			palette.focusProperty('metadataTree', /^type/i.test(point.key) ? 'types' : point.key);
+			return;
+		}
+	}
 	await vscode.commands.executeCommand('1c-platform-tools.metadata.' + hit.editor, node);
+	if (point) {
+		if (hit.editor === 'openForm' || hit.editor === 'openDcs') {
+			revealReference(hit.editor === 'openForm' ? 'form' : 'dcsEditor', file, point);
+		} else if (node instanceof MetadataSourceTreeItem) {
+			revealReference('sourceProperties', file, point);
+		} else if (node instanceof MetadataLeafTreeItem && node.resourceUri) {
+			revealReference('objectProperties', node.resourceUri.fsPath, point);
+		}
+	}
 }
 
 export function moduleReferences(text: string, target: ReferenceTarget, file: string, objectModule: boolean, formObject: boolean): MetadataReference[] {
@@ -99,8 +147,9 @@ async function inspect(file: string, absolute: string, text: string, target: Ref
 				{ defaultRoles?: string[] };
 			const role = model.defaultRoles?.find((value) => value.replace(/^Role\./i, '').toLowerCase() === target.owner.toLowerCase());
 			if (role) {
-				const text = 'Основные роли · ' + role;
-				return [{ file, text, location: String(source.label), editor: 'openProperties', offset: text.length - target.owner.length }];
+				const text = 'Основные роли · ' + target.owner;
+				const point = { section: 'defaultRoles', names: [], key: 'defaultRoles', value: role };
+				return [{ file, text, point, location: 'Конфигурация.' + String(source.label), editor: 'openProperties', offset: text.length - target.owner.length }];
 			}
 		}
 		return [];
@@ -145,18 +194,30 @@ async function inspect(file: string, absolute: string, text: string, target: Ref
 		descriptions = propertyReferences([structure, properties], target);
 	} else if (kind === 'Role' && /[\\/]Rights\.xml$/i.test(file)) {
 		const rights = await context.read(leaf, { op: 'cf-role-rights-get', objectXml }) as { objects?: { name: string }[] };
-		descriptions = propertyReferences({ contentRefs: rights.objects?.map((row) => row.name) }, target);
+		descriptions = propertyReferences({ rightsRefs: rights.objects?.map((row) => row.name) }, target);
 	} else if ((child?.sectionKind === 'templates' || kind === 'CommonTemplate') && /[\\/]Template\.(xml|dcs)$/i.test(file)) {
 		editor = 'openDcs';
 		descriptions = propertyReferences(await context.read(leaf, { op: 'cf-dcs-info', objectXml: absolute }), target);
 	} else {
 		return [];
 	}
-	const location = [kind, leaf.name, child?.name].filter(Boolean).join('.');
-	const name = (target.member ?? target.owner).toLowerCase();
-	return descriptions.map(({ value: description }) => ({
-		file, location, editor, text: description, offset: description.toLowerCase().lastIndexOf(name),
-	}));
+	const location = [kindLabel(kind), leaf.name, child && (editor === 'openForm' ? 'Форма' : 'Макет'), child?.name].filter(Boolean).join('.');
+	const labels: Record<string, string> = {
+		DataPath: 'Путь к данным', FooterDataPath: 'Путь к данным подвала', mainTable: 'Основная таблица',
+		types: 'Тип', typeSets: 'Тип', type: 'Тип', query: 'Запрос', queryText: 'Запрос', contentRefs: 'Состав',
+		rightsRefs: 'Права', basedOn: 'Ввод на основании', owners: 'Владельцы', inputByString: 'Ввод по строке',
+		defaultObjectForm: 'Основная форма объекта', defaultListForm: 'Основная форма списка', choiceForm: 'Форма выбора',
+	};
+	const groups: Record<string, string> = { attributes: 'Реквизит', tabularSections: 'Табличная часть', items: 'Элемент',
+		dimensions: 'Измерение', resources: 'Ресурс', parameters: 'Параметр', dataSets: 'Набор данных' };
+	return descriptions.map((point) => {
+		const field = labels[point.key] ?? (/Form$/.test(point.key) ? 'Форма' : 'Свойство');
+		const names = point.names.join(point.section === 'tabularSections' ? ' · Реквизит ' : '.');
+		const place = [groups[point.section], names].filter(Boolean).join(' ');
+		const text = [field, targetLabel(target)].join(' · ');
+		return { file, location: [location, place].filter(Boolean).join(' · '), editor, point, text,
+			offset: text.length - (target.member ?? target.owner).length };
+	});
 }
 
 /** Текстовый отбор сокращает количество обращений к md-sparrow. Результаты даёт только проверка модели или кода. */
@@ -180,6 +241,18 @@ export async function collectReferences(root: string, target: ReferenceTarget, c
 			const text = dirty.get(uri.toString())?.getText() ?? decoder.decode(await readFile(uri.fsPath));
 			if (text.toLowerCase().includes(name)) {
 				const hits = await inspect(file, uri.fsPath, text, target, context, owners);
+				if (hits.length && /\.bsl$/i.test(file)) {
+					const owner = ownerFor(owners, uri.fsPath);
+					const child = owner?.resourceUri && objectChildFromFilePath(owner.resourceUri.fsPath, uri.fsPath);
+					const module = path.basename(file, path.extname(file));
+					const form = child?.sectionKind === 'forms';
+					const address = [owner && kindLabel(normalizeMetadataObjectType(owner.objectType)), owner?.name,
+						form && 'Форма', child?.name].filter(Boolean).join('.');
+					const label = form ? 'Модуль формы' : moduleLabels[module] ?? module;
+					for (const hit of hits) {
+						hit.location = [address, label, 'строка ' + ((hit.line ?? 0) + 1)].filter(Boolean).join(' · ');
+					}
+				}
 				for (const hit of hits) {
 					batch.push(hit);
 				}

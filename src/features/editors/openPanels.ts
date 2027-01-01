@@ -23,14 +23,17 @@ const ready = new WeakSet<vscode.WebviewPanel>();
 const queued = new WeakMap<vscode.WebviewPanel, unknown>();
 
 /** Первое сообщение ждёт, пока страница построит содержимое и подключит обработчики. */
-function watchNavigation(panel: vscode.WebviewPanel): void {
+function watchNavigation(panel: vscode.WebviewPanel, kind: OpenPanelKind): void {
 	panel.webview?.onDidReceiveMessage?.((message: unknown) => {
-		if ((message as { type?: string } | null)?.type === 'referenceReady') {
+		if ((message as { type?: string } | null)?.type === (kind === 'form' ? 'ready' : 'referenceReady')) {
 			ready.add(panel);
-			if (queued.has(panel)) {
-				void panel.webview.postMessage(queued.get(panel));
-				queued.delete(panel);
-			}
+			// Форма сначала отправляет начальную модель из своего обработчика ready.
+			queueMicrotask(() => {
+				if (queued.has(panel)) {
+					void panel.webview.postMessage(queued.get(panel));
+					queued.delete(panel);
+				}
+			});
 		}
 	});
 }
@@ -104,7 +107,7 @@ export function revealOpenPanel(kind: OpenPanelKind, target: string): boolean {
 export function trackOpenPanel(kind: OpenPanelKind, target: string, panel: vscode.WebviewPanel): void {
 	const key = keyOf(kind, target);
 	panels.set(key, panel);
-	watchNavigation(panel);
+	watchNavigation(panel, kind);
 	panel.onDidDispose(() => {
 		if (panels.get(key) === panel) {
 			panels.delete(key);
@@ -131,7 +134,7 @@ export function trackOpenContentPanel(
 	let file = target;
 	let open = true;
 	panels.set(keyOf(kind, file), panel);
-	watchNavigation(panel);
+	watchNavigation(panel, kind);
 	const changes = onDidMoveMetadataFile((move) => {
 		if (!move.directory) {
 			return;

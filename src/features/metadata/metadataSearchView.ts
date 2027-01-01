@@ -73,7 +73,7 @@ export class MetadataSearchViewProvider implements vscode.WebviewViewProvider {
 				} else if (action === 'open' && revision === this.revision && typeof index === 'number' && Number.isInteger(index)) {
 					const hit = this.page[index];
 					if (hit) {
-						void openReference(search.context.tree, search.root, hit, search.name.length).catch((error: unknown) => {
+						void openReference(search.context, search.root, hit, search.name.length).catch((error: unknown) => {
 							log.error(String(error));
 							void vscode.window.showErrorMessage('Не удалось открыть найденную ссылку.');
 						});
@@ -150,7 +150,8 @@ export class MetadataSearchViewProvider implements vscode.WebviewViewProvider {
 		this.page = rows.slice(search.page * PAGE_SIZE, (search.page + 1) * PAGE_SIZE);
 		void this._view?.webview.postMessage({
 			type: 'references', revision: ++this.revision, name: search.name, label: search.label, filter: search.filter,
-			rows: this.page, total: rows.length, page: search.page, pages, running: search.running,
+			rows: this.page.map(({ location, line, column, offset, text }) => ({ location, line, column, offset, text })),
+			total: rows.length, page: search.page, pages, running: search.running,
 			skipped: search.skipped, error: search.error,
 		});
 	}

@@ -30,6 +30,11 @@ const members: Record<string, string> = {
 	tabularSection: 'TabularSection ТабличнаяЧасть ТабличныеЧасти', value: 'EnumValue ЗначениеПеречисления ЗначенияПеречисления',
 	form: 'Form Форма Формы', command: 'Command Команда Команды', template: 'Template Макет Макеты',
 	dimension: 'Dimension Измерение Измерения', resource: 'Resource Ресурс Ресурсы',
+	column: 'Column Графа', operation: 'Operation Операция', operationParameter: 'Parameter Параметр',
+	urlTemplate: 'URLTemplate ШаблонURL', httpMethod: 'Method Метод', channel: 'Channel Канал',
+	accountingFlag: 'AccountingFlag ПризнакУчета', extDimensionAccountingFlag: 'ExtDimensionAccountingFlag ПризнакУчетаСубконто',
+	recalculation: 'Recalculation Перерасчет', addressingAttribute: 'AddressingAttribute РеквизитАдресации',
+	table: 'Table Таблица', cube: 'Cube Куб', function: 'Function Функция',
 };
 
 function same(a: string | undefined, b: string | undefined): boolean {
@@ -84,7 +89,10 @@ export function kindLabel(kind: string): string {
 		DocumentNumerator: 'НумераторДокументов', ScheduledJob: 'РегламентноеЗадание',
 		ExternalReport: 'ВнешнийОтчет', ExternalDataProcessor: 'ВнешняяОбработка',
 		EventSubscription: 'ПодпискаНаСобытие', CommandGroup: 'ГруппаКоманд', Style: 'Стиль',
-		FunctionalOptionsParameter: 'ПараметрФункциональныхОпций', ExchangePlan: 'ПланОбмена',
+		FunctionalOptionsParameter: 'ПараметрФункциональныхОпций', Sequence: 'Последовательность',
+		Queue: 'Очередь', IntegrationService: 'СервисИнтеграции', XDTOPackage: 'ПакетXDTO',
+		WSReference: 'WSСсылка', Interface: 'Интерфейс', StyleItem: 'ЭлементСтиля',
+		Bot: 'Бот', WebSocketClient: 'КлиентWebSocket', Form: 'Форма', Template: 'Макет',
 	} as Record<string, string>)[kind] ?? kind;
 }
 
@@ -100,30 +108,32 @@ export interface ReferencePoint {
 	value: string;
 	section: string;
 	itemId?: string;
+	fieldPath?: string;
 	queryOffset?: number;
 }
 
 /** Учитываем только данные свойств модели md-sparrow, исключая имена объявлений и произвольный текст. */
 export function propertyReferences(model: unknown, target: ReferenceTarget): ReferencePoint[] {
 	const result: ReferencePoint[] = [];
-	function visit(value: unknown, key: string, names: string[], section: string, itemId?: string): void {
+	function visit(value: unknown, key: string, names: string[], section: string, itemId?: string, fieldPath = ''): void {
 		if (Array.isArray(value)) {
 			for (const item of value) {
-				visit(item, key, names, section, itemId);
+				visit(item, key, names, section, itemId, fieldPath);
 			}
 		} else if (value && typeof value === 'object') {
 			const record = value as Record<string, unknown>;
-			const path = typeof record.name === 'string' ? [...names, record.name] : names;
+			const name = record.dataPath ?? record.name;
+			const path = section && typeof name === 'string' ? [...names, name] : names;
 			const id = typeof record.id === 'string' ? record.id : itemId;
 			for (const [field, child] of Object.entries(record)) {
 				if (/^(comment|synonym|title|tooltip|description|presentation|caption|text|hint|defaultValuePresentation|name|internalName|generatedTypes)$/i.test(field)) {
 					continue;
 				}
-				visit(child, field, path, section || field, id);
+				visit(child, field, path, section || field, id, fieldPath ? fieldPath + '.' + field : field);
 			}
 		} else if (typeof value === 'string') {
 			if (/^(query|queryText)$/i.test(key)) {
-				for (const queryOffset of queryOffsets(value, target)) {
+				for (const queryOffset of queryOffsets(value.replace(/\r\n/g, '\n'), target)) {
 					result.push({ key, section, names, itemId, value: target.member ?? target.owner, queryOffset });
 				}
 				return;
@@ -133,7 +143,7 @@ export function propertyReferences(model: unknown, target: ReferenceTarget): Ref
 			}
 			const path = value.replace(/^\w+:/, '');
 			if (/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(path) && qualifiedIndex(path.split('.'), target) >= 0) {
-				result.push({ key, names, value: path, section, itemId });
+				result.push({ key, names, value: path, section, itemId, fieldPath: fieldPath.replace(/\.(types|typeSets|typeIds)$/, '') });
 			}
 		}
 	}
@@ -255,7 +265,7 @@ export function bslOffsets(text: string, target: ReferenceTarget, objectModule: 
 			variables = typedVariables(code.slice(start, scopes[scope]), target);
 		}
 		const parts = match[0].split(/\s*\.\s*/);
-		let index = !target.member && ownerMatches(parts, target) ? 1 : qualifiedIndex(parts, target);
+		let index = qualifiedIndex(parts, target);
 		if (target.member && ((objectModule && /^(ЭтотОбъект|ThisObject)$/iu.test(parts[0]))
 			|| (formObject && /^(Объект|Object)$/iu.test(parts[0]))
 			|| (variables?.get(parts[0].toLowerCase()) ?? Infinity) < match.index - start)) {

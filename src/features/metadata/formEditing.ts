@@ -62,7 +62,7 @@ export type FormSelection =
 export type FormRequest = { version?: number } & (
 	| { type: 'preview'; mode: 'beside' | 'window' | 'inline' }
 	| { type: 'drag'; value?: { kind: 'item'; id: string } | { kind: 'command'; name: string } | { kind: 'attribute'; path: string } }
-	| { type: 'select' | 'showProperties'; selection?: FormSelection; focusKey?: string }
+	| { type: 'select' | 'showProperties'; selection?: FormSelection; focusKey?: string; focusRange?: { start: number; length: number } }
 	| { type: 'contextEvents'; selection: Extract<FormSelection, {kind: 'item' | 'form'}>; seq: number }
 	| { type: 'addItem'; target?: FormSelection }
 	| { type: 'borrowAttribute'; name: string }

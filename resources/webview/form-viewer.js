@@ -484,7 +484,7 @@
 		scrollToSelectedItem();
 	}
 
-	function selectTarget(target, { showPalette = false, keepDataSelection = false, remote = false } = {}) {
+	function selectTarget(target, { showPalette = false, keepDataSelection = false, remote = false, focusKey, focusRange } = {}) {
 		selection = target;
 		state.selected = target?.kind === 'item' ? 'id:' + target.id : null;
 		if (target?.kind === 'item' || target?.kind === 'form') {
@@ -506,7 +506,7 @@
 		applyZoom(preview, preview.querySelector('.pv-form'));
 		if (!previewOnly) { updateActions(); }
 		if (!remote) {
-			vscode.postMessage({ type: showPalette ? 'showProperties' : 'select', selection, version: data.version });
+			vscode.postMessage({ type: showPalette ? 'showProperties' : 'select', selection, ...(focusKey && { focusKey }), ...(focusRange && { focusRange }), version: data.version });
 		}
 	}
 
@@ -4033,6 +4033,10 @@
 			vscode.postMessage({ type: 'save' });
 			return;
 		}
+		if (message?.type === 'revealReference' && !previewOnly) {
+			revealReference(message.point);
+			return;
+		}
 		if (message?.type === 'revealData') {
 			const parts = message.name.split('.');
 			while (parts.length > 1) {
@@ -4146,6 +4150,37 @@
 	setUpDrop(document.getElementById('elementsTree'));
 	setUpDrop(document.getElementById('preview'));
 	if (!previewOnly) { updateActions(); }
+	function revealReference(point) {
+		const focusKey = ({ types: 'type', typeSets: 'type', mainTable: 'dynamicList.mainTable',
+			queryText: 'dynamicList.queryText' })[point.key] || point.key;
+		if (point.section === 'items' && point.itemId !== undefined) {
+			if (!visiblePanes().tree) { panes.tree = true; panes.maximized = false; arrange(); }
+			if (state.structureTab !== 'elements') { byId('structureTabs').querySelector('[data-tab="elements"]').click(); }
+			const key = 'id:' + point.itemId;
+			if (!nodeChain(key).length) { return; }
+			if (expandTreePath(key)) { renderTree(); }
+			selectTarget({ kind: 'item', id: point.itemId }, { showPalette: true, focusKey });
+			scrollToSelectedItem();
+			return;
+		}
+		if (['attributes', 'parameters', 'commands'].includes(point.section)) {
+			if (!visiblePanes().data) { panes.data = true; panes.maximized = false; arrange(); }
+			const name = point.names.join('.');
+			for (let i = 1; i < point.names.length; i++) {
+				state.expandedAttributes.add(point.names.slice(0, i).join('.'));
+			}
+			byId('dataTabs').querySelector('[data-tab="' + point.section + '"]').click();
+			const row = [...document.querySelectorAll('#dataBody [data-data-name]')].find(item => item.dataset.dataName === name);
+			if (row) {
+				const focusRange = point.queryOffset === undefined ? undefined : { start: point.queryOffset, length: point.value.length };
+				selectTarget({ kind: row.dataset.dataKind, name }, { showPalette: true, focusKey, focusRange });
+				row.scrollIntoView({ block: 'center' });
+			}
+			return;
+		}
+		selectTarget({ kind: 'form' }, { showPalette: true, focusKey });
+	}
+
 	vscode.postMessage({ type: 'ready' });
 
 	if (!previewOnly) { setUpSplitters(); }

@@ -43,10 +43,20 @@ suite('Поиск ссылок на объект', () => {
 		const code = ['// Справочники.Товары', 'Сообщить("Справочники.Товары");', 'Документы.Товары;',
 			'Справочники.Товары.НайтиПоКоду(Код);', 'Тип("СправочникСсылка.Товары");'].join('\r\n');
 		const hits = moduleReferences(code, catalog, 'Module.bsl', false, false);
-		assert.deepStrictEqual(hits.map((hit) => hit.line), [3, 4]);
+		assert.deepStrictEqual(hits.map((hit) => hit.line), [4]);
 		for (const hit of hits) {
 			assert.ok(code.split('\n')[hit.line!].slice(hit.column).startsWith('Товары'));
 		}
+	});
+
+	test('промежуточный объект, реквизит и табличная часть не считаются конечной ссылкой', () => {
+		const code = ['Справочники.Товары;', 'Справочники.Товары.Имя;', 'Справочники.Товары.Имя.Код;'].join('\n');
+		assert.deepStrictEqual(moduleReferences(code, catalog, 'Module.bsl', false, false).map(hit => hit.line), [0]);
+		assert.deepStrictEqual(moduleReferences(code, attr, 'Module.bsl', false, false).map(hit => hit.line), [1]);
+		const model = { contentRefs: ['Catalog.Товары.Attribute.Имя', 'Catalog.Товары.TabularSection.Состав.Attribute.Имя'] };
+		assert.deepStrictEqual(propertyReferences(model, catalog), []);
+		assert.strictEqual(propertyReferences(model, attr).length, 1);
+		assert.deepStrictEqual(propertyReferences(model, { ...catalog, member: 'Состав', memberKind: 'tabularSection' }), []);
 	});
 
 	test('тип локальной переменной не переносится в соседнюю процедуру', () => {

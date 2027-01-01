@@ -2644,6 +2644,8 @@
 						renderSaveBar();
 					},
 				});
+				row.dataset.reference = ref;
+				row.dataset.referenceSection = section.key;
 				rowByRef.set(ref, row);
 				return row;
 			}
@@ -4619,4 +4621,80 @@
 	initSaveBar();
 	initExternalChange();
 	renderSaveBar();
+
+	webviewUi.referenceNavigation(vscodeApi, point => {
+		const match = value => String(value).replace(/^\w+:/, '').toLowerCase() === point.value.toLowerCase();
+		function show(id) {
+			activeTabId = id;
+			editFilter = '';
+			renderTabs();
+			renderContent();
+		}
+		if (/^type/i.test(point.key) && point.names.length) {
+			const list = structLists().find(item => item.key === point.section);
+			const table = point.section === 'tabularSections'
+				? editedStructure?.tabularSections?.find(item => item.name === point.names[0]) : undefined;
+			if (list || table) {
+				if (table) { sectionExpansion.set(table, true); }
+				const tab = list?.tab || 'edit_data';
+				show(tab);
+				return () => {
+					const group = table ? document.getElementById('sectionRows' + editedStructure.tabularSections.indexOf(table))
+						: contentRoot.querySelectorAll('.edit-data-structure > .struct-list')[structListsForTab(tab).indexOf(list)];
+					const row = [...(group?.querySelectorAll('.struct-item') || [])].find(item =>
+						(item.querySelector('[data-sfield="name"]')?.value ?? item.querySelector('.struct-item-name')?.textContent)
+							=== point.names.at(-1));
+					return row?.querySelector('.struct-type') || row;
+				};
+			}
+		}
+		if (point.key === 'rightsRefs') {
+			Object.assign(rightsFilter, { query: '', tag: '', showAll: false });
+			show('roleRights');
+			return () => [...contentRoot.querySelectorAll('td.rights-object-col')].find(cell => match(cell.title));
+		}
+		const section = model.refContent?.sections?.find(entry => entry.key === point.key && entry.refs?.some(match));
+		if (section) {
+			show('refContent');
+			return () => {
+				const row = [...contentRoot.querySelectorAll('[data-reference]')].find(item => item.dataset.referenceSection === section.key && match(item.dataset.reference));
+				if (!row) { return; }
+				revealTreeNode(row);
+				return row.querySelector('.subsys-row') || row;
+			};
+		}
+		const contains = value => Array.isArray(value) ? value.some(contains)
+			: value && typeof value === 'object' ? Object.values(value).some(contains) : match(value);
+		const candidates = [];
+		for (const tab of editable?.tabs || []) {
+			for (const group of tab.groups || []) {
+				for (const field of group.fields || []) {
+					if (!field.path || !contains(getPath(editedProps, field.path))) { continue; }
+					candidates.push({ tab, field });
+				}
+			}
+		}
+		const found = candidates.find(({ field }) => field.path === point.fieldPath)
+			|| candidates.find(({ field }) => field.path.split('.').pop() === point.key)
+			|| (candidates.length === 1 ? candidates[0] : undefined);
+		if (found) {
+			show(found.tab.id);
+			return () => {
+				const label = [...contentRoot.querySelectorAll('.edit-label')].find(item => item.title === found.field.path);
+				const row = label?.closest('.edit-row');
+				const index = Array.isArray(getPath(editedProps, found.field.path))
+					? getPath(editedProps, found.field.path).findIndex(match) : -1;
+				if (index >= 0) {
+					const chip = row?.querySelector('[data-ref-index="' + index + '"]')?.closest('.edit-ref-item');
+					if (chip) { return chip; }
+				}
+				return row;
+			};
+		}
+		const tab = tabs.find(item => item.render === 'subsystemContent');
+		if (tab) {
+			show(tab.id);
+			return () => [...contentRoot.querySelectorAll('#subsystemContentList > *')].find(item => match(item.textContent.trim()));
+		}
+	});
 })();

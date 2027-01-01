@@ -281,6 +281,8 @@
 	}
 
 	fillFromDto(window.__SOURCE_DRAFT__ || initial);
+	webviewUi.referenceNavigation(vscode, point => () =>
+		[...document.querySelectorAll('#defaultRoles [title]')].find(item => item.title === point.value)?.parentElement);
 	if (window.__SOURCE_DRAFT__) {
 		statusEl.textContent = 'Черновик восстановлен';
 	}

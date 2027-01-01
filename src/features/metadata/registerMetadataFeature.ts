@@ -1566,6 +1566,7 @@ export function registerMetadataFeature(
 				const schemas = new Map<string, string>();
 				await metadataSearchProvider.findReferences(root, referenceTarget(target), {
 					tree: metadataTreeProvider,
+					palette: propertyPaletteProvider,
 					read: async (leaf, params) => {
 						const cfg = leaf.configurationXmlAbs;
 						let schema = schemas.get(cfg ?? '');

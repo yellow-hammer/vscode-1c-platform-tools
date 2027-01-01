@@ -288,6 +288,17 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		return { hosts, content, messages, receive, commandTab, window, body: document.body };
 	}
 
+	test('переход к ссылке выбирает элемент формы и запрашивает нужное поле палитры', () => {
+		const { content, receive, messages } = openForm();
+		const item = content.items.find(entry => entry.dataPath)!;
+		for (const key of ['DataPath', 'FooterDataPath']) {
+			receive({ type: 'revealReference', point: { section: 'items', itemId: item.id, key } });
+			assert.deepStrictEqual(messages.at(-1), {
+				type: 'showProperties', selection: { kind: 'item', id: item.id }, focusKey: key, version: 1,
+			});
+		}
+	});
+
 	function renderForm(content: { items: FormItemDto[] }) { return openForm(false, content); }
 
 	test('явная группировка из палитры определяет раскладку вложенной группы', () => {
