@@ -23,7 +23,13 @@ export function registerWorkspaceProjectsFeature(
 		treeDataProvider: provider,
 		showCollapseAll: false,
 	});
+	const updateCount = () => {
+		const value = source.snapshotNow().projects.length;
+		treeView.badge = value > 1 ? { value, tooltip: `Проектов в рабочей области: ${value}` } : undefined;
+	};
+	updateCount();
 	context.subscriptions.push(
+		source.onDidChangeProjects(updateCount),
 		launchChanged,
 		vrunner.onDidChangeActiveEnvProfile(() => launchChanged.fire()),
 		vrunner.onDidChangeActiveEnvironment(() => launchChanged.fire()),

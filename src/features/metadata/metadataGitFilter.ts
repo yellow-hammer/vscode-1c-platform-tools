@@ -63,11 +63,12 @@ export function changedPaths(root: string, states: readonly GitChanges[]): Reado
 	return paths;
 }
 
-/** Git нужен только после открытия панели. Состояние репозиториев слушаем на время отбора. */
+/** Счётчик работает и при выключенном отборе, как только загружено дерево. */
 export function registerMetadataGitFilter(
 	context: vscode.ExtensionContext,
 	tree: MetadataTreeDataProvider,
-	panel: MetadataFilterViewProvider
+	panel: MetadataFilterViewProvider,
+	view: vscode.TreeView<vscode.TreeItem>
 ): void {
 	const extension = vscode.extensions.getExtension<GitExtension>('vscode.git');
 	if (!extension) {
@@ -75,6 +76,7 @@ export function registerMetadataGitFilter(
 	}
 	let git: ReturnType<GitExtension['getAPI']> | undefined;
 	let root = tree.projectRoot;
+	let loaded = tree.getCachedTree();
 	let listener: vscode.Disposable | undefined;
 	let repositories: vscode.Disposable | undefined;
 	let started = false;
@@ -85,14 +87,24 @@ export function registerMetadataGitFilter(
 		const repos = project ? git?.repositories.filter(({ rootUri }) =>
 			sameOrUnder(project, rootUri.fsPath) || sameOrUnder(rootUri.fsPath, project)
 		) : undefined;
-		if (!project || !repos?.length || !checked) {
-			panel.showGitFilter(repos?.length ? false : undefined);
+		if (!project || !repos?.length) {
+			view.badge = undefined;
+			panel.showGitFilter(undefined);
 			tree.setGitFilter(undefined);
 			return;
 		}
-		const update = () => tree.setGitFilter(changedPaths(project, repos.map((repo) => repo.state)));
-		listener = vscode.Disposable.from(...repos.map((repo) => repo.state.onDidChange(update)));
-		panel.showGitFilter(true);
+		const update = () => {
+			const paths = changedPaths(project, repos.map((repo) => repo.state));
+			const value = tree.countChangedObjects(paths);
+			if (value !== (view.badge?.value ?? 0)) {
+				view.badge = value ? { value, tooltip: `Изменено объектов в Git: ${value}` } : undefined;
+			}
+			tree.setGitFilter(checked ? paths : undefined);
+		};
+		if (loaded || checked) {
+			listener = vscode.Disposable.from(...repos.map((repo) => repo.state.onDidChange(update)));
+		}
+		panel.showGitFilter(checked);
 		update();
 	}
 
@@ -128,9 +140,15 @@ export function registerMetadataGitFilter(
 			}
 		}),
 		tree.onDidChangeTreeData(() => {
-			if (root !== tree.projectRoot) {
+			const switched = root !== tree.projectRoot;
+			if (switched || loaded !== tree.getCachedTree()) {
 				root = tree.projectRoot;
-				sync(false);
+				loaded = tree.getCachedTree();
+				if (!started && loaded) {
+					void start();
+				} else {
+					sync(switched ? false : tree.gitFilterActive);
+				}
 			}
 		}),
 		new vscode.Disposable(() => {
@@ -138,4 +156,7 @@ export function registerMetadataGitFilter(
 			repositories?.dispose();
 		})
 	);
+	if (loaded) {
+		void start();
+	}
 }

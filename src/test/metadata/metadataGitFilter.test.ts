@@ -24,6 +24,24 @@ suite('metadataGitFilter: отбор изменённых объектов', () 
 		);
 	}
 
+	test('счётчик объединяет описание и модули, независимо от отбора и числа репозиториев', () => {
+		const provider = new MetadataTreeDataProvider(context);
+		const catalog = leaf('Catalog', 'full-1c-project/src/cf/Catalogs/Справочник1.xml');
+		const currency = leaf('Catalog', 'ssl31/src/Catalogs/Валюты/Валюты.mdo');
+		assert.ok(catalog.resourceUri);
+		Object.assign(provider, { _leavesByGroup: new Map([['catalogs', [catalog, currency]]]) });
+		const paths = changedPaths(root, [
+			state,
+			{ ...state, indexChanges: [{ uri: catalog.resourceUri }] },
+		]);
+		assert.strictEqual(provider.countChangedObjects(paths), 2);
+		assert.strictEqual(provider.gitFilterActive, false);
+		provider.setTextFilter('Валюты');
+		assert.strictEqual(provider.countChangedObjects(paths), 2);
+		assert.strictEqual(provider.countChangedObjects(changedPaths(path.join(root, 'ssl31'), [state])), 1);
+		assert.strictEqual(provider.countChangedObjects(changedPaths(root, [])), 0);
+	});
+
 	test('переименование в индексе учитывает оба пути и не захватывает другую подсистему', () => {
 		const provider = new MetadataTreeDataProvider(context);
 		const paths = changedPaths(path.join(root, 'full-1c-project'), [state]);
