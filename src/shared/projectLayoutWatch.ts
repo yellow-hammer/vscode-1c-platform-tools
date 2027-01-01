@@ -103,10 +103,17 @@ function layoutSettings(root?: string): LayoutSettings {
 	return settings;
 }
 
-export function registerProjectLayoutWatch(context: vscode.ExtensionContext): void {
+/**
+ * Подключает настройки и обновление раскладки проектов окна.
+ *
+ * @param context - Контекст расширения
+ * @param currentRoot - Корень текущего проекта на момент вызова команды
+ */
+export function registerProjectLayoutWatch(context: vscode.ExtensionContext, currentRoot: () => string | undefined): void {
 	settingsCache.clear();
 	setLayoutExclusions((root) => layoutSettings(root).exclusions);
-	setTestsDirectory((root) => layoutSettings(root).testsDirectory);
+	// При обходе корень задан явно, а для создания первых исходников его задаёт команда.
+	setTestsDirectory((root = currentRoot()) => layoutSettings(root).testsDirectory);
 	const onMarker = (uri: vscode.Uri) => {
 		if (invalidateProjectLayoutsForFile(uri.fsPath)) {
 			notifyProjectLayoutChanged({ projects: changesConfigurations(uri.fsPath) });

@@ -42,7 +42,7 @@ import { initGithubToken } from '../shared/githubToken';
 import { initTerminalEnv } from '../shared/terminalEnv';
 import { onWorkspaceTrustGranted } from '../shared/workspaceTrust';
 import { registerProjectLayoutWatch } from '../shared/projectLayoutWatch';
-import { hasProjects, initWorkspaceProjects, onDidChangeCurrentProject } from '../shared/workspaceProjects';
+import { currentRoot, hasProjects, initWorkspaceProjects, onDidChangeCurrentProject } from '../shared/workspaceProjects';
 
 /**
  * Выполняет полную инициализацию расширения.
@@ -56,7 +56,7 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Pl
 	registerSettingsSync(context);
 
 	// Раньше всего, что читает корень проекта или раскладку
-	registerProjectLayoutWatch(context);
+	registerProjectLayoutWatch(context, currentRoot);
 	context.subscriptions.push(initWorkspaceProjects(context));
 
 	const { registerRuntime: registerProjectsRuntime } = registerProjectsFlow(context);
