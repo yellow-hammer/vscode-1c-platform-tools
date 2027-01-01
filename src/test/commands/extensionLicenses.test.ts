@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -38,16 +39,45 @@ suite('Лицензии тестовых расширений', () => {
 		await fs.rm(root, { force: true, recursive: true });
 	});
 
-	function github(license: (url: string) => Response) {
+	function github(license: (url: string) => Response, download = 'cfe', check: 'digest' | 'size' | 'none' = 'digest') {
 		mock.method(globalThis, 'fetch', async (url: string) => {
 			if (url.startsWith('https://api.github.com/')) {
 				const name = url.includes('/yaxunit/') ? 'yaxunit' : 'client_mcp';
-				return new Response(await fs.readFile(fixturePath('extensionReleases', name + '.json'), 'utf8'));
+				const releases = JSON.parse(await fs.readFile(fixturePath('extensionReleases', name + '.json'), 'utf8')) as
+					{ assets: { size?: number; digest?: string | null }[] }[];
+				// В ответе API описан ожидаемый файл, скачивание может вернуть другое содержимое.
+				for (const asset of releases[0].assets) {
+					if (check !== 'none') {
+						asset.size = Buffer.byteLength('cfe');
+						asset.digest = check === 'digest' ? 'sha256:' + createHash('sha256').update('cfe').digest('hex') : null;
+					}
+				}
+				return Response.json(releases);
 			}
 			if (url.endsWith('.cfe')) {
-				return new Response('cfe');
+				return new Response(download);
 			}
 			return license(url);
+		});
+	}
+
+	for (const [label, command, name, response, check] of [
+		['YAxUnit', 'addYaxunit', 'YAXUNIT.cfe', 'bad', 'digest'],
+		['MCP Vanessa Automation', 'addVanessaMcp', 'client_mcp.cfe', '<html>proxy</html>', 'size'],
+		['Релиз без суммы и размера', 'addYaxunit', 'YAXUNIT.cfe', 'bad', 'none'],
+	] as const) {
+		test(`${label}: при подмене файла прежнее расширение остаётся и разборка не запускается`, async () => {
+			const target = path.join(root, 'build/out/tests/cfe', name);
+			await fs.mkdir(path.dirname(target), { recursive: true });
+			await fs.writeFile(target, 'прежний файл');
+			github(() => new Response(''), response, check);
+			const plan = mock.method(VRunnerManager.getInstance(), 'planIntentSteps');
+			const result = await commands[command]({ wait: true });
+			assert.equal(result?.success, false);
+			assert.match(result.stderr, check === 'none' ? /контрольной суммы/ : /прокси/);
+			assert.equal(plan.mock.callCount(), 0);
+			assert.equal(await fs.readFile(target, 'utf8'), 'прежний файл');
+			assert.deepEqual(await fs.readdir(path.dirname(target)), [name]);
 		});
 	}
 
