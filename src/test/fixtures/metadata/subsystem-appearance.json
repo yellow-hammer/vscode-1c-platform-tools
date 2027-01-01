@@ -1,0 +1,24 @@
+{
+	"subsystem": {
+		"kind": "subsystem",
+		"internalName": "_ДемоАнкетирование",
+		"languageCode": "ru",
+		"languageCodes": [
+			"ru"
+		],
+		"picture": "CommonPicture._ДемоРазделАнкетирование48",
+		"explanations": {
+			"ru": "Анкеты и проведение опросов"
+		}
+	},
+	"commonAttribute": {
+		"kind": "commonAttribute",
+		"internalName": "КомментарийЯзык1",
+		"languageCode": "ru",
+		"commonAttribute": {
+			"quickChoice": "AUTO",
+			"createOnInput": "AUTO",
+			"choiceHistoryOnInput": "AUTO"
+		}
+	}
+}

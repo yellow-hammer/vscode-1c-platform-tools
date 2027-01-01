@@ -10,6 +10,7 @@ import {
 	MetadataMdGroupTreeItem,
 	MetadataMdSubgroupTreeItem,
 	MetadataObjectNodeTreeItem,
+	MetadataObjectSectionTreeItem,
 	MetadataSourceNoteTreeItem,
 	MetadataSourceTreeItem,
 	MetadataTreeDataProvider,
@@ -27,6 +28,7 @@ import {
 } from '../../features/metadata/metadataTreeView';
 import { computeSubsystemFilter } from '../../features/metadata/metadataSubsystemFilter';
 import { subsystems } from '../fixtures/helpers/subsystems';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { resolveMetadataOpen, type ProjectMetadataTreeDto } from '../../features/metadata/metadataTreeService';
 import { metadataLeafReadsObjectProperties } from '../../features/properties/metadataPaletteSource';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
@@ -84,6 +86,51 @@ suite('metadataTreeView subsystem filter', () => {
 });
 
 suite('metadataTreeView поиск по имени', () => {
+	test('раскрывает путь к вложенной подсистеме и учитывает отбор по подсистемам', async () => {
+		const context = createMockExtensionContext();
+		const provider = new MetadataTreeDataProvider(context);
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nested-subsystems-'));
+		const [sample] = subsystems.edt;
+		const absolute = (file: string) => path.join(root, file);
+		const children = sample.children.map((child) => ({ ...child, xmlPath: absolute(child.xmlPath) }));
+		const tree = [{ ...sample, xmlPath: absolute(sample.xmlPath), children }];
+		try {
+			for (const { xmlPath } of [...tree, ...children]) {
+				fs.mkdirSync(path.dirname(xmlPath), { recursive: true });
+				fs.writeFileSync(xmlPath, '');
+			}
+			const parent = new MetadataLeafTreeItem('main', 'common', 'subsystems', 'Subsystem',
+				sample.name, sample.xmlPath, undefined, root, context.extensionUri,
+				absolute('src/Configuration/Configuration.mdo'), absolute('src'));
+			(provider as unknown as { _workspaceRoot: string })._workspaceRoot = root;
+			provider.setTextFilter('респонденты');
+			assert.ok(provider.isHiddenByFilter(parent));
+			provider.setSubsystems(tree);
+			assert.ok(!provider.isHiddenByFilter(parent));
+			assert.strictEqual(parent.collapsibleState, vscode.TreeItemCollapsibleState.Expanded);
+			const found = await provider.getChildren(parent);
+			assert.deepStrictEqual(found.map((item) => item.resourceUri?.fsPath), [vscode.Uri.file(children[1].xmlPath).fsPath]);
+			assert.strictEqual(provider.getParent(found[0]), parent);
+			const filter = computeSubsystemFilter(tree, new Set([children[0].xmlPath]),
+				{ includeNested: true, includeParents: false });
+			assert.ok(filter);
+			provider.setSubsystemFilter(filter);
+			assert.ok(provider.isHiddenByFilter(parent));
+			provider.clearSubsystemFilter();
+			provider.setTextFilter(sample.name);
+			assert.ok(!provider.isHiddenByFilter(parent));
+			assert.ok(provider.isHiddenByFilter(found[0]));
+			assert.deepStrictEqual(await provider.getChildren(parent), []);
+			provider.setTextFilter('анкетирован');
+			assert.ok(!provider.isHiddenByFilter(parent));
+			assert.deepStrictEqual((await provider.getChildren(parent)).map((item) => item.label), [children[0].name]);
+			provider.setTextFilter('');
+			assert.strictEqual((await provider.getChildren(parent)).length, children.length);
+		} finally {
+			fs.rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	function createProvider(): {
 		provider: MetadataTreeDataProvider;
 		root: MetadataSourceTreeItem;
@@ -209,6 +256,63 @@ suite('metadataTreeView поиск по имени', () => {
 });
 
 suite('metadataTreeView nested nodes', () => {
+	const structures = JSON.parse(fs.readFileSync(fixturePath('metadata', 'service-structure.json'), 'utf8')) as
+		Record<string, { internalName: string }>;
+
+	async function nodes(type: string, structure: { internalName: string }) {
+		const context = createMockExtensionContext();
+		const provider = new MetadataTreeDataProvider(context);
+		const root = context.extensionUri.fsPath;
+		const owner = new MetadataLeafTreeItem('main', 'common', undefined, type, structure.internalName,
+			`${type}s/${structure.internalName}.xml`, undefined, root, context.extensionUri, undefined, root);
+		const state = provider as unknown as { _workspaceRoot: string; loadObjectStructure(): Promise<unknown> };
+		state._workspaceRoot = root;
+		state.loadObjectStructure = async () => structure;
+		const items = await provider.getChildren(owner);
+		for (const item of items) {
+			assert.ok(item instanceof MetadataObjectNodeTreeItem);
+			assert.strictEqual(provider.getParent(item), owner);
+			assert.strictEqual(item.owner, owner);
+		}
+		return { provider, items: items as MetadataObjectNodeTreeItem[] };
+	}
+
+	test('свойства одноимённых методов HTTP-сервиса относятся к своим шаблонам', async () => {
+		const { provider, items } = await nodes('HTTPService', structures.http);
+		assert.strictEqual(items.length, 2);
+		for (const template of items) {
+			const children = await provider.getChildren(template) as MetadataObjectNodeTreeItem[];
+			const method = children.find((item) => item.name === 'Добавить');
+			assert.ok(method);
+			assert.strictEqual(provider.getParent(method), template);
+			assert.strictEqual(method.handler, `${template.name}Добавить`);
+			assert.strictEqual(method.command?.command, '1c-platform-tools.metadata.openProperties');
+			assert.deepStrictEqual(method.command.arguments, [method]);
+		}
+	});
+
+	test('операция Web-сервиса открывает свойства и содержит параметры', async () => {
+		const { provider, items } = await nodes('WebService', structures.web);
+		const operation = items.find((item) => item.name === 'PrepareExchangeExecution');
+		assert.ok(operation);
+		assert.strictEqual(operation.handler, 'ЗапланироватьВыполнениеОбменаДанными');
+		assert.strictEqual(operation.command?.command, '1c-platform-tools.metadata.openProperties');
+		const [parameter] = await provider.getChildren(operation);
+		assert.ok(parameter instanceof MetadataObjectNodeTreeItem);
+		assert.strictEqual(parameter.name, 'Scenario');
+		assert.strictEqual(provider.getParent(parameter), operation);
+		assert.strictEqual(parameter.command?.command, '1c-platform-tools.metadata.openProperties');
+		const empty = items.find((item) => item.name === 'GetExchangePlans');
+		assert.ok(empty);
+		assert.strictEqual(empty.command?.command, '1c-platform-tools.metadata.openProperties');
+		assert.deepStrictEqual(await provider.getChildren(empty), []);
+	});
+
+	test('измерения последовательности доступны в составе', async () => {
+		const { items } = await nodes('Sequence', structures.sequence);
+		assert.deepStrictEqual(items.map((item) => item.name), ['Номенклатура', 'МестоХранения']);
+	});
+
 	test('лист объекта метаданных раскрываемый для структуры', () => {
 		const context = createMockExtensionContext();
 		const leaf = new MetadataLeafTreeItem(
@@ -242,35 +346,12 @@ suite('metadataTreeView nested nodes', () => {
 			'C:/ws/src/cf/Configuration.xml',
 			'C:/ws/src/cf'
 		);
-		const attr = new MetadataObjectNodeTreeItem(
-			'k1',
-			'attribute',
-			'Код',
-			'Код',
-			false,
-			context.extensionUri,
-			owner
-		);
-		const ts = new MetadataObjectNodeTreeItem(
-			'k2',
-			'tabularSection',
-			'Товары',
-			'Товары',
-			true,
-			context.extensionUri,
-			owner,
-			'Товары'
-		);
-		const tsAttr = new MetadataObjectNodeTreeItem(
-			'k3',
-			'tabularAttribute',
-			'Количество',
-			'Количество',
-			false,
-			context.extensionUri,
-			owner,
-			'Товары'
-		);
+		const { extensionUri } = context;
+		const attributes = new MetadataObjectSectionTreeItem('attributes', '', true, extensionUri, owner);
+		const sections = new MetadataObjectSectionTreeItem('tabularSections', '', true, extensionUri, owner);
+		const attr = new MetadataObjectNodeTreeItem('attribute', { name: 'Код' }, extensionUri, attributes);
+		const ts = new MetadataObjectNodeTreeItem('tabularSection', { name: 'Товары' }, extensionUri, sections, 'Товары');
+		const tsAttr = new MetadataObjectNodeTreeItem('tabularAttribute', { name: 'Количество' }, extensionUri, ts, ts.name);
 		assert.strictEqual(attr.contextValue, 'metadataChild_attribute mdChildEdit mdChildTyped mdChildDuplicate mdDesigner');
 		// У табличной части типа нет: пункт «Изменить тип» ей не положен
 		assert.strictEqual(
@@ -298,27 +379,14 @@ suite('metadataTreeView nested nodes', () => {
 			'C:/ws/src/cf/Configuration.xml',
 			'C:/ws/src/cf'
 		);
-		const form = new MetadataObjectNodeTreeItem(
-			'k4',
-			'form',
-			'ФормаСписка',
-			'ФормаСписка',
-			false,
-			context.extensionUri,
-			owner
-		);
-		const template = new MetadataObjectNodeTreeItem(
-			'k5',
-			'template',
-			'Печать',
-			'Печать',
-			false,
-			context.extensionUri,
-			owner
-		);
+		const { extensionUri } = context;
+		const forms = new MetadataObjectSectionTreeItem('forms', '', true, extensionUri, owner);
+		const templates = new MetadataObjectSectionTreeItem('templates', '', true, extensionUri, owner);
+		const form = new MetadataObjectNodeTreeItem('form', { name: 'ФормаСписка' }, extensionUri, forms);
+		const template = new MetadataObjectNodeTreeItem('template', { name: 'Печать' }, extensionUri, templates);
 
 		assert.strictEqual(form.command?.command, '1c-platform-tools.metadata.openForm');
-		assert.strictEqual(form.contextValue, 'metadataChild_form metadataObjectForm mdFormModule mdChildEdit mdDesigner');
+		assert.strictEqual(form.contextValue, 'metadataChild_form metadataObjectForm mdFormModule mdBorrowForm mdChildEdit mdDesigner');
 		assert.deepStrictEqual(form.command?.arguments, [form]);
 		assert.strictEqual(template.command?.command, '1c-platform-tools.metadata.openTemplate');
 		assert.strictEqual(template.contextValue, 'metadataChild_template mdChildEdit mdDesigner');
@@ -742,59 +810,76 @@ suite('metadataTreeView: состав объекта не прочитан', () 
 		return created;
 	}
 
-	test('в узле ошибка, следующее чтение повторяет запрос', async () => {
+	test('повторное чтение после сворачивания убирает ошибку и возвращает состав', async () => {
 		const tree = provider();
-		const leaf = leafOf('Catalog', 'src/cf/Catalogs/Объект.xml');
-		let failed = false;
+		const leaf = leafOf('HTTPService', 'src/cf/HTTPServices/Биллинг.xml');
+		const structures = JSON.parse(fs.readFileSync(fixturePath('metadata', 'service-structure.json'), 'utf8')) as
+			{ http: unknown };
+		const changes: boolean[] = [];
+		tree.onDidChangeReadErrors((active) => changes.push(active));
+		const refreshed: unknown[] = [];
+		tree.onDidChangeTreeData((element) => refreshed.push(element));
+		let reads = 0;
 		(tree as unknown as { loadObjectStructure(): Promise<unknown> }).loadObjectStructure = async () => {
-			if (!failed) {
-				failed = true;
-				throw new Error('строка 3: метка конфликта');
+			if (++reads === 1) {
+				throw new Error('Не удалось прочитать файл');
 			}
-			return {
-				kind: 'Catalog', internalName: 'Объект', attributes: [], tabularSections: [], forms: [], commands: [], templates: [],
-			};
+			return structures.http;
 		};
 
-		const rows = await tree.getChildren(leaf);
-		assert.strictEqual(rows.length, 1);
-		assert.ok(rows[0] instanceof MetadataErrorTreeItem);
-		assert.ok(rows[0].errorText.includes('строка 3: метка конфликта'));
-
-		const refreshed: unknown[] = [];
-		const subscription = tree.onDidChangeTreeData((element) => refreshed.push(element));
-		tree.forgetFailedRead(leaf);
-		const sections = await tree.getChildren(leaf);
-		assert.ok(sections.length > 0);
-		assert.ok(sections.every((item) => !(item instanceof MetadataErrorTreeItem)));
-
-		// Прочитанный узел при сворачивании не обновляется
-		tree.forgetFailedRead(leaf);
-		subscription.dispose();
+		assert.deepStrictEqual(await tree.getChildren(leaf), []);
+		tree.refreshFailedRead(leaf);
+		assert.deepStrictEqual(changes, [true]);
+		assert.strictEqual((await tree.getChildren(leaf)).length, 2);
+		tree.refreshFailedRead(leaf);
+		await tree.getChildren(leaf);
+		assert.strictEqual(reads, 2);
+		assert.deepStrictEqual(changes, [true, false]);
 		assert.deepStrictEqual(refreshed, [leaf]);
 	});
 
-	test('у подсистемы ошибка видна, а поиск файла в дереве не прерывается', async () => {
+	test('поиск возвращает подсистему, журнал доступен до исправления последнего файла', async () => {
 		const tree = provider();
 		const leaf = leafOf('Subsystem', 'src/cf/Subsystems/Объект.xml');
+		const other = leafOf('Subsystem', 'src/cf/Subsystems/Вторая.xml');
 		const internals = tree as unknown as {
-			loadNestedSubsystemChildren(): Promise<never>;
+			loadNestedSubsystemChildren(): Promise<unknown[]>;
 			findLeafForFile(): MetadataLeafTreeItem;
 		};
-		let reads = 0;
+		const changes: boolean[] = [];
+		tree.onDidChangeReadErrors((active) => changes.push(active));
 		internals.loadNestedSubsystemChildren = async () => {
-			reads++;
 			throw new Error('файл повреждён');
 		};
 		internals.findLeafForFile = () => leaf;
-
-		const rows = await tree.getChildren(leaf);
-		assert.strictEqual(rows.length, 1);
-		assert.ok(rows[0] instanceof MetadataErrorTreeItem);
 		assert.ok(leaf.resourceUri);
 		const nested = path.join(path.dirname(leaf.resourceUri.fsPath), 'Объект', 'Subsystems', 'Вложенная.xml');
 		assert.strictEqual(await tree.findNodeForFile(nested), leaf);
-		assert.strictEqual(reads, 2);
+		assert.deepStrictEqual(await tree.getChildren(leaf), []);
+		await tree.getChildren(other);
+		internals.loadNestedSubsystemChildren = async () => [];
+		await tree.getChildren(other);
+		assert.deepStrictEqual(changes, [true]);
+		await tree.getChildren(leaf);
+		assert.deepStrictEqual(changes, [true, false]);
+	});
+
+	test('обновление сбрасывает ошибки и игнорирует запоздалый сбой', async () => {
+		const tree = provider();
+		const changes: boolean[] = [];
+		tree.onDidChangeReadErrors((active) => changes.push(active));
+		const internals = tree as unknown as {
+			loadObjectStructure(): Promise<never>;
+			selectedRoot(): undefined;
+		};
+		internals.selectedRoot = () => undefined;
+		internals.loadObjectStructure = async () => { throw new Error('файл повреждён'); };
+		const leaf = leafOf('Catalog', 'src/cf/Catalogs/Объект.xml');
+		await tree.getChildren(leaf);
+		const pending = tree.getChildren(leaf);
+		await tree.refresh();
+		await pending;
+		assert.deepStrictEqual(changes, [true, false]);
 	});
 });
 

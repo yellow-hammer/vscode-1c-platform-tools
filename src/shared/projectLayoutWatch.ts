@@ -91,8 +91,9 @@ function layoutSettings(root?: string): LayoutSettings {
 		return cached;
 	}
 	const config = vscode.workspace.getConfiguration('1c-platform-tools', root === undefined ? undefined : vscode.Uri.file(root));
-	const out = config.get<string>('path.out', DEFAULT_PATHS.out).replace(/\\/g, '/').replace(/^\.?\//, '');
-	const build = out.split('/')[0];
+	const out = config.get<string>('path.out', DEFAULT_PATHS.out);
+	const relative = root ? path.relative(root, path.resolve(root, out)) : out;
+	const build = path.isAbsolute(relative) || relative.startsWith('..') ? '' : relative.split(/[\\/]/)[0];
 	const excluded = config.get<string[]>('artifacts.exclude', []).map((item) => item.replace(/\\/g, '/').replace(/^\.?\/|\/$/g, ''));
 	const settings: LayoutSettings = {
 		exclusions: [...new Set([build, ...excluded].filter((item) => item.length > 0 && !item.includes('/')))],
@@ -102,10 +103,17 @@ function layoutSettings(root?: string): LayoutSettings {
 	return settings;
 }
 
-export function registerProjectLayoutWatch(context: vscode.ExtensionContext): void {
+/**
+ * Подключает настройки и обновление раскладки проектов окна.
+ *
+ * @param context - Контекст расширения
+ * @param currentRoot - Корень текущего проекта на момент вызова команды
+ */
+export function registerProjectLayoutWatch(context: vscode.ExtensionContext, currentRoot: () => string | undefined): void {
 	settingsCache.clear();
 	setLayoutExclusions((root) => layoutSettings(root).exclusions);
-	setTestsDirectory((root) => layoutSettings(root).testsDirectory);
+	// При обходе корень задан явно, а для создания первых исходников его задаёт команда.
+	setTestsDirectory((root = currentRoot()) => layoutSettings(root).testsDirectory);
 	const onMarker = (uri: vscode.Uri) => {
 		if (invalidateProjectLayoutsForFile(uri.fsPath)) {
 			notifyProjectLayoutChanged({ projects: changesConfigurations(uri.fsPath) });

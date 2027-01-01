@@ -2,6 +2,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import * as vscode from 'vscode';
 import { dynamicListEdits, dynamicListGroup, dynamicListTableNames, dynamicListTableName } from '../../features/metadata/formDynamicList';
 import {
@@ -10,15 +11,35 @@ import {
 
 import { formDataTree } from '../../features/metadata/formDataPaths';
 
+async function changeFormHistory(form: vscode.TextDocument, command: 'default:undo' | 'default:redo'): Promise<void> {
+	// В фоновом окне форма может быть активной, пока фокус остаётся в панели задач.
+	await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+	assert.strictEqual(vscode.window.activeTextEditor?.document, form);
+	const version = form.version;
+	await vscode.commands.executeCommand(command);
+	const deadline = Date.now() + 1000;
+	while (form.version === version && Date.now() < deadline) {
+		await delay(20);
+	}
+	assert.notStrictEqual(form.version, version, `Команда ${command} не изменила буфер формы`);
+}
+
 suite('Динамический список формы', () => {
 	test('палитра переводит только вид основной таблицы, в файл возвращает каноническое имя', () => {
 		const kinds = { Catalog: 'Справочник' };
 		assert.equal(dynamicListGroup({ mainTable: 'Catalog.Валюты' }, kinds).rows[0].summary, 'Справочник.Валюты');
 		assert.equal(dynamicListTableName('Справочник.Валюты', kinds, true), 'Catalog.Валюты');
 	});
+	test('дерево сохраняет длину строкового реквизита владельца формы', () => {
+		// В БСП у справочника _ДемоНоменклатура реквизит Артикул имеет длину 20.
+		const article = { types: ['xs:string'], stringQualifiers: { length: '20' } };
+		const [root] = formDataTree([{ name: 'Объект', main: true }], [], {}, { 'Объект.Артикул': article }, {});
+		assert.deepEqual(root.children.find((node) => node.path === 'Объект.Артикул')?.type, article);
+	});
+
 	test('пути списка с запросом образуют дерево из колонок результата', () => {
 		const [list] = formDataTree([{ name: 'Список', dynamicList: { customQuery: true, queryText: 'запрос' } }], [],
-			{}, { 'Список.Code': [], 'Список.Курс': [] }, {}, () => ['Курс', 'Код']);
+			{}, { 'Список.Code': {}, 'Список.Курс': {} }, {}, () => ['Курс', 'Код']);
 		assert.deepEqual(list.children.map(({ path }) => path), ['Список.Курс', 'Список.Код']);
 	});
 
@@ -67,16 +88,20 @@ suite('Динамический список формы', () => {
 			assert.match(form.getText(), /Список/);
 			assert.strictEqual(await fs.readFile(formFile, 'utf8'), '<Form/>');
 			assert.strictEqual(await fs.readFile(saved, 'utf8'), '<Settings/>');
-			await vscode.commands.executeCommand('undo');
+			await vscode.commands.executeCommand('workbench.action.closePanel');
+			await vscode.window.showTextDocument(form);
+			await changeFormHistory(form, 'default:undo');
 			assert.strictEqual(form.getText(), '<Form/>');
 			await assert.rejects(() => fs.stat(saved), { code: 'ENOENT' });
-			await vscode.commands.executeCommand('redo');
+			await changeFormHistory(form, 'default:redo');
 			assert.match(form.getText(), /Список/);
 			assert.strictEqual(await fs.readFile(saved, 'utf8'), '<Settings/>');
-			await vscode.commands.executeCommand('undo');
+			await changeFormHistory(form, 'default:undo');
+			assert.strictEqual(form.getText(), '<Form/>');
+			await assert.rejects(() => fs.stat(saved), { code: 'ENOENT' });
 		} finally {
 			await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
-			await fs.rm(directory, { recursive: true, force: true });
+			await fs.rm(directory, { recursive: true, force: true, maxRetries: 5 });
 		}
 	});
 });

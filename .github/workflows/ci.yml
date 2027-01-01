@@ -1,4 +1,4 @@
-# Линт, компиляция и тесты расширения в PR и в main.
+# Линт, компиляция, тесты, сборка VSIX и сайта документации в PR и в main.
 name: CI
 
 on:
@@ -23,10 +23,10 @@ jobs:
       - name: Получить код
         uses: actions/checkout@v7
 
-      - name: Установить Node.js 20
+      - name: Установить Node.js 24
         uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
 
       - name: Установить зависимости
@@ -40,6 +40,27 @@ jobs:
 
       - name: Запустить тесты (через xvfb для Extension Host)
         run: xvfb-run -a npm test
+
+      - name: Собрать VSIX
+        run: npm run package
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Получить код
+        uses: actions/checkout@v7
+
+      - name: Установить Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Установить зависимости
+        run: npm ci
+
+      - name: Собрать сайт документации
+        run: npm run docs:build
 
   # Живой разбор argv и кодировки вывода. Очередь macOS не должна задерживать PR.
   processes:
@@ -56,10 +77,10 @@ jobs:
       - name: Получить код
         uses: actions/checkout@v7
 
-      - name: Установить Node.js 20
+      - name: Установить Node.js 24
         uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
 
       - name: Установить зависимости
@@ -71,7 +92,7 @@ jobs:
       - name: Прогнать аргументы и кодировки через живые процессы
         run: npm run test:node
 
-      - name: Проверить задачи, хуки и канал MCP в VS Code
+      - name: Проверить задачи, пайплайны, хуки и канал MCP в VS Code
         if: runner.os != 'Linux' # На Linux эти тесты входят в полный прогон.
         working-directory: ${{ runner.temp }}
         shell: bash
@@ -79,14 +100,16 @@ jobs:
           "$GITHUB_WORKSPACE/node_modules/.bin/vscode-test"
           --config "$GITHUB_WORKSPACE/.vscode-test.mjs"
           --fail-zero --run
+          "$GITHUB_WORKSPACE/out/test/commands/shellStep.test.js"
           "$GITHUB_WORKSPACE/out/test/features/vrunnerTask.test.js"
+          "$GITHUB_WORKSPACE/out/test/shared/cancellableProcess.test.js"
           "$GITHUB_WORKSPACE/out/test/shared/oneScriptInvocation.test.js"
           "$GITHUB_WORKSPACE/out/test/shared/commandHooks.test.js"
           "$GITHUB_WORKSPACE/out/test/shared/channelCommandGuard.test.js"
 
   dependabot-merge:
     name: Автослияние patch-обновлений Dependabot
-    needs: [test, processes]
+    needs: [test, docs, processes]
     if: >-
       success() && github.event_name == 'pull_request' &&
       github.repository == 'yellow-hammer/vscode-1c-platform-tools' &&

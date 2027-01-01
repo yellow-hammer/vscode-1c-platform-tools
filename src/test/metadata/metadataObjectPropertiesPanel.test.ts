@@ -1,11 +1,16 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
+import type { ProjectMetadataTreeDto } from '../../features/metadata/metadataTreeService';
+import { applyPaletteEdits, paletteGroupsFromSpec } from '../../features/properties/propertyPaletteSpec';
+import { metadataObjectTypeOrder } from '../../features/metadata/metadataTreeView';
 import { applyEditedScalars, type MetadataEditField, type MetadataEditTabSpec } from '../../features/metadata/metadataObjectEditSpec';
 import {
 	applyCommandVisibilityEdits,
+	basedOnTarget,
+	choiceFormTarget,
+	buildSubsystemCommands,
 	buildMetadataObjectPropertiesEditableForTest,
 	buildRefContentSectionsForTest,
 	buildMetadataObjectPropertiesTabsForTest,
@@ -14,10 +19,74 @@ import {
 	objectPropsNeedWrite,
 	objectRightsChanged,
 	roleRightsFile,
+	parseObjectRightsEdits,
 	parsePredefinedDraft,
 	projectStructNames,
+	supportsCommonAttributes,
 	withEditLanguage,
 } from '../../features/metadata/metadataObjectPropertiesPanel';
+
+suite('metadataObjectPropertiesPanel: общие свойства карточки и палитры', () => {
+	const { subsystem, commonAttribute } = JSON.parse(readFileSync(fixturePath('metadata', 'subsystem-appearance.json'), 'utf8'));
+
+	test('редактирование условий само по себе не выдаёт право', () => {
+		const edit = { role: 'Кладовщик', right: 'Read', restrictions: [{ index: 1, fields: ['Цена'], condition: 'ГДЕ ЛОЖЬ' }] };
+		const [parsed] = parseObjectRightsEdits([edit]);
+		assert.strictEqual(parsed.value, undefined);
+		assert.deepStrictEqual(parsed.restrictions, edit.restrictions);
+		assert.throws(() => parseObjectRightsEdits([{ ...edit, restrictions: [{ fields: [], condition: '' }] }]));
+		assert.deepStrictEqual(parseObjectRightsEdits([{ ...edit, restrictions: [] }])[0].restrictions, []);
+	});
+
+	test('одноимённые формы разных владельцев разрешаются раздельно', () => {
+		for (const cfg of ['cf/Configuration.xml', 'src/Configuration/Configuration.mdo']) {
+			const one = choiceFormTarget(cfg, 'Catalog.Валюты.Form.Выбор');
+			assert.strictEqual(one?.form, 'Выбор');
+			assert.notStrictEqual(one?.objectXml, choiceFormTarget(cfg, 'Catalog.Товары.Form.Выбор')?.objectXml);
+			assert.strictEqual(choiceFormTarget(cfg, 'CommonForm.Выбор')?.owner, 'Выбор');
+			assert.strictEqual(choiceFormTarget(cfg, 'CommonForm.Выбор.Form.Лишняя'), undefined);
+			assert.strictEqual(choiceFormTarget(cfg, 'Catalog.../Валюты.Form.Выбор'), undefined);
+		}
+	});
+
+	test('обратная связь ведёт на вкладку владельца в обоих форматах', () => {
+		for (const cfg of ['cf/Configuration.xml', 'src/Configuration/Configuration.mdo']) {
+			const target = basedOnTarget(cfg, 'Document.Заказ');
+			assert.strictEqual(target?.initialTabId, 'edit_basedon');
+			assert.strictEqual(target?.objectXmlFsPath.replaceAll('\\', '/'), cfg.endsWith('.mdo')
+				? 'src/Documents/Заказ/Заказ.mdo' : 'cf/Documents/Заказ.xml');
+			for (const type of ['ChartOfAccounts', 'BusinessProcess', 'ExchangePlan', 'Task', 'ChartOfCalculationTypes', 'ChartOfCharacteristicTypes', 'Catalog']) {
+				assert.strictEqual(basedOnTarget(cfg, type + '.Заказ')?.objectType, type);
+			}
+			assert.strictEqual(basedOnTarget(cfg, 'Document.Заказ.Form.Выбор'), undefined);
+			assert.strictEqual(basedOnTarget(cfg, 'Enum.Заказ'), undefined);
+			assert.strictEqual(basedOnTarget(cfg, 'Document.../Заказ'), undefined);
+		}
+	});
+
+	test('картинку и пояснение можно снять независимо друг от друга', () => {
+		const model = buildMetadataObjectPropertiesEditableForTest('Subsystem', subsystem, null);
+		assert.ok(model);
+		const rows = paletteGroupsFromSpec(model.tabs, subsystem).flatMap((group) => group.rows);
+		assert.strictEqual(rows.find((row) => row.key === 'picture')?.value, subsystem.picture);
+		for (const [field, edit] of [['picture', { picture: '' }], ['explanations.ru', { explanations: { ru: '' } }]] as const) {
+			const expected = { ...subsystem, ...edit };
+			assert.deepStrictEqual(applyEditedScalars(subsystem, edit, model.tabs), expected);
+			assert.deepStrictEqual(applyPaletteEdits(subsystem, model.tabs, { [field]: '' }), expected);
+		}
+	});
+
+	test('три настройки выбора общего реквизита одинаково записываются из карточки и палитры', () => {
+		const model = buildMetadataObjectPropertiesEditableForTest('CommonAttribute', commonAttribute, null);
+		assert.ok(model);
+		const choices = { quickChoice: 'USE', createOnInput: 'DONT_USE', choiceHistoryOnInput: 'DONT_USE' };
+		const edited = { commonAttribute: choices };
+		const flat = Object.fromEntries(Object.entries(choices).map(([key, value]) => ['commonAttribute.' + key, value]));
+		const expected = { ...commonAttribute, ...edited };
+		assert.deepStrictEqual(applyEditedScalars(commonAttribute, edited, model.tabs), expected);
+		assert.deepStrictEqual(applyPaletteEdits(commonAttribute, model.tabs, flat), expected);
+	});
+});
 
 suite('metadataObjectPropertiesPanel: права', () => {
 	test('права роли находятся в отдельном файле выгрузки или EDT', () => {
@@ -70,35 +139,32 @@ suite('metadataObjectPropertiesPanel tabs', () => {
 		}
 	});
 
-	test('общий макет сохраняет вкладку функциональных опций', () => {
+	test('общий макет не допускает привязку функциональной опции', () => {
 		const fixtures = JSON.parse(readFileSync(fixturePath('metadata', 'file-child-properties.json'), 'utf8'));
 		const props = fixtures['common-template'];
-		assert.strictEqual(props.kind, 'commonTemplate');
 		const tabs = buildMetadataObjectPropertiesTabsForTest('CommonTemplate', props, null, {}, {
 			objectXmlPath: `CommonTemplates/${props.internalName}.xml`,
 			schema: 'V2_22',
 		});
-		assert.deepStrictEqual(tabs.map((tab) => tab.id), ['edit_main', 'functionalOptions']);
+		assert.ok(!tabs.some((tab) => tab.id === 'functionalOptions'));
 	});
 
-	test('вкладка показывает подпись группы, когда задан только порядок команд', () => {
-		const textContent = readFileSync(fixturePath('metadata', 'command-interface-order.json'), 'utf8');
-		const captions: string[] = [];
-		const appendChild = (child: { textContent: string }) => captions.push(child.textContent);
-		const roots: Record<string, unknown> = {
-			'metadata-object-initial': { textContent },
-			content: { appendChild, addEventListener() {}, toggleAttribute() {} },
-		};
-		const document = {
-			getElementById: (id: string) => roots[id],
-			createElement: () => ({ appendChild }),
-			body: { classList: { remove() {} } },
-		};
-		const script = path.resolve(__dirname, '../../../resources/webview/metadata-object.js');
-		const window = { addEventListener() {}, createMetadataObjectDataEditors: () => ({}) };
-		runInNewContext(readFileSync(script, 'utf8'), { document, window });
-		assert.ok(captions.includes('Порядок команд'));
-		assert.ok(captions.includes('Панель навигации: Обычное'));
+	test('команда доступна, когда в файле записан только порядок', () => {
+		const { commandInterface } = JSON.parse(readFileSync(fixturePath('metadata', 'command-interface-order.json'), 'utf8'));
+		const [{ command, group }] = commandInterface.order;
+		const model = buildSubsystemCommands({
+			...commandInterface, contentCommands: [command], order: [{ command, value: group }],
+		});
+		assert.deepStrictEqual(model.order, commandInterface.order);
+		assert.strictEqual(model.visibility[0].command, command);
+		assert.strictEqual(model.visibility[0].group, group);
+	});
+
+	test('подсистема не участвует в составе общих реквизитов, справочники и документы участвуют', () => {
+		assert.strictEqual(supportsCommonAttributes('Subsystem'), false);
+		assert.strictEqual(supportsCommonAttributes('CommonAttribute'), false);
+		assert.strictEqual(supportsCommonAttributes('Catalog'), true);
+		assert.strictEqual(supportsCommonAttributes('Document'), true);
 	});
 
 	test('subsystem content builds grouped summary and full list', () => {
@@ -299,6 +365,66 @@ suite('metadataObjectPropertiesPanel: макеты', () => {
 });
 
 suite('metadataObjectPropertiesPanel: командный интерфейс подсистемы', () => {
+	test('явное размещение и видимость имеют приоритет, настройки вне состава остаются отдельно', () => {
+		const { visibility, contentCommand } = JSON.parse(readFileSync(fixturePath('metadata', 'subsystem-visibility.json'), 'utf8'));
+		const command = visibility[0].command;
+		const model = buildSubsystemCommands({
+			visibility, contentCommands: [command, contentCommand],
+			commandDefaults: [command, contentCommand].map((name) =>
+				({ command: name, group: 'NavigationPanelOrdinary', common: true })),
+			placement: [{ command, value: 'NavigationPanelSeeAlso' }], order: [], groupsOrder: [], subsystemsOrder: [],
+		});
+		const [placed, automatic, outside] = model.visibility;
+		assert.strictEqual(placed.common, false);
+		assert.deepStrictEqual(placed.roles, visibility[0].roles);
+		assert.strictEqual(placed.group, 'NavigationPanelSeeAlso');
+		assert.strictEqual(automatic.common, true);
+		assert.strictEqual(outside.command, visibility[1].command);
+		assert.strictEqual(outside.outside, true);
+	});
+
+	test('видимость для роли меняется и возвращается к общей без потери соседних исключений', () => {
+		const { visibility } = JSON.parse(readFileSync(fixturePath('metadata', 'subsystem-visibility.json'), 'utf8'));
+		const [first, second] = visibility;
+		const [changed, untouched] = first.roles;
+		const edit = { command: first.command, common: false, role: changed.role };
+		const edited = applyCommandVisibilityEdits([{ ...edit, value: true }], visibility);
+		assert.deepStrictEqual(edited[0].roles, [untouched, { ...changed, value: 'true' }]);
+		assert.deepStrictEqual(applyCommandVisibilityEdits([{ ...edit, value: null }], edited),
+			[{ ...first, roles: [untouched] }, second]);
+		assert.strictEqual(first.roles.length, 2);
+	});
+
+	test('исключения нескольких ролей применяются одновременно, включая возврат к общей видимости', () => {
+		const { visibility } = JSON.parse(readFileSync(fixturePath('metadata', 'subsystem-visibility.json'), 'utf8'));
+		const [first, second] = visibility;
+		const [one, two] = first.roles;
+		const edits = [
+			{ command: first.command, common: false, role: one.role, value: true },
+			{ command: first.command, common: false, role: two.role, value: null },
+			{ command: second.command, common: false, role: two.role, value: true },
+		];
+		assert.deepStrictEqual(applyCommandVisibilityEdits(edits, visibility), [
+			{ ...first, roles: [{ ...one, value: 'true' }] },
+			{ ...second, roles: [two] },
+		]);
+		assert.strictEqual(first.roles.length, 2);
+	});
+
+	test('возврат к автоматической видимости удаляет только изменённое исключение без ролей', () => {
+		const { visibility, contentCommand } = JSON.parse(readFileSync(fixturePath('metadata', 'subsystem-visibility.json'), 'utf8'));
+		const [first, second] = visibility;
+		const defaults = visibility.map(({ command }: { command: string }) => ({ command, common: true }));
+		const edits = [first.command, second.command, contentCommand].map((command) => ({ command, common: true }));
+		assert.deepStrictEqual(applyCommandVisibilityEdits(edits, visibility, defaults), [
+			{ ...first, value: 'true' },
+			{ command: contentCommand, value: 'true' },
+		]);
+		const resetRoles = first.roles.map(({ role }: { role: string }) => ({ command: first.command, role, common: false, value: null }));
+		const hidden = defaults.map((entry: { command: string }) => ({ command: entry.command, common: false }));
+		assert.deepStrictEqual(applyCommandVisibilityEdits(resetRoles, visibility, hidden), [second]);
+	});
+
 	test('общая видимость меняется без потери исключений по ролям и соседних команд', () => {
 		const { visibility, contentCommand } = JSON.parse(readFileSync(fixturePath('metadata', 'subsystem-visibility.json'), 'utf8'));
 		const [first, second] = visibility;
@@ -360,10 +486,14 @@ suite('metadataObjectPropertiesPanel: единая форма для видов 
 			['CommonTemplate', 'commonTemplate'],
 			['Language', 'language'],
 			['CommandGroup', 'commandGroup'],
-			['Sequence', 'sequence'],
 		] as const) {
 			assert.deepStrictEqual(editTitles(objectType, base(kind)), ['Основные'], objectType);
 		}
+	});
+
+	test('у пустой последовательности можно добавлять измерения', () => {
+		const { lists } = buildStructureListsForTest(base('sequence'), null);
+		assert.ok(lists.some((list) => list.key === 'dimensions' && list.editable));
 	});
 
 	test('вкладки идут по разделам вида: у Web-сервиса операции, у HTTP-сервиса шаблоны URL', () => {
@@ -531,7 +661,7 @@ suite('metadataObjectPropertiesPanel: ссылочные скаляры канд
 		assert.ok((field?.options ?? []).some((option) => option.value === 'Constant.ИспользоватьХарактеристики'));
 	});
 
-	test('основная форма критерия отбора выбирается из его форм полным именем', () => {
+	test('основную форму критерия отбора можно назначить полным именем и сбросить после открытия', () => {
 		const props = {
 			kind: 'filterCriterion',
 			internalName: 'СвязанныеДокументы',
@@ -541,15 +671,26 @@ suite('metadataObjectPropertiesPanel: ссылочные скаляры канд
 			scalarMeta: { DefaultForm: { type: 'string' } },
 		};
 		const structure = { kind: 'filterCriterion', internalName: 'СвязанныеДокументы', forms: [{ name: 'ФормаСписка' }] };
-		const model = buildMetadataObjectPropertiesEditableForTest('FilterCriterion', props, structure);
-		const field = model?.tabs
-			.flatMap((tab) => tab.groups)
-			.flatMap((group) => group.fields)
-			.find((item) => item.path === 'scalars.DefaultForm');
-		assert.strictEqual(field?.control, 'select');
-		assert.ok(
-			(field?.options ?? []).some((option) => option.value === 'FilterCriterion.СвязанныеДокументы.Form.ФормаСписка')
-		);
+		function open(values: Record<string, unknown>) {
+			const model = buildMetadataObjectPropertiesEditableForTest('FilterCriterion', values, structure);
+			assert.ok(model);
+			const field = model.tabs
+				.flatMap((tab) => tab.groups)
+				.flatMap((group) => group.fields)
+				.find((item) => item.path === 'scalars.DefaultForm');
+			assert.strictEqual(field?.control, 'select');
+			return { tabs: model.tabs, options: field.options ?? [] };
+		}
+		const model = open(props);
+		const name = model.options.find((option) => option.value)?.value;
+		assert.strictEqual(name, 'FilterCriterion.СвязанныеДокументы.Form.ФормаСписка');
+		const saved = applyEditedScalars(props, { scalars: { DefaultForm: name } }, model.tabs);
+		assert.deepStrictEqual(saved.scalars, { DefaultForm: name });
+
+		const reopened = open(saved);
+		assert.strictEqual(reopened.options.filter((option) => option.value === '').length, 1);
+		const cleared = applyEditedScalars(saved, { scalars: { DefaultForm: null } }, reopened.tabs);
+		assert.deepStrictEqual(cleared.scalars, props.scalars);
 	});
 });
 
@@ -572,9 +713,46 @@ suite('metadataObjectPropertiesPanel: секции дерева состава',
 		assert.ok(!sections?.[0].groups.some((group) => group.tag === 'Subsystem'));
 	});
 
+	test('состав с обеих сторон допускает только применимые виды объектов', () => {
+		const objects = { ...allObjects, CommonModule: ['Анкетирование'], SessionParameter: ['_ДемоТекущийПроект'],
+			CommonTemplate: ['Макет'], FilterCriterion: ['СвязанныеДокументы'] };
+		const options = buildRefContentSectionsForTest('functionalOption', {}, objects)?.[0].groups;
+		const attributes = buildRefContentSectionsForTest('commonAttribute', {}, objects)?.[0].groups;
+		for (const tag of Object.keys(objects)) {
+			assert.strictEqual(attributes?.some((group) => group.tag === tag), supportsCommonAttributes(tag), tag);
+			assert.strictEqual(options?.some((group) => group.tag === tag),
+				!['CommonModule', 'SessionParameter', 'CommonTemplate'].includes(tag), tag);
+		}
+		assert.strictEqual(supportsCommonAttributes('FilterCriterion'), false);
+		assert.strictEqual(supportsCommonAttributes('SessionParameter'), false);
+	});
+
 	test('у функциональной опции подсистемы отмечаются', () => {
 		const sections = buildRefContentSectionsForTest('functionalOption', { contentRefs: [] }, allObjects);
 		assert.ok(sections?.[0].groups.some((group) => group.tag === 'Subsystem'));
+	});
+
+	test('состав следует дереву источника и сохраняет ссылки на объекты вне дерева', () => {
+		const tree = JSON.parse(readFileSync(fixturePath('metadata', 'unsupported-extension-tree.json'), 'utf8')) as ProjectMetadataTreeDto;
+		const subsystems = JSON.parse(readFileSync(fixturePath('metadata', 'subsystems.json'), 'utf8')) as {
+			designer: { sourceId: string; contentRefs: string[] }[];
+		};
+		const source = tree.sources.find((entry) => entry.id === 'main');
+		const props = subsystems.designer.find((entry) => entry.sourceId === source?.id);
+		assert.ok(source && props);
+		const objects: Record<string, string[]> = {};
+		for (const ref of props.contentRefs) {
+			const [kind, name] = ref.split('.');
+			if (kind !== 'Report') {
+				(objects[kind] ??= []).push(name);
+			}
+		}
+		const section = buildRefContentSectionsForTest('subsystem', props, objects, metadataObjectTypeOrder(source))?.[0];
+		assert.deepStrictEqual(section?.groups.map((group) => group.tag), [
+			'CommonModule', 'Constant', 'Catalog', 'Document', 'Enum', 'DataProcessor',
+		]);
+		assert.deepStrictEqual(section?.refs, props.contentRefs);
+		assert.deepStrictEqual(section?.extras, ['Report.Отчет1']);
 	});
 
 	test('у последовательности два раздела: документы и регистры своих видов', () => {

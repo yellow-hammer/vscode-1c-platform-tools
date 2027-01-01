@@ -68,167 +68,6 @@
                   "type": "string",
                   "description": "Подпись шага; без неё берётся действие"
                 },
-                "command": {
-                  "type": "string",
-                  "description": "Идентификатор команды расширения (type: command)",
-                  "enum": [
-                    "1c-platform-tools.cf.compile",
-                    "1c-platform-tools.cf.convert",
-                    "1c-platform-tools.cf.decompile",
-                    "1c-platform-tools.cf.dump",
-                    "1c-platform-tools.cf.dumpIncrement",
-                    "1c-platform-tools.cf.load",
-                    "1c-platform-tools.cf.loadByList",
-                    "1c-platform-tools.cf.loadFile",
-                    "1c-platform-tools.cf.loadIncrement",
-                    "1c-platform-tools.cf.makeDist",
-                    "1c-platform-tools.cf.unload",
-                    "1c-platform-tools.cfe.borrowObject",
-                    "1c-platform-tools.cfe.compile",
-                    "1c-platform-tools.cfe.convert",
-                    "1c-platform-tools.cfe.decompile",
-                    "1c-platform-tools.cfe.dump",
-                    "1c-platform-tools.cfe.initializeFromIb",
-                    "1c-platform-tools.cfe.load",
-                    "1c-platform-tools.cfe.loadByList",
-                    "1c-platform-tools.cfe.loadFile",
-                    "1c-platform-tools.cfe.unload",
-                    "1c-platform-tools.cfe.updateDb",
-                    "1c-platform-tools.dcs.apply",
-                    "1c-platform-tools.dcs.query",
-                    "1c-platform-tools.dcs.read",
-                    "1c-platform-tools.dcs.templateAdd",
-                    "1c-platform-tools.dcs.templateRemove",
-                    "1c-platform-tools.dcs.typeDictionary",
-                    "1c-platform-tools.dcs.validate",
-                    "1c-platform-tools.debug.measure.clear",
-                    "1c-platform-tools.debug.measure.showResults",
-                    "1c-platform-tools.debug.measure.start",
-                    "1c-platform-tools.debug.measure.stop",
-                    "1c-platform-tools.debug.showVariableInWindow",
-                    "1c-platform-tools.dependencies.check",
-                    "1c-platform-tools.dependencies.doctor",
-                    "1c-platform-tools.dependencies.initializePackagedef",
-                    "1c-platform-tools.dependencies.initializeProjectStructure",
-                    "1c-platform-tools.dependencies.install",
-                    "1c-platform-tools.dependencies.installOscript",
-                    "1c-platform-tools.dependencies.remove",
-                    "1c-platform-tools.dependencies.updateOpm",
-                    "1c-platform-tools.dependencies.upgrade",
-                    "1c-platform-tools.edt.export",
-                    "1c-platform-tools.edt.formatModules",
-                    "1c-platform-tools.edt.import",
-                    "1c-platform-tools.edt.projectInfo",
-                    "1c-platform-tools.edt.sortProject",
-                    "1c-platform-tools.edt.validate",
-                    "1c-platform-tools.env.clearOverrides",
-                    "1c-platform-tools.env.editSettingsFile",
-                    "1c-platform-tools.env.openProfileEditor",
-                    "1c-platform-tools.env.selectEnvironment",
-                    "1c-platform-tools.env.selectProfile",
-                    "1c-platform-tools.epf.addBspRegistration",
-                    "1c-platform-tools.epf.clearCache",
-                    "1c-platform-tools.epf.compileProcessor",
-                    "1c-platform-tools.epf.compileReport",
-                    "1c-platform-tools.epf.decompileProcessor",
-                    "1c-platform-tools.epf.decompileReport",
-                    "1c-platform-tools.infobase.blockExternalResources",
-                    "1c-platform-tools.infobase.create",
-                    "1c-platform-tools.infobase.dumpDt",
-                    "1c-platform-tools.infobase.initFromSrc",
-                    "1c-platform-tools.infobase.initialize",
-                    "1c-platform-tools.infobase.restoreDt",
-                    "1c-platform-tools.infobase.runUpdateHandlers",
-                    "1c-platform-tools.infobase.updateDb",
-                    "1c-platform-tools.odata.query",
-                    "1c-platform-tools.odata.setup",
-                    "1c-platform-tools.package.build",
-                    "1c-platform-tools.package.install",
-                    "1c-platform-tools.package.push",
-                    "1c-platform-tools.pipelines.run",
-                    "1c-platform-tools.project.initialize",
-                    "1c-platform-tools.project.list",
-                    "1c-platform-tools.project.select",
-                    "1c-platform-tools.properties.show",
-                    "1c-platform-tools.run.designer",
-                    "1c-platform-tools.run.edt",
-                    "1c-platform-tools.run.enterprise",
-                    "1c-platform-tools.server.debug",
-                    "1c-platform-tools.server.openConfig",
-                    "1c-platform-tools.server.openInBrowser",
-                    "1c-platform-tools.server.restart",
-                    "1c-platform-tools.server.selectServices",
-                    "1c-platform-tools.server.showLogs",
-                    "1c-platform-tools.server.start",
-                    "1c-platform-tools.server.stop",
-                    "1c-platform-tools.serviceFiles.createEnvJson",
-                    "1c-platform-tools.serviceFiles.createGitattributes",
-                    "1c-platform-tools.serviceFiles.createGitignore",
-                    "1c-platform-tools.serviceFiles.createRecommendedSet",
-                    "1c-platform-tools.session.checkClosed",
-                    "1c-platform-tools.session.kill",
-                    "1c-platform-tools.session.list",
-                    "1c-platform-tools.session.lock",
-                    "1c-platform-tools.session.lockJobs",
-                    "1c-platform-tools.session.unlock",
-                    "1c-platform-tools.session.unlockJobs",
-                    "1c-platform-tools.syntaxCheck.clear",
-                    "1c-platform-tools.syntaxCheck.refresh",
-                    "1c-platform-tools.syntaxCheck.run",
-                    "1c-platform-tools.tasks.edit",
-                    "1c-platform-tools.tasks.view",
-                    "1c-platform-tools.test.addVanessaMcp",
-                    "1c-platform-tools.test.addYaxunit",
-                    "1c-platform-tools.test.allure",
-                    "1c-platform-tools.test.compileEpf",
-                    "1c-platform-tools.test.compileExtensions",
-                    "1c-platform-tools.test.configure",
-                    "1c-platform-tools.test.decompileEpf",
-                    "1c-platform-tools.test.decompileExtensions",
-                    "1c-platform-tools.test.dumpExtensions",
-                    "1c-platform-tools.test.loadExtensions",
-                    "1c-platform-tools.test.mutatos",
-                    "1c-platform-tools.test.onescript",
-                    "1c-platform-tools.test.validateEdt",
-                    "1c-platform-tools.test.vanessa",
-                    "1c-platform-tools.test.vanessaSessionRun",
-                    "1c-platform-tools.test.vanessaSessionStart",
-                    "1c-platform-tools.test.vanessaSessionStatus",
-                    "1c-platform-tools.test.vanessaSessionStop",
-                    "1c-platform-tools.test.xunit",
-                    "1c-platform-tools.test.yaxunit"
-                  ]
-                },
-                "options": {
-                  "type": "object",
-                  "description": "Параметры вызова команды, например updateDb, settingsFile или lockMessage (type: command)"
-                },
-                "script": {
-                  "type": "string",
-                  "description": "Командная строка, выполняется в корне проекта (type: shell)"
-                },
-                "profile": {
-                  "type": "string",
-                  "description": "Профиль запуска шага: идентификатор, default - «По умолчанию», @editor - как выбрано в редакторе; без поля - как у пайплайна",
-                  "minLength": 1
-                },
-                "environment": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Окружение шага: имя, null - по умолчанию, @editor - как выбрано в редакторе; без поля - как у пайплайна",
-                  "minLength": 1
-                },
-                "timeout": {
-                  "type": "number",
-                  "description": "Ограничение времени шага в секундах",
-                  "exclusiveMinimum": 0
-                },
-                "message": {
-                  "type": "string",
-                  "description": "Текст вопроса; в запуске от агента такой шаг завершается ошибкой (type: confirm)"
-                },
                 "enabled": {
                   "type": "boolean",
                   "description": "Шаг выполняется (по умолчанию true); выключенный пропускается, ветка успеха идёт дальше",
@@ -255,7 +94,108 @@
                   "minimum": 1
                 }
               },
-              "additionalProperties": false
+              "$comment": "patternProperties проверяет уже записанные поля любого блока. Подсказки VS Code берёт из properties выбранной ветки.",
+              "patternProperties": {
+                "^command$": {
+                  "$ref": "#/definitions/command"
+                },
+                "^options$": {
+                  "$ref": "#/definitions/options"
+                },
+                "^profile$": {
+                  "$ref": "#/definitions/profile"
+                },
+                "^script$": {
+                  "$ref": "#/definitions/script"
+                },
+                "^timeout$": {
+                  "$ref": "#/definitions/timeout"
+                },
+                "^environment$": {
+                  "$ref": "#/definitions/environment"
+                },
+                "^message$": {
+                  "$ref": "#/definitions/message"
+                }
+              },
+              "additionalProperties": false,
+              "if": {
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "confirm"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "message": {
+                    "$ref": "#/definitions/message"
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "environment": {
+                    "$ref": "#/definitions/environment"
+                  }
+                },
+                "if": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "shell"
+                        }
+                      }
+                    },
+                    {
+                      "not": {
+                        "required": [
+                          "type"
+                        ]
+                      },
+                      "required": [
+                        "script"
+                      ],
+                      "patternProperties": {
+                        "^script$": {
+                          "type": "string",
+                          "pattern": "\\S"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "script": {
+                      "$ref": "#/definitions/script"
+                    },
+                    "timeout": {
+                      "$ref": "#/definitions/timeout"
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "command": {
+                      "$ref": "#/definitions/command"
+                    },
+                    "options": {
+                      "$ref": "#/definitions/options"
+                    },
+                    "profile": {
+                      "$ref": "#/definitions/profile"
+                    }
+                  }
+                }
+              }
             }
           },
           "edges": {
@@ -317,5 +257,171 @@
       }
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "definitions": {
+    "command": {
+      "type": "string",
+      "description": "Идентификатор команды расширения",
+      "enum": [
+        "1c-platform-tools.cf.compile",
+        "1c-platform-tools.cf.convert",
+        "1c-platform-tools.cf.decompile",
+        "1c-platform-tools.cf.dump",
+        "1c-platform-tools.cf.dumpIncrement",
+        "1c-platform-tools.cf.load",
+        "1c-platform-tools.cf.loadByList",
+        "1c-platform-tools.cf.loadFile",
+        "1c-platform-tools.cf.loadIncrement",
+        "1c-platform-tools.cf.makeDist",
+        "1c-platform-tools.cf.unload",
+        "1c-platform-tools.cfe.borrowObject",
+        "1c-platform-tools.cfe.compile",
+        "1c-platform-tools.cfe.convert",
+        "1c-platform-tools.cfe.decompile",
+        "1c-platform-tools.cfe.dump",
+        "1c-platform-tools.cfe.dumpIncrement",
+        "1c-platform-tools.cfe.initializeFromIb",
+        "1c-platform-tools.cfe.load",
+        "1c-platform-tools.cfe.loadByList",
+        "1c-platform-tools.cfe.loadFile",
+        "1c-platform-tools.cfe.loadIncrement",
+        "1c-platform-tools.cfe.unload",
+        "1c-platform-tools.cfe.updateDb",
+        "1c-platform-tools.dcs.apply",
+        "1c-platform-tools.dcs.query",
+        "1c-platform-tools.dcs.read",
+        "1c-platform-tools.dcs.templateAdd",
+        "1c-platform-tools.dcs.templateRemove",
+        "1c-platform-tools.dcs.typeDictionary",
+        "1c-platform-tools.dcs.validate",
+        "1c-platform-tools.debug.measure.clear",
+        "1c-platform-tools.debug.measure.showResults",
+        "1c-platform-tools.debug.measure.start",
+        "1c-platform-tools.debug.measure.stop",
+        "1c-platform-tools.debug.showVariableInWindow",
+        "1c-platform-tools.dependencies.check",
+        "1c-platform-tools.dependencies.doctor",
+        "1c-platform-tools.dependencies.initializePackagedef",
+        "1c-platform-tools.dependencies.initializeProjectStructure",
+        "1c-platform-tools.dependencies.install",
+        "1c-platform-tools.dependencies.installOscript",
+        "1c-platform-tools.dependencies.remove",
+        "1c-platform-tools.dependencies.updateOpm",
+        "1c-platform-tools.dependencies.upgrade",
+        "1c-platform-tools.edt.export",
+        "1c-platform-tools.edt.formatModules",
+        "1c-platform-tools.edt.import",
+        "1c-platform-tools.edt.projectInfo",
+        "1c-platform-tools.edt.sortProject",
+        "1c-platform-tools.edt.validate",
+        "1c-platform-tools.env.clearOverrides",
+        "1c-platform-tools.env.editSettingsFile",
+        "1c-platform-tools.env.openProfileEditor",
+        "1c-platform-tools.env.selectEnvironment",
+        "1c-platform-tools.env.selectProfile",
+        "1c-platform-tools.epf.addBspRegistration",
+        "1c-platform-tools.epf.clearCache",
+        "1c-platform-tools.epf.compileProcessor",
+        "1c-platform-tools.epf.compileReport",
+        "1c-platform-tools.epf.decompileProcessor",
+        "1c-platform-tools.epf.decompileReport",
+        "1c-platform-tools.infobase.blockExternalResources",
+        "1c-platform-tools.infobase.create",
+        "1c-platform-tools.infobase.dumpDt",
+        "1c-platform-tools.infobase.initFromSrc",
+        "1c-platform-tools.infobase.initialize",
+        "1c-platform-tools.infobase.restoreDt",
+        "1c-platform-tools.infobase.runUpdateHandlers",
+        "1c-platform-tools.infobase.updateDb",
+        "1c-platform-tools.odata.query",
+        "1c-platform-tools.odata.setup",
+        "1c-platform-tools.package.build",
+        "1c-platform-tools.package.install",
+        "1c-platform-tools.package.push",
+        "1c-platform-tools.pipelines.run",
+        "1c-platform-tools.project.initialize",
+        "1c-platform-tools.project.list",
+        "1c-platform-tools.project.select",
+        "1c-platform-tools.properties.show",
+        "1c-platform-tools.run.designer",
+        "1c-platform-tools.run.edt",
+        "1c-platform-tools.run.enterprise",
+        "1c-platform-tools.server.debug",
+        "1c-platform-tools.server.openConfig",
+        "1c-platform-tools.server.openInBrowser",
+        "1c-platform-tools.server.restart",
+        "1c-platform-tools.server.selectServices",
+        "1c-platform-tools.server.showLogs",
+        "1c-platform-tools.server.start",
+        "1c-platform-tools.server.stop",
+        "1c-platform-tools.serviceFiles.createEnvJson",
+        "1c-platform-tools.serviceFiles.createGitattributes",
+        "1c-platform-tools.serviceFiles.createGitignore",
+        "1c-platform-tools.serviceFiles.createRecommendedSet",
+        "1c-platform-tools.session.checkClosed",
+        "1c-platform-tools.session.kill",
+        "1c-platform-tools.session.list",
+        "1c-platform-tools.session.lock",
+        "1c-platform-tools.session.lockJobs",
+        "1c-platform-tools.session.unlock",
+        "1c-platform-tools.session.unlockJobs",
+        "1c-platform-tools.syntaxCheck.clear",
+        "1c-platform-tools.syntaxCheck.refresh",
+        "1c-platform-tools.syntaxCheck.run",
+        "1c-platform-tools.tasks.edit",
+        "1c-platform-tools.tasks.view",
+        "1c-platform-tools.test.addVanessaMcp",
+        "1c-platform-tools.test.addYaxunit",
+        "1c-platform-tools.test.allure",
+        "1c-platform-tools.test.compileEpf",
+        "1c-platform-tools.test.compileExtensions",
+        "1c-platform-tools.test.configure",
+        "1c-platform-tools.test.decompileEpf",
+        "1c-platform-tools.test.decompileExtensions",
+        "1c-platform-tools.test.dumpExtensions",
+        "1c-platform-tools.test.loadExtensions",
+        "1c-platform-tools.test.mutatos",
+        "1c-platform-tools.test.onescript",
+        "1c-platform-tools.test.validateEdt",
+        "1c-platform-tools.test.vanessa",
+        "1c-platform-tools.test.vanessaSessionRun",
+        "1c-platform-tools.test.vanessaSessionStart",
+        "1c-platform-tools.test.vanessaSessionStatus",
+        "1c-platform-tools.test.vanessaSessionStop",
+        "1c-platform-tools.test.xunit",
+        "1c-platform-tools.test.yaxunit",
+        "1c-platform-tools.test.yaxunitSessionRun"
+      ]
+    },
+    "options": {
+      "type": "object",
+      "description": "Параметры вызова команды, например updateDb, settingsFile или lockMessage"
+    },
+    "profile": {
+      "type": "string",
+      "description": "Профиль запуска шага: идентификатор, default - «По умолчанию», @editor - как выбрано в редакторе; без поля - как у пайплайна",
+      "minLength": 1
+    },
+    "script": {
+      "type": "string",
+      "description": "Командная строка для запуска в корне проекта"
+    },
+    "timeout": {
+      "type": "number",
+      "description": "Ограничение времени в секундах",
+      "exclusiveMinimum": 0
+    },
+    "environment": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Окружение шага: имя, null - по умолчанию, @editor - как выбрано в редакторе; без поля - как у пайплайна",
+      "minLength": 1
+    },
+    "message": {
+      "type": "string",
+      "description": "Текст вопроса. При запуске от агента шаг завершается ошибкой"
+    }
+  }
 }

@@ -6,6 +6,7 @@
  * - `dcs/<операция>`: правка ({@link dcsMutationOf}). Правки идут по одной, ответ
  *   `{type: 'saved', ok, model | error}`; после правки настроек в нём перечитанный вариант
  *   ({@link dcsAffectedSettingsVariant}), после `dcs/autofill-fields` итог `autofill`.
+ *   У флажков `flag` указывает изменённую ячейку, `flagCount` в ответе подтверждает число щелчков.
  * - `dcs/load-variant {variant}`: настройки варианта, ответ `{type: 'variant', variant, settings | error}`.
  * - `dcs/validate`: строгая проверка, ответ `{type: 'validation', ok, errors, warnings | error}`.
  * - `dcs/type-dictionary`: словарь окна «Тип значения», ответ `{type: 'typeDictionary', dictionary | error}`.
@@ -29,8 +30,10 @@
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { metadataHeaderIcon, metadataTreeIconUris } from './metadataIcons';
+import { loadWebviewTemplate, webviewUiScriptUri } from '../../shared/webviewTemplate';
 import { registerFormPanel } from '../editors/formPanels';
-import { revealOpenPanel, renamedContentTitle, trackOpenContentPanel } from '../editors/openPanels';
+import { beginOpenPanel, endOpenPanel, revealOpenPanel, renamedContentTitle, trackOpenContentPanel } from '../editors/openPanels';
 import {
 	dcsCommonAttributeNames,
 	dcsEditorUnsupportedReason,
@@ -40,12 +43,14 @@ import {
 	resolveDcsQueryTablesTarget,
 } from './dcsTargets';
 import { createDcsMetadataTreeCache } from './dcsMetadataTreeCache';
-import { metadataFileVersion, templateWriteConflict } from './metadataFileChanges';
+import { closingDcsEdits, createDcsEditQueue, dcsFlagPayload } from './dcsEditQueue';
+import { metadataFileVersion, templateWriteConflict, watchMetadataSupport } from './metadataFileChanges';
 import { mdSparrowFileReader } from './mdSparrowFileInfo';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import {
 	runMdSparrowParamsMutation,
 	runMdSparrowParamsRead,
+	supportReadonlyReason,
 	type MdSparrowParams,
 } from './mdSparrowParams';
 import {
@@ -286,7 +291,7 @@ export interface DcsValueDto {
 	opaque?: true;
 }
 
-/** Пользовательское поле (read-only): поле-выражение или поле-выбор. */
+/** Пользовательское поле: поле-выражение или поле-выбор. */
 export interface DcsUserFieldDto {
 	kind?: 'expression' | 'case';
 	dataPath: string;
@@ -295,6 +300,12 @@ export interface DcsUserFieldDto {
 	totalExpression?: string;
 	/** Число ветвей поля-выбора. */
 	casesCount?: number;
+	cases?: Array<{
+		use?: boolean;
+		filter?: DcsSettingsSectionDto<DcsFilterItemDto>;
+		value?: DcsValueDto;
+		presentation?: string;
+	}>;
 }
 
 /** Элемент выбранных полей: поле, авто-элемент или папка с вложенными элементами. */
@@ -439,7 +450,14 @@ export interface DcsSettingsInfoDto {
 }
 
 export interface DcsEditorInput {
-	formList?: { mode: 'query' | 'settings'; formFile: string; query: string; finish: (result?: string) => void };
+	formList?: {
+		mode: 'query' | 'settings';
+		formFile: string;
+		query: string;
+		caret?: number;
+		accept: (text: string) => Promise<void>;
+		finish: () => void;
+	};
 	/** Файл содержимого схемы: `Templates/<Имя>/Ext/Template.xml`. */
 	templateXmlFsPath: string;
 	title: string;
@@ -463,9 +481,23 @@ export async function openDcsEditorPanel(
 		void vscode.window.showInformationMessage(unsupported);
 		return;
 	}
-	if (revealOpenPanel('dcsEditor', input.templateXmlFsPath)) {
+	// При переименовании input.templateXmlFsPath меняется, а бронь снимается по прежнему пути
+	const file = input.templateXmlFsPath;
+	if (revealOpenPanel('dcsEditor', file) || !beginOpenPanel('dcsEditor', file)) {
 		return;
 	}
+	try {
+		return await showDcsEditor(context, input);
+	} finally {
+		endOpenPanel('dcsEditor', file);
+	}
+}
+
+/** Читает схему и показывает её в новой вкладке. */
+async function showDcsEditor(
+	context: vscode.ExtensionContext,
+	input: DcsEditorInput
+): Promise<vscode.WebviewPanel | undefined> {
 	const runtime = await ensureMdSparrowRuntime(context);
 	const fileReader = mdSparrowFileReader(runtime);
 
@@ -504,8 +536,14 @@ export async function openDcsEditorPanel(
 		}
 	}
 
+	await closingDcsEdits(input.templateXmlFsPath);
 	let version = await metadataFileVersion(input.templateXmlFsPath);
-	const info = await readInfo();
+	// У динамического списка временная схема, доступность правки определяет сама форма.
+	const readSupport = () => supportReadonlyReason(
+		runtime, input.templateXmlFsPath, input.cwd, 'Схема компоновки доступна только для просмотра.'
+	);
+	const [info, initialReason] = await Promise.all([readInfo(), input.formList ? undefined : readSupport()]);
+	let readonlyReason = initialReason;
 	if (typeof info === 'string') {
 		void vscode.window.showErrorMessage(`Схема компоновки не прочитана. ${info}`);
 		return;
@@ -524,23 +562,28 @@ export async function openDcsEditorPanel(
 		constructorConfigurationXml === undefined ? [] : await dcsCommonAttributeNames(edtRoot ?? path.dirname(constructorConfigurationXml));
 
 	const webviewRoot = vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview');
+	const iconsRoot = vscode.Uri.joinPath(context.extensionUri, 'resources', 'metadata-tree-icons');
 	const panel = vscode.window.createWebviewPanel(
 		'1cDcsEditor',
 		input.formList ? input.title : `СКД: ${input.title}`,
 		vscode.ViewColumn.Active,
-		{ enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [webviewRoot] }
+		{ enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [webviewRoot, iconsRoot] }
 	);
 	if (input.formList) {
+		if (input.formList.mode === 'query' && /\.bsl$/i.test(input.formList.formFile)) {
+			panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'resources', '1c-icon.svg');
+		}
 		panel.onDidDispose(() => input.formList?.finish());
 	}
 	registerFormPanel(panel);
+	let deleted = false;
 	const isOpen = trackOpenContentPanel('dcsEditor', input.templateXmlFsPath, panel, (file, name) => {
 		input.templateXmlFsPath = file;
 		input.title = renamedContentTitle(input.title, name);
 		panel.title = `СКД: ${input.title}`;
 		void panel.webview.postMessage({ type: 'metadataTitleChanged', title: input.title });
-	});
-	const initial = { ...info, ...(input.formList ? { formListMode: input.formList.mode, formListQuery: input.formList.query } : {}) };
+	}, () => { deleted = true; });
+	const initial = { ...info, ...(input.formList ? { formListMode: input.formList.mode, formListQuery: input.formList.query, queryCaret: input.formList.caret } : {}) };
 	panel.webview.html = await loadHtml(
 		panel.webview,
 		context.extensionUri,
@@ -552,18 +595,59 @@ export async function openDcsEditorPanel(
 					...(constructorExtension ? { configurationExtension: true } : {}),
 					...(constructorCommonAttributes.length > 0 ? { configurationCommonAttributes: constructorCommonAttributes } : {}),
 				},
-		input.title
+		input.title,
+		readonlyReason
 	);
+	if (!input.formList) {
+		watchMetadataSupport(panel, () => input.templateXmlFsPath, async () => {
+			const reason = await readSupport();
+			if (isOpen() && reason !== readonlyReason) {
+				readonlyReason = reason;
+				await panel.webview.postMessage({ type: 'supportChanged', reason });
+			}
+		});
+	}
 
 	// Правки идут по одной в общей очереди; внутри задачи очереди новая задача не ставится — та ждала бы сама себя
-	const runMutation = input.enqueueMutation;
+	let confirmed = info;
+	let reportedFailure = false;
+	const edits = createDcsEditQueue(enqueueEdit, async (edit) => {
+		const { message, count: flagCount } = edit;
+		try {
+			const settings = message.variant && message.type !== 'dcs/set-parameter-value'
+				? await readSettings(message.variant) : undefined;
+			if (typeof settings === 'string') { throw new Error(settings); }
+			const payload = dcsFlagPayload(edit, confirmed, settings);
+			const mutation = payload && dcsMutationOf({ ...message, payload });
+			if (!mutation) { throw new Error('Проверьте поле или строку настроек и повторите изменение.'); }
+			await applyNow({
+				...mutation, objectXml: input.templateXmlFsPath, schemaVersion: input.schemaFlag,
+			}, mutation.variant, { flagCount });
+		} catch (e) {
+			post({ type: 'saved', ok: false, error: String(e), flagCount });
+		}
+	});
+
+	panel.onDidDispose(() => edits.close(input.formList || deleted ? undefined : input.templateXmlFsPath));
+
+	// Подготовка пакета (например, чтение схемы для конструктора запроса) тоже может завершиться ошибкой.
+	async function enqueueEdit(job: () => Promise<void>): Promise<void> {
+		try {
+			await input.enqueueMutation(job);
+		} catch (e) {
+			const error = e instanceof Error ? e.message : String(e);
+			log.error(`СКД: ${error}`);
+			post({ type: 'saved', ok: false, error });
+		}
+	}
 
 	/** Ответ webview; вкладка могла закрыться, не дождавшись правки из очереди. */
-	function post(
+	async function post(
 		message:
 			| {
 					type: 'saved';
 					ok: boolean;
+					flagCount?: number;
 					model?: DcsInfoDto;
 					settings?: { variant: string; data: DcsSettingsDto };
 					/** Итог автозаполнения полей (added/skipped). */
@@ -613,11 +697,36 @@ export async function openDcsEditorPanel(
 					outside?: true;
 					error?: string;
 			  }
-	): void {
+	): Promise<void> {
+		if (isOpen()) {
+			try {
+				if (await panel.webview.postMessage(message)) {
+					return;
+				}
+			} catch {
+				// Вкладка закрылась во время отправки ответа.
+			}
+		}
+		if (message.type === 'saved' && !message.ok && !input.formList && !deleted && !reportedFailure) {
+			reportedFailure = true;
+			void vscode.window.showErrorMessage(`Не удалось сохранить изменения СКД «${input.title}». ${message.error}`);
+		}
+	}
+
+	// При отказе редактора формы показываем ошибку в том же окне и оставляем черновик открытым.
+	let accepting = false;
+	async function acceptList(text: string): Promise<void> {
+		if (!input.formList || accepting) { return; }
+		accepting = true;
 		try {
-			void panel.webview.postMessage(message);
-		} catch {
-			// Закрытая вкладка ответ уже не ждёт
+			await input.formList.accept(text);
+			panel.dispose();
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			log.error(`Динамический список: ${message}`);
+			post({ type: 'saved', ok: false, error: message.slice(0, 400) });
+		} finally {
+			accepting = false;
 		}
 	}
 
@@ -631,8 +740,7 @@ export async function openDcsEditorPanel(
 				return;
 			}
 			if (input.formList?.mode === 'settings' && msg.type === 'formList/accept') {
-				input.formList.finish('accept');
-				panel.dispose();
+				void acceptList('');
 				return;
 			}
 			if (msg.type === 'setQuery' && typeof msg.text === 'string') {
@@ -697,8 +805,7 @@ export async function openDcsEditorPanel(
 					return;
 				}
 				if (input.formList?.mode === 'query') {
-					input.formList.finish(request.text);
-					panel.dispose();
+					void acceptList(request.text);
 					return;
 				}
 				void applyQueryAndReport(request);
@@ -741,7 +848,15 @@ export async function openDcsEditorPanel(
 				const mutation = dcsMutationOf(msg);
 				if (!mutation) {
 					log.warn(`СКД: сообщение не разобрано: ${msg.type}`);
-					post({ type: 'saved', ok: false, error: `Правка не разобрана: ${msg.type}` });
+					post({ type: 'saved', ok: false, flagCount: msg.flag ? 1 : undefined, error: `Правка не разобрана: ${msg.type}` });
+					return;
+				}
+				if (msg.flag !== undefined) {
+					if (typeof msg.flag?.key !== 'string' || typeof msg.flag.checked !== 'boolean' || !mutation.payloadJson) {
+						post({ type: 'saved', ok: false, flagCount: 1, error: 'Не удалось определить флажок. Откройте схему заново.' });
+						return;
+					}
+					edits.receiveFlag(msg);
 					return;
 				}
 				void applyAndReport(
@@ -763,7 +878,7 @@ export async function openDcsEditorPanel(
 	 * С settingsVariant перечитывает и настройки варианта (после переименования под новым именем).
 	 */
 	async function applyAndReport(params: () => MdSparrowParams, settingsVariant?: string): Promise<void> {
-		await runMutation(() => applyNow(params(), settingsVariant));
+		await edits.run(() => applyNow(params(), settingsVariant));
 	}
 
 	/**
@@ -773,15 +888,19 @@ export async function openDcsEditorPanel(
 	async function applyNow(
 		params: MdSparrowParams,
 		settingsVariant?: string,
-		extra?: { addedParameters?: string[] }
+		extra?: { addedParameters?: string[]; flagCount?: number }
 	): Promise<void> {
-		if (!isOpen()) {
+		if (deleted || (input.formList && !isOpen())) {
+			return;
+		}
+		if (readonlyReason) {
+			post({ type: 'saved', ok: false, error: readonlyReason, ...extra });
 			return;
 		}
 		try {
 			const error = await templateWriteConflict(input.templateXmlFsPath, version);
 			if (error) {
-				post({ type: 'saved', ok: false, error });
+				post({ type: 'saved', ok: false, error, ...extra });
 				return;
 			}
 			const res = await runMdSparrowParamsMutation(runtime, {
@@ -790,7 +909,7 @@ export async function openDcsEditorPanel(
 			if (res.exitCode !== 0) {
 				const error = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(0, 400);
 				log.error(`${params.op}: ${error}`);
-				post({ type: 'saved', ok: false, error });
+				post({ type: 'saved', ok: false, error, ...extra });
 				return;
 			}
 			// Итог автозаполнения added/skipped; в пакете берётся из ответа своей операции
@@ -800,6 +919,7 @@ export async function openDcsEditorPanel(
 			const model = typeof next === 'string' ? undefined : next;
 			if (model) {
 				version = nextVersion;
+				confirmed = model;
 			}
 			if (!settingsVariant) {
 				post({ type: 'saved', ok: true, model, autofill, ...extra });
@@ -809,14 +929,14 @@ export async function openDcsEditorPanel(
 			if (typeof settings === 'string') {
 				// Правка прошла, а перечитка настроек нет: webview дозапросит вариант сам
 				log.warn(`cf-dcs-settings-info (${settingsVariant}): ${settings}`);
-				post({ type: 'saved', ok: true, model });
+				post({ type: 'saved', ok: true, model, ...extra });
 				return;
 			}
-			post({ type: 'saved', ok: true, model, settings: { variant: settingsVariant, data: settings } });
+			post({ type: 'saved', ok: true, model, settings: { variant: settingsVariant, data: settings }, ...extra });
 		} catch (e) {
 			const error = (e instanceof Error ? e.message : String(e)).slice(0, 400);
 			log.error(`${params.op}: ${error}`);
-			post({ type: 'saved', ok: false, error });
+			post({ type: 'saved', ok: false, error, ...extra });
 		}
 	}
 
@@ -825,7 +945,7 @@ export async function openDcsEditorPanel(
 	 * читается внутри очереди: правка перед ним могла объявить параметр или переименовать набор.
 	 */
 	async function applyQueryAndReport(request: DcsApplyQueryRequest): Promise<void> {
-		await runMutation(async () => {
+		await edits.run(async () => {
 			const info = await readInfo();
 			if (typeof info === 'string') {
 				log.error(`cf-dcs-info: ${info}`);
@@ -1109,11 +1229,10 @@ async function loadHtml(
 	webview: vscode.Webview,
 	extensionUri: vscode.Uri,
 	info: DcsInfoDto,
-	title: string
+	title: string,
+	readonlyReason?: string
 ): Promise<string> {
-	const templateUri = vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'dcs-editor.html');
-	const bytes = await vscode.workspace.fs.readFile(templateUri);
-	const template = new TextDecoder('utf-8').decode(bytes);
+	const template = await loadWebviewTemplate(extensionUri, 'dcs-editor.html');
 	const baseCssUri = webview.asWebviewUri(
 		vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.css')
 	);
@@ -1163,12 +1282,17 @@ async function loadHtml(
 	);
 	const nonce = randomUUID();
 	const initialJson = JSON.stringify(info).replaceAll('<', String.raw`\u003c`);
+	const headerIcon = await metadataHeaderIcon(extensionUri, 'formListMode' in info ? 'CommonForm' : 'CommonTemplate');
 	return template
+		.replaceAll('{{TREE_ICONS}}', () => JSON.stringify(metadataTreeIconUris(webview, extensionUri)).replaceAll('<', String.raw`\u003c`))
+		.replaceAll('{{HEADER_ICON}}', () => headerIcon)
+		.replaceAll('{{SUPPORT_REASON}}', () => escapeHtml(readonlyReason ?? ''))
 		.replaceAll('{{CSP_SOURCE}}', () => webview.cspSource)
 		.replaceAll('{{NONCE}}', () => nonce)
 		.replaceAll('{{BASE_CSS_URI}}', () => baseCssUri.toString())
 		.replaceAll('{{CSS_URI}}', () => cssUri.toString())
 		.replaceAll('{{JS_URI}}', () => jsUri.toString())
+		.replaceAll('{{UI_JS_URI}}', () => webviewUiScriptUri(webview, extensionUri))
 		.replaceAll('{{HIGHLIGHT_JS_URI}}', () => highlightJsUri.toString())
 		.replaceAll('{{DIALOGS_JS_URI}}', () => dialogsJsUri.toString())
 		.replaceAll('{{COMPLETE_JS_URI}}', () => completeJsUri.toString())

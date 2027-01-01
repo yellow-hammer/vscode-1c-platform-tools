@@ -571,13 +571,30 @@
 				}
 			});
 			item.appendChild(twist);
-			item.appendChild(el('span', 'dcs-tree-label', row.label));
+			if (row.icon) {
+				appendTreeIcon(item, row.icon);
+			}
+			const label = item.appendChild(el('span', 'dcs-tree-label', row.label));
 			appendMark(item, row.mark, markSlot);
-			if (row.note) {
+			// Если синоним повторяет имя с пробелами, он остаётся в подсказке.
+			if (row.note && (!row.icon || fold(row.note).replace(/[\s:_]/g, '') !== fold(row.label).replace(/[\s:_]/g, ''))) {
 				item.appendChild(el('span', 'dcs-tree-name', row.note));
 			}
 			if (row.badge) {
 				item.appendChild(el('span', 'dcs-tree-badge', row.badge));
+			}
+			if (row.chosen) {
+				const tick = el('span', 'dcs-qd-chosen', '✓');
+				tick.setAttribute('aria-hidden', 'true');
+				item.appendChild(tick);
+				item.setAttribute('aria-description', 'В списке полей');
+			}
+			if (row.icon || spec.id === 'fields') {
+				item.title = [...new Set([row.label, row.note, row.title].filter(Boolean))].join('\n');
+			}
+			if (row.qualified && /^[\p{L}_][\p{L}\p{N}_]*\.[\p{L}\p{N}_.]+$/u.test(row.label)) {
+				const dot = row.label.indexOf('.') + 1;
+				label.replaceChildren(el('span', 'dcs-qd-prefix', row.label.slice(0, dot)), row.label.slice(dot));
 			}
 			if (!row.inert) {
 				item.addEventListener('click', () => spec.onSelect(row.key, false));
@@ -639,6 +656,11 @@
 	function moves(host, items, keys) {
 		const made = api.transferButtons(host, items);
 		made.buttons.forEach((node, index) => {
+			const arrow = items[index].label;
+			if (host.classList.contains('dcs-qd-columns')) {
+				node.replaceChildren(api.commandIcon(arrow.length === 2 ? 'forward-all' : 'forward'));
+				node.classList.toggle('dcs-qd-back', arrow.startsWith('<'));
+			}
 			keys.set(node, 'btn:' + (items[index].title || items[index].label));
 		});
 	}
@@ -646,6 +668,56 @@
 	// ---------------------------------------------------------------------------------------------
 	// Дерево «База данных»
 	// ---------------------------------------------------------------------------------------------
+
+	/** Вид метаданных является ключом набора панели. Имена объектов не участвуют в путях к файлам. */
+	function appendTreeIcon(item, key) {
+		if (key === 'expression') {
+			const mark = el('span', 'dcs-qd-expression', 'ƒ');
+			mark.setAttribute('aria-hidden', 'true');
+			item.appendChild(mark);
+			return;
+		}
+		const icons = window.__METADATA_ICONS__;
+		if (!icons || !Object.hasOwn(icons, key)) {
+			return;
+		}
+		for (const theme of ['light', 'dark']) {
+			const img = el('img', 'dcs-qd-icon-' + theme);
+			img.alt = '';
+			img.draggable = false;
+			img.src = icons[key][theme];
+			item.appendChild(img);
+		}
+	}
+
+	function sourceIcon(source, table) {
+		if (table?.kind === 'tabularSection' || table?.kind === 'standardTabularSection') {
+			return 'tabularSection';
+		}
+		if (source.kind !== 'table' || QE.isTempTable(source)) {
+			return 'table';
+		}
+		if (FT.isConstantsTable(source.table)) {
+			return 'Constant';
+		}
+		const prefix = upper(source.table.split('.')[0]);
+		const kind = FT.OBJECT_KINDS.find((entry) => upper(entry.ru) === prefix || upper(entry.en) === prefix);
+		return kind?.en || 'table';
+	}
+
+	function fieldIcon(kind) {
+		return ['dimension', 'resource', 'column', 'accountingFlag', 'extDimensionAccountingFlag'].includes(kind) ? kind : 'attribute';
+	}
+
+	// В списке выражений остаются только особые виды полей. Вид значка берём из уже загруженного описания.
+	function sourceIcons(source, fields, expanded) {
+		const table = fields.state === 'ready' ? describedSource(source).table : null;
+		const kinds = new Map(expanded ? (table?.fields || []).map((field) => [field.name, field.kind]) : []);
+		return {
+			source: sourceIcon(source, table),
+			field: (field, depth) => fieldIcon(depth === 0 ? kinds.get(field.name) : field.kind),
+		};
+	}
 
 	/** Вид объекта дерева в языке запросов (DcsFieldTypes.OBJECT_KINDS) или null: у вида нет таблиц запроса. */
 	function objectKindOf(item) {
@@ -756,7 +828,7 @@
 				const unread = depth === 0 ? unreadConstant(owner.table, field) : null;
 				const expandable = depth < 3 && (Boolean(unread) || api.expandable(field.type || field.valueType));
 				const expanded = expandable && st.expanded.has(key);
-				rows.push({ key: key, level: level, label: field.name, note: field.synonym || field.title || '', expandable: expandable, expanded: expanded, mark: depth === 0 ? fieldMark(field.kind) : '' });
+				rows.push({ key: key, level: level, icon: fieldIcon(field.kind), label: field.name, note: field.synonym || field.title || '', expandable: expandable, expanded: expanded, mark: depth === 0 ? fieldMark(field.kind) : '' });
 				// Поле несёт описание и объект таблицы: её параметры считаются, как у самой таблицы
 				info.set(key, { kind: 'field', table: owner.table, params: owner.params, described: owner.described, relativePath: owner.relativePath, objectType: owner.objectType, path: path });
 				if (expanded && unread) {
@@ -784,6 +856,7 @@
 				key: key,
 				level: 1,
 				label: name,
+				icon: 'Constant',
 				badge: 'все',
 				expandable: items.length > 0,
 				expanded: expanded,
@@ -831,7 +904,7 @@
 			}
 			const groupKey = 'g:' + (group.objectType || group.label);
 			const groupOpen = open(groupKey);
-			rows.push({ key: groupKey, level: 0, label: group.label, badge: String(items.length), expandable: true, expanded: groupOpen });
+			rows.push({ key: groupKey, level: 0, icon: group.objectType, label: group.label, badge: String(items.length), expandable: true, expanded: groupOpen });
 			info.set(groupKey, { kind: 'group' });
 			if (!groupOpen) {
 				continue;
@@ -847,6 +920,7 @@
 				const main = mainTableName(item, ctx.lang);
 				rows.push({
 					key: objectKey,
+					icon: item.objectType,
 					level: 1,
 					label: item.name,
 					note: item.synonym && item.synonym !== item.name ? item.synonym : '',
@@ -891,6 +965,7 @@
 						key: tableKey,
 						level: 2,
 						label: tableTail(table.name),
+						icon: table.kind === 'virtual' ? item.objectType : 'tabularSection',
 						note: table.synonym || '',
 						badge: TABLE_BADGES[table.kind] || '',
 						expandable: Array.isArray(table.fields) && table.fields.length > 0,
@@ -919,13 +994,13 @@
 		if (temps.length > 0) {
 			const key = 'tmp';
 			const expanded = open(key);
-			rows.push({ key: key, level: 0, label: 'Временные таблицы', badge: String(temps.length), expandable: true, expanded: expanded });
+			rows.push({ key: key, level: 0, icon: 'table', label: 'Временные таблицы', badge: String(temps.length), expandable: true, expanded: expanded });
 			info.set(key, { kind: 'group' });
 			if (expanded) {
 				for (const table of temps) {
 					const tableKey = 'tt:' + upper(table.name);
 					const tableOpen = table.fields.length > 0 && st.expanded.has(tableKey);
-					rows.push({ key: tableKey, level: 1, label: table.name, note: 'запрос пакета ' + (table.statement + 1), expandable: table.fields.length > 0, expanded: tableOpen });
+					rows.push({ key: tableKey, level: 1, icon: 'table', label: table.name, note: 'запрос пакета ' + (table.statement + 1), expandable: table.fields.length > 0, expanded: tableOpen });
 					info.set(tableKey, { kind: 'table', table: table.name, params: null });
 					if (tableOpen) {
 						// Тип колонки из запроса, создавшего ВТ: ссылочную колонку можно раскрыть
@@ -942,7 +1017,7 @@
 		const toolbar = el('div', 'dcs-qd-toolbar');
 		const search = api.textInput(st.search);
 		search.className = 'edit-input dcs-qd-search';
-		search.placeholder = 'Поиск';
+		search.placeholder = 'Поиск таблицы…';
 		search.setAttribute('aria-label', 'Поиск в дереве «База данных»');
 		ctx.keys.set(search, 'db-search');
 		search.addEventListener('input', () => {
@@ -1221,16 +1296,18 @@
 		const rows = [];
 		const info = new Map();
 		const entries = QE.sourcesOf(ctx.part());
+		const chosen = new Set(ctx.part().fields.map((field) => upper(field.expr.trim())));
 		entries.forEach((entry, index) => {
 			const key = sourceKey(entry, index);
 			const fields = ctx.fieldsOf(entry.source);
 			const expandable = fields.state !== 'none' && Boolean(entry.alias);
 			const expanded = expandable && st.expanded.has(key);
+			const icons = sourceIcons(entry.source, fields, expanded);
 			rows.push({
 				key: key,
 				level: 0,
 				label: entry.alias || '(без псевдонима)',
-				note: QE.sourceLabel(entry.source),
+				icon: icons.source,
 				badge: sourceBadge(entry.source),
 				expandable: expandable,
 				expanded: expanded,
@@ -1252,7 +1329,11 @@
 					const unread = depth === 0 && entry.source && entry.source.kind === 'table' ? unreadConstant(entry.source.table, field) : null;
 					const canOpen = depth < 3 && (Boolean(unread) || api.expandable(type));
 					const open = canOpen && st.expanded.has(fieldKey);
-					rows.push({ key: fieldKey, level: level, label: field.name, note: field.synonym || field.title || '', expandable: canOpen, expanded: open, mark: depth === 0 ? fieldMark(field.kind) : '' });
+					rows.push({
+						key: fieldKey, level: level, label: field.name, note: field.synonym || field.title || '',
+						icon: icons.field(field, depth), chosen: chosen.has(upper(entry.alias + '.' + path)),
+						expandable: canOpen, expanded: open, mark: depth === 0 ? fieldMark(field.kind) : '',
+					});
 					info.set(fieldKey, { kind: 'field', alias: entry.alias, path: path });
 					if (open && unread) {
 						rows.push(unreadConstantRow(fieldKey, level + 1, unread));
@@ -1531,14 +1612,23 @@
 		toolbar.appendChild(iconButton('down', 'Переместить поле ниже', () => moveSelectedField(ctx, 1), ctx.keys));
 		host.appendChild(toolbar);
 		const names = QE.columnNames(ctx.statement().parts[0]);
+		const showTables = iconButton('field-source', 'Показывать имена таблиц', () => {
+			st.qualified = !st.qualified;
+			ctx.rerender();
+		}, ctx.keys);
+		showTables.setAttribute('aria-pressed', String(Boolean(st.qualified)));
+		toolbar.appendChild(showTables);
+		const paths = QE.fieldPaths(part, st.qualified);
 		const rows = part.fields.map((field, index) => {
 			const column = names[index];
 			return {
 				key: String(index),
 				level: 0,
-				label: oneLine(field.expr),
-				note: column && upper(column) !== upper(oneLine(field.expr).split('.').pop()) ? 'КАК ' + column : '',
-				title: column ? 'Колонка «' + column + '»' : 'Колонка без имени',
+				label: oneLine(paths[index]),
+				qualified: st.qualified,
+				icon: /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(field.expr) ? 'attribute' : 'expression',
+				note: column && upper(column) !== upper(oneLine(field.expr).split('.').pop()) ? column : '',
+				title: [paths[index] !== field.expr ? field.expr : '', column ? 'Колонка «' + column + '»' : 'Колонка без имени'].filter(Boolean).join('\n'),
 			};
 		});
 		treeView(host, {
@@ -1658,6 +1748,7 @@
 			{ label: '<<', title: 'Удалить все таблицы и поля части запроса', onClick: () => ctx.commit(QE.removeAllSources(ctx.state.model, ctx.address())) },
 		], ctx.keys);
 		const tablesCol = column(layout, 'Таблицы');
+		tablesCol.firstChild.appendChild(el('span', 'ui-count', String(QE.sourcesOf(ctx.part()).length)));
 		renderTables(tablesCol, ctx);
 		moves(layout, [
 			{
@@ -1688,8 +1779,19 @@
 			{ label: '<<', title: 'Удалить все поля части запроса', onClick: () => ctx.commit(QE.removeAllFields(ctx.state.model, ctx.address())) },
 		], ctx.keys);
 		const fieldsCol = column(layout, 'Поля');
+		fieldsCol.firstChild.appendChild(el('span', 'ui-count', String(ctx.part().fields.length)));
 		renderFields(fieldsCol, ctx);
-		container.appendChild(layout);
+		const jumps = el('div', 'dcs-qd-jumps');
+		for (const [title, col] of [['База', dbCol], ['Таблицы', tablesCol], ['Поля', fieldsCol]]) {
+			const count = col.querySelector('.ui-count')?.textContent;
+			const jump = button(title + (count ? ' ' + count : ''), 'Перейти к разделу «' + title + '»', () => {
+				const target = col.querySelector('[aria-selected=true]') || col.querySelector('input, [tabindex="0"], button');
+				target?.focus({ preventScroll: true });
+				col.scrollIntoView({ block: 'start' });
+			}, 'ghost-btn');
+			jumps.append(jump);
+		}
+		container.append(jumps, layout);
 		renderNamePlate(container, ctx);
 	}
 
@@ -2639,7 +2741,8 @@
 			const fields = ctx.fieldsOf(entry.source);
 			const expandable = fields.state !== 'none';
 			const open = expandable && expanded.has(key);
-			rows.push({ key: key, level: level, label: entry.alias, note: QE.sourceLabel(entry.source), badge: sourceBadge(entry.source), expandable: expandable, expanded: open, title: QE.sourceLabel(entry.source) });
+			const icons = sourceIcons(entry.source, fields, open);
+			rows.push({ key: key, level: level, label: entry.alias, icon: icons.source, badge: sourceBadge(entry.source), expandable: expandable, expanded: open, title: QE.sourceLabel(entry.source) });
 			info.set(key, { kind: 'source', alias: entry.alias, index: index });
 			if (!open) {
 				return;
@@ -2655,7 +2758,7 @@
 					const type = field.type || field.valueType;
 					const canOpen = depth < 3 && api.expandable(type);
 					const fieldOpen = canOpen && expanded.has(fieldKey);
-					rows.push({ key: fieldKey, level: level + 1 + depth, label: field.name, note: field.synonym || field.title || '', expandable: canOpen, expanded: fieldOpen, mark: depth === 0 ? fieldMark(field.kind) : '' });
+					rows.push({ key: fieldKey, level: level + 1 + depth, icon: icons.field(field, depth), label: field.name, note: field.synonym || field.title || '', expandable: canOpen, expanded: fieldOpen, mark: depth === 0 ? fieldMark(field.kind) : '' });
 					info.set(fieldKey, { kind: 'field', alias: entry.alias, path: path });
 					if (fieldOpen) {
 						const children = api.typeChildren(type);
@@ -2996,7 +3099,7 @@
 					key: key,
 					level: 1,
 					label: oneLine(field.expr),
-					note: column && upper(column) !== upper(oneLine(field.expr).split('.').pop()) ? 'КАК ' + column : '',
+					note: column && upper(column) !== upper(oneLine(field.expr).split('.').pop()) ? column : '',
 					badge: grouped.has(Q.canonTokens(field.expr).join(' ')) ? 'групповое' : '',
 				});
 				info.set(key, { kind: 'select', index: index, expr: field.expr });
@@ -3229,7 +3332,8 @@
 		const part = ctx.part();
 		const grouping = QE.groupingOf(part);
 		if (grouping.sets) {
-			container.appendChild(el('div', 'dcs-plate', 'Группировка по группирующим наборам правится только текстом (кнопка «Запрос…»).'));
+			container.appendChild(el('div', 'dcs-plate', 'Группирующие наборы редактируются в тексте запроса.'));
+			container.appendChild(fragmentButton(ctx, /ГРУППИРУЮЩИЕ\s+НАБОРЫ|GROUPING\s+SETS/iu));
 			return;
 		}
 		const tree = groupingTreeRows(ctx, grouping);
@@ -3809,6 +3913,7 @@
 			box.input.setAttribute('aria-description', box.wrap.title);
 			lock.appendChild(box.wrap);
 			if (forUpdate) {
+				lock.appendChild(fragmentButton(ctx, /ДЛЯ\s+ИЗМЕНЕНИЯ|FOR\s+UPDATE/iu));
 				lock.appendChild(el('div', 'dcs-qd-cell-text', forUpdate.tables.length > 0 ? 'ДЛЯ ИЗМЕНЕНИЯ: ' + forUpdate.tables.join(', ') : 'ДЛЯ ИЗМЕНЕНИЯ: все таблицы'));
 			}
 		}
@@ -5237,6 +5342,11 @@
 	// Вкладка «Характеристики»: только просмотр
 	// ---------------------------------------------------------------------------------------------
 
+	function fragmentButton(ctx, fragment) {
+		return button('К фрагменту запроса', 'Открыть текст запроса с выделением', () =>
+			openTextWindow(ctx.state, ctx.rerender, fragment), 'ghost-btn', ctx.keys);
+	}
+
 	function renderCharacteristicsTab(container, ctx) {
 		const texts = QE.characteristicsTexts(ctx.statement());
 		texts.forEach((value, k) => {
@@ -5246,7 +5356,7 @@
 			view.setAttribute('aria-label', 'Блок ХАРАКТЕРИСТИКИ' + (texts.length > 1 ? ' ' + (k + 1) : ''));
 			view.title = 'Только просмотр: блок {ХАРАКТЕРИСТИКИ} правится текстом (кнопка «Запрос…»)';
 			view.setAttribute('aria-description', view.title);
-			container.appendChild(view);
+			container.append(view, fragmentButton(ctx, value));
 		});
 	}
 
@@ -5295,7 +5405,7 @@
 	 * Просмотр и правка текста. Принятый текст заново раскладывается по вкладкам, не прошедший самопроверку
 	 * отклоняется со строкой и колонкой ошибки. В режиме «только текст» принимается любой текст.
 	 */
-	function openTextWindow(state, rerender) {
+	function openTextWindow(state, rerender, fragment) {
 		const before = currentText(state);
 		let editor = null;
 		api.pushDialog({
@@ -5310,7 +5420,20 @@
 				body.appendChild(editor.box);
 				api.attachCompletion(editor.input, () => 'query', { letters: false });
 				// В режиме «только текст» каретка встаёт на место расхождения; фокус отсюда стек не перебивает
-				if (state.textOnly && !state.nested && state.textOnly.offset >= 0) {
+				if (fragment) {
+					const statements = Q.parse(editor.input.value).model.statements;
+					const source = statements[state.statement]?.original;
+					if (source) {
+						const base = statements.slice(0, state.statement).reduce((offset, item) =>
+							offset + item.original.before.length + item.original.text.length, source.before.length);
+						const match = typeof fragment === 'string' ? null : fragment.exec(source.text);
+						const at = typeof fragment === 'string' ? source.text.indexOf(fragment) : match?.index ?? -1;
+						const size = typeof fragment === 'string' ? fragment.length : match?.[0].length;
+						const start = base + Math.max(at, 0);
+						editor.input.setSelectionRange(start, start + (at < 0 ? source.text.length : size));
+						editor.input.focus();
+					}
+				} else if (state.textOnly && !state.nested && state.textOnly.offset >= 0) {
 					caretAt(editor.input, state.textOnly.offset);
 				}
 			},
@@ -5407,7 +5530,7 @@
 			focus: '',
 			db: { expanded: new Set(), collapsed: new Set(), selected: '', search: '', sorted: false, limits: new Map() },
 			tables: { expanded: new Set(), selected: '' },
-			fields: { selected: -1 },
+			fields: { selected: -1, qualified: false },
 			// custom: простые строки, показанные текстом
 			links: { selected: '', custom: new Set() },
 			grouping: { selected: '', expanded: new Set(), collapsed: new Set(), groupSel: -1, sumSel: -1 },
@@ -5423,7 +5546,7 @@
 	}
 
 	/** Вход по тексту набора: разбор и самопроверка; пустой текст даёт новый запрос. */
-	function enterText(state, sourceText) {
+	function enterText(state, sourceText, caret) {
 		state.originalText = sourceText;
 		state.text = sourceText;
 		if (sourceText.trim() === '') {
@@ -5440,7 +5563,17 @@
 		state.model = Q.parse(sourceText).model;
 		state.initial = QE.clone(state.model);
 		state.baseline = QE.clone(state.model);
-		// Окно открывается на последнем запросе пакета: его поля станут полями набора
+		// Для набора данных нужен последний запрос, для модуля тот, в котором стоит курсор.
+		if (Number.isInteger(caret)) {
+			let end = 0;
+			for (const [index, statement] of state.model.statements.entries()) {
+				end += statement.original.before.length + statement.original.text.length;
+				if (caret <= end) {
+					state.statement = index;
+					return;
+				}
+			}
+		}
 		state.statement = Math.max(0, state.model.statements.length - 1);
 	}
 
@@ -5627,7 +5760,7 @@
 		}
 		const built = tabStrip({
 			label: 'Вкладки конструктора',
-			className: 'tabs dcs-subtabs dcs-qd-tabs',
+			className: 'tabs dcs-subtabs dcs-qd-tabs ui-line-tabs',
 			panelClass: 'dcs-qd-panel',
 			items: tabs,
 			active: state.tab,
@@ -5639,7 +5772,21 @@
 				ctx.rerender();
 			},
 		});
-		main.appendChild(built.strip);
+		const more = el('select', 'dcs-qd-more');
+		more.setAttribute('aria-label', 'Ещё вкладки конструктора');
+		more.add(new Option('Ещё…', '', true, true));
+		for (const tab of tabs) {
+			if (tab.id !== state.tab) { more.add(new Option(tab.title, tab.id)); }
+		}
+		more.addEventListener('change', () => {
+			if (!more.value) { return; }
+			state.tab = more.value;
+			state.focus = 'tab:' + state.tab;
+			ctx.rerender();
+		});
+		const nav = el('div', 'dcs-qd-navigation');
+		nav.append(built.strip, more);
+		main.appendChild(nav);
 		tabs.find((tab) => tab.id === state.tab).render(built.panel, ctx);
 		main.appendChild(built.panel);
 		body.appendChild(root);
@@ -5804,7 +5951,7 @@
 			state.baseline = QE.clone(opts.model);
 		} else {
 			state.dataSet = { path: String(opts.dataSet || ''), autoFill: opts.autoFill === true };
-			enterText(state, typeof opts.text === 'string' ? opts.text : '');
+			enterText(state, typeof opts.text === 'string' ? opts.text : '', opts.caret);
 		}
 		const keys = createKeys();
 		let level = null;
@@ -5891,6 +6038,7 @@
 
 		level = api.pushDialog({
 			title: state.title,
+			icon: 'query',
 			width: 'full',
 			build: (body) => {
 				paint(body, null);
@@ -5914,7 +6062,7 @@
 
 	window.DcsQueryDialog = Object.freeze({ open: openConstructor });
 	if (window.__INITIAL_DATA__?.formListMode === 'query') {
-		openConstructor({ dataSet: 'Список', text: window.__INITIAL_DATA__.formListQuery || '',
+		openConstructor({ dataSet: 'Список', text: window.__INITIAL_DATA__.formListQuery || '', caret: window.__INITIAL_DATA__.queryCaret,
 			refocus: () => { if (!api.isSaving()) { api.send('formList/close', {}); } } });
 	}
 })();

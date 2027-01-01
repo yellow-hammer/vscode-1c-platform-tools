@@ -1,4 +1,6 @@
 import * as assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { applyEditedScalars, buildCatalogEditTabs, projectInheritedProperties } from '../../features/metadata/metadataObjectEditSpec';
 import {
 	buildMetadataObjectPropertiesEditableForTest,
@@ -413,6 +415,46 @@ suite('metadataObjectPropertiesPanel structure edits', () => {
 		assert.ok(panel.validateStructureEdits(dup));
 	});
 
+	test('правка типа попадает в свой реквизит, в том числе при добавлении и совпадении имён', () => {
+		const dto = JSON.parse(readFileSync(fixturePath('metadata', 'catalog-tabular-synonyms.json'), 'utf8'));
+		const [section] = dto.tabularSections;
+		const [{ name }] = dto.attributes;
+		const number = { types: ['xs:decimal'], numberQualifiers: { digits: '12', fractionDigits: '2', allowedSign: 'ANY' } };
+		const composite = { types: ['xs:boolean', 'cfg:CatalogRef.Валюты'] };
+		const edits = panel.parseStructureEdits({
+			lists: [{ kind: 'attributes', rows: [{ name, type: number }] }],
+			tabularSections: [{ name: section.name, attributes: [
+				{ originalName: name, name, type: { ...composite, numberQualifiers: number.numberQualifiers } },
+				{ name: section.attributes[0].name }, { name: 'Удалённый', deleted: true, type: number },
+			] }],
+		});
+		assert.deepStrictEqual(panel.structureSynonymPatch(edits), {
+			synonyms: [],
+			children: [
+				{ kind: 'attributes', name, fields: { type: number } },
+				{ kind: 'attributes', name, tabularSection: section.name, fields: { type: composite } },
+			],
+		});
+		assert.throws(() => panel.parseStructureEdits({
+			lists: [{ kind: 'attributes', rows: [{ name, type: { types: [] } }] }],
+		}));
+	});
+
+	test('синоним реквизита табличной части записывается только в выбранную часть', () => {
+		const dto = JSON.parse(readFileSync(fixturePath('metadata', 'catalog-tabular-synonyms.json'), 'utf8'));
+		const [section] = dto.tabularSections;
+		const [{ name }] = dto.attributes;
+		assert.strictEqual(section.attributes.at(-1).name, name);
+		const row = { originalName: name, name, synonym: 'Артикул для проверки' };
+		const edits = panel.parseStructureEdits({
+			tabularSections: [{ originalName: section.name, name: section.name, attributes: [row] }],
+		});
+		assert.deepStrictEqual(panel.structureSynonymPatch(edits), {
+			synonyms: [],
+			children: [{ kind: 'attributes', tabularSection: 'Представления', name: 'Артикул', fields: { synonym: row.synonym } }],
+		});
+	});
+
 	test('applySynonymEdits переносит синонимы по финальным именам', () => {
 		const dto: Record<string, unknown> = {
 			attributes: [
@@ -589,6 +631,17 @@ suite('metadataObjectEditSpec: перечисление, константа, о�
 			},
 		};
 	}
+
+	test('клиент меняет только поддерживаемый флаг, остальные свойства модуля сохраняются', () => {
+		for (const unified of [false, true]) {
+			const tabs = buildCommonModuleEditTabs(unified);
+			const original = commonModuleProps();
+			const old = { ...original.commonModule as object, client: false, clientOrdinaryApplication: true, clientManagedApplication: false };
+			const changes = { client: true, clientManagedApplication: true };
+			const edited = applyEditedScalars({ ...original, commonModule: old }, { commonModule: changes }, tabs);
+			assert.deepStrictEqual(edited.commonModule, { ...old, client: unified, clientManagedApplication: !unified });
+		}
+	});
 
 	test('у общего модуля сохраняются только поля из спеки', () => {
 		const tabs = buildCommonModuleEditTabs();
@@ -879,6 +932,14 @@ suite('metadataObjectEditSpec: тип значения константы', () =
 			{ types: ['xs:string'], stringQualifiers: { length: '10', allowedLength: 'VARIABLE' } }
 		);
 		assert.deepStrictEqual(editType({ types: ['xs:boolean'] }, ref), ref, 'ссылочный тип записывается как есть');
+	});
+
+	test('определяемый тип можно сохранить отдельно, дополнить и заменить примитивным', () => {
+		const set = { types: [], typeSets: ['cfg:DefinedType.БизнесПроцесс'] };
+		const composite = { ...set, types: ['xs:boolean'] };
+		assert.deepStrictEqual(editType({ types: ['xs:boolean'] }, set), set);
+		assert.deepStrictEqual(editType(set, composite), composite);
+		assert.deepStrictEqual(editType(composite, { types: ['xs:boolean'], typeSets: [] }), { types: ['xs:boolean'] });
 	});
 
 	test('составной тип собирается из списка типов', () => {

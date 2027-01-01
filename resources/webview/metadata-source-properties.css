@@ -23,3 +23,26 @@
 	cursor: pointer;
 	user-select: none;
 }
+
+.kind-badge:empty { display: none; }
+
+#defaultRoles { align-items: center; }
+#defaultRoles .edit-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--ui-space-2);
+	max-width: 100%;
+	box-sizing: border-box;
+	padding: 0 0 0 var(--ui-space-3);
+	border: 1px solid var(--ui-line);
+	border-radius: var(--ui-radius-md);
+	background: var(--ui-head);
+	color: var(--ui-fg);
+	font-size: var(--ui-compact-font-size);
+}
+#defaultRoles .edit-chip span { overflow-wrap: anywhere; }
+#defaultRoles .edit-chip-remove { flex: none; width: var(--ui-row-height); height: var(--ui-row-height); }
+#defaultRoles .edit-chip-remove:hover { background: var(--ui-hover-bg); }
+@media (min-width: 540px) {
+	.edit-columns .edit-row:has(#defaultRoles) { grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-2); }
+}

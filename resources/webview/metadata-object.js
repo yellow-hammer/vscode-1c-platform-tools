@@ -3,6 +3,8 @@
 
 	/** @type {HTMLElement | null} */
 	const initialEl = document.getElementById('metadata-object-initial');
+	const iconRoot = document.currentScript?.src
+		? new URL('../metadata-tree-icons/', document.currentScript.src).href : '';
 	const raw = initialEl ? initialEl.textContent : '{}';
 	/** @type {{tabs?: Array<{id:string,title:string,count?:number,render:string,data?:unknown}>, warnings?: string[], internalName?: string, objectKind?: string, objectKindLabel?: string, objectType?: string, synonym?: string, comment?: string, objectXmlPath?: string}} */
 	let model = {};
@@ -31,62 +33,16 @@
 				: '';
 
 	const vscodeApi = typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : null;
+	if (vscodeApi) { window.installPicturePicker(vscodeApi); }
 	const editable = model.editable && typeof model.editable === 'object' ? model.editable : null;
 	const pendingInheritanceResets = new Set();
 	let editedProps = editable ? deepClone(editable.props) : null;
 	let editedStructure =
-		model.structureLists && structureEditable(model.structureLists)
+		model.structureLists && (structureEditable(model.structureLists) || model.structureLists.supportsTabularSections)
 			? structureEditsFromLists(model.structureLists)
 			: null;
+	const sectionExpansion = new WeakMap();
 	let editFilter = '';
-
-	/** Синоним из имени по правилу 1С: «ВалютаБанка» → «Валюта банка», «БИКБанка» → «БИК банка». */
-	function synonymFromName(name) {
-		const text = String(name || '').trim();
-		if (!text) {
-			return '';
-		}
-		const words = [];
-		let current = '';
-		const isUpper = (ch) => ch !== ch.toLowerCase() && ch === ch.toUpperCase();
-		const isLower = (ch) => ch !== ch.toUpperCase() && ch === ch.toLowerCase();
-		const isDigit = (ch) => ch >= '0' && ch <= '9';
-		for (let i = 0; i < text.length; i++) {
-			const ch = text[i];
-			if (ch === '_') {
-				if (current) {
-					words.push(current);
-					current = '';
-				}
-				continue;
-			}
-			if (current) {
-				const prev = current[current.length - 1];
-				const next = i + 1 < text.length ? text[i + 1] : '';
-				const boundary =
-					(isUpper(ch) && isLower(prev)) ||
-					(isDigit(ch) !== isDigit(prev)) ||
-					(isUpper(ch) && isUpper(prev) && next && isLower(next));
-				if (boundary) {
-					words.push(current);
-					current = '';
-				}
-			}
-			current += ch;
-		}
-		if (current) {
-			words.push(current);
-		}
-		return words
-			.map((word, idx) => {
-				if (idx === 0) {
-					return word;
-				}
-				const isAbbrev = word.length > 1 && word === word.toUpperCase() && !isDigit(word[0]);
-				return isAbbrev ? word : word.toLowerCase();
-			})
-			.join(' ');
-	}
 
 	/** Правится хотя бы один список состава. */
 	function structureEditable(lists) {
@@ -100,6 +56,8 @@
 			originalName: typeof item.name === 'string' ? item.name : '',
 			name: typeof item.name === 'string' ? item.name : '',
 			synonym: typeof item.synonym === 'string' ? item.synonym : '',
+			type: item.type,
+			baselineType: item.type,
 			baselineSynonym: typeof item.synonym === 'string' ? item.synonym : '',
 			comment: typeof item.comment === 'string' ? item.comment : '',
 			deleted: false,
@@ -155,7 +113,8 @@
 	}
 
 	function structRowDirty(row) {
-		return row.deleted || !row.originalName || row.name !== row.originalName || row.synonym !== row.baselineSynonym;
+		return row.deleted || !row.originalName || row.name !== row.originalName || row.synonym !== row.baselineSynonym ||
+			JSON.stringify(row.type) !== JSON.stringify(row.baselineType);
 	}
 
 	function structOrderKey(structure) {
@@ -240,6 +199,9 @@
 		if (row.synonym !== row.baselineSynonym) {
 			out.synonym = row.synonym;
 		}
+		if (JSON.stringify(row.type) !== JSON.stringify(row.baselineType)) {
+			out.type = row.type;
+		}
 		return out;
 	}
 
@@ -319,7 +281,7 @@
 	function getPath(source, path) {
 		let current = source;
 		for (const part of String(path).split('.')) {
-			if (typeof current !== 'object' || current === null) {
+			if (typeof current !== 'object' || current === null || !Object.hasOwn(current, part)) {
 				return undefined;
 			}
 			current = current[part];
@@ -328,15 +290,19 @@
 	}
 
 	function setPath(target, path, value) {
+		if (!target || typeof target !== 'object') { return; }
 		const parts = String(path).split('.');
+		const key = parts.pop();
+		if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') { return; }
 		let current = target;
-		for (const part of parts.slice(0, -1)) {
-			if (typeof current[part] !== 'object' || current[part] === null) {
+		for (const part of parts) {
+			if (part === '__proto__' || part === 'constructor' || part === 'prototype' || !Object.hasOwn(current, part)
+					|| typeof current[part] !== 'object' || current[part] === null) {
 				return;
 			}
 			current = current[part];
 		}
-		current[parts[parts.length - 1]] = value;
+		current[key] = value;
 		if (target === editedProps) {
 			pendingInheritanceResets.delete(path);
 		}
@@ -377,6 +343,42 @@
 
 	/** Изменённая видимость команд подсистемы: команда → флажок. */
 	const editedCommandVisibility = new Map();
+	const editedCommandRoles = new Map();
+	const commonChoices = new Map();
+	let choiceRequest = 0;
+	let commandRoles = [];
+	let compactRole = '';
+	let filterRoles = [];
+	let filterRequest = 0;
+	let allowedCommands;
+	let exceptionsOnly = false;
+	const compactMatrix = matchMedia('(max-width: 480px)');
+	compactMatrix.addEventListener('change', () => {
+		if (contentRoot.querySelector('.ci-role-picker')) { renderCommandInterfaceTab(); }
+	});
+	function roleSetting(entry, role) {
+		const key = entry.command + ' ' + role;
+		return editedCommandRoles.has(key) ? String(editedCommandRoles.get(key).value ?? '')
+			: String(entry.roles.find((row) => row.role === role)?.value ?? '');
+	}
+	window.addEventListener('message', ({ data }) => {
+		if (data?.type === 'commandRolesFiltered' && data.request === filterRequest) {
+			filterRoles = data.roles;
+			allowedCommands = data.commands ? new Set(data.commands) : undefined;
+			if (contentRoot.querySelector('.ci-role-picker')) {
+				renderCommandInterfaceTab();
+				contentRoot.querySelector('.ci-roles-filter')?.focus({ preventScroll: true });
+			}
+			return;
+		}
+		if (data?.type !== 'commandRolesPicked') { return; }
+		if (Array.isArray(data.roles)) { commandRoles = data.roles; }
+		if (contentRoot.querySelector('.ci-role-picker')) {
+			renderCommandInterfaceTab();
+			contentRoot.querySelector('.ci-role-picker')?.focus({ preventScroll: true });
+		}
+	});
+	const collapsedCommandGroups = new Set();
 
 	/** Изменённое размещение команд: команда → группа. */
 	const editedCommandPlacement = new Map();
@@ -437,7 +439,8 @@
 			return false;
 		}
 		const base = model.commandInterface.order;
-		return editedCommandOrder.some((entry, index) => base[index] && base[index].command !== entry.command);
+		return editedCommandOrder.length !== base.length || editedCommandOrder.some((entry, i) =>
+			base[i].command !== entry.command || base[i].group !== entry.group);
 	}
 
 	function commandVisibilityBaseline(command) {
@@ -475,6 +478,11 @@
 
 	/** Изменённые права роли: «объект право» → выдано. */
 	const editedRoleRights = new Map();
+	let roleTemplates;
+	let templateIndex = 0;
+	function templatesChanged() {
+		return roleTemplates && JSON.stringify(roleTemplates) !== JSON.stringify(model.roleRights.templates);
+	}
 
 	/** Изменённые флаги прав по умолчанию роли. */
 	const editedRoleFlags = new Map();
@@ -555,14 +563,14 @@
 			dataEditors.isDirty() ||
 			editedSubsystems.size > 0 ||
 			editedContent.size > 0 ||
-			editedCommandVisibility.size > 0 ||
+			editedCommandVisibility.size > 0 || editedCommandRoles.size > 0 || commonChoices.size > 0 ||
 			editedCommandPlacement.size > 0 ||
 			commandOrderDirty() ||
 			orderListDirty(editedSubsystemsOrder, model.commandInterface && model.commandInterface.subsystemsOrder) ||
 			orderListDirty(editedGroupsOrder, model.commandInterface && model.commandInterface.groupsOrder) ||
-			editedRoleRights.size > 0 ||
+			templatesChanged() || editedRoleRights.size > 0 ||
 			editedRoleFlags.size > 0 ||
-			editedObjectRights.size > 0
+			editedObjectRights.size > 0 || editedRestrictions.size > 0
 		) {
 			return true;
 		}
@@ -621,7 +629,8 @@
 		if (!Array.isArray(field.enabledWhen)) {
 			return true;
 		}
-		return field.enabledWhen.every((cond) => getPath(editedProps, cond.path) === cond.equals);
+		return field.enabledWhen.every((cond) => cond.positive
+			? Number(getPath(editedProps, cond.path)) > 0 : getPath(editedProps, cond.path) === cond.equals);
 	}
 	const genericValueLabels = {
 		Use: 'Использовать',
@@ -647,25 +656,6 @@
 		Adopted: 'Заимствованный',
 		HierarchyFoldersAndItems: 'Иерархия групп и элементов',
 	};
-
-	/** Плашка запрета: овсянка, суть и что делать дальше. */
-	function readonlyNotice(lead, next) {
-		const item = document.createElement('div');
-		item.className = 'warning-item warning-item-readonly';
-		const text = document.createElement('div');
-		text.className = 'warning-text';
-		const head = document.createElement('strong');
-		head.textContent = lead;
-		text.appendChild(head);
-		if (next) {
-			const hint = document.createElement('span');
-			hint.className = 'warning-next';
-			hint.textContent = next;
-			text.appendChild(hint);
-		}
-		item.appendChild(text);
-		return item;
-	}
 
 	/** Бейджи происхождения: заимствование и поддержка поставщика. */
 	function renderOriginBadges() {
@@ -705,20 +695,9 @@
 		}
 	}
 
-	/** Полоса «только просмотр»: причина, по которой правка недоступна. */
 	function renderReadonlyNotice() {
-		const host = document.getElementById('warnings');
-		if (!host || !editable || editable.readonly !== true) {
-			return;
-		}
-		const origin = model.origin;
-		// Причина приходит одной строкой: первое предложение - суть, остальное - что делать
-		const text = (origin && origin.readonlyReason) || 'Объект открыт только на просмотр.';
-		const split = text.indexOf('. ');
-		const lead = split > 0 ? text.slice(0, split + 1) : text;
-		const next = split > 0 ? text.slice(split + 2) : '';
-		host.classList.remove('hidden');
-		host.appendChild(readonlyNotice(lead, next));
+		webviewUi.supportNotice(document.getElementById('readonlyNotice'),
+			editable?.readonly ? model.origin?.readonlyReason || 'Объект открыт только на просмотр.' : '');
 	}
 
 	function renderWarnings() {
@@ -737,15 +716,28 @@
 			.join('');
 	}
 
+	function recordersUnavailable() {
+		return model.objectType === 'InformationRegister' &&
+			(editedProps?.register?.writeMode !== 'RECORDER_SUBORDINATE' || fieldChanged('register.writeMode'));
+	}
+
 	function renderTabs() {
+		if (activeTabId === 'recorders' && recordersUnavailable()) { activeTabId = 'edit_main'; }
 		if (!tabsRoot) {
 			return;
 		}
+		const restoreFocus = tabsRoot.contains(document.activeElement);
 		tabsRoot.innerHTML = '';
 		for (const tab of tabs) {
 			const button = document.createElement('button');
 			button.type = 'button';
 			button.className = 'tab' + (tab.id === activeTabId ? ' active' : '');
+			button.toggleAttribute('data-pinned', tab.id === 'functionalOptions');
+			if (tab.id === 'recorders' && recordersUnavailable()) {
+				button.disabled = true;
+				button.setAttribute('role', 'tab');
+				button.setAttribute('aria-selected', 'false');
+			}
 			const countText = typeof tab.count === 'number' ? ` (${tab.count})` : '';
 			button.textContent = `${tab.title}${countText}`;
 			button.addEventListener('click', function () {
@@ -755,12 +747,16 @@
 			});
 			tabsRoot.appendChild(button);
 		}
+		const active = tabsRoot.querySelector('.active');
+		webviewUi.overflowTabs(tabsRoot.parentElement, active, tabsRoot.querySelector('[data-pinned]'));
+		if (restoreFocus) { active?.focus({ preventScroll: true }); }
 	}
 
 	function renderContent() {
 		if (!contentRoot) {
 			return;
 		}
+		document.getElementById('propertyFilter').replaceChildren();
 		document.body.classList.remove('split-view');
 		if (splitObserver) {
 			splitObserver.disconnect();
@@ -805,12 +801,29 @@
 			case 'commandInterface':
 				renderCommandInterfaceTab();
 				return;
+			case 'roleTemplates':
+				renderRoleTemplates();
+				return;
 			case 'roleRights':
 				renderRoleRightsTab();
 				return;
 			case 'composition':
 				contentRoot.textContent = '';
 				dataEditors.renderComposition(contentRoot, tab.id, tab.data);
+				if (tab.id === 'sequences') {
+					const field = editableFields().find((item) => item.path === 'document.sequenceFilling');
+					if (field) {
+						const label = document.createElement('label');
+						label.className = 'sequence-filling';
+						label.textContent = field.label;
+						label.insertAdjacentHTML('beforeend', editControlHtml(field, 'sequence'));
+						label.querySelector('select').addEventListener('change', (event) => {
+							setPath(editedProps, field.path, event.target.value || null);
+							renderSaveBar();
+						});
+						contentRoot.prepend(label);
+					}
+				}
 				return;
 			case 'additionalIndexes':
 				dataEditors.renderAdditionalIndexes(tab.data || []);
@@ -829,82 +842,116 @@
 		}
 	}
 
-	/** Доля нижнего списка по высоте после перетаскивания разделителя; null - по содержимому. */
-	let splitBottomShare = null;
-	/** Держит aria-valuenow разделителя в соответствии с высотой частей. */
+	// При смене ширины сохраняем обе настройки и те же узлы с флажками и фокусом.
+	const splitShares = new Map();
 	let splitObserver = null;
 
-	function applySplitShare(bottom) {
-		bottom.classList.toggle('sized', splitBottomShare !== null);
-		bottom.style.flexBasis = splitBottomShare === null ? '' : (splitBottomShare * 100).toFixed(2) + '%';
+	function treeControls(filter) {
+		const toolbar = document.createElement('div');
+		toolbar.className = 'tree-controls';
+		toolbar.append(filter);
+		for (const expand of [true, false]) {
+			const action = document.createElement('button');
+			action.type = 'button';
+			action.className = 'struct-btn';
+			action.title = expand ? 'Развернуть всё' : 'Свернуть всё';
+			action.setAttribute('aria-label', action.title);
+			action.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none">' +
+				'<path d="M2.5 10V1.5h9M5.5 4.5h9v10h-9zM7 9.5h6' + (expand ? 'M10 6.5v6' : '') + '"/></svg>';
+			action.addEventListener('click', () => {
+				for (const twist of toolbar.parentElement.querySelectorAll('.subsys-twist[aria-expanded]')) {
+					if (twist.getAttribute('aria-expanded') !== String(expand)) { twist.click(); }
+				}
+				action.focus();
+			});
+			toolbar.append(action);
+		}
+		return toolbar;
 	}
 
-	/** Дерево с флажками сверху, отмеченное снизу: вкладка на высоту окна, у каждой части своя прокрутка. */
-	function renderSplitPanes() {
+	function renderSplitPanes(filter) {
 		document.body.classList.add('split-view');
 		const split = document.createElement('div');
 		split.className = 'split';
 		const top = document.createElement('div');
 		top.className = 'split-pane split-top';
+		top.append(filter);
 		const sash = document.createElement('div');
 		sash.className = 'split-sash';
 		sash.tabIndex = 0;
 		sash.setAttribute('role', 'separator');
-		sash.setAttribute('aria-orientation', 'horizontal');
+		sash.title = 'Перетащите границу или используйте стрелки. Двойной щелчок сбрасывает размер.';
 		const bottom = document.createElement('div');
 		bottom.className = 'split-pane split-bottom';
 		split.append(top, sash, bottom);
-		applySplitShare(bottom);
-		const setShare = function (share) {
-			splitBottomShare = Math.min(0.9, Math.max(0.1, share));
-			applySplitShare(bottom);
-		};
-		// Значение разделителя - доля дерева по высоте в процентах
-		splitObserver = new ResizeObserver(function () {
-			const topHeight = top.getBoundingClientRect().height;
-			const total = topHeight + bottom.getBoundingClientRect().height;
-			if (total > 0) {
-				sash.setAttribute('aria-valuenow', String(Math.round((topHeight / total) * 100)));
+
+		const columns = () => getComputedStyle(split).flexDirection === 'row';
+		const size = (pane) => columns() ? pane.offsetWidth : pane.offsetHeight;
+		const total = () => size(top) + size(bottom);
+		const property = (axis) => '--selected-' + axis;
+		for (const [axis, share] of splitShares) {
+			split.style.setProperty(property(axis), share);
+		}
+		function setSize(pixels) {
+			const axis = columns() ? 'width' : 'height';
+			if (pixels === null) {
+				splitShares.delete(axis);
+				split.style.removeProperty(property(axis));
+				return;
 			}
+			const share = Math.min(90, Math.max(10, 100 * pixels / size(split))).toFixed(2) + '%';
+			splitShares.set(axis, share);
+			split.style.setProperty(property(axis), share);
+		}
+		splitObserver = new ResizeObserver(() => {
+			sash.setAttribute('aria-label', columns() ? 'Ширина дерева' : 'Высота дерева');
+			sash.setAttribute('aria-orientation', columns() ? 'vertical' : 'horizontal');
+			if (total()) { sash.setAttribute('aria-valuenow', String(Math.round(100 * size(top) / total()))); }
 		});
 		splitObserver.observe(top);
 		splitObserver.observe(bottom);
-		sash.addEventListener('keydown', function (event) {
-			const step = event.key === 'ArrowUp' ? 0.05 : event.key === 'ArrowDown' ? -0.05 : 0;
-			if (step === 0) {
-				return;
-			}
+		sash.addEventListener('keydown', (event) => {
+			const arrows = columns() ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+			if (!arrows.includes(event.key)) { return; }
 			event.preventDefault();
-			setShare(bottom.getBoundingClientRect().height / split.getBoundingClientRect().height + step);
+			setSize(size(bottom) + (event.key === arrows[0] ? 1 : -1) * total() * 0.05);
 		});
-		sash.addEventListener('pointerdown', function (event) {
-			if (event.button !== 0) {
-				return;
-			}
+		sash.addEventListener('pointerdown', (event) => {
+			if (event.button !== 0) { return; }
 			event.preventDefault();
-			const startY = event.clientY;
-			const startHeight = bottom.getBoundingClientRect().height;
-			const total = split.getBoundingClientRect().height;
+			sash.focus({ preventScroll: true });
+			const coord = columns() ? 'clientX' : 'clientY';
+			const start = size(bottom) + event[coord];
 			sash.setPointerCapture(event.pointerId);
 			sash.classList.add('dragging');
-			const move = function (moveEvent) {
-				setShare((startHeight + startY - moveEvent.clientY) / total);
-			};
-			const stop = function () {
+			sash.onpointermove = (next) => setSize(start - next[coord]);
+			sash.onlostpointercapture = () => {
 				sash.classList.remove('dragging');
-				sash.removeEventListener('pointermove', move);
-				sash.removeEventListener('pointerup', stop);
-				sash.removeEventListener('pointercancel', stop);
+				sash.onpointermove = null;
 			};
-			sash.addEventListener('pointermove', move);
-			sash.addEventListener('pointerup', stop);
-			sash.addEventListener('pointercancel', stop);
 		});
-		sash.addEventListener('dblclick', function () {
-			splitBottomShare = null;
-			applySplitShare(bottom);
-		});
+		sash.addEventListener('dblclick', () => setSize(null));
 		return { split, top, bottom };
+	}
+
+	function treeIcon(kind) {
+		const pair = model.icons?.[kind];
+		const icon = document.createElement('span');
+		if (!pair || !iconRoot) { return icon; }
+		icon.className = 'metadata-tree-icon';
+		icon.setAttribute('aria-hidden', 'true');
+		for (const theme of ['light', 'dark']) {
+			const src = pair[theme];
+			// Каталог берём у загруженного скрипта, из модели нужны только тема и имя файла.
+			const file = typeof src === 'string' && /\/metadata-tree-icons\/(dark\/)?([\w-]+\.svg)$/.exec(src);
+			if (!file) { continue; }
+			const image = document.createElement('img');
+			image.alt = '';
+			image.className = theme;
+			image.src = iconRoot + (file[1] ? 'dark/' : '') + encodeURIComponent(file[2]);
+			icon.append(image);
+		}
+		return icon;
 	}
 
 	/** Раскрывает свёрнутых предков узла дерева, прокручивает к нему, подсвечивает строку и ставит фокус на флажок. */
@@ -915,6 +962,7 @@
 				const twist = box.parentElement && box.parentElement.querySelector(':scope > .subsys-row > .subsys-twist');
 				if (twist) {
 					twist.textContent = '▾';
+					twist.setAttribute('aria-expanded', 'true');
 				}
 			}
 		}
@@ -930,7 +978,7 @@
 		}
 	}
 
-	/** Строка нижнего списка: имя с путём, щелчок или Enter и пробел показывают узел в дереве. */
+	/** В списке выбранных щелчок, Enter или пробел показывают узел в дереве. */
 	function splitListItem(pathParts, onReveal) {
 		const item = document.createElement('div');
 		item.className = 'struct-item';
@@ -966,8 +1014,26 @@
 		return empty;
 	}
 
-	/** Дерево подсистем с флажками участия, как в конфигураторе; ниже подсистемы, куда объект входит. */
+	/** Дерево подсистем с флажками участия и список подсистем, куда объект входит. */
+	/** Один сеанс поиска временно раскрывает подходящие ветки обоих деревьев. */
+	function treeSearchExpansion() {
+		const previous = new WeakMap();
+		return function (group, children, needle, matched) {
+			if (needle && !previous.has(children)) {
+				previous.set(children, children.classList.contains('collapsed'));
+			}
+			if (needle ? !matched : !previous.has(children)) { return; }
+			const collapsed = !needle && previous.get(children);
+			children.classList.toggle('collapsed', collapsed);
+			const twist = group.querySelector(':scope > .subsys-row > .subsys-twist');
+			twist.textContent = collapsed ? '▸' : '▾';
+			twist.setAttribute('aria-expanded', String(!collapsed));
+			if (!needle) { previous.delete(children); }
+		};
+	}
+
 	function renderSubsystemsTab() {
+		const expandMatches = treeSearchExpansion();
 		if (!contentRoot) {
 			return;
 		}
@@ -981,9 +1047,9 @@
 		const filter = document.createElement('input');
 		filter.type = 'text';
 		filter.className = 'list-filter';
-		filter.placeholder = 'Фильтр по списку...';
-		contentRoot.appendChild(filter);
-		const panes = renderSplitPanes();
+		filter.placeholder = 'Фильтр по списку…';
+		filter.setAttribute('aria-label', 'Фильтр подсистем');
+		const panes = renderSplitPanes(treeControls(filter));
 		contentRoot.appendChild(panes.split);
 		const tree = document.createElement('div');
 		tree.className = 'subsys-tree';
@@ -1018,11 +1084,10 @@
 				return;
 			}
 			for (const entry of checked) {
-				selectedList.appendChild(
-					splitListItem(entry.pathParts, function () {
-						reveal(elementByNode.get(entry.node));
-					})
-				);
+				const item = splitListItem(entry.pathParts, () => reveal(elementByNode.get(entry.node)));
+				item.prepend(treeIcon('Subsystem'));
+				item.title = entry.pathParts.join(' / ');
+				selectedList.append(item);
 			}
 		}
 
@@ -1060,7 +1125,7 @@
 				renderSaveBar();
 			});
 			label.appendChild(box);
-			label.appendChild(document.createTextNode(' ' + node.name));
+			label.append(treeIcon('Subsystem'), node.name);
 			row.appendChild(label);
 			wrap.appendChild(row);
 			elementByNode.set(node, wrap);
@@ -1073,8 +1138,13 @@
 				}
 				wrap.appendChild(childrenBox);
 				twist.classList.add('clickable');
+				webviewUi.activateByKey(twist);
+				twist.setAttribute('role', 'button');
+				twist.setAttribute('aria-label', node.name);
+				twist.setAttribute('aria-expanded', 'true');
 				twist.addEventListener('click', function () {
 					const collapsed = childrenBox.classList.toggle('collapsed');
+					twist.setAttribute('aria-expanded', String(!collapsed));
 					twist.textContent = collapsed ? '▸' : '▾';
 				});
 			}
@@ -1101,10 +1171,7 @@
 							visible = true;
 						}
 					}
-					if (needle) {
-						childrenBox.classList.remove('collapsed');
-						el.querySelector(':scope > .subsys-row > .subsys-twist').textContent = '▾';
-					}
+					expandMatches(el, childrenBox, needle, visible);
 				}
 				el.classList.toggle('hidden', !visible);
 				return visible;
@@ -1115,148 +1182,306 @@
 		}
 	}
 
-	/** Командный интерфейс подсистемы: флажки общей видимости, размещение списком. */
-	function renderCommandInterfaceTab() {
-		if (!contentRoot) {
-			return;
+	function commandPlacements() {
+		if (!editedCommandPlacement.size) { return []; }
+		const result = new Map(model.commandInterface.placement.map((item) => [item.command, item]));
+		for (const [command, group] of editedCommandPlacement) {
+			result.set(command, { command, group, place: result.get(command)?.place || 'Auto' });
 		}
+		return [...result.values()];
+	}
+
+	function commandCaption({ command, presentation }) {
+		const parts = command.split('.');
+		if (parts.length === 4 && parts[2] === 'StandardCommand') {
+			const action = platformLabels().objectStandardCommands?.[parts[3]] || parts[3];
+			return (presentation || parts[1]) + (['Open', 'OpenList'].includes(parts[3]) ? '' : ': ' + action.toLocaleLowerCase('ru'));
+		}
+		return presentation || (parts.length === 2 ? parts[1] : roleObjectCaption(command));
+	}
+
+	function commandRoleControl(entry, role, readonly, updateExceptions) {
+		const key = entry.command + ' ' + role;
+		const initial = entry.roles.find((row) => row.role === role)?.value ?? '';
+		const select = document.createElement('select');
+		select.className = 'ci-group-select';
+		select.setAttribute('aria-label', commandCaption(entry) + ', ' + role.slice(5));
+		for (const [value, label] of [['', 'Авто'], ['true', 'Да'], ['false', 'Нет']]) {
+			select.add(new Option(label, value));
+		}
+		select.value = roleSetting(entry, role);
+		select.disabled = readonly;
+		select.classList.toggle('is-changed', editedCommandRoles.has(key));
+		select.onchange = () => {
+			select.classList.toggle('is-changed', select.value !== initial);
+			if (select.value === initial) {
+				editedCommandRoles.delete(key);
+			} else {
+				editedCommandRoles.set(key, { command: entry.command, role, value: select.value ? select.value === 'true' : null });
+			}
+			renderSaveBar();
+			updateExceptions();
+		};
+		return select;
+	}
+
+	function renderCommandInterfaceTab(focusCommand) {
+		if (!contentRoot) { return; }
 		const model_ = model.commandInterface;
 		if (!model_ || !Object.values(model_).some((entries) => entries.length > 0)) {
 			contentRoot.innerHTML = '<div class="empty">Настроек командного интерфейса нет.</div>';
 			return;
 		}
 		const readonly = !editable || editable.readonly === true;
+		const previous = contentRoot.querySelector('.ci-viewport');
 		contentRoot.textContent = '';
-
 		const commandGroups = platformLabels().commandGroups || {};
-		function commandGroupCaption(group) {
-			return commandGroups[group] || group;
+		const commandGroupCaption = (group) => commandGroups[group] || group;
+		const groups = Object.keys(commandGroups).filter((group) => !group.startsWith('Form'));
+		const groupOrder = editedGroupsOrder || model_.groupsOrder;
+		const sorted = groupOrder.filter((group) => groups.includes(group));
+		const orderedGroups = groups.map((group) => groupOrder.includes(group) ? sorted.shift() : group);
+		const order = editedCommandOrder || model_.order;
+		const positions = new Map(order.map((item, index) => [item.command, index]));
+		const rows = new Map(orderedGroups.map((group) => [group, []]));
+		const roles = new Set();
+		for (const section of model.refContent?.sections || []) {
+			for (const group of section.groups) {
+				if (group.tag === 'Role') { group.names.forEach((name) => roles.add('Role.' + name)); }
+			}
+		}
+		for (const entry of model_.visibility) {
+			const group = entry.outside ? '' : commandPlacementGroup(entry);
+			if (!rows.has(group)) { rows.set(group, []); }
+			rows.get(group).push(entry);
+			entry.roles.forEach(({ role }) => roles.add(role));
 		}
 
-		function commandCaption(command) {
-			const parts = String(command).split('.');
-			if (parts.length === 4 && parts[2] === 'StandardCommand') {
-				const action = (platformLabels().objectStandardCommands || {})[parts[3]] || parts[3];
-				return roleObjectCaption(parts[0] + '.' + parts[1]) + ': ' + action;
-			}
-			if (parts.length === 2) {
-				return roleObjectCaption(command);
-			}
-			return command;
+		commandRoles = commandRoles.filter((role) => roles.has(role));
+		const toolbar = document.createElement('div');
+		toolbar.className = 'ci-toolbar';
+		const title = document.createElement('strong');
+		title.textContent = 'Команды (' + model_.visibility.filter((item) => !item.outside).length + ')';
+		const picker = document.createElement('button');
+		picker.type = 'button';
+		picker.className = 'ci-role-picker';
+		picker.textContent = commandRoles.length ? 'Роли (' + commandRoles.length + ')…' : 'Выбрать роли…';
+		picker.disabled = !roles.size;
+		picker.onclick = () => vscodeApi?.postMessage({
+			type: 'pickCommandRoles', value: commandRoles, section: [...roles].sort((a, b) => a.localeCompare(b, 'ru')),
+		});
+		const byRole = document.createElement('button');
+		byRole.type = 'button';
+		byRole.className = 'ci-roles-filter';
+		byRole.disabled = !roles.size;
+		byRole.textContent = filterRoles.length ? 'Отбор по ролям (' + filterRoles.length + ')…' : 'Отбор по ролям…';
+		byRole.title = filterRoles.map((role) => role.slice(5)).join(', ');
+		byRole.onclick = () => vscodeApi?.postMessage({
+			type: 'filterCommandRoles', request: ++filterRequest, value: filterRoles,
+			section: [...roles].sort((a, b) => a.localeCompare(b, 'ru')),
+		});
+		toolbar.append(title, picker, byRole);
+		if (filterRoles.length) {
+			const clear = document.createElement('button');
+			clear.type = 'button';
+			clear.textContent = 'Сбросить отбор';
+			clear.onclick = () => {
+				filterRequest++;
+				filterRoles = [];
+				allowedCommands = undefined;
+				renderCommandInterfaceTab();
+				contentRoot.querySelector('.ci-roles-filter')?.focus();
+			};
+			toolbar.append(clear);
 		}
-
-		if (model_.visibility.length > 0) {
-			const title = document.createElement('div');
-			title.className = 'section-title';
-			title.textContent = 'Видимость команд';
-			contentRoot.appendChild(title);
-			const tree = document.createElement('div');
-			tree.className = 'subsys-tree';
-			contentRoot.appendChild(tree);
-			for (const entry of model_.visibility) {
+		const compact = compactMatrix.matches;
+		if (!commandRoles.includes(compactRole)) { compactRole = commandRoles[0]; }
+		const shownRoles = compact && compactRole ? [compactRole] : commandRoles;
+		if (compact && commandRoles.length) {
+			const choose = document.createElement('select');
+			choose.className = 'ci-group-select ci-switch';
+			choose.setAttribute('aria-label', 'Показать роль');
+			commandRoles.forEach((role) => choose.add(new Option(role.slice(5), role)));
+			choose.value = compactRole;
+			choose.onchange = () => {
+				compactRole = choose.value;
+				renderCommandInterfaceTab();
+				contentRoot.querySelector('.ci-switch')?.focus();
+			};
+			toolbar.append(choose);
+		}
+		const filter = document.createElement('label');
+		const toggle = document.createElement('input');
+		const counter = document.createElement('span');
+		toggle.type = 'checkbox';
+		toggle.checked = exceptionsOnly;
+		filter.append(toggle, counter);
+		if (shownRoles.length) { toolbar.append(filter); }
+		const displayed = [];
+		function updateExceptions() {
+			let count = 0;
+			let total = 0;
+			for (const { entry, row } of displayed) {
+				const overrides = shownRoles.filter((role) => roleSetting(entry, role) !== '').length;
+				const allowed = !allowedCommands || allowedCommands.has(entry.command);
+				if (allowed) { count += overrides; }
+				row.hidden = !allowed || Boolean(exceptionsOnly && shownRoles.length && !overrides);
+				if (!row.hidden && !entry.outside) { total++; }
+				if (row.hidden && row.contains(document.activeElement)) { toggle.focus(); }
+			}
+			title.textContent = 'Команды (' + total + ')';
+			counter.textContent = 'Только исключения (' + count + ')';
+			for (const section of table.querySelectorAll('details')) {
+				const shown = section.querySelectorAll('.ci-command:not([hidden])').length;
+				section.hidden = !shown;
+				const caption = section.querySelector('summary span');
+				caption.textContent = caption.dataset.caption + ' (' + shown + ')';
+			}
+		}
+		toggle.onchange = () => {
+			exceptionsOnly = toggle.checked;
+			updateExceptions();
+		};
+		const viewport = document.createElement('div');
+		viewport.className = 'ci-viewport';
+		const table = document.createElement('div');
+		table.className = 'ci-table';
+		table.style.setProperty('--role-count', String(shownRoles.length));
+		viewport.append(table);
+		if (model_.visibility.length) { contentRoot.append(toolbar, viewport); }
+		const header = document.createElement('div');
+		header.className = 'ci-header';
+		const heading = document.createElement('span');
+		heading.textContent = 'Команда';
+		const visibility = document.createElement('span');
+		visibility.textContent = compact ? 'Всем' : 'Видимость';
+		header.append(heading, visibility);
+		for (const role of shownRoles) {
+			const column = document.createElement('div');
+			column.className = 'ci-role-heading';
+			const name = document.createElement('span');
+			name.title = role.slice(5);
+			// Разрешаем перенос между словами, сохраняя исходное имя роли при копировании.
+			for (const part of name.title.split(/(?<=[\p{Ll}\d])(?=\p{Lu})/u)) {
+				if (name.childNodes.length) { name.append(document.createElement('wbr')); }
+				name.append(part);
+			}
+			const hide = document.createElement('button');
+			hide.type = 'button';
+			hide.className = 'struct-btn';
+			hide.textContent = '×';
+			hide.title = 'Скрыть столбец';
+			hide.setAttribute('aria-label', hide.title + ' ' + name.textContent);
+			hide.onclick = () => {
+				commandRoles = commandRoles.filter((item) => item !== role);
+				renderCommandInterfaceTab();
+				contentRoot.querySelector('.ci-role-picker')?.focus({ preventScroll: true });
+			};
+			column.append(name, hide);
+			header.append(column);
+		}
+		table.append(header);
+		if (!compact && shownRoles.length) {
+			const widths = shownRoles.map(() => 'var(--role-width)');
+			function setRoleWidth(index, width) {
+				widths[index] = width || 'var(--role-width)';
+				table.style.setProperty('--role-columns', widths.join(' '));
+				table.style.minWidth = 'calc(var(--command-width) + var(--visibility-width) + ' + widths.join(' + ') + ')';
+			}
+			shownRoles.forEach((role, i) => resizeRightsColumn(table, header.children[i + 2], i + 2,
+				(width) => setRoleWidth(i, width), 'role-' + role));
+		}
+		let target;
+		for (const [group, entries] of rows) {
+			if (!entries.length) { continue; }
+			entries.sort((a, b) => (positions.get(a.command) ?? Infinity) - (positions.get(b.command) ?? Infinity)
+				|| commandCaption(a).localeCompare(commandCaption(b), 'ru'));
+			const section = document.createElement('details');
+			section.open = group ? !collapsedCommandGroups.has(group) : collapsedCommandGroups.has('');
+			const summary = document.createElement('summary');
+			const caption = document.createElement('span');
+			caption.dataset.caption = group ? commandGroupCaption(group) : 'Настройки вне состава';
+			summary.append(caption);
+			section.append(summary);
+			section.ontoggle = () => {
+				if (section.isConnected) {
+					if (section.open === !!group) { collapsedCommandGroups.delete(group); } else { collapsedCommandGroups.add(group); }
+				}
+			};
+			table.append(section);
+			entries.forEach((entry, index) => {
+				const command = entry.command;
 				const row = document.createElement('div');
-				row.className = 'subsys-row ci-visibility';
-				const pad = document.createElement('span');
-				pad.className = 'subsys-twist';
-				row.appendChild(pad);
+				row.className = 'ci-command';
 				const label = document.createElement('label');
-				label.className = 'subsys-label';
-				label.title = entry.command;
+				label.title = roleObjectCaption(command.split('.').slice(0, 2).join('.'));
 				const box = document.createElement('input');
 				box.type = 'checkbox';
-				box.checked = commandVisibilityChecked(entry.command);
+				box.checked = commandVisibilityChecked(command);
 				box.disabled = readonly;
-				box.addEventListener('change', function () {
-					toggleCommandVisibility(entry.command, box.checked);
+				box.setAttribute('aria-label', 'Видимость: ' + commandCaption(entry));
+				box.onchange = () => {
+					toggleCommandVisibility(command, box.checked);
 					renderSaveBar();
-				});
-				label.appendChild(box);
-				label.appendChild(document.createTextNode(' ' + commandCaption(entry.command)));
-				row.appendChild(label);
-				tree.appendChild(row);
-			}
-		}
-		// Размещение: группа панели меняется селектом и пишется своей операцией
-		if (model_.placement.length > 0) {
-			const heading = document.createElement('div');
-			heading.className = 'section-title section-title-spaced';
-			heading.textContent = 'Размещение';
-			contentRoot.appendChild(heading);
-			const list = document.createElement('div');
-			list.className = 'struct-list';
-			contentRoot.appendChild(list);
-			for (const entry of model_.placement) {
-				const item = document.createElement('div');
-				item.className = 'struct-item ci-command';
-				const name = document.createElement('span');
-				name.className = 'struct-item-name';
-				name.title = entry.command;
-				name.textContent = commandCaption(entry.command);
-				item.appendChild(name);
-				const select = document.createElement('select');
-				select.className = 'ci-group-select';
-				select.disabled = readonly;
-				const groups = Object.keys(commandGroups);
-				if (!groups.includes(entry.group)) {
-					groups.unshift(entry.group);
-				}
-				for (const group of groups) {
-					const option = document.createElement('option');
-					option.value = group;
-					option.textContent = commandGroupCaption(group);
-					select.appendChild(option);
-				}
-				select.value = commandPlacementGroup(entry);
-				select.addEventListener('change', (function (placementEntry, el) {
-					return function () {
-						setCommandPlacement(placementEntry, el.value);
+				};
+				box.id = 'ciVisible' + model_.visibility.indexOf(entry);
+				label.htmlFor = box.id;
+				label.append(treeIcon(command.split('.')[0]), commandCaption(entry));
+				const name = document.createElement('div');
+				name.className = 'ci-name';
+				name.append(label);
+				row.append(name, box);
+				if (focusCommand === command) { target = box; }
+				if (!readonly && group) {
+					const actions = moveButtons(index, entries.length, (from, to) => {
+						const next = entries.map((item) => ({ command: item.command, group }));
+						[next[from], next[to]] = [next[to], next[from]];
+						const members = new Set(entries.map((item) => item.command));
+						editedCommandOrder = [...order.filter((item) => !members.has(item.command)), ...next];
+						renderCommandInterfaceTab(command);
+						renderSaveBar();
+					});
+					const placement = document.createElement('select');
+					placement.className = 'ci-group-select';
+					placement.setAttribute('aria-label', 'Размещение: ' + commandCaption(entry));
+					for (const option of new Set([...groups, group, entry.group])) {
+						placement.add(new Option(commandGroupCaption(option), option));
+					}
+					placement.value = group;
+					placement.onchange = () => {
+						setCommandPlacement(entry, placement.value);
+						if (positions.has(command)) {
+							editedCommandOrder = order.map((item) =>
+								item.command === command ? { command, group: placement.value } : item);
+						}
+						collapsedCommandGroups.delete(placement.value);
+						renderCommandInterfaceTab(command);
 						renderSaveBar();
 					};
-				})(entry, select));
-				item.appendChild(select);
-				list.appendChild(item);
-			}
-		}
-
-		// Порядок команд: строки переставляются стрелками, блок пишется целиком
-		const orderEntries = editedCommandOrder || model_.order;
-		if (orderEntries.length > 0) {
-			const heading = document.createElement('div');
-			heading.className = 'section-title section-title-spaced';
-			heading.textContent = 'Порядок команд';
-			contentRoot.appendChild(heading);
-			const list = document.createElement('div');
-			list.className = 'struct-list';
-			contentRoot.appendChild(list);
-			orderEntries.forEach(function (entry, index) {
-				const item = document.createElement('div');
-				item.className = 'struct-item ci-command';
-				const name = document.createElement('span');
-				name.className = 'struct-item-name';
-				name.title = entry.command;
-				name.textContent = commandCaption(entry.command);
-				item.appendChild(name);
-				const group = document.createElement('span');
-				group.className = 'struct-item-syn ref-selected-mode';
-				group.textContent = commandGroupCaption(entry.group);
-				item.appendChild(group);
-				if (!readonly) {
-					item.appendChild(
-						moveButtons(index, orderEntries.length, function (from, to) {
-							if (!editedCommandOrder) {
-								editedCommandOrder = model_.order.map((row) => ({ command: row.command, group: row.group }));
-							}
-							const swap = editedCommandOrder[from];
-							editedCommandOrder[from] = editedCommandOrder[to];
-							editedCommandOrder[to] = swap;
-							renderCommandInterfaceTab();
-							renderSaveBar();
-						})
-					);
+					actions.prepend(placement);
+					const menu = document.createElement('button');
+					menu.className = 'struct-btn ci-menu';
+					menu.type = 'button';
+					menu.title = 'Переместить';
+					menu.setAttribute('aria-label', 'Переместить ' + commandCaption(entry));
+					menu.textContent = '…';
+					actions.popover = 'auto';
+					menu.popoverTargetElement = actions;
+					actions.addEventListener('toggle', () => {
+						if (!actions.matches(':popover-open')) { return; }
+						const rect = menu.getBoundingClientRect();
+						actions.style.left = Math.max(4, Math.min(rect.left, innerWidth - actions.offsetWidth - 8)) + 'px';
+						actions.style.top = (rect.bottom + actions.offsetHeight < innerHeight ? rect.bottom : Math.max(0, rect.top - actions.offsetHeight)) + 'px';
+						placement.focus();
+					});
+					name.append(menu, actions);
 				}
-				list.appendChild(item);
+				for (const role of shownRoles) { row.append(commandRoleControl(entry, role, readonly, updateExceptions)); }
+				displayed.push({ row, entry });
+				section.append(row);
 			});
 		}
+		updateExceptions();
 		reorderableSection(
 			'Порядок подсистем',
 			editedSubsystemsOrder || model_.subsystemsOrder,
@@ -1276,6 +1501,12 @@
 				editedGroupsOrder = next;
 			}
 		);
+
+		if (previous) {
+			viewport.scrollLeft = previous.scrollLeft;
+			viewport.scrollTop = previous.scrollTop;
+		}
+		target?.focus();
 
 		/** Список строк со стрелками: порядок правится, содержимое не меняется. */
 		function reorderableSection(title, values, captionOf, apply) {
@@ -1375,6 +1606,57 @@
 
 	/** Состояние фильтров вкладки прав: живёт, пока открыта панель. */
 	const rightsFilter = { query: '', showAll: false, tag: '' };
+	const rightsWidths = new Map();
+
+	function resizeRightsColumn(table, header, index, applyWidth, id = index) {
+		const key = activeTabId + ':' + id;
+		const handle = document.createElement('span');
+		handle.className = 'rights-divider';
+		handle.tabIndex = 0;
+		handle.setAttribute('role', 'separator');
+		handle.setAttribute('aria-orientation', 'vertical');
+		handle.setAttribute('aria-label', 'Ширина столбца ' + (header.title || header.textContent));
+		handle.title = 'Перетащите границу или используйте стрелки. Двойной щелчок сбрасывает ширину.';
+		header.append(handle);
+		function setWidth(width) {
+			const min = index ? 32 : 90;
+			const px = Math.max(min, Math.min(Math.round(width), index ? 400 : Math.max(min, window.innerWidth - 100)));
+			rightsWidths.set(key, px);
+			if (applyWidth) {
+				applyWidth(px + 'px');
+				handle.setAttribute('aria-valuenow', String(px));
+				return;
+			}
+			header.style.width = px + 'px';
+			header.style.minWidth = header.style.width;
+			if (!index) { table.style.setProperty('--rights-label', header.style.width); }
+			table.classList.add('resized');
+			handle.setAttribute('aria-valuenow', String(px));
+		}
+		if (rightsWidths.has(key)) { setWidth(rightsWidths.get(key)); }
+		handle.addEventListener('keydown', (event) => {
+			if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) { return; }
+			event.preventDefault();
+			setWidth(header.offsetWidth + (event.key === 'ArrowLeft' ? -10 : 10));
+		});
+		handle.addEventListener('pointerdown', (event) => {
+			if (event.button !== 0) { return; }
+			event.preventDefault();
+			const start = event.clientX;
+			const width = header.offsetWidth;
+			handle.setPointerCapture(event.pointerId);
+			handle.onpointermove = (next) => setWidth(width + next.clientX - start);
+			handle.onlostpointercapture = () => { handle.onpointermove = null; };
+		});
+		handle.addEventListener('dblclick', () => {
+			rightsWidths.delete(key);
+			applyWidth?.('');
+			header.style.width = header.style.minWidth = '';
+			if (!index) { table.style.removeProperty('--rights-label'); }
+			handle.removeAttribute('aria-valuenow');
+			table.classList.toggle('resized', Boolean(table.querySelector('th[style*="width"]')));
+		});
+	}
 
 	let attributeRequest = 0;
 	window.addEventListener('message', function (event) {
@@ -1396,7 +1678,57 @@
 		}
 	});
 
-	/** Права роли: кросс-таблица, строки - объекты конфигурации, колонки - права. */
+	function renderRoleTemplates() {
+		const readonly = !editable || editable.readonly;
+		roleTemplates ??= deepClone(model.roleRights.templates);
+		templateIndex = Math.max(0, Math.min(templateIndex, roleTemplates.length - 1));
+		const item = roleTemplates[templateIndex];
+		contentRoot.innerHTML = '<div class="template-tools"><select class="edit-input" aria-label="Шаблон ограничения"></select>' +
+			(readonly ? '' : '<button type="button" class="ghost-btn">Добавить</button>' +
+				(item ? structDeleteButton(false, 'data-remove-template') : '')) + '</div>' +
+			(item ? '<label class="template-name">Имя<input class="edit-input"></label>' +
+				'<textarea class="edit-input template-condition" aria-label="Текст ограничения" spellcheck="false"></textarea>'
+				: '<div class="empty">Шаблонов нет.</div>');
+		const select = contentRoot.querySelector('select');
+		select.disabled = !item;
+		for (const entry of roleTemplates) { select.add(new Option(entry.name)); }
+		select.selectedIndex = templateIndex;
+		select.addEventListener('change', () => {
+			templateIndex = select.selectedIndex;
+			renderRoleTemplates();
+			contentRoot.querySelector('select').focus();
+		});
+		contentRoot.querySelector('.ghost-btn')?.addEventListener('click', () => {
+			templateIndex = roleTemplates.push({ name: '', condition: '' }) - 1;
+			renderRoleTemplates();
+			contentRoot.querySelector('input').focus();
+			renderSaveBar();
+		});
+		if (!item) { return; }
+		const name = contentRoot.querySelector('input');
+		const condition = contentRoot.querySelector('textarea');
+		name.value = item.name;
+		condition.value = item.condition;
+		name.readOnly = condition.readOnly = readonly;
+		name.addEventListener('input', () => {
+			item.name = name.value;
+			select.options[templateIndex].text = name.value;
+			renderSaveBar();
+		});
+		condition.addEventListener('input', () => {
+			item.condition = condition.value;
+			renderSaveBar();
+		});
+		contentRoot.querySelector('[data-remove-template]')?.addEventListener('click', () => {
+			webviewUi.confirmRemoval(item.name || 'Новый шаблон', () => {
+				if (roleTemplates?.[templateIndex] !== item) { return; }
+				roleTemplates.splice(templateIndex, 1);
+				renderRoleTemplates();
+				renderSaveBar();
+			});
+		});
+	}
+
 	function renderRoleRightsTab() {
 		if (!contentRoot) {
 			return;
@@ -1564,6 +1896,7 @@
 				th.title = rightLabel(column[0]);
 				head.appendChild(th);
 			}
+			Array.from(head.children).forEach((header, i) => resizeRightsColumn(table, header, i));
 			thead.appendChild(head);
 			table.appendChild(thead);
 			const tbody = document.createElement('tbody');
@@ -1606,7 +1939,7 @@
 				}
 			}
 			if (extras.length > 0 && !note.textContent) {
-				note.textContent = 'Вне таблицы: ' + extras.slice(0, 6).join('; ') + (extras.length > 6 ? '…' : '');
+				note.textContent = 'Вне таблицы: ' + extras.join('; ');
 			}
 		}
 
@@ -1633,6 +1966,26 @@
 
 	/** Изменённые права ролей на объект: «роль право» → выдано. */
 	const editedObjectRights = new Map();
+	const editedRestrictions = new Map();
+
+	function restrictionRows(role, right) {
+		return (role.restrictions?.[right] || []).map(({ fields, condition }, index) => ({ index, fields, condition }));
+	}
+
+	function restrictionError() {
+		for (const [key, rows] of editedRestrictions) {
+			const seen = new Set();
+			for (const row of rows) {
+				if (!row.condition.trim()) { return key.split(' ')[0] + '. Заполните условие ограничения.'; }
+				for (const name of row.fields.length ? row.fields : ['']) {
+					const field = name.toLowerCase();
+					if (seen.has(field)) { return 'Для поля «' + (name || 'Другие поля') + '» уже есть условие.'; }
+					seen.add(field);
+				}
+			}
+		}
+		return '';
+	}
 
 	function requestObjectRights() {
 		if (!vscodeApi || objectRightsState.loading) {
@@ -1681,10 +2034,6 @@
 				editedObjectRights.set(key, value);
 			}
 		}
-	}
-
-	function roleCaption(role) {
-		return role.synonym || role.name;
 	}
 
 	/** Роль с правами или ограничениями на объект либо с неотправленной правкой: снятый флажок не прячет строку. */
@@ -1739,10 +2088,10 @@
 		}
 		const rights = Array.isArray(model_.rights) ? model_.rights : [];
 		const roles = (Array.isArray(model_.roles) ? model_.roles : []).slice().sort(function (a, b) {
-			return roleCaption(a).localeCompare(roleCaption(b), 'ru');
+			return a.name.localeCompare(b.name, 'ru');
 		});
 		// Права пишутся в файлы ролей: правку закрывает поддержка роли, а не объекта
-		const canEdit = Boolean(editable) && model_.editable === true;
+		const canEdit = Boolean(editable) && !editable.readonly && model_.editable === true;
 		contentRoot.textContent = '';
 
 		const controls = document.createElement('div');
@@ -1789,23 +2138,56 @@
 		contentRoot.appendChild(detail);
 
 		function renderDetail() {
-			detail.textContent = '';
+			detail.replaceChildren();
 			const role = roles.find((item) => item.name === objectRightsView.selected);
-			if (!role) {
-				detail.appendChild(emptyNote('Выберите роль, чтобы увидеть ограничения доступа к данным и права подчинённых.'));
-				return;
+			const rules = (right) => editedRestrictions.get(objectRightKey(role.name, right)) || restrictionRows(role, right);
+			const restricted = role ? rights.filter((right) => rules(right).length) : [];
+			const available = role && canEdit && !role.readonlyReason ? rights.filter((right) =>
+				['Read', 'Insert', 'Update', 'Delete'].includes(right) && objectRightChecked(role, right)) : [];
+			function change(right, rows, refresh) {
+				const key = objectRightKey(role.name, right);
+				if (JSON.stringify(rows) === JSON.stringify(restrictionRows(role, right))) { editedRestrictions.delete(key); }
+				else { editedRestrictions.set(key, rows); }
+				if (refresh) { renderMatrix(); renderDetail(); }
+				renderSaveBar();
 			}
+			const children = model.objectType !== 'Subsystem' && Array.isArray(role?.children) ? role.children : [];
+			detail.hidden = !role || (!available.length && !restricted.length && !children.length);
+			if (detail.hidden) { return; }
 			const title = document.createElement('div');
 			title.className = 'object-rights-detail-title';
-			title.textContent = roleCaption(role) + (role.synonym ? ' (' + role.name + ')' : '');
+			title.textContent = role.name;
 			detail.appendChild(title);
-			const restricted = Object.keys(role.restrictions || {});
-			if (restricted.length > 0) {
-				detail.appendChild(sectionTitle('Ограничения доступа к данным'));
+			if (available.length || restricted.length) {
+				const actions = document.createElement('div');
+				actions.className = 'rights-controls';
+				actions.appendChild(sectionTitle('Ограничения доступа к данным'));
+				if (available.length) {
+					const add = document.createElement('select');
+					add.className = 'edit-input';
+					add.setAttribute('aria-label', 'Добавить ограничение');
+					add.appendChild(new Option('+ Ограничение…', ''));
+					for (const right of available) { add.appendChild(new Option(rightLabel(right), right)); }
+					add.addEventListener('change', () => {
+						const right = add.value;
+						if (!right) { return; }
+						change(right, [...rules(right), { fields: [], condition: '' }], true);
+						detail.querySelector('textarea[data-new-condition]')?.focus();
+					});
+					actions.appendChild(add);
+				}
+				const templates = document.createElement('button');
+				templates.type = 'button';
+				templates.className = 'edit-module-link';
+				templates.textContent = 'Шаблоны роли';
+				templates.onclick = () => vscodeApi.postMessage({ type: 'openRoleTemplates', name: role.name });
+				actions.appendChild(templates);
+				detail.appendChild(actions);
 				for (const right of restricted) {
 					// Ограничение остаётся записанным и у снятого права
 					const granted = objectRightChecked(role, right);
-					for (const restriction of role.restrictions[right]) {
+					const rows = rules(right);
+					for (const restriction of rows) {
 						const item = document.createElement('div');
 						item.className = 'object-rights-restriction';
 						const head = document.createElement('div');
@@ -1821,15 +2203,42 @@
 							head.appendChild(off);
 						}
 						item.appendChild(head);
-						const text = document.createElement('pre');
-						text.className = 'object-rights-condition';
-						text.textContent = restriction.condition || '';
+						const writable = canEdit && !role.readonlyReason && ['Read', 'Insert', 'Update', 'Delete'].includes(right);
+						if (writable) {
+							head.firstChild.textContent = rightLabel(right);
+							const fieldsInput = document.createElement('input');
+							fieldsInput.className = 'edit-input';
+							fieldsInput.placeholder = 'Другие поля';
+							fieldsInput.value = restriction.fields.join(', ');
+							fieldsInput.setAttribute('aria-label', 'Поля через запятую');
+							fieldsInput.oninput = () => {
+								restriction.fields = fieldsInput.value.split(',').map((field) => field.trim()).filter(Boolean);
+								change(right, rows);
+							};
+							head.appendChild(fieldsInput);
+							const remove = document.createElement('button');
+							remove.type = 'button';
+							remove.className = 'struct-btn';
+							remove.textContent = '×';
+							remove.title = 'Удалить';
+							remove.setAttribute('aria-label', 'Удалить ограничение');
+							remove.onclick = () => webviewUi.confirmRemoval('Ограничение ' + rightLabel(right),
+								() => change(right, rows.filter((other) => other !== restriction), true));
+							head.appendChild(remove);
+						}
+						const text = document.createElement('textarea');
+						text.className = 'object-rights-condition edit-input';
+						text.rows = Math.min(8, Math.max(2, restriction.condition.split('\n').length));
+						text.setAttribute('aria-label', 'Условие ' + rightLabel(right));
+						text.readOnly = !writable;
+						if (restriction.index === undefined) { text.dataset.newCondition = ''; }
+						text.value = restriction.condition;
+						text.oninput = () => { restriction.condition = text.value; change(right, rows); };
 						item.appendChild(text);
 						detail.appendChild(item);
 					}
 				}
 			}
-			const children = Array.isArray(role.children) ? role.children : [];
 			if (children.length > 0) {
 				detail.appendChild(sectionTitle('Права подчинённых'));
 				for (const child of children) {
@@ -1841,9 +2250,6 @@
 					line.textContent = childCaption(child.name, captions) + ' - ' + parts.join(', ');
 					detail.appendChild(line);
 				}
-			}
-			if (restricted.length === 0 && children.length === 0) {
-				detail.appendChild(emptyNote('Ограничений доступа и прав подчинённых у роли нет.'));
 			}
 		}
 
@@ -1868,9 +2274,13 @@
 					return false;
 				}
 				return !needle
-					|| roleCaption(role).toLowerCase().includes(needle)
+					|| (role.synonym || '').toLowerCase().includes(needle)
 					|| role.name.toLowerCase().includes(needle);
 			});
+			if (!visible.some((role) => role.name === objectRightsView.selected)) {
+				objectRightsView.selected = undefined;
+				renderDetail();
+			}
 			counter.textContent = 'Ролей: ' + visible.length + ' из ' + roles.length;
 			legend.hidden = !visible.some((role) => role.setForNewObjects);
 			box.textContent = '';
@@ -1901,6 +2311,7 @@
 				head.appendChild(th);
 			}
 			const thead = document.createElement('thead');
+			Array.from(head.children).forEach((header, i) => resizeRightsColumn(table, header, i));
 			thead.appendChild(head);
 			table.appendChild(thead);
 			const tbody = document.createElement('tbody');
@@ -1910,14 +2321,14 @@
 					+ (role.name === objectRightsView.selected ? ' is-selected' : '');
 				const nameTd = document.createElement('td');
 				nameTd.className = 'rights-object-col';
-				nameTd.textContent = roleCaption(role);
-				nameTd.title = role.readonlyReason ? role.name + '\n' + role.readonlyReason : role.name;
+				nameTd.textContent = role.name;
+				nameTd.title = [role.synonym || role.name, role.readonlyReason].filter(Boolean).join('\n');
 				tr.appendChild(nameTd);
 				const rowEditable = canEdit && !role.readonlyReason;
 				let rowChanged = false;
 				for (const right of rights) {
 					const td = document.createElement('td');
-					if (editedObjectRights.has(objectRightKey(role.name, right))) {
+					if (editedObjectRights.has(objectRightKey(role.name, right)) || editedRestrictions.has(objectRightKey(role.name, right))) {
 						td.className = 'object-rights-changed';
 						rowChanged = true;
 					}
@@ -1926,6 +2337,7 @@
 					input.checked = objectRightChecked(role, right);
 					input.disabled = !rowEditable;
 					input.title = rightLabel(right);
+					input.setAttribute('aria-label', role.name + ', ' + rightLabel(right));
 					input.addEventListener('change', function () {
 						toggleObjectRight(role, right, input.checked);
 						renderMatrix();
@@ -1933,7 +2345,7 @@
 						renderSaveBar();
 					});
 					td.appendChild(input);
-					if (role.restrictions && role.restrictions[right]) {
+					if ((editedRestrictions.get(objectRightKey(role.name, right)) || role.restrictions?.[right])?.length) {
 						const mark = document.createElement('span');
 						mark.className = 'object-rights-rls';
 						mark.textContent = '•';
@@ -1977,12 +2389,45 @@
 	}
 
 	/** Состав объекта деревом с флажками: секции, группы по видам, реквизиты отдельным списком. */
+	let criterionFields;
+	let criterionRequest = 0;
+	let criterionError = '';
+	window.addEventListener('message', ({ data: message }) => {
+		if (message?.type !== 'criterionFields' || message.request !== criterionRequest) { return; }
+		criterionFields = message.fields || {};
+		criterionError = message.error || '';
+		if (activeTabId === 'refContent') { renderRefContentTab(); }
+	});
+
+	// Исходные и уже выбранные ссылки остаются видимыми даже после смены типа.
+	function criterionSection(section) {
+		const wanted = new Set([...typesOf(editedProps.valueType), ...(editedProps.valueType?.typeSets || [])]);
+		const groups = new Map();
+		const available = new Set();
+		for (const [ref, types] of Object.entries(criterionFields)) {
+			if (!types.some((type) => wanted.has(type)) && !contentChecked(section, ref) && !section.refs.includes(ref)) { continue; }
+			const [tag, ...parts] = ref.split('.');
+			if (!groups.has(tag)) { groups.set(tag, { tag, label: objectKindLabel(tag) || tag, names: [] }); }
+			groups.get(tag).names.push(parts.join('.'));
+			available.add(ref);
+		}
+		return { ...section, groups: [...groups.values()], extras: section.refs.filter((ref) => !available.has(ref)) };
+	}
+
 	function renderRefContentTab() {
 		if (!contentRoot) {
 			return;
 		}
 		const refContent = model.refContent;
-		const sections = refContent && Array.isArray(refContent.sections) ? refContent.sections : [];
+		let sections = refContent && Array.isArray(refContent.sections) ? refContent.sections : [];
+		if (model.objectKind === 'filterCriterion' && editedProps?.valueType) {
+			if (!criterionFields) {
+				contentRoot.textContent = 'Чтение реквизитов…';
+				vscodeApi?.postMessage({ type: 'loadCriterionFields', request: ++criterionRequest });
+				return;
+			}
+			sections = sections.map(criterionSection);
+		}
 		if (sections.length === 0) {
 			contentRoot.innerHTML = '<div class="empty">Нет данных.</div>';
 			return;
@@ -1992,9 +2437,14 @@
 		const filter = document.createElement('input');
 		filter.type = 'text';
 		filter.className = 'list-filter';
-		filter.placeholder = 'Фильтр по списку...';
-		contentRoot.appendChild(filter);
-		const panes = renderSplitPanes();
+		filter.placeholder = 'Фильтр по списку…';
+		filter.setAttribute('aria-label', 'Фильтр объектов');
+		const panes = renderSplitPanes(treeControls(filter));
+		if (criterionError) {
+			const warning = document.createElement('div');
+			warning.textContent = criterionError;
+			contentRoot.append(warning);
+		}
 		contentRoot.appendChild(panes.split);
 
 		const labelByTag = new Map();
@@ -2121,7 +2571,12 @@
 						refs.delete(ref);
 					}
 				}
-				return [...refs].sort((a, b) => a.localeCompare(b, 'ru'));
+				// Строки добавлены в порядке дерева. Ссылки без узла оставляем в конце.
+				const ordered = [];
+				for (const ref of rowByRef.keys()) {
+					if (refs.delete(ref)) { ordered.push(ref); }
+				}
+				return [...ordered, ...refs];
 			}
 
 			function renderSelected() {
@@ -2135,7 +2590,10 @@
 				}
 				for (const ref of refs) {
 					const row = rowByRef.get(ref);
-					const item = splitListItem([refCaption(ref)], row ? () => reveal(row) : null);
+					const label = refCaption(ref);
+					const item = splitListItem([label], row ? () => reveal(row) : null);
+					item.prepend(treeIcon(ref.split('.')[0]));
+					item.title = label;
 					if (section.modes) {
 						const edit = contentEdit(section, ref);
 						const option = section.modes.options.find((candidate) => candidate.value === edit.mode);
@@ -2167,7 +2625,7 @@
 				return row;
 			}
 
-			function groupBlock(title, rows, expanded) {
+			function groupBlock(title, rows, expanded, kind) {
 				const wrap = document.createElement('div');
 				wrap.className = 'subsys-node';
 				wrap.dataset.name = '';
@@ -2179,7 +2637,7 @@
 				const caption = document.createElement('span');
 				caption.className = 'subsys-group-title';
 				caption.textContent = title;
-				head.appendChild(caption);
+				head.append(treeIcon(kind), caption);
 				wrap.appendChild(head);
 				const childrenBox = document.createElement('div');
 				childrenBox.className = 'subsys-children';
@@ -2189,32 +2647,37 @@
 				wrap.appendChild(childrenBox);
 				const setState = (collapsed) => {
 					childrenBox.classList.toggle('collapsed', collapsed);
+					twist.setAttribute('aria-expanded', String(!collapsed));
 					twist.textContent = collapsed ? '▸' : '▾';
 				};
+				twist.setAttribute('role', 'button');
+				twist.setAttribute('aria-label', title);
+				webviewUi.activateByKey(twist);
 				setState(!expanded);
 				const toggle = () => setState(!childrenBox.classList.contains('collapsed'));
-				twist.addEventListener('click', toggle);
-				caption.addEventListener('click', toggle);
+				head.addEventListener('click', toggle);
 				return wrap;
 			}
 
 			for (const group of section.groups) {
-				const rows = group.names.map((name) => refRow(group.tag + '.' + name, name));
+				const rows = group.names.map((name) => refRow(group.tag + '.' + name,
+					name.split('.').filter((_, index) => index % 2 === 0).join('.')));
 				// Раскрыта группа, где уже есть отмеченные: остальное свёрнуто, иначе список неподъёмный
 				const expanded =
 					section.groups.length === 1 ||
 					group.names.some((name) => contentChecked(section, group.tag + '.' + name));
-				tree.appendChild(groupBlock(group.label, rows, expanded));
+				tree.appendChild(groupBlock(group.label, rows, expanded, group.tag));
 			}
 			if (Array.isArray(section.extras) && section.extras.length > 0) {
 				const rows = section.extras.map((ref) => refRow(ref, refCaption(ref)));
-				tree.appendChild(groupBlock('Отдельные реквизиты', rows, true));
+				tree.appendChild(groupBlock('Отдельные реквизиты', rows, true, 'CommonAttribute'));
 			}
 			renderSelected();
 			return tree;
 		}
 
 		const trees = sections.map((section) => renderSection(section));
+		const expandMatches = treeSearchExpansion();
 
 		function reveal(row) {
 			if (row.closest('.subsys-node.hidden')) {
@@ -2240,11 +2703,7 @@
 						}
 					}
 					groupEl.classList.toggle('hidden', Boolean(needle) && !any);
-					if (needle && any) {
-						childrenBox.classList.remove('collapsed');
-						const twist = groupEl.querySelector(':scope > .subsys-row > .subsys-twist');
-						twist.textContent = '▾';
-					}
+					expandMatches(groupEl, childrenBox, needle, any);
 				}
 			}
 		}
@@ -2342,29 +2801,8 @@
 		].join('');
 	}
 
-	// Примитивные типы: значение — как в XML, подпись — как в конфигураторе.
-	const PRIMITIVE_TYPES = [
-		{ value: 'xs:string', label: 'Строка' },
-		{ value: 'xs:decimal', label: 'Число' },
-		{ value: 'xs:dateTime', label: 'Дата' },
-		{ value: 'xs:boolean', label: 'Булево' },
-		{ value: 'v8:ValueStorage', label: 'Хранилище значения' },
-		{ value: 'v8:UUID', label: 'Уникальный идентификатор' },
-	];
-
-	const TYPE_DEFAULT_QUALIFIERS = {
-		'xs:string': { stringQualifiers: { length: '10', allowedLength: 'VARIABLE' } },
-		'xs:decimal': { numberQualifiers: { digits: '10', fractionDigits: '0', allowedSign: 'ANY' } },
-		'xs:dateTime': { dateQualifiers: { dateFractions: 'DATE' } },
-	};
-
-	function primitiveTypeOf(value) {
-		if (!value || !Array.isArray(value.types) || value.types.length !== 1) {
-			return '';
-		}
-		const type = value.types[0];
-		return PRIMITIVE_TYPES.some((option) => option.value === type) ? type : '';
-	}
+	const PRIMITIVE_TYPES = model.primitiveTypes;
+	const TYPE_DEFAULT_QUALIFIERS = model.defaultQualifiers;
 
 	/** Типы значения списком: пусто - платформа такого не примет, о чём и говорим. */
 	function typesOf(value) {
@@ -2374,7 +2812,11 @@
 	/** Подпись типа: примитивы по-русски, ссылочные без служебного префикса. */
 	function typeLabel(type) {
 		const primitive = PRIMITIVE_TYPES.find((option) => option.value === type);
-		return primitive ? primitive.label : String(type).replace(/^cfg:/, '');
+		if (primitive) { return primitive.label; }
+		const reference = /^cfg:(\w+?)(?:Ref|Object)?\.(.+)$/.exec(type);
+		if (!reference) { return String(type).replace(/^cfg:/, ''); }
+		const kind = objectKindLabel(reference[1]);
+		return kind ? kind + ': ' + reference[2] : reference[2];
 	}
 
 	function subscriptionSourceLabel(type) {
@@ -2390,125 +2832,86 @@
 
 	function typeQualifierRows(field, value, type, disabled) {
 		const row = (label, html) =>
-			`<div class="type-row"><span class="type-label">${escapeHtml(label)}</span>${html}</div>`;
+			`<label class="type-row"><span class="type-label">${escapeHtml(label)}</span>${html}</label>`;
 		const num = (qualifier, key, current) =>
 			`<input class="edit-input type-input" type="text" inputmode="numeric" value="${escapeHtml(
 				current == null ? '' : String(current)
-			)}" data-type-path="${escapeHtml(field.path)}" data-type-qualifier="${qualifier}" data-type-key="${key}"${disabled} />`;
+			)}" data-type-path="${escapeHtml(field.path)}" data-type-qualifier="${escapeHtml(qualifier)}" data-type-key="${escapeHtml(key)}"${disabled} />`;
 		const select = (qualifier, key, current, options) =>
 			`<select class="edit-input type-input" data-type-path="${escapeHtml(
 				field.path
-			)}" data-type-qualifier="${qualifier}" data-type-key="${key}"${disabled}>${options
+			)}" data-type-qualifier="${escapeHtml(qualifier)}" data-type-key="${escapeHtml(key)}"${disabled}>${options
 				.map(
 					(option) =>
-						`<option value="${option.value}"${option.value === current ? ' selected' : ''}>${escapeHtml(
+						`<option value="${escapeHtml(option.value)}"${option.value === current ? ' selected' : ''}>${escapeHtml(
 							option.label
 						)}</option>`
 				)
 				.join('')}</select>`;
-		if (type === 'xs:string') {
-			const q = (value && value.stringQualifiers) || {};
-			return (
-				row('Длина', num('stringQualifiers', 'length', q.length)) +
-				row(
-					'Допустимая длина',
-					select('stringQualifiers', 'allowedLength', q.allowedLength || 'VARIABLE', [
-						{ value: 'VARIABLE', label: 'Переменная' },
-						{ value: 'FIXED', label: 'Фиксированная' },
-					])
-				)
-			);
-		}
-		if (type === 'xs:decimal') {
-			const q = (value && value.numberQualifiers) || {};
-			return (
-				row('Длина', num('numberQualifiers', 'digits', q.digits)) +
-				row('Точность', num('numberQualifiers', 'fractionDigits', q.fractionDigits)) +
-				row(
-					'Неотрицательное',
-					select('numberQualifiers', 'allowedSign', q.allowedSign || 'ANY', [
-						{ value: 'ANY', label: 'Нет' },
-						{ value: 'NONNEGATIVE', label: 'Да' },
-					])
-				)
-			);
-		}
-		if (type === 'xs:dateTime') {
-			const q = (value && value.dateQualifiers) || {};
-			return row(
-				'Состав даты',
-				select('dateQualifiers', 'dateFractions', q.dateFractions || 'DATE', [
-					{ value: 'DATE', label: 'Дата' },
-					{ value: 'TIME', label: 'Время' },
-					{ value: 'DATE_TIME', label: 'Дата и время' },
-				])
-			);
-		}
-		return '';
+		const spec = model.qualifierGroups.find((item) => item.type === type);
+		if (!spec || spec.group === 'binaryDataQualifiers') { return ''; }
+		const current = value?.[spec.group] || {};
+		const defaults = TYPE_DEFAULT_QUALIFIERS[type]?.[spec.group] || {};
+		const fields = spec.fields.map(({ key, label, options }) => {
+			const shown = current[key] ?? defaults[key];
+			return row(label, options ? select(spec.group, key, shown, options) : num(spec.group, key, shown));
+		}).join('');
+		if (spec.group !== 'stringQualifiers') { return fields; }
+		const unlimited = String(current.length ?? defaults.length) === '0';
+		return fields + '<label class="type-unlimited"><input type="checkbox" data-unlimited' +
+			(unlimited ? ' checked' : '') + disabled + '>Неограниченная длина</label>';
 	}
 
-	function typeControlHtml(field, value, disabled) {
+	function typeControlHtml(field, value, disabled, fieldId) {
+		const id = fieldId ? ` id="${fieldId}"` : '';
 		const types = typesOf(value);
-		const single = primitiveTypeOf(value);
-		// Один примитив меняется списком на месте: так короче, чем плашка с добавлением
-		if (single && types.length === 1) {
-			const options = PRIMITIVE_TYPES.map(
-				(option) =>
-					`<option value="${option.value}"${option.value === single ? ' selected' : ''}>${escapeHtml(option.label)}</option>`
-			).join('');
-			return `<div class="type-control">
-				<select class="edit-input" data-type-path="${escapeHtml(field.path)}" data-type-primary="1"${disabled}>${options}</select>
-				${typeQualifierRows(field, value, single, disabled)}
-				${typeAddRowHtml(field, types, disabled)}
-			</div>`;
-		}
 		const source = field.path === 'eventSubscription.source';
-		const shown = source && Array.isArray(value?.typeSets) ? types.concat(value.typeSets) : types;
-		const chips = shown.length === 0
-			? '<span class="edit-static-empty">(не задан)</span>'
-			: shown
-					.map(function (type, index) {
-						const remove = disabled || index >= types.length
-							? ''
-							: `<button type="button" class="edit-chip-remove" data-type-remove-path="${escapeHtml(
-									field.path
-								)}" data-type-remove-index="${index}" title="Убрать тип">✕</button>`;
-						const label = source ? subscriptionSourceLabel(type) : typeLabel(type);
-						return `<span class="edit-chip" title="${escapeHtml(type)}">${escapeHtml(label)}${remove}</span>`;
-					})
-					.join('');
-		const qualifiers = types
-			.filter((type) => TYPE_DEFAULT_QUALIFIERS[type])
-			.map((type) => typeQualifierRows(field, value, type, disabled))
-			.join('');
+		const shown = Array.isArray(value?.typeSets) ? types.concat(value.typeSets) : types;
+		const caption = shown.map(source ? subscriptionSourceLabel : typeLabel).join(', ') || 'Выбрать…';
+		const qualifiers = types.map((type) => typeQualifierRows(field, value, type, disabled)).join('');
 		return `<div class="type-control">
-				<div class="edit-chips">${chips}</div>
-				${qualifiers}
-				${typeAddRowHtml(field, types, disabled)}
-			</div>`;
+			<button type="button"${id} class="edit-input type-picker" data-pick-type="${escapeHtml(field.path)}"
+				title="${escapeHtml(caption)}" aria-label="${escapeHtml(field.label || 'Тип')}: ${escapeHtml(caption)}"${disabled}>
+				<span>${escapeHtml(caption)}</span><span aria-hidden="true">…</span>
+			</button>${qualifiers}
+		</div>`;
 	}
 
-	/**
-	 * Список добавления типа: кандидаты приходят от md-sparrow вместе со спекой,
-	 * поэтому без них строка не рисуется - выбирать было бы не из чего.
-	 */
-	function typeAddRowHtml(field, types, disabled) {
-		if (disabled || !Array.isArray(field.options) || field.options.length === 0) {
-			return '';
-		}
-		const chosen = new Set(types);
-		const options = field.options.filter((option) => !chosen.has(option.value));
-		if (options.length === 0) {
-			return '';
-		}
-		return `<div class="struct-add-row"><select class="edit-input" data-type-add-select="${escapeHtml(
-			field.path
-		)}"><option value="">+ Тип…</option>${refAddOptionsHtml(options)}</select></div>`;
+	let formRequest = 0;
+	let pendingForm;
+	function formReferenceHtml(input, disabled) {
+		return '<span class="edit-method" data-form-reference>' + input +
+			'<button type="button" class="struct-btn" data-pick-form title="Выбрать" aria-label="Выбрать форму"' + disabled + '>…</button>' +
+			'<button type="button" class="struct-btn" data-open-form title="Открыть" aria-label="Открыть форму">↗</button></span>';
 	}
+
+	window.addEventListener('message', ({ data }) => {
+		if (data?.type !== 'choiceFormSelected' || !pendingForm || pendingForm.id !== data.id) { return; }
+		const { input, original } = pendingForm;
+		pendingForm = null;
+		if (input.isConnected && !input.disabled && input.value === original) {
+			input.value = data.value;
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+			input.focus();
+		}
+	});
+
+	contentRoot?.addEventListener('click', (event) => {
+		const button = event.target.closest('[data-form-reference] button');
+		if (!button) { return; }
+		const input = button.parentElement.querySelector('input');
+		if (button.hasAttribute('data-open-form')) {
+			if (input.value.trim()) { vscodeApi.postMessage({ type: 'openChoiceForm', name: input.value.trim() }); }
+			else { input.focus(); }
+		} else if (!input.disabled) {
+			pendingForm = { input, original: input.value, id: ++formRequest };
+			vscodeApi.postMessage({ type: 'pickChoiceForm', id: formRequest, types: typesOf(editedProps?.commonAttribute?.type) });
+		}
+	});
 
 	function editControlHtml(field, index) {
 		const value = field.path ? getPath(editedProps, field.path) : undefined;
-		const disabled = field.readonly || !fieldEnabled(field) ? ' disabled' : '';
+		const disabled = editable?.readonly || field.readonly || !fieldEnabled(field) ? ' disabled' : '';
 		const id = `editField_${index}`;
 		switch (field.control) {
 			case 'check': {
@@ -2517,6 +2920,13 @@
 			}
 			case 'number':
 				return `<input id="${id}" class="edit-input" type="number" min="0" data-path="${escapeHtml(field.path)}" data-control="number" value="${escapeHtml(value === null || value === undefined ? '' : String(value))}"${disabled} />`;
+			case 'picture': {
+				const caption = value?.replace(/^CommonPicture\./, '') || 'Выбрать…';
+				return `<div class="type-control"><button type="button" id="${id}" class="edit-input type-picker"
+					data-pick-type="picture" title="${escapeHtml(caption)}" aria-label="Картинка: ${escapeHtml(caption)}"${disabled}>
+					<span class="picture-caption"><img hidden alt="" width="20" height="20">${escapeHtml(caption)}</span><span aria-hidden="true">…</span>
+				</button></div>`;
+			}
 			case 'textarea':
 				return `<textarea id="${id}" class="edit-input edit-textarea" data-path="${escapeHtml(field.path)}" data-control="textarea" rows="3"${disabled}>${escapeHtml(typeof value === 'string' ? value : '')}</textarea>`;
 			case 'select': {
@@ -2532,11 +2942,11 @@
 				return `<select id="${id}" class="edit-input" data-path="${escapeHtml(field.path)}" data-control="select"${disabled}>${optionsHtml}</select>`;
 			}
 			case 'scheduleLink':
-				return '<button type="button" class="edit-module-link" data-job-schedule>Открыть</button>';
+				return '<button type="button" class="edit-module-link" id="' + id + '" data-job-schedule>Открыть</button>';
 			case 'moduleLink':
-				return `<button type="button" class="edit-module-link" data-module-kind="${escapeHtml(field.path)}">Открыть</button>`;
+				return `<button type="button" id="${id}" class="edit-module-link" data-module-kind="${escapeHtml(field.path)}">Открыть</button>`;
 			case 'type':
-				return typeControlHtml(field, value, disabled);
+				return typeControlHtml(field, value, disabled, id);
 			case 'refList': {
 				const selected = Array.isArray(value) ? value : [];
 				const options = Array.isArray(field.options) ? field.options : [];
@@ -2586,8 +2996,13 @@
 			}
 			default: {
 				const text = field.options?.find((option) => option.value === value)?.label ?? (typeof value === 'string' ? value : '');
+				if (field.secret) {
+					return `<span class="edit-method"><input id="${id}" class="edit-input" type="password" autocomplete="new-password" data-path="${escapeHtml(field.path)}" data-control="text" value="${escapeHtml(text)}"${disabled} />
+						<button type="button" class="ghost-btn" data-reveal-secret="${id}">Показать</button></span>`;
+				}
 				const linked = field.methodLink && text.trim();
 				const input = `<input id="${id}" class="edit-input" type="text" data-path="${escapeHtml(field.path)}" data-control="text" value="${escapeHtml(text)}"${disabled}${linked ? ' hidden' : ''} />`;
+				if (field.path.endsWith('.choiceForm')) { return formReferenceHtml(input, disabled); }
 				if (!field.methodLink) {
 					return input;
 				}
@@ -2606,14 +3021,13 @@
 			`data-child-kind="${kind}" data-child-action="${name}" data-child-name="${value}"`;
 		const rows = items.map(function (item) {
 			const name = escapeHtml(toDisplayText(item));
-			const controls = readonly ? '' : `<span class="struct-actions-inline">
+			const controls = readonly ? '' : `<span class="struct-actions-inline" role="group" aria-label="${name}">
 				<button type="button" class="struct-btn" ${action('rename', name)}
-					title="Переименовать" aria-label="Переименовать ${name}">✎</button>
+					title="Переименовать" aria-label="Переименовать">✎</button>
 				${structDeleteButton(false, action('delete', name))}
 			</span>`;
 			return `<div class="struct-item">
 				<button type="button" class="edit-module-link struct-item-name" ${action('open', name)}>${name}</button>
-				<span class="struct-item-syn"></span>
 				${controls}
 			</div>`;
 		}).join('');
@@ -2621,7 +3035,7 @@
 			kind === 'form' ? '+ Форма…' : '+ СКД…',
 			action('add', '')
 		)}</div>`;
-		return `<div class="struct-list">${rows || '<div class="edit-ref-empty">(пусто)</div>'}${addButton}</div>`;
+		return `<div class="struct-list file-children">${rows || '<div class="edit-ref-empty">(пусто)</div>'}${addButton}</div>`;
 	}
 
 	function updateFileChildButtons(dirty = isDirty()) {
@@ -2634,6 +3048,13 @@
 
 	if (contentRoot) {
 		contentRoot.addEventListener('click', function (event) {
+			const reveal = event.target.closest?.('[data-reveal-secret]');
+			if (reveal) {
+				const input = document.getElementById(reveal.dataset.revealSecret);
+				input.type = input.type === 'password' ? 'text' : 'password';
+				reveal.textContent = input.type === 'password' ? 'Показать' : 'Скрыть';
+				return;
+			}
 			const inherit = event.target.closest?.('[data-inherit-field]');
 			if (inherit) {
 				const spec = editable?.tabs.find((tab) => tab.id === activeTabId);
@@ -2673,6 +3094,107 @@
 		});
 	}
 
+	// Выбор групп живёт в открытой вкладке редактора, вне сохраняемой модели.
+	const collapsedGroups = new Set();
+
+	let reverseSources;
+	let loadingSources = false;
+	function renderBasedOnSources() {
+		const root = contentRoot.querySelector('[data-based-on-sources]');
+		if (!root) { return; }
+		root.textContent = '';
+		if (!reverseSources) {
+			const load = document.createElement('button');
+			load.className = 'edit-module-link';
+			load.type = 'button';
+			load.textContent = loadingSources ? 'Поиск…' : 'Показать связанные объекты';
+			load.disabled = loadingSources;
+			load.onclick = () => {
+				loadingSources = true;
+				renderBasedOnSources();
+				vscodeApi?.postMessage({ type: 'loadBasedOn' });
+			};
+			root.append(load);
+			return;
+		}
+		if (!reverseSources.length) { root.textContent = 'Нет связанных объектов'; }
+		for (const key of reverseSources) {
+			const button = document.createElement('button');
+			button.type = 'button';
+			button.className = 'edit-module-link';
+			button.textContent = roleObjectCaption(key);
+			button.onclick = () => vscodeApi?.postMessage({ type: 'openBasedOn', name: key });
+			const row = document.createElement('div');
+			row.append(button);
+			root.append(row);
+		}
+	}
+	window.addEventListener('message', ({ data }) => {
+		if (data?.type !== 'basedOnSources') { return; }
+		loadingSources = false;
+		reverseSources = data.sources;
+		renderBasedOnSources();
+		const root = contentRoot.querySelector('[data-based-on-sources]');
+		if (!reverseSources && root) { root.prepend('Не удалось получить связи. '); }
+	});
+
+	function changeCommonChoice(row, result) {
+		if (result.value === row.value) { commonChoices.delete(row.key); }
+		else { commonChoices.set(row.key, result); }
+		renderSaveBar();
+	}
+	window.addEventListener('message', ({ data }) => {
+		if (data?.type !== 'commonChoice' || data.request !== choiceRequest) { return; }
+		const row = editable?.choices?.groups.flatMap((group) => group.rows).find((field) => field.key === data.name);
+		if (!row) { return; }
+		changeCommonChoice(row, data.result);
+		const button = document.getElementById('choice-' + row.key);
+		if (button) { button.textContent = data.result.summary; button.focus(); }
+	});
+	function renderCommonChoices() {
+		for (const section of editable.choices.groups) {
+			const group = document.createElement('details');
+			group.className = 'edit-group';
+			group.dataset.group = 'common-' + section.title;
+			group.open = !collapsedGroups.has(group.dataset.group);
+			const heading = document.createElement('summary');
+			heading.className = 'section-title';
+			heading.textContent = section.title;
+			const fields = document.createElement('div');
+			fields.className = 'edit-fields';
+			group.append(heading, fields);
+			for (const row of section.rows) {
+				const change = commonChoices.get(row.key) || row;
+				const line = document.createElement('div');
+				line.className = 'edit-row';
+				const label = document.createElement('label');
+				label.className = 'edit-label';
+				label.textContent = row.label;
+				const holder = document.createElement('div');
+				holder.className = 'edit-control';
+				const control = document.createElement(row.kind === 'boolean' ? 'input' : 'button');
+				control.id = 'choice-' + row.key;
+				label.htmlFor = control.id;
+				control.disabled = Boolean(editable.readonly || row.readonly);
+				if (row.kind === 'boolean') {
+					control.type = 'checkbox';
+					control.className = 'edit-check';
+					control.checked = change.value === 'true';
+					control.onchange = () => changeCommonChoice(row, { value: String(control.checked) });
+				} else {
+					control.type = 'button';
+					control.className = 'edit-input type-picker';
+					control.textContent = change.summary;
+					control.onclick = () => vscodeApi?.postMessage({ type: 'editCommonChoice', name: row.key,
+						request: ++choiceRequest, value: (commonChoices.get(row.key) || row).value });
+				}
+				holder.append(control);
+				line.append(label, holder);
+				fields.append(line);
+			}
+			contentRoot.append(group);
+		}
+	}
 	function renderEditTab(tabId) {
 		if (!contentRoot || !editable || !editedProps) {
 			return;
@@ -2684,11 +3206,13 @@
 		}
 		let fieldIndex = 0;
 		const groupsHtml = (spec.groups || [])
-			.map((group) => {
+			.map((group, index) => {
+				const groupKey = escapeHtml(tabId + ':' + index);
 				const rows = (group.fields || [])
+					.filter((field) => !field.hideWhenDisabled || fieldEnabled(field))
 					.map((field) => {
-						const control = editControlHtml(field, fieldIndex);
-						fieldIndex += 1;
+						const fieldId = 'editField_' + fieldIndex;
+						const control = editControlHtml(field, fieldIndex++);
 						const changed = fieldChanged(field.path) ? ' edit-row-changed' : '';
 						const state = field.state
 							? `<span class="edit-state${field.state.changed ? ' edit-state-changed' : ''}" title="${escapeHtml(field.state.hint)}">${escapeHtml(field.state.label)}</span>`
@@ -2699,32 +3223,34 @@
 								aria-label="${returnsToInherited(field) ? 'Отменить возврат' : 'Вернуть унаследованное значение'}">↩</button>`
 							: '';
 						return `<div class="edit-row${changed}">
-							<label class="edit-label" title="${escapeHtml(field.path)}">${escapeHtml(field.label)}${state}</label>
+							<label class="edit-label" for="${fieldId}" title="${escapeHtml(field.path)}">${escapeHtml(field.label)}${state}</label>
 							<div class="edit-control">${control}${reset}</div>
 						</div>`;
 					})
 					.join('');
-				return `<div class="edit-group">
-						<div class="section-title">${escapeHtml(group.title)}</div>
+				return `<details class="edit-group" data-group="${groupKey}" open>
+						<summary class="section-title">${escapeHtml(group.title)}</summary>
 						<div class="edit-fields">${rows}</div>
-					</div>`;
+					</details>`;
 			})
 			.join('');
-		// Поиск нужен там, где свойств много: на «Данных». На вкладке с тремя полями он лишний.
-		const filterHtml = tabId !== 'edit_data' ? '' : `<div class="edit-filter-row">
+		// Короткие разделы не требуют отдельного фильтра.
+		document.getElementById('propertyFilter').innerHTML = fieldIndex < 8 && (tabId !== 'edit_data' || (fieldIndex === 1 && spec.groups[0].fields[0].control === 'type')) ? '' : `<div class="edit-filter-row">
 				<span class="edit-filter-wrap">
-					<input id="editFilterInput" class="edit-input edit-filter" type="text" placeholder="Поиск свойства..." value="${escapeHtml(editFilter)}" />
-					<button id="editFilterClear" class="edit-filter-clear${editFilter ? '' : ' hidden'}" type="button" title="Очистить">×</button>
+					<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.6" cy="6.6" r="4.8"/><path d="m10.2 10.2 4.3 4.3"/></svg>
+					<input id="editFilterInput" class="edit-input edit-filter" type="text" placeholder="Поиск свойства…" aria-label="Поиск свойства" value="${escapeHtml(editFilter)}" />
+					<button aria-label="Очистить" id="editFilterClear" class="edit-filter-clear${editFilter ? '' : ' hidden'}" type="button" title="Очистить">×</button>
 				</span>
+				<span id="filterStatus" role="status"></span>
 			</div>`;
 		const tabLists = structListsForTab(tabId);
 		const withTabularSections = tabId === 'edit_data' && structSupportsTabularSections();
 		if (tabLists.length > 0 || withTabularSections) {
 			// Раскладка конфигуратора: слева состав, справа свойства этой же вкладки.
 			const tsHtml = withTabularSections
-				? `<div class="section-title section-title-spaced">Табличные части</div>${structEditTsHtml()}`
+				? `<div class="section-title section-title-spaced">Табличные части${sectionCount(editedStructure?.tabularSections)}</div>${structEditTsHtml()}`
 				: '';
-			contentRoot.innerHTML = `${filterHtml}<div class="edit-data-layout">
+			contentRoot.innerHTML = `<div class="edit-data-layout">
 					<div class="edit-data-structure">
 						${structListsHtml(tabId)}
 						${tsHtml}
@@ -2737,15 +3263,32 @@
 			dataEditors.renderDataSections(tabId);
 			return;
 		}
-		contentRoot.innerHTML = `${filterHtml}<div class="edit-columns">${groupsHtml}</div>`;
+		const compact = fieldIndex === 1 && spec.groups[0].fields[0].control === 'type';
+		contentRoot.innerHTML = `<div class="edit-columns${compact ? ' single-type' : ''}">${groupsHtml}</div>`;
+		if (tabId === 'edit_main' && editable.choices) { renderCommonChoices(); }
 		bindEditInputs(spec);
 		bindEditFilter();
+		if (tabId === 'edit_basedon') {
+			const group = document.createElement('section');
+			group.className = 'reverse-sources';
+			group.innerHTML = '<h2 class="section-title">Является основанием для</h2><div data-based-on-sources></div>';
+			contentRoot.append(group);
+			renderBasedOnSources();
+		}
 		dataEditors.renderDataSections(tabId);
 		updateFileChildButtons();
 	}
 
 	function bindEditFilter() {
 		const input = /** @type {HTMLInputElement | null} */ (document.getElementById('editFilterInput'));
+		for (const group of contentRoot.querySelectorAll('details[data-group]')) {
+			group.open = !collapsedGroups.has(group.dataset.group);
+			group.addEventListener('toggle', () => {
+				if (input?.value.trim() || !group.isConnected) { return; }
+				if (group.open) { collapsedGroups.delete(group.dataset.group); }
+				else { collapsedGroups.add(group.dataset.group); }
+			});
+		}
 		if (!input) {
 			return;
 		}
@@ -2758,6 +3301,12 @@
 			applyEditFilter();
 		};
 		input.addEventListener('input', sync);
+		input.addEventListener('keydown', (event) => {
+			if (event.key === 'Escape' && input.value) {
+				input.value = '';
+				sync();
+			}
+		});
 		if (clearBtn) {
 			clearBtn.addEventListener('click', function () {
 				input.value = '';
@@ -2773,6 +3322,7 @@
 			return;
 		}
 		const query = editFilter.trim().toLowerCase();
+		let matches = 0;
 		for (const group of contentRoot.querySelectorAll('.edit-group')) {
 			let visibleRows = 0;
 			for (const row of group.querySelectorAll('.edit-row')) {
@@ -2782,10 +3332,14 @@
 				row.classList.toggle('hidden', !show);
 				if (show) {
 					visibleRows++;
+					matches++;
 				}
 			}
 			group.classList.toggle('hidden', visibleRows === 0);
+			group.open = query ? visibleRows > 0 : !collapsedGroups.has(group.dataset.group);
 		}
+		const status = document.getElementById('filterStatus');
+		if (status) { status.textContent = query && !matches ? 'Свойства не найдены. Измените запрос.' : ''; }
 	}
 
 	function fieldByPath(spec, path) {
@@ -2841,9 +3395,20 @@
 					const value = field?.options?.find((option) => option.label === input.value)?.value ?? input.value;
 					setPath(editedProps, path, value);
 				}
+				if (control === 'number' && fieldByPath(spec, path)?.rebuilds) {
+					for (const target of inputs) {
+						const field = fieldByPath(spec, target.dataset.path);
+						if (field?.enabledWhen?.some((condition) => condition.path === path)) {
+							target.disabled = editable.readonly || field.readonly || !fieldEnabled(field);
+						}
+					}
+				}
 				if (control === 'check' || control === 'select') {
+					if (path === 'register.writeMode') { renderTabs(); }
 					// Возможна смена доступности зависимых полей.
+					const focused = document.activeElement === input;
 					renderEditTab(spec.id);
+					if (focused) { document.getElementById(input.id)?.focus({ preventScroll: true }); }
 				}
 				markRowChanged(input, path);
 				renderSaveBar();
@@ -2872,77 +3437,64 @@
 			});
 		}
 		bindRefListButtons(spec);
-		bindTypeInputs(spec);
-		bindTypeListControls(spec);
+		bindTypeControls(contentRoot, editedProps, () => renderEditTab(spec.id), renderSaveBar);
 	}
 
-	function bindTypeInputs(spec) {
-		if (!contentRoot) {
+	let typeRequest = 0;
+	let pendingType;
+	window.addEventListener('message', ({ data }) => {
+		if (data?.type === 'picturePreview' && data.src && data.reference === editedProps?.picture) {
+			const img = contentRoot.querySelector('.picture-caption img');
+			if (img) { img.hidden = !window.setPicturePreview(img, data.src); }
 			return;
 		}
-		for (const input of contentRoot.querySelectorAll('[data-type-path]')) {
-			const path = input.getAttribute('data-type-path');
-			const isPrimary = input.hasAttribute('data-type-primary');
-			input.addEventListener('change', function () {
-				if (!editedProps) {
-					return;
-				}
-				const current = getPath(editedProps, path) || {};
-				if (isPrimary) {
-					// Смена типа: квалификаторы заводим такие же, как платформа для нового типа.
-					const next = Object.assign({ types: [input.value] }, TYPE_DEFAULT_QUALIFIERS[input.value] || {});
-					setPath(editedProps, path, next);
-					renderEditTab(spec.id);
-					renderSaveBar();
-					return;
-				}
-				const qualifier = input.getAttribute('data-type-qualifier');
-				const key = input.getAttribute('data-type-key');
-				const next = Object.assign({}, current);
-				next[qualifier] = Object.assign({}, next[qualifier] || {}, { [key]: input.value });
-				setPath(editedProps, path, next);
-				renderSaveBar();
-			});
-		}
-	}
+		if (data?.type !== 'valueTypePicked' || !pendingType || pendingType.request !== data.request) { return; }
+		const { apply, button } = pendingType;
+		pendingType = undefined;
+		if (!button.isConnected || saving || reloading || editable?.readonly) { return; }
+		if (data.value !== undefined) { apply(data.value); } else { button.focus(); }
+	});
 
-	/** Добавление и удаление типов: значение всегда остаётся списком, как в XML. */
-	function bindTypeListControls(spec) {
-		if (!contentRoot || !editedProps) {
-			return;
+	function bindTypeControls(root, props, redraw, changed, name) {
+		if (props?.picture && root.querySelector('.picture-caption')) {
+			vscodeApi?.postMessage({ type: 'previewPicture', value: props.picture });
 		}
-		for (const btn of contentRoot.querySelectorAll('[data-type-remove-path]')) {
-			btn.addEventListener('click', function () {
-				const path = btn.getAttribute('data-type-remove-path');
-				const index = Number(btn.getAttribute('data-type-remove-index'));
-				const current = getPath(editedProps, path) || {};
-				const types = Array.isArray(current.types) ? current.types.slice() : [];
-				if (Number.isNaN(index) || types.length <= 1) {
-					// Последний тип не убираем: реквизит без типа платформа не примет
-					return;
-				}
-				types.splice(index, 1);
-				setPath(editedProps, path, Object.assign({}, current, { types: types }));
-				renderEditTab(spec.id);
-				renderSaveBar();
+		for (const button of root.querySelectorAll('[data-pick-type]')) {
+			button.addEventListener('click', () => {
+				if (saving || reloading || button.disabled || editable?.readonly) { return; }
+				const path = button.dataset.pickType;
+				const request = ++typeRequest;
+				pendingType = { request, button, apply(value) {
+					setPath(props, path, value);
+					redraw();
+					changed();
+					root.querySelector('[data-pick-type="' + path + '"]')?.focus({ preventScroll: true });
+				} };
+				vscodeApi?.postMessage({ type: path === 'picture' ? 'pickPicture' : 'pickValueType', request, source: path, name, value: getPath(props, path) });
 			});
 		}
-		for (const select of contentRoot.querySelectorAll('[data-type-add-select]')) {
-			select.addEventListener('change', function () {
-				const path = select.getAttribute('data-type-add-select');
-				if (!select.value) {
-					return;
-				}
-				const current = getPath(editedProps, path) || {};
-				const types = Array.isArray(current.types) ? current.types.slice() : [];
-				if (types.indexOf(select.value) < 0) {
-					types.push(select.value);
-				}
-				// Квалификаторы нового примитива заводим такими же, как платформа
-				const next = Object.assign({}, current, { types: types }, TYPE_DEFAULT_QUALIFIERS[select.value] || {});
-				setPath(editedProps, path, next);
-				renderEditTab(spec.id);
-				renderSaveBar();
+		for (const toggle of root.querySelectorAll('[data-unlimited]')) {
+			const length = toggle.closest('.type-control').querySelector('[data-type-qualifier="stringQualifiers"][data-type-key="length"]');
+			let previous = length.value;
+			length.addEventListener('input', () => {
+				toggle.checked = length.value === '0';
+				if (/^[1-9]\d*$/.test(length.value)) { previous = length.value; }
+			});
+			toggle.onchange = () => {
+				length.value = toggle.checked ? '0' : Number(previous) > 0 ? previous : TYPE_DEFAULT_QUALIFIERS['xs:string'].stringQualifiers.length;
+				length.dispatchEvent(new Event('input'));
+				if (!toggle.checked) { length.select(); }
+			};
+		}
+		for (const input of root.querySelectorAll('[data-type-path]')) {
+			const path = input.dataset.typePath;
+			input.addEventListener(input.tagName === 'SELECT' ? 'change' : 'input', () => {
+				const current = getPath(props, path) || {};
+				const { typeQualifier: qualifier, typeKey: key } = input.dataset;
+				const primitive = model.qualifierGroups.find((group) => group.group === qualifier)?.type;
+				const defaults = TYPE_DEFAULT_QUALIFIERS[primitive]?.[qualifier];
+				setPath(props, path, { ...current, [qualifier]: { ...defaults, ...current[qualifier], [key]: input.value } });
+				changed();
 			});
 		}
 	}
@@ -3019,14 +3571,14 @@
 		}
 		const dirty = isDirty();
 		updateFileChildButtons(dirty);
-		const structError = structValidationError() || dataEditors.validationError();
+		const structError = structValidationError() || dataEditors.validationError() || restrictionError();
 		// Пока объект изменён вне панели, полоса остаётся и без правок: «Отменить» перечитывает объект
 		const visible = Boolean(editable) && (dirty || saving || Boolean(saveError) || savedFlash || externalStale);
 		bar.classList.toggle('hidden', !visible);
 		if (!visible) {
 			return;
 		}
-		saveBtn.disabled = fileChildPending || saving || reloading || !dirty || Boolean(structError);
+		saveBtn.disabled = editable.readonly || fileChildPending || saving || reloading || !dirty || Boolean(structError);
 		resetBtn.disabled = fileChildPending || saving || reloading || (!dirty && !externalStale);
 		status.classList.toggle('save-status-error', Boolean(saveError) || Boolean(structError));
 		if (saving) {
@@ -3139,12 +3691,12 @@
 			if (!event.data || event.data.type !== 'saveRequested') {
 				return;
 			}
-			if (!saveBtn.disabled) {
+			if (!saveBtn.disabled && !document.querySelector('dialog[open]')) {
 				saveBtn.click();
 			}
 		});
 		saveBtn.addEventListener('click', function () {
-			if (fileChildPending || saving || reloading || !isDirty() || structValidationError() || dataEditors.validationError()) {
+			if (editable.readonly || fileChildPending || saving || reloading || !isDirty() || structValidationError() || dataEditors.validationError() || restrictionError()) {
 				return;
 			}
 			saving = true;
@@ -3161,7 +3713,11 @@
 				...dataEditors.edits(),
 				structure: serializeStructureEdits(),
 				subsystems: [...editedSubsystems.entries()].map(([xmlPath, member]) => ({ xmlPath, member })),
-				commandVisibility: [...editedCommandVisibility.entries()].map(([command, common]) => ({ command, common })),
+				commonChoices: Object.fromEntries([...commonChoices].map(([key, change]) => [key, change.value])),
+				commandVisibility: [
+					...[...editedCommandVisibility].map(([command, common]) => ({ command, common })),
+					...[...editedCommandRoles.values()].map((edit) => ({ ...edit, common: commandVisibilityChecked(edit.command) })),
+				],
 				content: [...editedContent.entries()].map(([key, edit]) => {
 					const space = key.indexOf(' ');
 					return { key: key.slice(0, space), ref: key.slice(space + 1), member: edit.member, mode: edit.mode };
@@ -3171,18 +3727,13 @@
 					return { object: key.slice(0, space), right: key.slice(space + 1), value };
 				}),
 				roleRightsFlags: Object.fromEntries(editedRoleFlags),
-				objectRights: [...editedObjectRights.entries()].map(([key, value]) => {
+				roleTemplates: templatesChanged() ? roleTemplates : undefined,
+				objectRights: [...new Set([...editedObjectRights.keys(), ...editedRestrictions.keys()])].map((key) => {
 					const space = key.indexOf(' ');
-					return { role: key.slice(0, space), right: key.slice(space + 1), value };
+					return { role: key.slice(0, space), right: key.slice(space + 1), value: editedObjectRights.get(key),
+						restrictions: editedRestrictions.get(key) };
 				}),
-				commandPlacement:
-					editedCommandPlacement.size > 0 && model.commandInterface
-						? model.commandInterface.placement.map((entry) => ({
-								command: entry.command,
-								group: commandPlacementGroup(entry),
-								place: entry.place || 'Auto',
-							}))
-						: [],
+				commandPlacement: commandPlacements(),
 				commandOrder: commandOrderDirty() ? editedCommandOrder : [],
 				subsystemsOrder: orderListDirty(
 					editedSubsystemsOrder,
@@ -3216,23 +3767,50 @@
 			editedSubsystems.clear();
 			editedContent.clear();
 			editedCommandVisibility.clear();
+			editedCommandRoles.clear();
+			choiceRequest++;
+			commonChoices.clear();
 			editedCommandPlacement.clear();
 			editedCommandOrder = null;
 			editedSubsystemsOrder = null;
 			editedGroupsOrder = null;
+			roleTemplates = undefined;
 			editedRoleRights.clear();
 			editedRoleFlags.clear();
 			editedObjectRights.clear();
+			editedRestrictions.clear();
 			saveError = '';
 			savedFlash = false;
+			renderTabs();
 			renderContent();
 			renderSaveBar();
 		});
 		window.addEventListener('message', function (event) {
 			const msg = event.data;
-			if (msg && msg.type === 'modelUpdated') {
+		if (editable && (msg?.type === 'supportChanged' || msg?.type === 'modelUpdated')) {
+			model.origin = msg.origin;
+			editable.readonly = Boolean(msg.readonly);
+			renderOriginBadges();
+			renderReadonlyNotice();
+		}
+		if (editable && msg?.type === 'supportChanged') {
+			editable.tabs = msg.editableTabs;
+			model.structureLists = msg.structureLists;
+			if (!editedStructure || (!editedStructure.lists.length && !isDirty())) {
+				editedStructure = structureEditsFromLists(model.structureLists);
+				structBaselineOrderKey = structOrderKey(editedStructure);
+			}
+			renderTabs();
+			renderContent();
+			renderSaveBar();
+			return;
+		}
+		if (msg && msg.type === 'modelUpdated') {
 				pendingInheritanceResets.clear();
 				dataEditors.reload();
+				criterionFields = undefined;
+				criterionError = '';
+				criterionRequest++;
 				model.commonAttributes = msg.commonAttributes;
 				model.standardAttributes = msg.standardAttributes;
 				externalStale = false;
@@ -3247,27 +3825,29 @@
 				if (msg.refContent && typeof msg.refContent === 'object') {
 					model.refContent = msg.refContent;
 				}
+				editable.choices = msg.choices;
 				if (msg.commandInterface && typeof msg.commandInterface === 'object') {
 					model.commandInterface = msg.commandInterface;
 				}
 				if (msg.roleRights && typeof msg.roleRights === 'object') {
 					model.roleRights = msg.roleRights;
 				}
-				if (msg.origin && typeof msg.origin === 'object') {
-					model.origin = msg.origin;
-					renderOriginBadges();
-				}
 				editedSubsystems.clear();
 				editedContent.clear();
 				editedCommandVisibility.clear();
+				editedCommandRoles.clear();
+				choiceRequest++;
+				commonChoices.clear();
 				editedCommandPlacement.clear();
 				editedCommandOrder = null;
 				editedSubsystemsOrder = null;
 				editedGroupsOrder = null;
+				roleTemplates = undefined;
 				editedRoleRights.clear();
 				editedRoleFlags.clear();
 				// Файлы ролей могли измениться: права перечитываются при следующем показе вкладки
 				editedObjectRights.clear();
+				editedRestrictions.clear();
 				objectRightsState.model = null;
 				objectRightsState.error = '';
 				editedStructure = model.structureLists ? structureEditsFromLists(model.structureLists) : null;
@@ -3342,7 +3922,7 @@
 		return ts;
 	}
 
-	function createMembershipRow({ name, member, mode, modeOptions, modeLabel = 'Режим', readonly, onChange }) {
+	function createMembershipRow({ name, member, mode, modeOptions, modeLabel = 'Режим', readonly, onChange, icon }) {
 		const row = document.createElement('div');
 		row.className = 'subsys-node';
 		row.dataset.name = String(name).toLowerCase();
@@ -3356,7 +3936,10 @@
 		box.type = 'checkbox';
 		box.checked = member;
 		box.disabled = readonly;
-		label.append(box, ' ' + name);
+		label.append(box);
+		if (icon) { label.append(treeIcon(icon)); }
+		label.append(name);
+		label.title = name;
 		inner.append(pad, label);
 		let modeSelect;
 		if (modeOptions) {
@@ -3386,7 +3969,7 @@
 	}
 
 	function structInputHtml(value, label, attributes, classes = '') {
-		return '<input class="edit-input struct-input' + classes + '" value="' + escapeHtml(value) +
+		return '<input class="edit-input struct-input' + classes + '" title="' + escapeHtml(value) + '" value="' + escapeHtml(value) +
 			'" aria-label="' + escapeHtml(label) + '" placeholder="' + escapeHtml(label) + '" ' + attributes + '>';
 	}
 
@@ -3398,7 +3981,21 @@
 		const label = deleted ? 'Вернуть' : 'Удалить';
 		return '<button type="button" class="struct-btn' + (deleted ? '' : ' struct-btn-danger') + '" ' +
 			attributes + ' title="' + escapeHtml(blocked || label) + '" aria-label="' + label + '"' +
-			(blocked ? ' disabled' : '') + '>' + (deleted ? '↩' : '×') + '</button>';
+			(blocked ? ' disabled' : '') + '>' + (deleted ? '↩' : webviewUi.removeIcon) + '</button>';
+	}
+
+	function structType(row, spath) {
+		const info = metadataTypes.describe(row.type, typeLabel);
+		const icon = metadataTypes.icon(info.kind).outerHTML;
+		const label = spath && !editable?.readonly && !row.deleted
+			? `<button type="button" class="struct-type" data-stype="${spath}" title="${escapeHtml(info.title || 'Выбрать тип')}"
+				aria-label="Тип ${escapeHtml(row.name)}">${escapeHtml(info.text || 'Выбрать…')}</button>`
+			: '<span class="struct-type" title="' + escapeHtml(info.title) + '">' + escapeHtml(info.text) + '</span>';
+		return { icon, label };
+	}
+
+	function structHead(typed) {
+		return typed ? '<div class="struct-typed struct-head"><span>Имя</span><span>Синоним</span><span>Тип</span></div>' : '';
 	}
 
 	function structEditRowHtml(row, spath, options) {
@@ -3407,12 +4004,15 @@
 		const dis = deleted ? ' disabled' : '';
 		// У команды объекта модуль открывается прямо из списка: принцип тот же, что у форм
 		const moduleButton = options && options.commandModule && !deleted && row.originalName
-			? `<button type="button" class="struct-btn" data-command-open="${escapeHtml(row.originalName)}" title="Открыть модуль команды">⌘</button>`
+			? `<button type="button" class="edit-module-link" data-command-open="${escapeHtml(row.originalName)}" aria-label="Открыть модуль команды ${escapeHtml(row.originalName)}">Открыть</button>`
 			: '';
-		return `<div class="struct-item${deleted ? ' struct-item-deleted' : ''}"${row.comment ? ` title="${escapeHtml(row.comment)}"` : ''}>
+		const type = options?.typed ? structType(row, spath) : null;
+		return `<div class="struct-item struct-edit${type ? ' struct-typed' : ''}${deleted ? ' struct-item-deleted' : ''}"${row.comment ? ` title="${escapeHtml(row.comment)}"` : ''}>
+			${type ? type.icon : ''}
 			${structInputHtml(row.name, 'Имя', `data-spath="${spath}" data-sfield="name" spellcheck="false"${dis}`, ' struct-input-name' + invalid)}
 			${structInputHtml(row.synonym, 'Синоним', `data-spath="${spath}" data-sfield="synonym"${dis}`)}
-			<span class="struct-actions-inline">${moduleButton}
+			${type ? type.label : ''}
+			<span class="struct-actions-inline">${options?.addAttribute || ''}${moduleButton}
 				<button type="button" class="struct-btn" data-smove="${spath}" data-smove-dir="-1" title="Вверх"${dis}>↑</button>
 				<button type="button" class="struct-btn" data-smove="${spath}" data-smove-dir="1" title="Вниз"${dis}>↓</button>
 				${structDeleteButton(deleted, `data-sdel="${spath}"`)}
@@ -3438,14 +4038,19 @@
 		return editedStructure.lists.findIndex((item) => item.kind === list.key);
 	}
 
+	function sectionCount(rows) {
+		return Array.isArray(rows) ? '<span class="section-count">' + rows.filter((row) => !row.deleted).length + '</span>' : '';
+	}
+
 	/** Списки состава сверху вниз: правится тот, что описан как редактируемый. */
 	function structListsHtml(tabId) {
 		return structListsForTab(tabId)
 			.map(function (list, idx) {
+				const rows = list.editable ? editedStructure?.lists[structEditIndex(list)]?.rows : list.rows;
 				const title = `<div class="section-title${idx > 0 ? ' section-title-spaced' : ''}">${escapeHtml(
 					list.title
-				)}</div>`;
-				if (!list.editable) {
+				)}${sectionCount(rows)}</div>`;
+				if (!list.editable || editable?.readonly) {
 					return title + structReadonlyListHtml(list);
 				}
 				return title + structEditListHtml(structEditIndex(list));
@@ -3454,15 +4059,17 @@
 	}
 
 	function structReadonlyListHtml(list) {
+		const typed = list.rows?.some((row) => row.type);
 		const rows = (list.rows || [])
 			.map(function (row) {
-				const synonym = row.synonym && row.synonym !== row.name
+				const type = typed ? structType(row) : null;
+				const synonym = typed || (row.synonym && row.synonym !== row.name)
 					? `<span class="struct-item-syn">${escapeHtml(row.synonym)}</span>`
 					: '';
-				return `<div class="struct-item"><span class="struct-item-name">${escapeHtml(row.name)}</span>${synonym}</div>`;
+				return `<div class="struct-item${typed ? ' struct-typed' : ''}">${type?.icon || ''}<span class="struct-item-name">${escapeHtml(row.name)}</span>${synonym}${type?.label || ''}</div>`;
 			})
 			.join('');
-		return `<div class="struct-list">${rows || '<div class="edit-ref-empty">(пусто)</div>'}</div>`;
+		return `<div class="struct-list">${structHead(typed && rows.length)}${rows || '<div class="edit-ref-empty">(пусто)</div>'}</div>`;
 	}
 
 	function structSupportsTabularSections() {
@@ -3475,39 +4082,118 @@
 		}
 		const list = editedStructure.lists[listIdx];
 		const commandModule = editedStructure.lists[listIdx] && editedStructure.lists[listIdx].kind === 'commands';
+		const typed = ['attributes', 'dimensions', 'resources'].includes(list.kind);
 		const rows = list.rows
-			.map((row, idx) => structEditRowHtml(row, `l.${listIdx}.${idx}`, { commandModule }))
+			.map((row, idx) => structEditRowHtml(row, `l.${listIdx}.${idx}`, { commandModule, typed }))
 			.join('');
-		return `<div class="struct-list">${rows || '<div class="edit-ref-empty">(пусто)</div>'}</div>
+		return `<div class="struct-list">${structHead(typed && rows.length)}${rows || '<div class="edit-ref-empty">(пусто)</div>'}</div>
 			<div class="struct-add-row">${structAddButton(list.addLabel || '+ Строка…', `data-sadd="l.${listIdx}"`)}</div>`;
+	}
+
+	// Раскрытие привязано к самой части: при перемещении индекс строки меняется.
+	function sectionHtml(ts, index, sections, row, attributes, addRow = '') {
+		const open = !ts.deleted && (sectionExpansion.get(ts) ?? (Boolean(addRow) || sections.length === 1));
+		const label = escapeHtml(ts.name || 'Новая табличная часть');
+		return `<div class="section-row">
+			<button type="button" class="section-toggle" data-stoggle="${index}" aria-expanded="${open}"
+				aria-controls="sectionRows${index}" aria-label="${label}" title="${label}"${ts.deleted ? ' disabled' : ''}>
+				${metadataTypes.icon('table').outerHTML}
+			</button>
+			${row}
+			${sectionCount(ts.attributes)}
+		</div>
+		<div id="sectionRows${index}" class="section-rows"${open ? '' : ' hidden'}>
+			${attributes || (addRow ? '' : '<div class="edit-ref-empty">(пусто)</div>')}
+			${addRow}
+		</div>`;
+	}
+
+	function bindSections(sections) {
+		for (const toggle of contentRoot.querySelectorAll('[data-stoggle]')) {
+			toggle.addEventListener('click', () => {
+				const section = sections[Number(toggle.dataset.stoggle)];
+				const open = toggle.getAttribute('aria-expanded') !== 'true';
+				sectionExpansion.set(section, open);
+				toggle.setAttribute('aria-expanded', String(open));
+				document.getElementById(toggle.getAttribute('aria-controls')).hidden = !open;
+			});
+		}
 	}
 
 	function structEditTsHtml() {
 		if (!editedStructure) {
 			return '<div class="edit-ref-empty">(нет данных)</div>';
 		}
-		const blocks = editedStructure.tabularSections
-			.map((ts, idx) => {
-				const nested = ts.attributes.map((row, j) => structEditRowHtml(row, `t.${idx}.a.${j}`)).join('');
-				const body = ts.deleted
-					? ''
-					: `<div class="struct-ts-body">
-						<div class="struct-list">${nested || '<div class="edit-ref-empty">(пусто)</div>'}</div>
-						<div class="struct-add-row"><button type="button" class="struct-add-btn" data-sadd="t.${idx}">+ Реквизит…</button></div>
-					</div>`;
-				return `<div class="struct-ts-block">${structEditRowHtml(ts, `t.${idx}`)}${body}</div>`;
-			})
-			.join('');
-		return `${blocks || '<div class="struct-list"><div class="edit-ref-empty">(пусто)</div></div>'}
+		const sections = editedStructure.tabularSections;
+		if (editable?.readonly) {
+			return readonlySectionsHtml(sections);
+		}
+		const rows = sections.map((ts, idx) => {
+			const nested = ts.deleted ? '' : ts.attributes
+				.map((row, j) => structEditRowHtml(row, `t.${idx}.a.${j}`, { typed: true })).join('');
+			const label = escapeHtml('Добавить реквизит в ' + (ts.name || 'табличную часть'));
+			const addAttribute = ts.deleted ? '' : `<button type="button" class="struct-btn" data-sadd="t.${idx}"
+				aria-label="${label}" title="Добавить реквизит">+</button>`;
+			const addRow = ts.deleted ? '' : `<div class="struct-add-row">${structAddButton(
+				'+ Реквизит…', `data-sadd="t.${idx}" aria-label="${label}" title="Добавить реквизит"`
+			)}</div>`;
+			return sectionHtml(ts, idx, sections, structEditRowHtml(ts, `t.${idx}`, { addAttribute }), nested, addRow);
+		}).join('');
+		return `<div class="struct-list section-list">${rows || '<div class="edit-ref-empty">(пусто)</div>'}</div>
 			<div class="struct-add-row"><button type="button" class="struct-add-btn" data-sadd="t">+ Табличная часть…</button></div>`;
+	}
+
+	function editStructType(row, spath, spec) {
+		if (!row || row.deleted || editable?.readonly || saving || reloading) { return; }
+		const dialog = document.createElement('dialog');
+		dialog.className = 'struct-type-dialog';
+		dialog.setAttribute('aria-labelledby', 'structTypeTitle');
+		dialog.innerHTML = '<form method="dialog"><strong id="structTypeTitle"></strong><div></div>' +
+			'<footer><button class="primary-btn" value="ok">ОК</button><button class="ghost-btn" value="cancel" formnovalidate>Отмена</button></footer></form>';
+		dialog.querySelector('strong').textContent = 'Тип · ' + (row.name || 'Новый реквизит');
+		const host = dialog.querySelector('div');
+		const draft = { type: deepClone(row.type || {}) };
+		const field = { path: 'type' };
+		const submit = dialog.querySelector('[value="ok"]');
+		function refresh() {
+			const types = typesOf(draft.type);
+			submit.disabled = !types.length && !draft.type.typeSets?.length;
+			for (const input of host.querySelectorAll('input[data-type-path]')) {
+				input.required = true;
+				input.pattern = '[0-9]+';
+			}
+		}
+		function draw() {
+			host.innerHTML = typeControlHtml(field, draft.type, '');
+			bindTypeControls(host, draft, draw, refresh, row.name);
+			refresh();
+			host.querySelector('select, button')?.focus();
+		}
+		dialog.addEventListener('close', () => {
+			dialog.remove();
+			if (dialog.returnValue !== 'ok' || row !== structRowByPath(spath)) { return; }
+			row.type = draft.type;
+			renderEditTab(spec.id);
+			renderSaveBar();
+			contentRoot.querySelector('[data-stype="' + spath + '"]')?.focus({ preventScroll: true });
+		});
+		document.body.append(dialog);
+		draw();
+		dialog.showModal();
 	}
 
 	function bindStructEditInputs(spec) {
 		if (!contentRoot || !editedStructure) {
 			return;
 		}
+		bindSections(editedStructure.tabularSections);
+		for (const button of contentRoot.querySelectorAll('[data-stype]')) {
+			const path = button.dataset.stype;
+			button.addEventListener('click', () => editStructType(structRowByPath(path), path, spec));
+		}
 		for (const input of contentRoot.querySelectorAll('[data-spath]')) {
 			input.addEventListener('input', function () {
+				input.title = input.value;
 				const spath = input.getAttribute('data-spath');
 				const row = structRowByPath(spath);
 				const field = input.getAttribute('data-sfield');
@@ -3518,7 +4204,17 @@
 					// Синоним следует за именем, пока пользователь не задал его вручную.
 					const followsName = row.synonym === '' || row.synonym === synonymFromName(row.name);
 					row.name = input.value;
-					input.classList.toggle('struct-input-invalid', !row.deleted && !structNameValid(input.value));
+					if (row.attributes) {
+						const toggle = input.closest('.section-row').querySelector('.section-toggle');
+						toggle.title = row.name || 'Новая табличная часть';
+						toggle.setAttribute('aria-label', toggle.title);
+						for (const add of contentRoot.querySelectorAll(`[data-sadd="${CSS.escape(spath)}"]`)) {
+							add.setAttribute('aria-label', 'Добавить реквизит в ' + (row.name || 'табличную часть'));
+						}
+					}
+					const invalid = !row.deleted && !structNameValid(input.value);
+					input.classList.toggle('struct-input-invalid', invalid);
+					input.setAttribute('aria-invalid', String(invalid));
 					if (followsName) {
 						row.synonym = synonymFromName(input.value);
 						const synInput = contentRoot.querySelector(
@@ -3526,6 +4222,7 @@
 						);
 						if (synInput) {
 							synInput.value = row.synonym;
+							synInput.title = row.synonym;
 						}
 					}
 				} else {
@@ -3534,6 +4231,27 @@
 				renderSaveBar();
 			});
 		}
+		function toggleRowDeletion(spath, row) {
+			if (!row.originalName && !row.deleted) {
+				// Новая строка: удаляем совсем.
+				const parts = spath.split('.');
+				if (parts[0] === 'l') {
+					const list = editedStructure.lists[Number(parts[1])];
+					if (list) {
+						list.rows.splice(Number(parts[2]), 1);
+					}
+				} else if (parts[2] === 'a') {
+					editedStructure.tabularSections[Number(parts[1])].attributes.splice(Number(parts[3]), 1);
+				} else {
+					editedStructure.tabularSections.splice(Number(parts[1]), 1);
+				}
+			} else {
+				row.deleted = !row.deleted;
+			}
+			renderEditTab(spec.id);
+			contentRoot.querySelector('[data-sdel="' + CSS.escape(spath) + '"]')?.focus({ preventScroll: true });
+			renderSaveBar();
+		}
 		for (const btn of contentRoot.querySelectorAll('[data-sdel]')) {
 			btn.addEventListener('click', function () {
 				const spath = btn.getAttribute('data-sdel');
@@ -3541,24 +4259,13 @@
 				if (!row) {
 					return;
 				}
-				if (!row.originalName && !row.deleted) {
-					// Новая строка: удаляем совсем.
-					const parts = spath.split('.');
-					if (parts[0] === 'l') {
-						const list = editedStructure.lists[Number(parts[1])];
-						if (list) {
-							list.rows.splice(Number(parts[2]), 1);
-						}
-					} else if (parts[2] === 'a') {
-						editedStructure.tabularSections[Number(parts[1])].attributes.splice(Number(parts[3]), 1);
-					} else {
-						editedStructure.tabularSections.splice(Number(parts[1]), 1);
-					}
+				if (row.deleted) {
+					toggleRowDeletion(spath, row);
 				} else {
-					row.deleted = !row.deleted;
+					webviewUi.confirmRemoval(row.name || 'Новый элемент', () => {
+						if (structRowByPath(spath) === row) { toggleRowDeletion(spath, row); }
+					});
 				}
-				renderEditTab(spec.id);
-				renderSaveBar();
 			});
 		}
 		for (const btn of contentRoot.querySelectorAll('[data-smove]')) {
@@ -3609,6 +4316,7 @@
 				} else {
 					const idx = Number(target.split('.')[1]);
 					if (editedStructure.tabularSections[idx]) {
+						sectionExpansion.set(editedStructure.tabularSections[idx], true);
 						editedStructure.tabularSections[idx].attributes.push({ ...emptyRow });
 						newSpath = `t.${idx}.a.${editedStructure.tabularSections[idx].attributes.length - 1}`;
 					}
@@ -3652,16 +4360,16 @@
 			return;
 		}
 		const items = Array.isArray(tab.data) ? tab.data.map((x) => asObject(x)).filter((x) => x.name) : [];
-		const blocks = items
-			.map((item) => {
-				const attrs = Array.isArray(item.attributes) ? item.attributes.map((x) => asObject(x)).filter((x) => x.name) : [];
-				const nested = attrs.map((attr) => readonlyStructRowHtml(attr)).join('');
-				return `<div class="struct-ts-block">${readonlyStructRowHtml(item)}
-					<div class="struct-ts-body"><div class="struct-list">${nested || '<div class="edit-ref-empty">(пусто)</div>'}</div></div>
-				</div>`;
-			})
-			.join('');
-		contentRoot.innerHTML = blocks || '<div class="empty">Нет данных.</div>';
+		contentRoot.innerHTML = readonlySectionsHtml(items);
+		bindSections(items);
+	}
+
+	function readonlySectionsHtml(items) {
+		const blocks = items.map((item, index) => {
+			const attrs = Array.isArray(item.attributes) ? item.attributes.map(asObject).filter((attr) => attr.name) : [];
+			return sectionHtml(item, index, items, readonlyStructRowHtml(item), attrs.length ? structReadonlyListHtml({ rows: attrs }) : '');
+		}).join('');
+		return blocks ? `<div class="struct-list section-list">${blocks}</div>` : '<div class="edit-ref-empty">(пусто)</div>';
 	}
 
 	function renderSubsystemContent(data) {
@@ -3857,6 +4565,7 @@
 	}
 
 	const dataEditors = window.createMetadataObjectDataEditors({
+		formReferenceHtml,
 		vscodeApi,
 		contentRoot,
 		model,
@@ -3872,6 +4581,11 @@
 		structAddButton,
 		structDeleteButton,
 		createMembershipRow,
+		renderSplitPanes,
+		revealTreeNode,
+		splitListItem,
+		splitListEmpty,
+		treeIcon,
 	});
 
 	renderOriginBadges();

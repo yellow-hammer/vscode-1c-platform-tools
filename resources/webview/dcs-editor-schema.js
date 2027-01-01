@@ -14,7 +14,7 @@ window.DcsEditorSchema = function (core) {
 		actionsCell, actionSelect, announceCompletion, attachCompletion, autofillNoticeLines, BUSY, calculatedFieldPaths,
 		cell, checkbox, checkRow, closeDialog, codeEditor, completer, completionTypeOptions, confirmRemove, dataSetFieldPaths,
 		dataSetNames, dataTable, describeComposition, describeLookup, el, emptyNote, expressionInput, fieldPaths, fieldTree,
-		fieldTreeKey, fieldTypes, focusKey, focusKeys, formRow, groupTitle, HIGHLIGHT_DEBOUNCE_MS, iconButton, keyed,
+		fieldTreeKey, fieldTypes, flagEdits, focusKey, focusKeys, formRow, groupTitle, HIGHLIGHT_DEBOUNCE_MS, iconButton, keyed,
 		kindLabel, list, listSection, listToolbar, nameCheckAvailable, nameEl, nameTaken, numberInput, openDialog,
 		parseQueryCached, postEdit, pruneVariantCache, pushDialog, queryModelApi, queryNameProblems, renderContent,
 		renderTabs, replyFocus, requestDescriptions, requestTypeDictionary, selectInput, send, setHint, setNameText,
@@ -284,7 +284,7 @@ window.DcsEditorSchema = function (core) {
 		requestTypeDictionary();
 		const source = spec.valueType || null;
 		const sourceReadOnly = Boolean(source && source.editable === false);
-		const readOnlyReason = spec.readOnlyReason || (sourceReadOnly ? source.readOnlyReason : '');
+		const readOnlyReason = core.supportReason || spec.readOnlyReason || (sourceReadOnly ? source.readOnlyReason : '');
 		const readOnly = readOnlyReason !== '';
 		const parameter = spec.parameter || null;
 		const state = {
@@ -723,6 +723,7 @@ window.DcsEditorSchema = function (core) {
 			const toolbar = el('div', 'dcs-type-toolbar');
 			const search = el('input', 'edit-input dcs-type-search');
 			search.type = 'search';
+			search.readOnly = false;
 			search.placeholder = 'Поиск типа';
 			search.setAttribute('aria-label', 'Поиск типа по имени');
 			search.addEventListener('input', () => {
@@ -764,7 +765,7 @@ window.DcsEditorSchema = function (core) {
 				valueWarnEl.setAttribute('aria-live', 'polite');
 				body.appendChild(valueWarnEl);
 				const listBox = checkbox('Доступен список значений', state.listAllowed);
-				listBox.input.disabled = Boolean(spec.readOnlyReason);
+				listBox.input.disabled = core.supportLocked || Boolean(spec.readOnlyReason);
 				listBox.input.addEventListener('change', () => {
 					state.listAllowed = listBox.input.checked;
 				});
@@ -791,7 +792,7 @@ window.DcsEditorSchema = function (core) {
 		}
 
 		// Флажок списка параметра правится и при нередактируемом типе: тип тогда уходит без изменений
-		const okDisabled = readOnly && !(parameter && !spec.readOnlyReason);
+		const okDisabled = core.supportLocked || (readOnly && !(parameter && !spec.readOnlyReason));
 		const level = pushDialog({
 			title: spec.title,
 			width: 'wide',
@@ -939,8 +940,9 @@ window.DcsEditorSchema = function (core) {
 	const collapsedSets = new Set();
 	/** После перерисовки вернуть фокус на выбранную строку дерева. */
 	let focusSetTree = false;
-	/** Горизонтальная прокрутка таблицы полей, сохраняется между перерисовками. */
+	/** Позиция таблицы полей сохраняется между перерисовками одного набора. */
 	let fieldsScrollLeft = 0;
+	let fieldsScrollTop = 0;
 
 	function setKey(names) {
 		return names.join('/');
@@ -1000,6 +1002,7 @@ window.DcsEditorSchema = function (core) {
 		flushQueryEdits('nav');
 		if (setKey(names) !== setKey(dataSetPath)) {
 			fieldsScrollLeft = 0;
+			fieldsScrollTop = 0;
 		}
 		dataSetPath = names;
 		focusSetTree = Boolean(keepFocus);
@@ -1024,8 +1027,9 @@ window.DcsEditorSchema = function (core) {
 		host.appendChild(layout);
 		// Прокрутку можно вернуть только элементу в документе
 		const fieldsWrap = body.querySelector('.dcs-fields-wrap');
-		if (fieldsWrap && fieldsScrollLeft > 0) {
+		if (fieldsWrap) {
 			fieldsWrap.scrollLeft = fieldsScrollLeft;
+			fieldsWrap.scrollTop = fieldsScrollTop;
 		}
 		if (focusSetTree) {
 			focusSetTree = false;
@@ -1087,7 +1091,7 @@ window.DcsEditorSchema = function (core) {
 		root.appendChild(el('span', 'dcs-tree-twist', '▾'));
 		root.appendChild(nameEl('span', 'dcs-tree-label', 'Наборы данных'));
 		tree.appendChild(root);
-		appendSetRows(tree, list('dataSets'), [], 1);
+		appendSetRows(tree, list('dataSets'), [], 0);
 		host.appendChild(tree);
 	}
 
@@ -1120,6 +1124,7 @@ window.DcsEditorSchema = function (core) {
 				});
 			}
 			row.appendChild(twist);
+			row.appendChild(core.commandIcon(item.type === 'union' ? 'folder' : item.type === 'object' ? 'table' : 'database'));
 			row.appendChild(nameEl('span', 'dcs-tree-label', item.name));
 			if (item.type) {
 				row.appendChild(el('span', 'dcs-tree-name dcs-tree-kind', kindLabel(item.type).toLowerCase()));
@@ -1206,6 +1211,7 @@ window.DcsEditorSchema = function (core) {
 		listSection(
 			box,
 			sources.map((source) => ({
+				icon: 'database',
 				name: source.name || '',
 				value: source.type || '',
 				right: source.connectionString || '',
@@ -1334,10 +1340,10 @@ window.DcsEditorSchema = function (core) {
 		if (dataSet.type === 'union' && !(Array.isArray(dataSet.items) && dataSet.items.some((item) => item && item.name))) {
 			host.appendChild(el('div', 'dcs-sets-note', 'В объединении нет наборов.'));
 		}
-		host.appendChild(el('div', 'dcs-sets-caption', 'Поля'));
-		renderFieldsTable(host, dataSet, nested);
+		const readOnly = nested || core.supportLocked;
+		renderFieldsTable(host, dataSet, readOnly);
 		if (hasQuery) {
-			renderQueryEditor(host, dataSet, nested);
+			renderQueryEditor(host, dataSet, readOnly);
 		}
 	}
 
@@ -1348,7 +1354,8 @@ window.DcsEditorSchema = function (core) {
 	function renderQueryEditor(host, dataSet, readOnly) {
 		const setName = dataSet.name || '';
 		const key = setKey(dataSetPath);
-		host.appendChild(el('div', 'dcs-sets-caption', 'Запрос'));
+		const caption = el('div', 'dcs-sets-caption', 'Запрос');
+		host.appendChild(caption);
 		const draft = readOnly ? null : queryDrafts.get(key) || null;
 		const editor = codeEditor(draft ? draft.text : dataSet.query, 'dcs-query');
 		editor.input.readOnly = readOnly;
@@ -1367,9 +1374,8 @@ window.DcsEditorSchema = function (core) {
 		if (readOnly) {
 			// Набор внутри объединения правится только конструктором: он пишет запрос по пути «Объединение/Дочерний»
 			renderQueryStatus(status, key, editor.input.value, false);
-			const readOnlyActions = el('div', 'dcs-actions');
-			readOnlyActions.appendChild(queryConstructorButton(dataSet, key, editor.input));
-			host.appendChild(readOnlyActions);
+			if (core.supportLocked) { return; }
+			caption.appendChild(queryConstructorButton(dataSet, key, editor.input));
 			return;
 		}
 		keyed(editor.input, focusKey(['query', key]));
@@ -1417,9 +1423,7 @@ window.DcsEditorSchema = function (core) {
 				announceCompletion(state.text);
 			}
 		});
-		const actions = el('div', 'dcs-actions');
-		actions.appendChild(queryConstructorButton(dataSet, setName, editor.input));
-		host.appendChild(actions);
+		caption.appendChild(queryConstructorButton(dataSet, setName, editor.input));
 	}
 
 	// ---------- запись текста запроса по концу правки ----------
@@ -1541,7 +1545,7 @@ window.DcsEditorSchema = function (core) {
 	 * mode:
 	 * - 'edit' (по умолчанию): уход фокуса внутри страницы; отклонённый текст уходит снова, без черновика уходит
 	 *   отложенное заполнение;
-	 * - 'nav': смена набора или закладки, конструктор, проверка схемы; отклонённый неизменённый текст не повторяется,
+	 * - 'nav': смена набора или закладки, конструктор; отклонённый неизменённый текст не повторяется,
 	 *   иначе каждая стрелка в дереве слала бы тот же отказ;
 	 * - 'passive': уход из окна или со страницы; пишется только текст, поля заполнятся при следующем конце правки.
 	 * Возвращает true, если не ушёл пустой текст.
@@ -1938,7 +1942,8 @@ window.DcsEditorSchema = function (core) {
 
 	/** Кнопка «Конструктор…»: скрипт окна конструктора подключается позже, поэтому окно ищется при нажатии. */
 	function queryConstructorButton(dataSet, path, queryInput) {
-		const construct = el('button', 'ghost-btn dcs-btn-small', 'Конструктор…');
+		const construct = el('button', 'primary-btn dcs-btn-small', 'Конструктор…');
+		construct.prepend(core.commandIcon('query'));
 		construct.type = 'button';
 		construct.title = 'Конструктор запроса: таблицы и поля по вкладкам, запись текста по ОК.';
 		keyed(construct, focusKey(['qbuild', path]));
@@ -2129,7 +2134,8 @@ window.DcsEditorSchema = function (core) {
 	const PATH_BUSY = 'Не отправлено: предыдущая правка ещё сохранялась. Нажмите Enter ещё раз.';
 
 	function headCell(tr, text, opts) {
-		const th = el('th', opts.className || '', text);
+		// Мягкий перенос нужен только в шапке узкой колонки, подпись флажка остаётся целой.
+		const th = el('th', opts.className || '', text.replace('Упорядочивание', 'Упорядо\u00adчивание'));
 		if (opts.rowSpan) {
 			th.rowSpan = opts.rowSpan;
 		}
@@ -2149,13 +2155,22 @@ window.DcsEditorSchema = function (core) {
 	function renderFieldsTable(host, dataSet, readOnly) {
 		const setName = dataSet.name || '';
 		const fields = Array.isArray(dataSet.fields) ? dataSet.fields : [];
+		const caption = el('div', 'dcs-sets-caption', 'Поля');
+		caption.appendChild(el('span', 'section-count', String(fields.length)));
 		if (!readOnly) {
-			listToolbar(host, [{ icon: 'add', name: 'Добавить поле…', onClick: () => openFieldDialog(setName, null) }]);
+			listToolbar(caption, [{ icon: 'add', name: 'Добавить поле…', onClick: () => openFieldDialog(setName, null) }]);
 		}
+		host.appendChild(caption);
 		if (fields.length === 0) {
 			emptyNote(host, readOnly ? 'Полей нет.' : 'Полей нет: добавьте поле или заполните поля из запроса.');
 		} else {
 			const wrap = el('div', 'dcs-table-wrap dcs-fields-wrap');
+			wrap.addEventListener('pointerover', (event) => {
+				const input = event.target;
+				if (input.classList.contains('dcs-cell-input')) {
+					input.title = [input.value || input.placeholder, input.getAttribute('data-hint')].filter(Boolean).join('\n');
+				}
+			});
 			const table = el('table', 'dcs-table dcs-fields-table');
 			const thead = document.createElement('thead');
 			const top = document.createElement('tr');
@@ -2176,7 +2191,7 @@ window.DcsEditorSchema = function (core) {
 				});
 			}
 			headCell(top, 'Роль', { rowSpan: 2, className: 'dcs-col-sep' });
-			headCell(top, '', { rowSpan: 2 });
+			headCell(top, '', { rowSpan: 2, className: 'dcs-cell-actions', label: 'Действия с полем' });
 			thead.appendChild(top);
 			thead.appendChild(sub);
 			table.appendChild(thead);
@@ -2191,6 +2206,7 @@ window.DcsEditorSchema = function (core) {
 			wrap.appendChild(table);
 			wrap.addEventListener('scroll', () => {
 				fieldsScrollLeft = wrap.scrollLeft;
+				fieldsScrollTop = wrap.scrollTop;
 			});
 			wrap.addEventListener('focusin', (event) => {
 				revealFromUnderPin(wrap, event && event.target);
@@ -2260,8 +2276,9 @@ window.DcsEditorSchema = function (core) {
 		const tr = document.createElement('tr');
 		const dataPath = field.dataPath || '';
 		tr.setAttribute('data-dcs-row', dataPath);
-		cell(tr, fieldKindText(field), 'dcs-col-pin');
-		const pathTd = el('td', 'dcs-cell-title dcs-cell-path');
+		const name = fieldKindText(field);
+		cell(tr, name, 'dcs-col-pin').title = name;
+		const pathTd = el('td', 'dcs-cell-title');
 		if (readOnly) {
 			setNameText(pathTd, dataPath);
 		} else {
@@ -2297,7 +2314,7 @@ window.DcsEditorSchema = function (core) {
 		}
 		cell(tr, roleSummary(field.role), 'dcs-col-sep');
 		if (readOnly) {
-			cell(tr, '');
+			cell(tr, '', 'dcs-cell-actions');
 		} else {
 			actionsCell(tr, [
 				{
@@ -2310,7 +2327,7 @@ window.DcsEditorSchema = function (core) {
 				},
 				{
 					svg: 'delete',
-					title: 'Удалить поле',
+					title: 'Удалить',
 					danger: true,
 					key: focusKey(['fdel', setName, dataPath]),
 					onClick: () => {
@@ -2356,7 +2373,7 @@ window.DcsEditorSchema = function (core) {
 		input.type = 'text';
 		input.value = original;
 		input.placeholder = autoTitle(dataPath);
-		input.title = 'Заголовок поля; пустой заголовок означает автозаголовок';
+		input.setAttribute('data-hint', 'Пустой заголовок означает автозаголовок');
 		input.setAttribute('aria-label', 'Заголовок поля ' + dataPath);
 		input.setAttribute('data-dcs-col', 'title');
 		keyed(input, focusKey(['ftitle', setName, dataPath]));
@@ -2407,7 +2424,7 @@ window.DcsEditorSchema = function (core) {
 		input.type = 'text';
 		input.value = draft ? draft.text : original;
 		input.spellcheck = false;
-		input.title = 'Путь к данным: имя поля в схеме';
+		input.setAttribute('data-hint', 'Имя поля в схеме');
 		input.setAttribute('aria-label', 'Путь к данным поля ' + original);
 		input.setAttribute('data-dcs-col', 'path');
 		keyed(input, focusKey(['fpath', setName, original]));
@@ -2551,12 +2568,14 @@ window.DcsEditorSchema = function (core) {
 	/** Флажки группы ограничений; правка уходит всем ограничением группы. */
 	function restrictionCells(tr, setName, field, group, readOnly) {
 		const key = group.key;
-		const current = field[key] || {};
+		const dataPath = field.dataPath || '';
+		const id = focusKey(['restriction', setName, dataPath]);
 		RESTRICTION_COLUMNS.forEach((column, index) => {
 			const td = el('td', 'dcs-cell-check' + (index === 0 ? ' dcs-col-sep' : ''));
 			const box = el('input', 'edit-check');
 			box.type = 'checkbox';
-			box.checked = Boolean(current[column.key]);
+			const flag = key + ':' + column.key;
+			box.checked = flagEdits.value(id, flag, Boolean(field[key]?.[column.key]));
 			box.disabled = readOnly;
 			box.title = restrictionHint(group, column);
 			box.setAttribute('aria-label', group.title + ' «' + (field.dataPath || '') + '»: ' + column.name);
@@ -2564,16 +2583,13 @@ window.DcsEditorSchema = function (core) {
 			box.setAttribute('data-dcs-col', 'flag:' + key + ':' + column.key);
 			keyed(box, focusKey(['fflag', setName, field.dataPath || '', key, column.key]));
 			box.addEventListener('change', () => {
-				const next = {};
-				for (const flag of RESTRICTION_COLUMNS) {
-					next[flag.key] = Boolean(current[flag.key]);
-				}
-				next[column.key] = box.checked;
-				const payload = {};
-				payload[key] = next;
-				sendInline('dcs/set-field', { dataSet: setName, dataPath: field.dataPath || '', payload: payload }, () => {
+				const restriction = Object.fromEntries(RESTRICTION_COLUMNS.map(({ key: name }) => [name, Boolean(field[key]?.[name])]));
+				restriction[column.key] = box.checked;
+				if (!flagEdits.change(id, flag, box.checked, () => ({
+					type: 'dcs/set-field', fields: { dataSet: setName, dataPath, payload: { [key]: restriction } },
+				}))) {
 					box.checked = !box.checked;
-				});
+				}
 			});
 			td.appendChild(box);
 			tr.appendChild(td);
@@ -2784,7 +2800,7 @@ window.DcsEditorSchema = function (core) {
 	}
 
 	/**
-	 * Строка плашки «Проверить схему» о флажке «Список параметров» без параметра: связь названа как в таблице
+	 * Строка плашки проверки схемы о флажке «Список параметров» без параметра: связь названа как в таблице
 	 * (linkLabel), warning.link считается с нуля. Если связи нет или модель расходится с предупреждением, текст
 	 * md-sparrow как есть.
 	 */
@@ -2965,7 +2981,7 @@ window.DcsEditorSchema = function (core) {
 						listChoice = listBox.input.checked;
 						listBox.input.checked = false;
 					}
-					listBox.input.disabled = !offered;
+					listBox.input.disabled = core.supportLocked || !offered;
 					if (offered) {
 						listBox.input.title = '';
 						listBox.input.removeAttribute('aria-description');

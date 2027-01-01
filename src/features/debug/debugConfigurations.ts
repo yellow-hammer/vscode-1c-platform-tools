@@ -104,12 +104,11 @@ export function debugSourceFields(
 	fields.externalFilesSrc = [...new Set(externalSources)];
 
 	// Собранные .epf/.erf: сервер отладки адресует внешние модули по URL файла
-	const out = outPath.replace(/\\/g, '/').replace(/^\.?\//, '');
 	// Тестовые обработки собираются в свой каталог: без него их точки останова не привязать
 	fields.externalFilesBuilds = [
-		asPath(`${out}/${BUILD_SUBDIRS.epf}`),
-		asPath(`${out}/${BUILD_SUBDIRS.erf}`),
-		asPath(`${out}/${BUILD_SUBDIRS.testsEpf}`),
+		asPath(path.join(outPath, BUILD_SUBDIRS.epf)),
+		asPath(path.join(outPath, BUILD_SUBDIRS.erf)),
+		asPath(path.join(outPath, BUILD_SUBDIRS.testsEpf)),
 	];
 	return fields;
 }
@@ -217,6 +216,9 @@ export class OnecDebugConfigurationProvoider implements vscode.DebugConfiguratio
 		const paths = root ? await projectPaths(root) : undefined;
 		const asTemplate = (relative: string): string => {
 			if (root === undefined) {
+				if (path.isAbsolute(relative)) {
+					return relative.replaceAll('\\', '/');
+				}
 				return templatePath(relative === '.' ? '' : relative);
 			}
 			const absolute = path.resolve(root, relative);

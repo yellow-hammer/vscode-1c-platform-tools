@@ -7,6 +7,7 @@
  * файл остаётся источником истины и правится и визуальным редактором, и руками.
  */
 
+import { countWord } from '../countWord';
 import { DEFAULT_PROFILE_ID } from '../envProfiles';
 import type { LaunchSelection } from '../launchSelection';
 
@@ -399,17 +400,7 @@ export function nodeLabel(
  * @returns Слово в нужной форме
  */
 export function stepsWord(count: number): string {
-	const tail = count % 100;
-	if (tail >= 11 && tail <= 14) {
-		return 'шагов';
-	}
-	switch (count % 10) {
-		case 1: return 'шаг';
-		case 2:
-		case 3:
-		case 4: return 'шага';
-		default: return 'шагов';
-	}
+	return countWord(count, 'шаг', 'шага', 'шагов');
 }
 
 /**

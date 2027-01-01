@@ -280,26 +280,18 @@ function pickAsset(rel: GithubRelease, spec: ReleaseComponentSpec): GithubAsset 
  *
  * @param file - Скачанный файл
  * @param asset - Файл в описании релиза
- * @throws Error - содержимое другое
+ * @returns Совпадает ли файл с описанием, либо undefined, если в релизе нет суммы и размера
  */
-async function verifyDownload(file: string, asset: GithubAsset): Promise<void> {
+export async function downloadMatchesAsset(file: string, asset: Pick<GithubAsset, 'digest' | 'size'>): Promise<boolean | undefined> {
 	const expected = /^sha256:([\da-f]{64})$/i.exec(asset.digest ?? '')?.[1];
-	let matches: boolean;
 	if (expected) {
 		const hash = createHash('sha256');
 		for await (const chunk of fssync.createReadStream(file)) {
 			hash.update(chunk as Buffer);
 		}
-		matches = hash.digest('hex') === expected.toLowerCase();
-	} else {
-		matches = asset.size === undefined || (await fs.stat(file)).size === asset.size;
+		return hash.digest('hex') === expected.toLowerCase();
 	}
-	if (!matches) {
-		throw new Error(
-			`Файл ${asset.name} скачан не полностью или вместо него пришёл другой ответ. Проверьте сеть и прокси ` +
-			'либо скачайте файл сами и укажите путь настройкой в разделе «Внешние компоненты».'
-		);
-	}
+	return asset.size === undefined ? undefined : (await fs.stat(file)).size === asset.size;
 }
 
 function stampPathOf(baseDir: string, spec: ReleaseComponentSpec): string {
@@ -522,6 +514,7 @@ export async function ensureReleaseComponent(
 			}
 			// Без сети работаем на том, что уже загружено.
 			log.warn(`${spec.label}: не удалось проверить обновление: ${e instanceof Error ? e.message : String(e)}`);
+			await markChecked(baseDir, spec);
 			tidyReleaseCache(baseDir, spec);
 			return ready;
 		}
@@ -548,7 +541,12 @@ export async function ensureReleaseComponent(
 					...headers,
 					Accept: 'application/octet-stream',
 				});
-				await verifyDownload(downloaded, asset);
+				if (await downloadMatchesAsset(downloaded, asset) === false) {
+					throw new Error(
+						`Файл ${asset.name} скачан не полностью или вместо него пришёл другой ответ. Проверьте сеть и прокси ` +
+						'либо скачайте файл сами и укажите путь настройкой в разделе «Внешние компоненты».'
+					);
+				}
 				const installed = await installReleaseAsset(baseDir, spec, {
 					tag: rel.tag_name,
 					assetName: asset.name,
@@ -643,6 +641,7 @@ export function checkReleaseUpdateInBackground(
 			try {
 				latest = await fetchLatestStableRelease(owner, repo, githubHeaders(await requestToken(token)));
 			} catch {
+				await markChecked(baseDir, spec);
 				return;
 			}
 			if ((await readStamp(baseDir, spec))?.assetPath !== cached.assetPath) {

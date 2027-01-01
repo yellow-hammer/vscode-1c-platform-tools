@@ -1,0 +1,14 @@
+{
+	"hooks": {
+		"*": {
+			"pre": {
+				"command": "node wait.cjs",
+				"timeout": 1
+			},
+			"post": {
+				"command": "node wait.cjs --pid",
+				"timeout": 1
+			}
+		}
+	}
+}

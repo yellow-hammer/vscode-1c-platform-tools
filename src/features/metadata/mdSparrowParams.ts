@@ -19,8 +19,8 @@ import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { runMdSparrow, type MdSparrowRunResult } from './mdSparrowRunner';
-import { cachedByFiles, forgetCachedReads } from './mdSparrowCache';
-import { notifyMetadataFileMoved, notifyMetadataFilesChanged, type MetadataFileMove } from './metadataFileChanges';
+import { cachedByFiles, forgetCachedReads, runtimeSalt } from './mdSparrowCache';
+import { notifyMetadataFileMoved, notifyMetadataFilesChanged, notifyMetadataSupportChanged, type MetadataFileMove } from './metadataFileChanges';
 import type { MdSparrowRuntime } from './mdSparrowBootstrap';
 import { projectConfiguration } from '../../shared/projectConfiguration';
 import { formDescriptorFileOf, objectDirectoryOf, renamedObjectFileOf, templateDescriptorFileOf } from '../../shared/objectPaths';
@@ -54,9 +54,11 @@ export type MdSparrowOp =
 	| 'cf-md-accounting-flag-add'
 	| 'cf-md-accounting-flag-rename'
 	| 'cf-md-accounting-flag-delete'
+	| 'cf-md-accounting-flag-reorder'
 	| 'cf-md-ext-dimension-accounting-flag-add'
 	| 'cf-md-ext-dimension-accounting-flag-rename'
 	| 'cf-md-ext-dimension-accounting-flag-delete'
+	| 'cf-md-ext-dimension-accounting-flag-reorder'
 	| 'cf-md-dimension-add'
 	| 'cf-md-dimension-rename'
 	| 'cf-md-dimension-delete'
@@ -91,6 +93,7 @@ export type MdSparrowOp =
 	| 'cf-form-item-rename'
 	| 'cf-form-item-move'
 	| 'cf-form-item-bind'
+	| 'cf-form-attribute-borrow'
 	| 'cf-form-attribute-add'
 	| 'cf-form-attribute-delete'
 	| 'cf-form-attribute-rename'
@@ -116,12 +119,14 @@ export type MdSparrowOp =
 	| 'cf-md-object-enums'
 	| 'cf-list-ref-types'
 	| 'cf-md-object-structure-get'
+	| 'cf-form-attribute-borrow-files'
 	| 'cf-form-content-get'
 	| 'cf-form-list-schema'
 	| 'cf-form-list-settings-preview'
 	| 'cf-form-item-properties'
 	| 'cf-form-item-kinds'
 	| 'cf-form-standard-commands'
+	| 'cf-form-global-commands'
 	| 'external-artifact-properties-get'
 	| 'cf-configuration-properties-get'
 	| 'cf-list-child-objects'
@@ -141,6 +146,7 @@ export type MdSparrowOp =
 	| 'cf-md-standard-attributes-get'
 	| 'cf-md-characteristics-options'
 	| 'cf-object-composition-get'
+	| 'cf-filter-criterion-fields'
 	| 'cf-md-exchange-plan-content-set'
 	| 'cf-md-predefined-set'
 	| 'cf-md-child-choice-set'
@@ -201,6 +207,8 @@ export type MdSparrowOp =
 	| 'cf-dcs-remove-structure-item'
 	| 'cf-dcs-move-structure-item'
 	| 'cf-dcs-set-group-fields'
+	| 'cf-dcs-set-user-field'
+	| 'cf-dcs-set-user-setting'
 	| 'cf-dcs-set-selection'
 	| 'cf-dcs-set-order'
 	| 'cf-dcs-set-filter'
@@ -271,6 +279,8 @@ export interface MdSparrowParams {
 	epfDirs?: string[];
 	erfDirs?: string[];
 	tag?: string;
+	/** Отбор команд подсистемы по правам ролей. */
+	roles?: string[];
 	name?: string;
 	oldName?: string;
 	newName?: string;
@@ -394,13 +404,29 @@ export async function runMdSparrowParamsMutation(
 		token?: vscode.CancellationToken;
 	}
 ): Promise<MdSparrowRunResult> {
-	const moves = (params.operations ?? [params]).flatMap(movedFilesOf);
-	if (moves.some((move) => move.directory)) {
+	const operations = params.operations ?? [params];
+	const moves = operations.flatMap(movedFilesOf);
+	const affected = [...moves];
+	for (const { op, objectXml, configurationXml } of operations) {
+		if (!objectXml) {
+			continue;
+		}
+		if (op === 'external-artifact-rename' || op === 'external-artifact-delete') {
+			// md-sparrow переносит или удаляет весь каталог, имя которого может отличаться от имени XML.
+			affected.push({ from: path.dirname(objectXml), directory: true });
+		} else if (op === 'cf-md-object-rename' || op === 'cf-md-object-delete') {
+			affected.push({ from: objectDirectoryOf(objectXml), directory: true });
+			if (configurationXml) {
+				affected.push({ from: configurationXml });
+			}
+		}
+	}
+	if (affected.length > 0) {
 		const unsaved = vscode.workspace.textDocuments.find((document) => {
 			if (!document.isDirty || document.uri.scheme !== 'file') {
 				return false;
 			}
-			return moves.some((move) => {
+			return affected.some((move) => {
 				const relative = path.relative(move.from, document.uri.fsPath);
 				return relative === '' || (move.directory && relative !== '..'
 					&& !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));
@@ -419,6 +445,9 @@ export async function runMdSparrowParamsMutation(
 	const payload = withSupportSetting(params, options?.cwd);
 	const result = await writeParamsAndRun(runtime, 'apply-mutation', payload, options);
 	if (result.exitCode === 0) {
+		if (params.configurationXml && params.op.startsWith('cf-support-')) {
+			notifyMetadataSupportChanged(params.configurationXml);
+		}
 		const files = changedFilesOf(params);
 		for (const move of moves) {
 			notifyMetadataFileMoved(move);
@@ -493,7 +522,7 @@ export async function runMdSparrowParamsRead(
 	return cachedByFiles(
 		`${params.op}|${params.objectXml ?? params.configurationXml ?? params.formXml ?? ''}`,
 		dependenciesOf(params),
-		[runtime.releaseTag ?? runtime.jarPath, JSON.stringify(payload)],
+		[await runtimeSalt(runtime), JSON.stringify(payload)],
 		read,
 		(result) => result.exitCode === 0 && result.stdout.length <= CACHED_ANSWER_LIMIT,
 		directoriesOf(params)
@@ -514,6 +543,7 @@ const CACHED_READS: ReadonlySet<string> = new Set([
 	'cf-enum-labels',
 	'cf-format-versions',
 	'cf-list-child-objects',
+	'cf-list-ref-types',
 	'cf-md-subsystem-tree',
 ]);
 

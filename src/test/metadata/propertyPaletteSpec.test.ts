@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
-import { buildEventSubscriptionEditTabs, type MetadataEditTabSpec } from '../../features/metadata/metadataObjectEditSpec';
+import { buildEventSubscriptionEditTabs, buildSessionParameterEditTabs, type MetadataEditTabSpec } from '../../features/metadata/metadataObjectEditSpec';
 import { applyPaletteEdits, paletteGroupsFromSpec } from '../../features/properties/propertyPaletteSpec';
 import { SOURCE_PROPERTIES_TABS } from '../../features/properties/sourcePropertiesSpec';
 
@@ -70,6 +70,41 @@ const dto = {
 };
 
 suite('Палитра свойств по спецификации', () => {
+	test('пустой список принимает первую ссылку, удаление последней не меняет исходный DTO', () => {
+		const owners = { path: 'catalog.owners', label: 'Владельцы', control: 'refList' as const,
+			options: [{ value: 'Catalog.Организации', label: 'Организации' }] };
+		const specs = [{ ...tabs[0], groups: [{ title: 'Владельцы', fields: [owners] }] }];
+		const source = { catalog: { owners: [] } };
+		const edited = applyPaletteEdits(source, specs, { [owners.path]: '["Catalog.Организации"]' });
+		assert.deepStrictEqual(edited, { catalog: { owners: ['Catalog.Организации'] } });
+		assert.deepStrictEqual(applyPaletteEdits(edited, specs, { [owners.path]: '[]' }), source);
+		assert.throws(() => applyPaletteEdits(edited, specs, { [owners.path]: '["Catalog.Нет"]' }));
+	});
+
+	test('зависимость от переключателя не зависит от порядка вкладок', () => {
+		const edited = applyPaletteEdits(dto, [...tabs].reverse(), {
+			'catalog.hierarchical': 'true', 'catalog.foldersOnTop': 'false',
+		});
+		assert.deepStrictEqual(edited.catalog, { ...dto.catalog, hierarchical: true, foldersOnTop: false });
+	});
+
+	test('смена типа параметра сеанса сохраняет набор типов и правит только черновик', () => {
+		const specs = buildSessionParameterEditTabs();
+		const original = { types: ['xs:string'], typeSets: ['cfg:DefinedType.Валюта'], stringQualifiers: { length: '9' } };
+		const dto = { sessionParameter: { type: structuredClone(original) } };
+		const key = 'sessionParameter.type';
+		const edited = applyPaletteEdits(dto, specs, {
+			[key]: JSON.stringify(['xs:decimal', ...original.typeSets]),
+			[key + '.typeDigits']: '12', [key + '.typeFractionDigits']: '2',
+		});
+		const rows = paletteGroupsFromSpec(specs, edited).flatMap((group) => group.rows);
+		assert.strictEqual(rows.find((row) => row.key === key + '.typeDigits')?.value, '12');
+		assert.strictEqual(rows.find((row) => row.key === key + '.typeFractionDigits')?.value, '2');
+		assert.strictEqual(rows.find((row) => row.key === key)?.value, '["xs:decimal","cfg:DefinedType.Валюта"]');
+		assert.ok(!rows.some((row) => row.key === key + '.typeLength'));
+		assert.deepStrictEqual(dto.sessionParameter.type, original);
+	});
+
 	test('событие подписки отображается по-русски, в DTO остаётся имя платформы', () => {
 		const { event, handler } = JSON.parse(fs.readFileSync(fixturePath('metadata', 'common-module-methods.json'), 'utf8'));
 		const subscription = { eventSubscription: { event, handler } };

@@ -10,6 +10,7 @@
 
 import * as vscode from 'vscode';
 import { registerFocusedSave, SAVE_REQUEST_MESSAGE } from '../editors/formPanels';
+import { PicturePicker, type ChoosePicture } from '../metadata/metadataPicture';
 import { loadWebviewTemplate } from '../../shared/webviewTemplate';
 
 export const PROPERTY_PALETTE_VIEW_ID = '1c-platform-tools-properties-palette';
@@ -33,15 +34,20 @@ export interface PropertyRow {
 	readonly key: string;
 	readonly label: string;
 	readonly kind: PropertyControlKind;
+	readonly secret?: boolean;
 	readonly value?: string;
 	/** Подпись состава для редактора, который открывается по кнопке. */
 	readonly summary?: string;
+	readonly picture?: boolean;
+	readonly preview?: string;
 	readonly actions?: readonly PropertyRowAction[];
 	readonly options?: readonly { readonly value: string; readonly label: string }[];
 	/** Свойство только для чтения: источник его не записывает. */
 	readonly readonly?: boolean;
 	/** От значения зависит состав строк: выбор перестраивает панель, не записывая файл. */
 	readonly rebuilds?: boolean;
+	/** Предложить пустому заголовку текст по имени реквизита формы. */
+	readonly suggestTitle?: boolean;
 	readonly editorLabel?: string;
 	/** Пояснение к свойству: показывается внизу панели у выделенной строки. */
 	readonly hint?: string;
@@ -70,7 +76,7 @@ export type PropertyApplyHandler = (edits: PropertyEdits, saveDocument?: boolean
  */
 export type PropertyPreviewHandler = (edits: PropertyEdits) => Promise<PropertyPaletteState | undefined>;
 
-export type PropertyListEditor = (key: string, value: string, edits: PropertyEdits) => Promise<{ value: string; summary: string } | undefined>;
+export type PropertyListEditor = (key: string, value: string, edits: PropertyEdits, choose: ChoosePicture) => Promise<{ value: string; summary: string; preview?: string } | undefined>;
 export type PropertyActionHandler = (key: string, action: string) => Promise<PropertyPaletteState | undefined>;
 
 /** Группа свойств: заголовок и строки в порядке источника. */
@@ -101,6 +107,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	private _onApply: PropertyApplyHandler | undefined;
 	private _onPreview: PropertyPreviewHandler | undefined;
 	private _previewRevision = 0;
+	private _pictures?: PicturePicker;
 	private _onEditList: PropertyListEditor | undefined;
 	private _onAction: PropertyActionHandler | undefined;
 	private readonly _onDidChangeVisibility = new vscode.EventEmitter<void>();
@@ -135,18 +142,24 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	}
 
 	async resolveWebviewView(view: vscode.WebviewView): Promise<void> {
+		this._pictures?.cancel();
+		this._pictures = new PicturePicker(view.webview);
 		this._view = view;
 		this._focusedSave?.dispose();
 		this._focusedSave = registerFocusedSave(
 			() => this._inputFocused,
 			() => this.requestSave()
 		);
-		view.onDidChangeVisibility(() => this._onDidChangeVisibility.fire());
+		view.onDidChangeVisibility(() => {
+			if (this._view !== view) { return; }
+			if (!view.visible) { this._pictures?.cancel(); }
+			this._onDidChangeVisibility.fire();
+		});
 		view.webview.options = {
 			enableScripts: true,
 			localResourceRoots: [vscode.Uri.joinPath(this._extensionUri, 'resources')],
 		};
-		view.webview.html = await this.html();
+		view.webview.html = await this.html(view.webview);
 		view.webview.onDidReceiveMessage((message: unknown) => {
 			const msg = message as {
 				type?: string; edits?: PropertyEdits; key?: string; value?: string; action?: string; saveDocument?: boolean; dirty?: boolean;
@@ -172,6 +185,9 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 			}
 		});
 		view.onDidDispose(() => {
+			if (this._view !== view) { return; }
+			this._pictures?.dispose();
+			this._pictures = undefined;
 			this._view = undefined;
 			this._hasDraft = false;
 			this._focusedSave?.dispose();
@@ -206,6 +222,15 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		this._onEditList = onEditList;
 		this._onAction = onAction;
 		this.push();
+	}
+
+	/** При смене режима поддержки оставляет введённые значения в текущей палитре. */
+	refreshAccess(ownerId: string, editable: boolean, show: () => void): void {
+		if (this._ownerId === ownerId && this._hasDraft && this._onApply) {
+			void this._view?.webview.postMessage({ type: 'accessChanged', editable });
+			return;
+		}
+		show();
 	}
 
 	/** Правка во вкладке не должна сбрасывать ввод в других полях палитры. */
@@ -273,13 +298,16 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 
 	private async editList(key: string, value: string, edits: PropertyEdits): Promise<void> {
 		const editor = this._onEditList;
+		const pictures = this._pictures;
 		const row = this._state?.groups.flatMap((group) => group.rows).find((item) => item.key === key);
-		if (!editor || !row || (row.kind !== 'list' && !row.editorLabel) || row.readonly) {
+		if (!editor || !pictures || !row || (row.kind !== 'list' && !row.editorLabel) || row.readonly) {
 			return;
 		}
 		try {
-			const result = await editor(key, value, edits);
-			if (result && editor === this._onEditList) {
+			const active = () => editor === this._onEditList && pictures === this._pictures;
+			const result = await editor(key, value, edits, options => active() && this._view?.visible
+				? pictures.choose(options) : Promise.resolve(undefined));
+			if (result && active()) {
 				this._view?.show(true);
 				void this._view?.webview.postMessage({ type: 'listEdited', key, ...result });
 			}
@@ -350,6 +378,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	}
 
 	private push(): void {
+		this._pictures?.cancel();
 		void this._view?.webview.postMessage({
 			type: 'state',
 			focusKey: this._focusKey,
@@ -362,7 +391,11 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		});
 	}
 
-	private async html(): Promise<string> {
-		return loadWebviewTemplate(this._extensionUri, 'property-palette.html');
+	private async html(webview: vscode.Webview): Promise<string> {
+		const shared = vscode.Uri.joinPath(this._extensionUri, 'resources', 'webview', 'shared');
+		const template = await loadWebviewTemplate(this._extensionUri, 'property-palette.html');
+		return template.replaceAll('{{SHARED_URI}}', () => webview.asWebviewUri(shared).toString())
+			.replaceAll('{{CSP_SOURCE}}', () => webview.cspSource);
+
 	}
 }

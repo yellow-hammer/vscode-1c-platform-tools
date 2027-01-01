@@ -17,10 +17,10 @@ export class RunQueue {
 	 * @param job - Асинхронная задача
 	 * @returns Промис завершения именно этой задачи
 	 */
-	public enqueue(job: () => Promise<void>): Promise<void> {
+	public enqueue<T>(job: () => Promise<T>): Promise<T> {
 		const result = this.tail.then(job);
 		// Глушим ошибку в хвосте, чтобы цепочка продолжала жить
-		this.tail = result.catch(() => undefined);
+		this.tail = result.then(() => undefined, () => undefined);
 		return result;
 	}
 }

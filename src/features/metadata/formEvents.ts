@@ -21,6 +21,8 @@ interface FormEventSpec {
 	label: string;
 	parameters?: string;
 	server?: boolean;
+	/** Серверный обработчик объявляется без контекста формы. */
+	noContext?: boolean;
 }
 
 export interface FormEventChoice {
@@ -112,7 +114,7 @@ const TABLE_EVENTS: Record<string, FormEventSpec> = {
 };
 
 const LIST_TABLE_EVENTS: Record<string, FormEventSpec> = {
-	OnGetDataAtServer: { nativeName: 'ПриПолученииДанныхНаСервере', label: 'При получении данных на сервере', parameters: 'ИмяЭлемента, Настройки, Строки', server: true },
+	OnGetDataAtServer: { nativeName: 'ПриПолученииДанныхНаСервере', label: 'При получении данных на сервере', parameters: 'ИмяЭлемента, Настройки, Строки', server: true, noContext: true },
 };
 
 const INPUT_EVENTS: Record<string, FormEventSpec> = {
@@ -264,12 +266,13 @@ export function formHandlerStub(handler: string, context?: FormEventContext & { 
 		return undefined;
 	}
 	const known = context && availableFormEvents(context);
-	const spec = context === undefined ? { parameters: 'Команда', server: false }
+	const spec: Partial<FormEventSpec> | undefined = context === undefined ? { parameters: 'Команда' }
 		: known && Object.hasOwn(known, context.event) ? known[context.event] : undefined;
 	if (spec?.parameters === undefined) {
 		return undefined;
 	}
-	return [spec.server ? '&НаСервере' : '&НаКлиенте', `Процедура ${handler}(${spec.parameters})`, '\t', 'КонецПроцедуры'].join('\n');
+	const serverDirective = spec.noContext ? '&НаСервереБезКонтекста' : '&НаСервере';
+	return [spec.server ? serverDirective : '&НаКлиенте', `Процедура ${handler}(${spec.parameters})`, '\t', 'КонецПроцедуры'].join('\n');
 }
 
 /** Процедуры модуля формы, которые можно назначить обработчиками. */

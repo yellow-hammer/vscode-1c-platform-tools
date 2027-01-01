@@ -11,6 +11,9 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { closingDcsEdits, createDcsEditQueue, dcsFlagPayload } from '../../features/metadata/dcsEditQueue';
+import { createMdSparrowMutationRunner } from '../../features/metadata/mdSparrowMutationQueue';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { readEditorScript, withCoreAccessors } from '../fixtures/helpers/dcsEditorScript';
 
 // esbuild кладёт тест в out/test/metadata: до корня проекта три уровня вверх
@@ -1280,6 +1283,7 @@ describe('«Настройки»: списки «Выбранных полей»
 		const calls: string[] = [];
 		const code =
 			'const settingsListUi = new Map();\nlet focusListPanel = "";\n' +
+			topFunction('createFlagEdits() {') + 'const flagEdits = createFlagEdits();\n' +
 			topFunction('posKey(pos) {') +
 			topFunction('rememberListRow(stateKey, pos, index) {') +
 			topFunction('clearListRow(stateKey, index) {') +
@@ -1636,11 +1640,13 @@ describe('«Настройки»: списки «Выбранных полей»
 
 describe('«Настройки»: правки списков «Выбранных полей», «Отбора» и «Сортировки» исполняются', () => {
 	interface Sent {
+		flag?: { key: string; checked: boolean };
 		type: string;
 		path: unknown;
 		items: Array<Record<string, unknown>>;
 	}
 	interface PanelHarness {
+		reply(): void;
 		host: Node;
 		sent: Sent[];
 		calls: string[];
@@ -1670,6 +1676,21 @@ describe('«Настройки»: правки списков «Выбранны
 		let layout: { onAdd(field: { path: string; kind: string }): void; onRemove(key: string): void } | null = null;
 		const code =
 			'const settingsListUi = new Map();\nlet focusListPanel = "";\n' +
+			`let saving = false;
+			const flagEdits = createFlagEdits();
+			function postEdit(type, fields) {
+				saving = true;
+				post(type, fields);
+			}
+			let pendingVariant = '';
+			function post(type, fields) {
+				sendPanelItems(type, fields.variant, fields.payload.path, fields.payload.items, fields.flag);
+			}
+			function onSaved() { saving = false; }
+			` +
+			topFunction('createFlagEdits() {') +
+			topFunction('changeUse(variant, path, section, pos, checked) {') +
+			topFunction('nodeAt(settings, path) {') +
 			topLine('replyFocus') +
 			topLine('LIST_EMPTY_NOTE') +
 			topLine('LIST_NO_ROW_NOTE') +
@@ -1731,9 +1752,11 @@ describe('«Настройки»: правки списков «Выбранны
 			]
 				.map(topFunction)
 				.join('') +
-			'\nreturn { renderSelectionPanel, renderOrderPanel, renderFilterPanel, settingsListUi, focusList: () => replyFocus.list };';
+			'\nreturn { renderSelectionPanel, renderOrderPanel, renderFilterPanel, settingsListUi, reply: () => flagEdits.saved({ ok: true, flagCount: 1 }), focusList: () => replyFocus.list };';
+		const variantCache: Record<string, unknown> = {};
 		const stubs: Record<string, unknown> = {
 			el,
+			variantCache,
 			document: doc,
 			keyed,
 			focusKey,
@@ -1752,11 +1775,11 @@ describe('«Настройки»: правки списков «Выбранны
 			},
 			emptyNote: (host: Node, text: string) => host.appendChild(el('div', 'dcs-empty', text)),
 			focusKeyed: (key: string) => calls.push('focus:' + key),
-			sendPanelItems: (type: string, _variant: string, path: unknown, items: Array<Record<string, unknown>>) => {
+			sendPanelItems: (type: string, _variant: string, path: unknown, items: Array<Record<string, unknown>>, flag?: { key: string; checked: boolean }) => {
 				if (!items) {
 					return false;
 				}
-				sent.push({ type, path, items });
+				sent.push({ type, path, items, ...(flag ? { flag } : {}) });
 				return true;
 			},
 			settingsFieldsLayout: (host: Node, spec: { onAdd(field: { path: string; kind: string }): void; onRemove(key: string): void; list(host: Node, avail: unknown): void }) => {
@@ -1800,6 +1823,7 @@ describe('«Настройки»: правки списков «Выбранны
 			renderOrderPanel(host: Node, node: unknown, path: unknown[], variant: string): void;
 			renderFilterPanel(host: Node, node: unknown, path: unknown[], variant: string): void;
 			settingsListUi: PanelHarness['ui'];
+			reply(): void;
 			focusList(): string;
 		};
 		const host = doc.body.appendChild(el('div'));
@@ -1808,11 +1832,13 @@ describe('«Настройки»: правки списков «Выбранны
 			sent,
 			calls,
 			ui: api.settingsListUi,
+			reply: api.reply,
 			layout: () => {
 				assert.ok(layout, 'раскладка «Доступные поля» не нарисована');
 				return layout;
 			},
 			render: (panel, node) => {
+				variantCache.Основной = node;
 				host.textContent = '';
 				const render = panel === 'selection' ? api.renderSelectionPanel : panel === 'order' ? api.renderOrderPanel : api.renderFilterPanel;
 				render(host, node, [], 'Основной');
@@ -2153,6 +2179,62 @@ describe('«Настройки»: правки списков «Выбранны
 		doc.body.textContent = '';
 	});
 
+	test('после закрытия СКД записываются разные ветви поля-выбора и последнее состояние каждой', async () => {
+		const field = 'ПользовательскиеПоля.Поле6';
+		const other = 'ПользовательскиеПоля.Поле7';
+		const settings = { userFields: [field, other].map((dataPath) => ({
+			kind: 'case' as const, dataPath, cases: [{}, {}],
+		})) };
+		const written: object[] = [];
+		const queue = createDcsEditQueue(createMdSparrowMutationRunner(), async (edit) => {
+			const patch = dcsFlagPayload(edit, {}, settings);
+			assert.ok(patch);
+			written.push(patch);
+		});
+		function change(dataPath: string, branch: number, checked: boolean) {
+			queue.receiveFlag({
+				type: 'dcs/set-user-field', variant: 'Т2', payload: { dataPath, branch },
+				flag: { key: 'use', checked },
+			});
+		}
+		change(field, 0, false);
+		change(field, 1, false);
+		change(field, 1, true);
+		change(other, 1, false);
+		const file = 'Т2/Template.xml';
+		queue.close(file);
+		await closingDcsEdits(file);
+		assert.deepEqual(written, [
+			{ dataPath: field, branch: 0, use: false },
+			{ dataPath: field, branch: 1, use: true },
+			{ dataPath: other, branch: 1, use: false },
+		]);
+	});
+
+	test('два быстрых пробела в выбранных полях сохраняют оба флажка даже без ответа вкладке', async () => {
+		const fixture = JSON.parse(fs.readFileSync(fixturePath('dcs', 'wizard-settings.json'), 'utf8'));
+		const settings = fixture['список-детальные'].settings;
+		assert.deepEqual(settings.selection.items.slice(0, 2).map((item: { field: string }) => item.field), ['Ссылка', 'Дата']);
+		const h = panels();
+		h.render('selection', settings);
+		for (const row of h.rows().slice(0, 2)) {
+			row.focus();
+			row.fire('keydown', { key: ' ', target: row });
+		}
+		const enqueue = createMdSparrowMutationRunner();
+		let saved = settings;
+		const { receiveFlag } = createDcsEditQueue(enqueue, async (edit) => {
+			saved = { selection: dcsFlagPayload(edit, {}, saved) };
+		});
+		for (const { type, path, items, flag } of h.sent) {
+			receiveFlag({ type, variant: 'Основной', payload: { path, items }, flag });
+		}
+		await enqueue(async () => undefined);
+		assert.deepEqual(saved.selection.items, settings.selection.items.map((item: object, index: number) =>
+			index < 2 ? { ...item, use: false } : item));
+		doc.body.textContent = '';
+	});
+
 	test('имя строки для читалки: поле и заголовок, папка, условие, группа, направление; пробел снимает флажок — после ответа «не используется»', () => {
 		const h = panels();
 		const selection = { selection: { items: [{ kind: 'field', field: 'Склад', title: 'Место' }, { kind: 'folder', title: 'Суммы', placement: 'Vertically', items: [{ kind: 'auto' }] }] } };
@@ -2182,6 +2264,8 @@ describe('«Настройки»: кнопки в строках «Полей г
 		const code =
 			topLine('replyFocus') +
 			topFunction('rowRemovalFocus(keyOf, index, emptyKey) {') +
+			topFunction('createFlagEdits() {') + 'const flagEdits = createFlagEdits();\n' +
+			topFunction('listStateKey(variantName, path, panelId) {') + topFunction('pathKey(path) {') + topFunction('posKey(pos) {') +
 			NAME_HELPERS +
 			topFunction('cell(tr, text, className) {') +
 			topFunction('actionsCell(tr, actions) {') +
@@ -2448,7 +2532,9 @@ describe('список-действие «+ Добавить параметр»:
 	test('флажок «Параметров»: имя для читалки — параметр, ключ фокуса — по параметру; отказ канала возвращает флажок', () => {
 		let accept = true;
 		const sent: unknown[] = [];
-		const code = NAME_HELPERS + topFunction('cell(tr, text, className) {') + topFunction('appendDataParamRow(tbody, row, path, variantName) {') + '\nreturn appendDataParamRow;';
+		const code = NAME_HELPERS + topFunction('createFlagEdits() {') + 'const flagEdits = createFlagEdits();\n' +
+			topFunction('listStateKey(variantName, path, panelId) {') + topFunction('pathKey(path) {') +
+			topFunction('cell(tr, text, className) {') + topFunction('appendDataParamRow(tbody, row, path, variantName) {') + '\nreturn appendDataParamRow;';
 		const stubs: Record<string, unknown> = {
 			el,
 			document: doc,

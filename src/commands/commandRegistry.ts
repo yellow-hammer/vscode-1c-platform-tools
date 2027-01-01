@@ -235,9 +235,6 @@ export function registerCommands(
 		registerProjectCommand('1c-platform-tools.serviceFiles.baseSetReady', () =>
 			commands.serviceFiles.createRecommendedSet()
 		),
-		registerProjectCommand('1c-platform-tools.serviceFiles.linkVrunner', (relPath?: unknown) =>
-			commands.serviceFiles.linkVrunner(relPath)
-		),
 		registerProjectCommand('1c-platform-tools.serviceFiles.recreate', (element?: unknown) =>
 			commands.serviceFiles.recreate(element)
 		),
@@ -341,7 +338,7 @@ export function registerCommands(
 			commands.configuration.loadFromSrc('init', opts)
 		),
 		registerVRunnerCommand('1c-platform-tools.cf.loadIncrement', (opts) =>
-			commands.configuration.loadIncrementFromSrc(opts)
+			commands.configuration.loadFromSrc('loadIncrement', opts)
 		),
 		registerVRunnerCommand('1c-platform-tools.cf.loadByList', (opts) =>
 			commands.configuration.loadFromFilesByList(opts)
@@ -350,10 +347,10 @@ export function registerCommands(
 			commands.configuration.loadFromCf(opts)
 		),
 		registerVRunnerCommand('1c-platform-tools.cf.dump', (opts) =>
-			commands.configuration.dumpToSrc(opts)
+			commands.configuration.dumpToSrc('dump', opts)
 		),
 		registerVRunnerCommand('1c-platform-tools.cf.dumpIncrement', (opts) =>
-			commands.configuration.dumpIncrementToSrc(opts)
+			commands.configuration.dumpToSrc('dumpIncrement', opts)
 		),
 		registerVRunnerCommand('1c-platform-tools.cf.unload', (opts) =>
 			commands.configuration.dumpToCf(opts)
@@ -381,7 +378,10 @@ export function registerCommands(
 			commands.extensions.initializeFromIb(opts)
 		),
 		registerVRunnerCommand('1c-platform-tools.cfe.load', (opts) =>
-			commands.extensions.loadFromSrc(opts)
+			commands.extensions.loadFromSrc('load', opts)
+		),
+		registerVRunnerCommand('1c-platform-tools.cfe.loadIncrement', (opts) =>
+			commands.extensions.loadFromSrc('loadIncrement', opts)
 		),
 		registerVRunnerCommand('1c-platform-tools.cfe.loadByList', (opts) =>
 			commands.extensions.loadFromFilesByList(opts)
@@ -390,7 +390,10 @@ export function registerCommands(
 			commands.extensions.loadFromCfe(opts)
 		),
 		registerVRunnerCommand('1c-platform-tools.cfe.dump', (opts) =>
-			commands.extensions.dumpToSrc(opts)
+			commands.extensions.dumpToSrc('dump', opts)
+		),
+		registerVRunnerCommand('1c-platform-tools.cfe.dumpIncrement', (opts) =>
+			commands.extensions.dumpToSrc('dumpIncrement', opts)
 		),
 		registerVRunnerCommand('1c-platform-tools.cfe.unload', (opts) =>
 			commands.extensions.dumpToCfe(opts)
@@ -542,6 +545,9 @@ export function registerCommands(
 		),
 		registerVRunnerCommand('1c-platform-tools.test.vanessaSessionStop', (opts) =>
 			vrunnerManager.runOnThisMachine(() => commands.test.stopVanessaSession(opts))
+		),
+		registerVRunnerCommand('1c-platform-tools.test.yaxunitSessionRun', (opts) =>
+			commands.test.runYaxunitSession(opts)
 		),
 		registerVRunnerCommand('1c-platform-tools.test.yaxunit', (opts) =>
 			commands.test.runYAxUnit(opts)

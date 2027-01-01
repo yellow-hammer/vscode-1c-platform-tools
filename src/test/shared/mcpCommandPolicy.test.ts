@@ -226,7 +226,6 @@ suite('mcpCommandPolicy: служебные команды представле�
 		assert.strictEqual(isCommandExposedToMcp('1c-platform-tools.serviceFiles.revealInTree'), false);
 		assert.strictEqual(isCommandExposedToMcp('1c-platform-tools.serviceFiles.baseSetReady'), false);
 		assert.strictEqual(isCommandExposedToMcp('1c-platform-tools.serviceFiles.ensure'), false);
-		assert.strictEqual(isCommandExposedToMcp('1c-platform-tools.serviceFiles.linkVrunner'), false);
 		assert.strictEqual(isCommandExposedToMcp('1c-platform-tools.serviceFiles.createBuildFile'), false);
 		assert.strictEqual(isCommandExposedToMcp('1c-platform-tools.serviceFiles.addVariant'), false);
 		assert.strictEqual(isCommandExposedToMcp('1c-platform-tools.serviceFiles.addXunit'), false);

@@ -256,7 +256,7 @@ export function simpleMarkdownToHtml(s: string): string {
 			.replaceAll(/`(.+?)`/g, '<code>$1</code>');
 	let html = '';
 	let inList = false;
-	s.split('\n').forEach((line, index) => {
+	s.split(/\r?\n/).forEach((line, index) => {
 		const item = /^\s*[-*]\s+(.*)$/.exec(line);
 		if (item) {
 			html += (inList ? '' : '<ul>') + `<li>${inline(item[1])}</li>`;
@@ -296,15 +296,15 @@ async function buildWalkthroughWebviewContent(
 	const stepsContent = steps.map(
 		(step, i) => {
 			const commandsHtml = step.commands
-				.map(([label, cmd, keys]) => {
+				.map(([label, cmd, keys], index) => {
 					const tip = keys
 						? `<div class="cmd-tip">Совет: используйте сочетание клавиш <span class="cmd-keys">${escapeHtml(keys)}</span></div>`
 						: '';
-					return `<div class="cmd"><button class="cmd-btn" data-command="${escapeHtml(cmd)}">${escapeHtml(label)}</button>${tip}</div>`;
+					return `<div class="cmd"><button class="cmd-btn ui-button${index === 0 ? ' primary' : ''}" data-command="${escapeHtml(cmd)}">${escapeHtml(label)}</button>${tip}</div>`;
 				})
 				.join('');
 			return `
-		<div class="step-content" data-step="${i}" ${i > 0 ? 'style="display:none"' : ''}>
+		<div class="step-content" data-step="${i}" ${i > 0 ? 'hidden' : ''}>
 			<h2>${escapeHtml(step.title)}</h2>
 			<p class="lead">${escapeHtml(step.shortDescription)}</p>
 			<div class="extended">${simpleMarkdownToHtml(step.extendedContent)}</div>
@@ -315,6 +315,7 @@ async function buildWalkthroughWebviewContent(
 
 	const template = await loadWebviewTemplate(extensionUri, 'get-started.html');
 	return fillWebviewTemplate(template, {
+		CSP_SOURCE: webview.cspSource,
 		WALKTHROUGH_TITLE: escapeHtml(walkthroughTitle),
 		WALKTHROUGH_DESCRIPTION: escapeHtml(walkthroughDescription),
 		STEPS_NAV: stepsForNav,

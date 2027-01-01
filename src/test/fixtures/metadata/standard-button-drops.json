@@ -1,0 +1,266 @@
+{
+	"tree": {
+		"attributes": [
+			{
+				"name": "КомандыПечати",
+				"type": {
+					"types": [
+						"v8:ValueTree"
+					]
+				}
+			}
+		],
+		"items": [
+			{
+				"id": "-1",
+				"name": "ФормаКоманднаяПанель",
+				"type": "AutoCommandBar"
+			},
+			{
+				"id": "1",
+				"name": "КомандыПечати",
+				"type": "Table",
+				"dataPath": "КомандыПечати",
+				"items": [
+					{
+						"id": "3",
+						"name": "КомандыПечатиКоманднаяПанель",
+						"type": "AutoCommandBar"
+					}
+				]
+			}
+		],
+		"buttons": [
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиДобавить",
+				"command": "Form.Item.КомандыПечати.StandardCommand.Add"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиСкопировать",
+				"command": "Form.Item.КомандыПечати.StandardCommand.Copy"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиИзменить",
+				"command": "Form.Item.КомандыПечати.StandardCommand.Change"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиУдалить",
+				"command": "Form.Item.КомандыПечати.StandardCommand.Delete"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиЗакончитьРедактирование",
+				"command": "Form.Item.КомандыПечати.StandardCommand.EndEdit"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиПоказатьПерестановкуСтрок",
+				"command": "Form.Item.КомандыПечати.StandardCommand.ShowRowRearrangement"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиПереместитьВверх",
+				"command": "Form.Item.КомандыПечати.StandardCommand.MoveUp"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиПереместитьВниз",
+				"command": "Form.Item.КомандыПечати.StandardCommand.MoveDown"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиСортироватьСписокПоВозрастанию",
+				"command": "Form.Item.КомандыПечати.StandardCommand.SortListAsc"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиСортироватьСписокПоУбыванию",
+				"command": "Form.Item.КомандыПечати.StandardCommand.SortListDesc"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиСписок",
+				"command": "Form.Item.КомандыПечати.StandardCommand.List"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиИерархическийСписок",
+				"command": "Form.Item.КомандыПечати.StandardCommand.HierarchicalList"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиДерево",
+				"command": "Form.Item.КомандыПечати.StandardCommand.Tree"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиВывестиСписок",
+				"command": "Form.Item.КомандыПечати.StandardCommand.OutputList"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиКопироватьВБуферОбмена",
+				"command": "Form.Item.КомандыПечати.StandardCommand.CopyToClipboard"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиВыделитьВсе",
+				"command": "Form.Item.КомандыПечати.StandardCommand.SelectAll"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиПоказатьМножественноеВыделение",
+				"command": "Form.Item.КомандыПечати.StandardCommand.ShowMultipleSelection"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиНайтиВезде",
+				"command": "Form.Item.КомандыПечати.StandardCommand.SearchEverywhere"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиНайти",
+				"command": "Form.Item.КомандыПечати.StandardCommand.Find"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиОтменитьПоиск",
+				"command": "Form.Item.КомандыПечати.StandardCommand.CancelSearch"
+			},
+			{
+				"parent": "КомандыПечатиКоманднаяПанель",
+				"name": "КомандыПечатиПоискПоТекущемуЗначению",
+				"command": "Form.Item.КомандыПечати.StandardCommand.FindByCurrentValue"
+			}
+		]
+	},
+	"list": {
+		"attributes": [
+			{
+				"name": "Список",
+				"type": {
+					"types": [
+						"cfg:DynamicList"
+					]
+				}
+			}
+		],
+		"items": [
+			{
+				"id": "-1",
+				"name": "ФормаКоманднаяПанель",
+				"type": "AutoCommandBar"
+			},
+			{
+				"id": "1",
+				"name": "Список",
+				"type": "Table",
+				"dataPath": "Список",
+				"items": [
+					{
+						"id": "3",
+						"name": "СписокКоманднаяПанель",
+						"type": "AutoCommandBar"
+					}
+				]
+			}
+		],
+		"buttons": [
+			{
+				"parent": "ФормаКоманднаяПанель",
+				"name": "ФормаЗаписатьИзменения",
+				"command": "Form.StandardCommand.WriteChanges"
+			},
+			{
+				"parent": "ФормаКоманднаяПанель",
+				"name": "ФормаПрочитатьИзменения",
+				"command": "Form.StandardCommand.ReadChanges"
+			},
+			{
+				"parent": "ФормаКоманднаяПанель",
+				"name": "ФормаСоздатьНачальныйОбраз",
+				"command": "Form.StandardCommand.CreateInitialImage"
+			},
+			{
+				"parent": "ФормаКоманднаяПанель",
+				"name": "ФормаОбновить",
+				"command": "Form.Item.Список.StandardCommand.Refresh"
+			},
+			{
+				"parent": "СписокКоманднаяПанель",
+				"name": "СписокЗаписатьИзменения",
+				"command": "Form.Item.Список.StandardCommand.WriteChanges"
+			},
+			{
+				"parent": "СписокКоманднаяПанель",
+				"name": "СписокПрочитатьИзменения",
+				"command": "Form.Item.Список.StandardCommand.ReadChanges"
+			},
+			{
+				"parent": "СписокКоманднаяПанель",
+				"name": "СписокСоздатьНачальныйОбраз",
+				"command": "Form.Item.Список.StandardCommand.CreateInitialImage"
+			},
+			{
+				"parent": "СписокКоманднаяПанель",
+				"name": "СписокСкопировать",
+				"command": "Form.StandardCommand.Copy"
+			}
+		]
+	},
+	"choice": {
+		"attributes": [
+			{
+				"name": "Список",
+				"type": {
+					"types": [
+						"cfg:DynamicList"
+					]
+				},
+				"main": true
+			}
+		],
+		"items": [
+			{
+				"id": "-1",
+				"name": "ФормаКоманднаяПанель",
+				"type": "AutoCommandBar",
+				"properties": {
+					"Autofill": "false"
+				},
+				"items": [
+					{
+						"id": "47",
+						"name": "ФормаСоздать",
+						"type": "Button",
+						"properties": {
+							"CommandName": "Form.StandardCommand.Create"
+						}
+					}
+				]
+			},
+			{
+				"id": "33",
+				"name": "КоманднаяПанель",
+				"type": "CommandBar",
+				"properties": {
+					"CommandSource": "Form"
+				},
+				"items": [
+					{
+						"id": "77",
+						"name": "ФормаСоздать1",
+						"type": "Button",
+						"properties": {
+							"CommandName": "Form.Item.Список.StandardCommand.Create"
+						}
+					}
+				]
+			}
+		]
+	}
+}

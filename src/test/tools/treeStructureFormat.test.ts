@@ -23,12 +23,16 @@ suite('дерево команд под формат исходников', () =
 	test('у проекта EDT нет команд по файлам выгрузки', () => {
 		const edt = commands('configuration', 'edt');
 		assert.ok(edt.includes('1c-platform-tools.cf.loadIncrement'));
+		assert.ok(commands('extension', 'designer').includes('1c-platform-tools.cfe.loadIncrement'));
+		assert.ok(commands('extension', 'edt').includes('1c-platform-tools.cfe.loadIncrement'));
 		assert.ok(!edt.includes('1c-platform-tools.cf.loadByList'));
 		assert.ok(!edt.includes('1c-platform-tools.cf.dumpIncrement'));
 		assert.ok(edt.includes('1c-platform-tools.cf.load') && edt.includes('1c-platform-tools.cf.dump'));
 		assert.strictEqual(commands('extension', 'designer')[0], '1c-platform-tools.cfe.initializeFromIb');
 		assert.strictEqual(commands('extension', 'edt')[0], '1c-platform-tools.cfe.initializeFromIb');
 		assert.ok(!commands('extension', 'edt').includes('1c-platform-tools.cfe.loadByList'));
+		assert.ok(!commands('extension', 'edt').includes('1c-platform-tools.cfe.dumpIncrement'));
+		assert.ok(commands('extension', 'designer').includes('1c-platform-tools.cfe.dumpIncrement'));
 		// У выгрузки конфигуратора состав полный
 		assert.ok(commands('configuration', 'designer').includes('1c-platform-tools.cf.loadByList'));
 		assert.deepStrictEqual(commands('configuration', undefined), group('configuration').commands.map((c) => c.command));

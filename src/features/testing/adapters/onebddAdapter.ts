@@ -70,7 +70,7 @@ export class OneBddAdapter implements TestFrameworkAdapter {
 		// Отчёты складываем в build/out/1bdd (постоянное место):
 		// оттуда их читает и панель, и команда «Allure отчёт»
 		const workspaceRoot = this.vrunner.getWorkspaceRoot() ?? '';
-		const reportsDir = path.join(workspaceRoot, this.vrunner.getOutPath(), '1bdd');
+		const reportsDir = path.resolve(workspaceRoot, this.vrunner.getOutPath(), '1bdd');
 		await fs.mkdir(reportsDir, { recursive: true });
 		const reportFile = path.join(
 			reportsDir,

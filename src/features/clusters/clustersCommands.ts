@@ -11,7 +11,6 @@ import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
 import { notifyQuiet } from '../../shared/notify';
 import type { ClusterService } from './clusterService';
-import type { AdminInfo, ClusterConnection } from './model';
 import type { ConnectionStore } from './connectionStore';
 import { CREDENTIAL_ROLE_COLORS, type ClusterCredentialStore } from './credentials';
 import type { ClustersAutoRefresh } from './autoRefresh';
@@ -48,7 +47,7 @@ import type { ClustersProvider } from './clustersProvider';
 import { chooseInfobaseCredentials, grantInfobaseCredentials } from './infobaseCredentialsPick';
 import type { RacFailure, RacRecord } from './racOutput';
 import { openExtensionSettings } from '../tools/settingsSections';
-import { formatRacDate, type InfobaseDropMode } from './racArgs';
+import { buildSessionLockUpdate, type InfobaseDropMode } from './racArgs';
 import {
 	AdminNode,
 	ClusterNode,
@@ -78,7 +77,7 @@ export interface ClustersCommandsDeps {
 	credentials: ClusterCredentialStore;
 	editor: ClusterConnectionsEditor;
 	activity: ClusterActivityPanel;
-	/** Карточка свойств: одна вкладка на все объекты дерева. */
+	/** Карточки свойств объектов дерева. */
 	objectProperties: PropertiesPanel;
 	adminProperties: PropertiesPanel;
 	autoRefresh: ClustersAutoRefresh;
@@ -158,20 +157,17 @@ export function registerClustersCommands(deps: ClustersCommandsDeps): vscode.Dis
 	 * именем перезаписывается. Поэтому форма одна, а различается лишь тем, можно
 	 * ли менять имя.
 	 *
-	 * @param connection - Подключение
-	 * @param clusterId - Кластер; пусто для администратора центрального сервера
-	 * @param admin - Существующая запись; пусто при создании
+	 * @param node - Администратор или его группа при создании
 	 */
-	const openAdminCard = async (
-		connection: ClusterConnection,
-		clusterId: string | undefined,
-		admin: AdminInfo | undefined
-	): Promise<void> => {
+	const openAdminCard = async (node: AdminNode | GroupNode): Promise<void> => {
+		const { connection } = node;
+		const clusterId = node instanceof GroupNode && node.kind === 'agentAdmins' ? undefined : node.clusterId;
+		const admin = node instanceof AdminNode ? node.admin : undefined;
 		const level = clusterId === undefined ? 'центрального сервера' : 'кластера';
 		await adminProperties.open({
-			key: admin ? `admin:${clusterId ?? 'agent'}:${admin.name}` : `admin-new:${clusterId ?? 'agent'}`,
+			key: node.cacheKey,
 			title: admin ? `Администратор ${level}: ${admin.name}` : `Новый администратор ${level}`,
-			subtitle: `${connection.name} · ${connection.host}:${connection.port}`,
+			subtitle: connectionSubtitle(node),
 			sections: adminSections(admin !== undefined),
 			validate: validateAdminForm,
 			load: () => Promise.resolve({ ok: true as const, values: toAdminForm(admin) }),
@@ -472,11 +468,7 @@ export function registerClustersCommands(deps: ClustersCommandsDeps): vscode.Dis
 			if (node.kind !== 'clusterAdmins' && node.kind !== 'agentAdmins') {
 				return;
 			}
-			await openAdminCard(
-				node.connection,
-				node.kind === 'agentAdmins' ? undefined : node.clusterId,
-				undefined
-			);
+			await openAdminCard(node);
 		}
 	);
 
@@ -529,7 +521,7 @@ export function registerClustersCommands(deps: ClustersCommandsDeps): vscode.Dis
 				return;
 			}
 			if (node instanceof AdminNode) {
-				await openAdminCard(node.connection, node.clusterId, node.admin);
+				await openAdminCard(node);
 				return;
 			}
 			if (node instanceof ClusterNode) {
@@ -720,15 +712,7 @@ export function registerClustersCommands(deps: ClustersCommandsDeps): vscode.Dis
 					node.connection,
 					node.clusterId,
 					{ id: node.infobase.id, name: node.infobase.name },
-					{
-						sessionsDeny: true,
-						deniedMessage: lock.deniedMessage,
-						permissionCode: lock.permissionCode,
-						// Начало блокировки задаётся явно: в базе мог остаться интервал от
-						// прошлого раза, и с датой в прошлом запрет включился бы «задним
-						// числом» — сеансы продолжали бы начинаться.
-						deniedFrom: formatRacDate(new Date()),
-					}
+					buildSessionLockUpdate(lock.deniedMessage, lock.permissionCode)
 				)
 			);
 			if (!result.ok) {

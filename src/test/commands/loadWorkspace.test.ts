@@ -16,6 +16,8 @@ suite('загрузка без рабочей области', () => {
 		try {
 			await cf.loadFromCf();
 			await cfe.loadFromSrc();
+			await cf.loadFromSrc('loadIncrement');
+			await cfe.loadFromSrc('loadIncrement');
 			assert.strictEqual(pick.mock.callCount(), 0);
 			const result = await cf.loadFromSrc('load', { wait: true });
 			assert.strictEqual(result?.success, false);

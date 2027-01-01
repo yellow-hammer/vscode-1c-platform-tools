@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { cellEdit, cellProperties } from '../../features/spreadsheet/spreadsheetCellProperties';
-import { renderSpreadsheetHtml, spreadsheetWebviewDir, type SpreadsheetDto } from '../../features/spreadsheet/spreadsheetHtml';
+import { renderSpreadsheetHtml, renderSpreadsheetMessageHtml, spreadsheetWebviewDir, type SpreadsheetDto } from '../../features/spreadsheet/spreadsheetHtml';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 const webviewDir = spreadsheetWebviewDir(path.resolve(fixturePath(), '../../..'));
@@ -22,15 +22,30 @@ describe('табличный документ', () => {
 		assert.match(html, /<colgroup><col [^>]+><col style="width:24px">/);
 		assert.match(html, />Организация:<\/td>/);
 		assert.match(html, /class="param"[^>]*>&#60;ОрганизацияПредставление&#62;/);
-		assert.match(html, /<nav class="areas">/);
-		assert.match(html, /<nav class="areas-top">/);
-		assert.match(html, /Заголовок/);
-		assert.match(html, /Товар/);
+		const actions = new Map(Array.from(html.matchAll(/data-area="(\d+)"[^>]*>([^<]*)/g),
+			([, index, name]) => [Number(index), name]));
+		for (const [index, area] of (sheet.areas ?? []).entries()) {
+			assert.equal(actions.get(index), area.name);
+		}
 		assert.match(html, /border-bottom:1px solid #222/);
 		assert.match(html, /border-right:1px solid #222/);
-		assert.doesNotMatch(html, /<h1>/);
 		assert.equal(html.split('<thead>').length - 1, 1);
 		assert.match(html, /nonce-nonce/);
+	});
+
+	test('подробности ошибки чтения показывают причину один раз и экранируют разметку', () => {
+		const message = 'Табличный документ не прочитан. Табличный документ не прочитан: Unexpected EOF <row>';
+		const page = renderSpreadsheetMessageHtml('broken.mxl', message, webviewDir);
+		assert.equal(page.split('Табличный документ не прочитан').length - 1, 1);
+		assert.ok(page.includes('Unexpected EOF &#60;row&#62;'));
+		assert.ok(!page.includes('<row>'));
+	});
+
+	test('имя табличного документа с разметкой остаётся текстом', () => {
+		const name = 'Накладная <b>покупателя</b>';
+		const page = renderSpreadsheetHtml(sheet, name, 'nonce', webviewDir, version);
+		assert.ok(!page.includes(name));
+		assert.ok(page.includes('Накладная &#60;b&#62;покупателя&#60;/b&#62;'));
 	});
 
 	test('палитра показывает шрифт, размещение параметра и только линии ячеек', () => {

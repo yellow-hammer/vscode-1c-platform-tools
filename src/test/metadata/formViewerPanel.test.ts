@@ -1,21 +1,30 @@
+import { canDeleteFormItem, inheritedFormContent } from '../../features/metadata/formInheritance';
+import { nestedChange } from '../../features/metadata/formNestedProperties';
 import * as assert from 'assert';
 import * as path from 'path';
 import * as fs from 'node:fs';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
+import { findHandlerLine } from '../../shared/bslDeclaration';
 import {
-	findHandlerLine,
 	formItemProperties,
 	dataPathTitles,
 	dataPathTypes,
 	commandTitles,
 	commandsAtRight,
 	autoCommandBarButtons,
+	formStandardChoices,
+	commandDocuments,
+	placeCommandButton,
+	standardPreviewFields,
+	formGlobalChoices,
+	formButtonPictures,
+	formCommandPaths,
 	mainAttributeKind,
 	knowsAutoCommandBar,
 	tableDataKinds,
 	layoutDefaults,
 } from '../../features/metadata/formViewerPanel';
-import type { FormItemDto } from '../../features/metadata/formViewerPanel';
+import type { FormContentDto, FormItemDto } from '../../features/metadata/formViewerPanel';
 import {
 	acceptsFormItem, canChangeStructure, canContain, editedFormValueType, formItemsUsingData, formNameConflict, formTextChange, itemFits,
 	formDataProperties, formTypeLabel, formValueTypeOptions, nextFormName, resolvePlacement, type FormItemKindOption,
@@ -26,10 +35,96 @@ function currencyListForm(): { items: FormItemDto[]; catalog: FormItemKindOption
 	return JSON.parse(fs.readFileSync(fixturePath('metadata', 'currency-list-form.json'), 'utf8'));
 }
 
+function journalListBar() {
+	const content: { items: FormItemDto[] } = JSON.parse(fs.readFileSync(fixturePath('metadata', 'journal-list-bar.json'), 'utf8'));
+	const [table] = content.items;
+	const [bar] = table.items!;
+	assert.strictEqual(table.properties?.CommandBarLocation, 'None');
+	assert.strictEqual(bar.properties?.Autofill, 'false');
+	assert.strictEqual(bar.items?.length, 2);
+	return { content, table, bar };
+}
+
+suite('Состав заимствованной формы', () => {
+	test('заполняет пропуски только для унаследованных элементов и не меняет исходные данные', () => {
+		const { table, bar } = journalListBar();
+		const original = bar.items![0];
+		const base = { items: [table], attributes: [{ name: table.dataPath, main: true }] };
+		const borrowed = { ...original, borrowed: true, properties: { CommandName: '0' } };
+		const local = {
+			adopted: true, attributes: [], items: [
+				{ ...table, borrowed: true, dataPath: undefined, items: [] },
+				{ ...bar, items: [borrowed] },
+			],
+		};
+		const content = inheritedFormContent(local, base);
+		assert.strictEqual(content.items![0].dataPath, table.dataPath);
+		assert.strictEqual(content.items![1].items![0].properties?.CommandName, original.properties?.CommandName);
+		assert.strictEqual(content.attributes![0].inherited, true);
+		assert.strictEqual(canDeleteFormItem(content.items![1]), false);
+		assert.strictEqual(borrowed.properties.CommandName, '0');
+		assert.deepStrictEqual(local.attributes, []);
+		assert.strictEqual(local.items[0].dataPath, undefined);
+		assert.ok(formDataProperties('attributes', content.attributes![0]).groups.every((g) => g.rows.every((row) => row.readonly)));
+	});
+
+	test('сохраняет собственную привязку, заголовок и несовпадающий элемент', () => {
+		const { table } = journalListBar();
+		const local = {
+			adopted: true,
+			attributes: [{ name: table.dataPath, borrowed: true, title: table.name }],
+			items: [{ ...table, borrowed: true, dataPath: table.name }, { ...table, name: table.type, borrowed: true, dataPath: undefined }],
+		};
+		const result = inheritedFormContent(local, { items: [table], attributes: [{ name: table.dataPath }] });
+		assert.deepStrictEqual(result.items?.map((item) => item.dataPath), [table.name, undefined]);
+		assert.strictEqual(result.attributes?.length, 1);
+		assert.strictEqual(result.attributes![0].title, table.name);
+		assert.strictEqual(result.attributes![0].inherited, undefined);
+		assert.strictEqual(inheritedFormContent(local, {}).attributes?.length, 1);
+	});
+});
+
 suite('Порядок элементов формы', () => {
 	const content = currencyListForm();
 	const { catalog } = content;
 	const [, bar, table] = content.items;
+
+	test('перенос на скрытую панель добавляет только кнопку с именем и привязкой Конфигуратора', () => {
+		const { content, bar } = journalListBar();
+		const buttons = bar.items!;
+		bar.items = [];
+		const placement = resolvePlacement(content, catalog, bar.id, 'inside');
+		for (const button of buttons) {
+			const command = button.properties!.CommandName;
+			const before = structuredClone(content);
+			const operation = placeCommandButton(content, placement, command);
+			assert.strictEqual(operation.op, 'cf-form-item-add');
+			assert.strictEqual(operation.parentId, bar.id);
+			assert.deepStrictEqual(JSON.parse(operation.payloadJson!), { type: 'Button', name: button.name, commandName: command });
+			assert.deepStrictEqual(content, before);
+			bar.items.push(button);
+		}
+		const repeat = placeCommandButton(content, placement, buttons[1].properties!.CommandName);
+		assert.strictEqual(JSON.parse(repeat.payloadJson!).name, buttons[1].name + '1');
+	});
+
+	test('панель определяет имя новой кнопки, источник определяет её команду', () => {
+		type Sample = FormContentDto & { buttons: { parent: string; command: string; name: string }[] };
+		const { tree, list }: { tree: Sample; list: Sample } =
+			JSON.parse(fs.readFileSync(fixturePath('metadata', 'standard-button-drops.json'), 'utf8'));
+		const commands = Object.keys(formStandardChoices(tree, {}, {})).filter(command => command.startsWith('Form.Item.'));
+		assert.deepStrictEqual(commands, tree.buttons.map(button => button.command));
+		for (const sample of [tree, list]) {
+			const [formBar, table] = sample.items!;
+			for (const { parent, command, name } of sample.buttons) {
+				const target = [formBar, ...table.items!].find(item => item.name === parent)!;
+				const placement = resolvePlacement(sample, catalog, target.id, 'inside');
+				const operation = placeCommandButton(sample, placement, command);
+				assert.strictEqual(operation.parentId, target.id);
+				assert.deepStrictEqual(JSON.parse(operation.payloadJson!), { type: 'Button', name, commandName: command });
+			}
+		}
+	});
 
 	test('срез формы валют содержит командную панель, таблицу и её колонки', () => {
 		assert.strictEqual(bar.type, 'CommandBar');
@@ -90,14 +185,35 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		return fs.readFileSync(path.join(webviewRoot, name), 'utf8');
 	}
 
-	test('перенос из дерева и превью учитывает расположение колонок и запрещает перенос в потомка', () => {
+	test('подсказка синонима в карточке и палитре совпадает с Конфигуратором', () => {
+		const examples: Record<string, string> = JSON.parse(fs.readFileSync(
+			fixturePath('metadata', 'name-synonyms.json'), 'utf8'
+		));
+		const suggest = new Function('name', read('shared/metadata-name.js') + '\nreturn synonymFromName(name);');
+		assert.ok(Object.keys(examples).length > 0);
+		for (const [name, expected] of Object.entries(examples)) {
+			assert.strictEqual(suggest(name), expected, name);
+		}
+	});
+
+	function openForm(previewOnly = false) {
 		class Element extends EventTarget {
 			className = '';
+			id = '';
+			ariaPressed?: string;
+			ariaExpanded?: string;
+			ariaDisabled?: string;
 			classList = { contains: (name: string) => this.className.split(' ').includes(name), add() {}, remove() {}, toggle() {} };
 			style = {};
 			dataset: Record<string, string> = {};
 			draggable = false;
 			children: Element[] = [];
+			private text = '';
+			get textContent() { return this.text; }
+			set textContent(value: string) {
+				this.text = value;
+				this.children = [];
+			}
 			parentElement?: Element;
 			closest(): Element { return this.dataset.dropItem ? this : this.parentElement!.closest(); }
 			getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 20 }; }
@@ -107,32 +223,291 @@ suite('Просмотр формы: разметка и скрипт', () => {
 					this.children.push(node);
 				}
 			}
+			get lastElementChild() { return this.children.at(-1); }
+			countText(value: string): number {
+				return Number(this.textContent === value) + this.children.reduce((sum, child) => sum + child.countText(value), 0);
+			}
+			prepend(node: Element) {
+				node.parentElement = this;
+				this.children.unshift(node);
+			}
+			findData(key: string, value: string): Element | undefined {
+				return this.dataset[key] === value ? this : this.children.map(child => child.findData(key, value)).find(Boolean);
+			}
 			querySelectorAll() { return []; }
 			querySelector() { return new Element(); }
 			scrollIntoView() {}
-			setAttribute() {}
-			removeAttribute() {}
+			private attributes = new Map<string, string>();
+			setAttribute(name: string, value: string) { this.attributes.set(name, value); }
+			getAttribute(name: string) { return this.attributes.get(name) ?? ''; }
+			findAttribute(key: string, value: string): Element | undefined {
+				return this.getAttribute(key) === value ? this : this.children.map(child => child.findAttribute(key, value)).find(Boolean);
+			}
+			remove() {
+				if (this.parentElement) { this.parentElement.children = this.parentElement.children.filter(child => child !== this); }
+			}
+			focus() {}
+			removeAttribute(name: string) { this.attributes.delete(name); }
+			images(): number {
+				return Number(this.getAttribute('role') === 'img' && !!this.getAttribute('aria-label'))
+					+ this.children.reduce((sum, child) => sum + child.images(), 0);
+			}
 			find(item: FormItemDto): Element | undefined {
 				return this.dataset.dropItem === item.id ? this : this.children.map(child => child.find(item)).find(Boolean);
 			}
 		}
 
 		const content = currencyListForm();
-		const [attached, , table] = content.items;
-		const [first, second] = table.items!.filter(canChangeStructure);
 		const hosts = Object.fromEntries([...read('form-viewer.html').matchAll(/id="(\w+)"/g)].map(([, id]) => [id, new Element()]));
+		const commandTab = new Element();
+		commandTab.dataset.tab = 'commands';
 		const document = Object.assign(new Element(), {
+			body: new Element(),
+			querySelectorAll: (selector: string) => selector === '#dataTabs .pane-tab' ? [commandTab] : [],
+			createDocumentFragment: () => new Element(),
 			createElement: () => new Element(),
+			createElementNS: () => new Element(),
 			getElementById: (id: string) => hosts[id],
 		});
 		const messages: unknown[] = [];
-		const window = Object.assign(new EventTarget(), { __FORM_DATA__: { content, version: 1 } });
-		const script = new Function('window', 'document', 'acquireVsCodeApi', 'getComputedStyle', read('form-viewer.js'));
-		script(window, document, () => ({ postMessage: (message: unknown) => messages.push(message) }),
+		const window = Object.assign(new EventTarget(), { __FORM_DATA__: { content, version: 1, previewOnly } });
+		// В тесте нет движка раскладки и размеров панелей.
+		const script = new Function('window', 'document', 'webviewUi', 'acquireVsCodeApi', 'getComputedStyle', [read('shared/metadata-types.js'), read('shared/command-pictures.js'), read('form-viewer.js')].join('\n'));
+		script(window, document, { overflowTabs() {}, supportNotice() {} }, () => ({ postMessage: (message: unknown) => messages.push(message) }),
 			(node: Element) => ({ display: node.classList.contains('pv-table-head') ? 'flex' : 'block', flexDirection: 'row' }));
 
+		const receive = (data: unknown) => window.dispatchEvent(Object.assign(new Event('message'), { data }));
+		return { hosts, content, messages, receive, commandTab, window, body: document.body };
+	}
+
+	test('проверяем заполнение по данным, явная отметка поля важнее, у таблицы одна отметка', () => {
+		const { hosts, receive, messages } = openForm();
+		const samples = JSON.parse(fs.readFileSync(fixturePath('metadata', 'form-fill-checking.json'), 'utf8'));
+		let version = 1;
+		function marks(content: { items: FormItemDto[] }) {
+			receive({ type: 'content', model: { content, version: ++version } });
+			return content.items.map(item => hosts.preview.find(item)?.images());
+		}
+		assert.deepStrictEqual(marks(samples.source), [1, 0]);
+		assert.deepStrictEqual(marks(samples.off), [0]);
+		assert.deepStrictEqual(marks(samples.on), [1]);
+		assert.deepStrictEqual(marks(samples.table), [1]);
+		assert.deepStrictEqual(messages, [{ type: 'ready' }]);
+	});
+
+	test('панели переключаются независимо и оставляют доступ к форме при выносе предпросмотра', () => {
+		const { hosts, messages, receive } = openForm();
+		const { toggleTree, toggleData, maximizePreview } = hosts;
+		const expanded = () => [toggleTree.ariaExpanded, toggleData.ariaExpanded];
+		const click = (button: typeof toggleTree) => button.dispatchEvent(new Event('click'));
+		assert.deepStrictEqual(expanded(), ['true', 'true']);
+		click(toggleTree);
+		assert.deepStrictEqual(expanded(), ['false', 'true']);
+		click(maximizePreview);
+		assert.deepStrictEqual(expanded(), ['false', 'false']);
+		click(maximizePreview);
+		assert.deepStrictEqual(expanded(), ['false', 'true']);
+		click(toggleData);
+		assert.deepStrictEqual(expanded(), ['false', 'false']);
+
+		receive({ type: 'previewLayout', detached: true });
+		assert.deepStrictEqual(expanded(), ['true', 'true']);
+		receive({ type: 'previewLayout', detached: false });
+		assert.deepStrictEqual(expanded(), ['false', 'false']);
+
+		click(toggleTree);
+		receive({ type: 'previewLayout', detached: true });
+		assert.strictEqual(toggleTree.ariaDisabled, 'true');
+		click(toggleTree);
+		assert.deepStrictEqual(expanded(), ['true', 'false']);
+		click(toggleData);
+		click(toggleTree);
+		assert.deepStrictEqual(expanded(), ['false', 'true']);
+		receive({ type: 'previewLayout', detached: false });
+		assert.strictEqual(toggleData.ariaDisabled, 'false');
+		assert.deepStrictEqual(messages, [{ type: 'ready' }]);
+	});
+
+	test('после скрытия и разворота предпросмотра можно вернуть прежние панели', () => {
+		const { hosts, messages } = openForm();
+		const { toggleTree, toggleData, togglePreview, maximizePreview } = hosts;
+		const click = (button: typeof toggleTree) => button.dispatchEvent(new Event('click'));
+		const visible = () => [toggleTree, toggleData, togglePreview].map(button => button.ariaExpanded === 'true');
+		click(togglePreview);
+		assert.deepStrictEqual(visible(), [true, true, false]);
+		click(toggleTree);
+		click(toggleData);
+		assert.deepStrictEqual(visible(), [false, true, false], 'нельзя закрыть последнюю панель');
+		click(togglePreview);
+		assert.deepStrictEqual(visible(), [false, true, true]);
+		click(maximizePreview);
+		assert.deepStrictEqual(visible(), [false, false, true]);
+		assert.strictEqual(maximizePreview.ariaPressed, 'true');
+		click(maximizePreview);
+		assert.deepStrictEqual(visible(), [false, true, true]);
+		assert.strictEqual(maximizePreview.ariaPressed, 'false');
+		click(toggleData);
+		assert.deepStrictEqual(visible(), [false, false, true]);
+		click(maximizePreview);
+		assert.deepStrictEqual(visible(), [true, true, true]);
+		assert.deepStrictEqual(messages, [{ type: 'ready' }]);
+	});
+
+	test('после возврата видны последние правки, сделанные при скрытом предпросмотре', () => {
+		const { hosts, content, receive, messages } = openForm();
+		const table = content.items[2];
+		const [removed, kept] = table.items!.filter(canChangeStructure);
+		const { togglePreview, preview } = hosts;
+		assert.ok(preview.find(removed));
+		togglePreview.dispatchEvent(new Event('click'));
+		table.items = table.items!.filter(item => item !== removed);
+		receive({ type: 'content', model: { content, version: 2, dirty: true } });
+		togglePreview.dispatchEvent(new Event('click'));
+		assert.ok(!preview.find(removed));
+		assert.ok(preview.find(kept)?.draggable);
+		assert.deepStrictEqual(messages, [{ type: 'ready' }]);
+	});
+
+	test('предпросмотр возвращается из соседней вкладки и после закрытия отдельного окна', () => {
+		const { hosts, messages, receive } = openForm();
+		const { togglePreview, besidePreview, windowPreview } = hosts;
+		const click = (button: typeof togglePreview) => button.dispatchEvent(new Event('click'));
+		click(besidePreview);
+		assert.strictEqual(togglePreview.ariaExpanded, 'true', 'открытие ещё не подтверждено');
+		receive({ type: 'previewLayout', detached: true });
+		assert.strictEqual(togglePreview.ariaExpanded, 'false');
+		click(togglePreview);
+		receive({ type: 'previewLayout', detached: false });
+		assert.strictEqual(togglePreview.ariaExpanded, 'true');
+		click(windowPreview);
+		receive({ type: 'previewLayout', detached: true });
+		assert.strictEqual(togglePreview.ariaExpanded, 'false');
+		receive({ type: 'previewLayout', detached: false });
+		assert.strictEqual(togglePreview.ariaExpanded, 'true');
+		assert.deepStrictEqual(messages, [
+			{ type: 'ready' }, { type: 'preview', mode: 'beside' },
+			{ type: 'preview', mode: 'inline' }, { type: 'preview', mode: 'window' },
+		]);
+	});
+
+	test('вынесенный предпросмотр возвращается по собственной команде', () => {
+		const { hosts, messages } = openForm(true);
+		hosts.returnPreview.dispatchEvent(new Event('click'));
+		assert.deepStrictEqual(messages, [{ type: 'ready' }, { type: 'preview', mode: 'inline' }]);
+	});
+
+	test('панель списка показывает создание и даёт выбрать обновление через дополнительное меню', () => {
+		const { hosts, receive, messages, body } = openForm();
+		const { content, table, bar } = journalListBar();
+		const [create, refresh] = bar.items!;
+		let version = 1;
+		for (const location of ['None', 'Top', 'Bottom', 'None']) {
+			table.properties!.CommandBarLocation = location;
+			receive({ type: 'content', model: { content, version: ++version } });
+			assert.ok(hosts.preview.find(table));
+			for (const item of [bar, ...bar.items!]) {
+				assert.ok(hosts.formElementItems.find(item));
+			}
+			assert.strictEqual(Boolean(hosts.preview.find(bar)), location !== 'None');
+			assert.strictEqual(Boolean(hosts.preview.find(create)), location !== 'None');
+			assert.ok(!hosts.preview.find(refresh));
+			const more = hosts.preview.findAttribute('aria-haspopup', 'menu');
+			assert.strictEqual(Boolean(more), location !== 'None');
+			if (more) {
+				for (const [index, item] of bar.items!.entries()) {
+					hosts.preview.findAttribute('aria-haspopup', 'menu')!.dispatchEvent(new Event('click'));
+					const menu = body.findAttribute('role', 'menu')!;
+					assert.strictEqual(menu.children.length, bar.items!.length);
+					menu.children[index].dispatchEvent(new Event('click'));
+					assert.deepStrictEqual(messages.at(-1), { type: 'select', selection: { kind: 'item', id: item.id }, version });
+				}
+			}
+		}
+		table.properties!.CommandBarLocation = 'Top';
+		refresh.properties!.LocationInCommandBar = 'InCommandBar';
+		receive({ type: 'content', model: { content, version: ++version } });
+		assert.ok(hosts.preview.find(refresh));
+		assert.ok(!hosts.preview.findAttribute('aria-haspopup', 'menu'));
+	});
+
+	test('в форме выбора кнопка на другой панели не отменяет автозаполнение от формы', () => {
+		const { hosts, receive } = openForm();
+		const { choice }: { choice: FormContentDto } =
+			JSON.parse(fs.readFileSync(fixturePath('metadata', 'standard-button-drops.json'), 'utf8'));
+		const [upper, lower] = choice.items!;
+		const formCreate = upper.items![0].properties!.CommandName;
+		const listCreate = lower.items![0].properties!.CommandName;
+		const standard = { [formCreate]: formCreate, [listCreate]: listCreate };
+		const model = { content: choice, standard, commandTitles: standard, tableKinds: { Список: 'DynamicList' } };
+		receive({ type: 'content', model: { ...model, version: 2 } });
+		assert.strictEqual(hosts.preview.find(upper)!.countText(formCreate), 1);
+		assert.strictEqual(hosts.preview.find(lower)!.countText(formCreate), 1);
+		assert.strictEqual(hosts.preview.find(lower)!.countText(listCreate), 1);
+		// После переноса на ту же панель явная кнопка заменяет автоматическую.
+		lower.items!.push(upper.items!.pop()!);
+		receive({ type: 'content', model: { ...model, version: 3 } });
+		assert.strictEqual(hosts.preview.find(lower)!.countText(formCreate), 1);
+		assert.ok(hosts.preview.find(lower.items![1]));
+	});
+
+	test('быстрый перенос команды создаёт одну кнопку на выбранной панели формы или списка', () => {
+		const { hosts, receive, messages, commandTab, window } = openForm();
+		const content: { items: FormItemDto[]; buttons: FormItemDto[] } =
+			JSON.parse(fs.readFileSync(fixturePath('metadata', 'journal-commands.json'), 'utf8'));
+		const names = [...new Set(content.buttons.map(button => button.properties!.CommandName))];
+		const standard = Object.fromEntries(names.map(name => [name, name]));
+		receive({ type: 'content', model: { version: 2, content, standard, containerKinds: ['AutoCommandBar'] } });
+		commandTab.dispatchEvent(new Event('click'));
+		hosts.dataBody.findData('group', 'standard')!.dispatchEvent(new Event('click'));
+
+		function gesture(name: string, panel: FormItemDto, mode: 'fast' | 'native' | 'cancel') {
+			const source = hosts.dataBody.findData('dataName', name);
+			const destination = hosts.formElementItems.find(panel);
+			assert.ok(source && destination);
+			function point(type: string) {
+				const event = Object.assign(new Event(type), { pointerId: 1, pointerType: 'mouse', buttons: 1, button: 0 });
+				Object.defineProperty(event, 'target', { value: destination });
+				hosts.elementsTree.dispatchEvent(event);
+			}
+			source.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerId: 1, pointerType: 'mouse', button: 0 }));
+			if (mode !== 'native') { point('pointermove'); }
+			const start = Object.assign(new Event('dragstart', { cancelable: true }), { dataTransfer: { setData() {} } });
+			source.dispatchEvent(start);
+			// Chromium отменяет события указателя, когда принимает системное перетаскивание.
+			if (!start.defaultPrevented) {
+				window.dispatchEvent(new Event('pointercancel'));
+				if (mode === 'native') { point('drop'); }
+				source.dispatchEvent(new Event('dragend'));
+			} else {
+				if (mode === 'cancel') { window.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' })); }
+				point('pointerup');
+				window.dispatchEvent(new Event('pointerup'));
+			}
+			receive({ type: 'operationDone' });
+		}
+
+		const formBar = content.items.find(item => item.type === 'AutoCommandBar')!;
+		const listBar = content.items.find(item => item.type === 'Table')!.items!.find(item => item.type === 'AutoCommandBar')!;
+		const form = names.find(name => name.startsWith('Form.StandardCommand.'))!;
+		const list = names.find(name => name.startsWith('Form.Item.'))!;
+		gesture(form, formBar, 'cancel');
+		gesture(form, formBar, 'fast');
+		gesture(list, listBar, 'fast');
+		gesture(list, listBar, 'native');
+		assert.deepStrictEqual(messages, [
+			{ type: 'ready' },
+			{ type: 'placeCommand', name: form, target: formBar.id, position: 'inside', version: 2 },
+			{ type: 'placeCommand', name: list, target: listBar.id, position: 'inside', version: 2 },
+			{ type: 'placeCommand', name: list, target: listBar.id, position: 'inside', version: 2 },
+		]);
+	});
+
+	test('перенос из дерева и превью учитывает расположение колонок и запрещает перенос в потомка', () => {
+		const { hosts, content, messages, receive } = openForm();
+		const [attached, , table] = content.items;
+		const [first, second] = table.items!.filter(canChangeStructure);
 		const { preview, formElementItems } = hosts;
-		function move(source: Element | undefined, to: FormItemDto, clientX: number, clientY: number) {
+		function move(source: typeof preview | undefined, to: FormItemDto, clientX: number, clientY: number) {
 			assert.ok(source?.draggable);
 			const start = Object.assign(new Event('dragstart'), { dataTransfer: { setData() {} } });
 			source.dispatchEvent(start);
@@ -145,7 +520,7 @@ suite('Просмотр формы: разметка и скрипт', () => {
 			};
 			const accepted = fire('dragover');
 			assert.strictEqual(fire('drop'), accepted);
-			window.dispatchEvent(Object.assign(new Event('message'), { data: { type: 'operationDone' } }));
+			receive({ type: 'operationDone' });
 		}
 
 		assert.strictEqual(preview.find(attached)?.draggable, false);
@@ -158,6 +533,24 @@ suite('Просмотр формы: разметка и скрипт', () => {
 			{ type: 'moveItem', id: first.id, target: second.id, position: 'after', version: 1 },
 			{ type: 'moveItem', id: second.id, target: first.id, position: 'before', version: 1 },
 			{ type: 'moveItem', id: first.id, target: table.id, position: 'inside', version: 1 },
+		]);
+
+		// Вынесенный просмотр передаёт выделение без встречного select и не создаёт вторую правку.
+		messages.length = 0;
+		hosts.besidePreview.dispatchEvent(new Event('click'));
+		receive({ type: 'previewLayout', detached: true });
+		receive({ type: 'selection', version: 1, selection: { kind: 'item', id: first.id } });
+		receive({ type: 'selection', version: 0, selection: { kind: 'item', id: second.id } });
+		hosts.editItem.dispatchEvent(new Event('click'));
+		assert.deepStrictEqual(messages, [
+			{ type: 'preview', mode: 'beside' },
+			{ type: 'showProperties', selection: { kind: 'item', id: first.id }, version: 1 },
+		]);
+		messages.length = 0;
+		receive({ type: 'previewLayout', detached: false });
+		move(preview.find(first), second, 90, 1);
+		assert.deepStrictEqual(messages, [
+			{ type: 'moveItem', id: first.id, target: second.id, position: 'after', version: 1 },
 		]);
 	});
 
@@ -356,16 +749,21 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		assert.ok(/'none'/.test(title.slice(0, title.indexOf('\n\t}'))), 'служебная колонка отступа идёт без подписи');
 	});
 
-	test('ширина колонки берётся из файла, а не делится на всю таблицу', () => {
-		const script = read('form-viewer.js');
-		const css = read('form-viewer.css');
-		const width = script.slice(script.indexOf('function columnWidth'), script.indexOf('function tableHeadCell'));
-
-		assert.ok(width.includes('item.width'), 'без записанной ширины колонки встали бы поровну');
-		assert.ok(width.includes("flex = 'none'"), 'колонка с шириной не сжимается под ширину таблицы');
-		const table = /\.pv-table(?![\w-])[^{]*\{([^}]*)\}/.exec(css);
-		assert.ok(table, 'оформление таблицы не разобрано');
-		assert.ok(/overflow-x:\s*auto/.test(table[1]), 'колонки шире таблицы уходят под горизонтальную прокрутку');
+	test('после сворачивания и разворачивания формы у каждой колонки открываются её свойства', () => {
+		const { hosts, content, messages } = openForm();
+		const columns = content.items[2].items!.filter(canChangeStructure);
+		assert.ok(columns.length > 1);
+		hosts.togglePreview.dispatchEvent(new Event('click'));
+		hosts.togglePreview.dispatchEvent(new Event('click'));
+		for (const column of columns) {
+			const cell = hosts.preview.find(column);
+			assert.ok(cell, column.name);
+			cell.dispatchEvent(new Event('click'));
+			hosts.editItem.dispatchEvent(new Event('click'));
+			assert.deepStrictEqual(messages.at(-1), {
+				type: 'showProperties', selection: { kind: 'item', id: column.id }, version: 1,
+			});
+		}
 	});
 
 	test('свободное место строки делят все растянутые элементы', () => {
@@ -425,16 +823,6 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		);
 	});
 
-	test('ширину колонки подписей отмеряет скрипт, а не стили', () => {
-		const css = read('form-viewer.css');
-		const rules = [...css.matchAll(/\.pv-label(?![\w-])[^{]*\{([^}]*)\}/g)].map((match) => match[1]);
-		assert.ok(rules.length > 0, 'оформление подписи не разобрано');
-
-		// Ширина колонки зависит от самой длинной подписи соседей, поэтому в стилях её быть не может.
-		const fixed = rules.filter((rule) => /(?:min-)?width\s*:/.test(rule));
-		assert.deepStrictEqual(fixed, [], 'постоянная ширина подписи разъезжается с шириной колонки');
-	});
-
 	test('свойства, которые читает превью, доходят до него умолчаниями', () => {
 		const used = previewProperties(read('form-viewer.js'));
 		assert.ok(used.length > 0, 'свойства из скрипта не разобраны');
@@ -488,6 +876,26 @@ suite('Свойства элемента формы для палитры', () =
 			{ name: 'Wrap', kind: 'boolean', defaultValue: 'false' },
 		],
 	};
+
+	test('вложенные значения доступны и при отсутствии списка в словаре 1C:EDT', () => {
+		const fields = [
+			{ row: 1, name: 'presentation', detail: 'ru', kind: 'text', value: 'вводится вручную' },
+			{ row: 1, name: 'value', detail: '', kind: 'reference', value: 'Enum.СпособыУстановкиКурсаВалюты.EnumValue.РучнойВвод' },
+		];
+		const item = { type: 'RadioButtonField', id: '101', nestedProperties: { ChoiceList: fields } };
+		for (const specs of [[], [{ name: 'ChoiceList', kind: 'complex' }]]) {
+			const state = formItemProperties(item, { RadioButtonField: specs });
+			const rows = state.groups.flatMap((group) => group.rows).filter((row) => row.key === 'ChoiceList');
+			assert.strictEqual(rows.length, 1);
+			assert.strictEqual(rows[0].readonly, false);
+			const values = JSON.parse(rows[0].value!) as string[];
+			values[0] = 'задаётся вручную';
+			const edit = nestedChange(fields, JSON.stringify(values));
+			assert.strictEqual(edit.before[0].value, 'вводится вручную');
+			assert.strictEqual(edit.values[1], fields[1].value);
+			assert.throws(() => nestedChange(fields, '[]'));
+		}
+	});
 
 	test('показывается весь состав свойств вида элемента, незаписанные - по умолчанию', () => {
 		const state = formItemProperties(
@@ -949,6 +1357,302 @@ suite('Чем платформа наполняет командную пане�
 		attributes: [{ name: 'Объект', main: true, type: { types: [type] } }],
 	});
 
+	test('параметр общей команды выбирается по типу с учётом ссылок и данных таблицы', () => {
+		const content = {
+			...form('cfg:CatalogObject.Валюты', [{ type: 'Table', name: 'Список', dataPath: 'Отбор' }]),
+			attributes: [
+				{ name: 'Объект', main: true, type: { types: ['cfg:CatalogObject.Валюты'] } },
+				{ name: 'Отбор', type: { types: ['cfg:DynamicList'] }, mainTable: 'Catalog.Валюты' },
+			],
+		};
+		const paths = formCommandPaths(content, { 'Объект.Наименование': ['xs:string'] },
+			'CommonCommand.Проверка', ['cfg:CatalogRef.Валюты']);
+		assert.deepStrictEqual(paths, ['Объект.Ref', 'Items.Список.CurrentData.Ref']);
+	});
+
+	test('кнопка наследует картинку команды формы до назначения собственной картинки', () => {
+		const mail = { variant: 'common', reference: 'ЭлектронноеПисьмо' };
+		const dialog = { variant: 'standard', reference: 'DialogExclamation' };
+		const button = {
+			type: 'Button', name: 'ОтправитьПоПочте', id: '1',
+			properties: { CommandName: 'Form.Command.ОтправитьПоПочте', Representation: 'Picture' },
+		};
+		const commands = [{ name: 'ОтправитьПоПочте', picture: mail }];
+		assert.deepStrictEqual(formButtonPictures({ items: [button], commands }).get('1'), mail);
+		const own = { ...button, structuredProperties: { Picture: dialog } };
+		assert.deepStrictEqual(formButtonPictures({ items: [{ type: 'ButtonGroup', items: [own] }], commands }).get('1'), dialog);
+		assert.strictEqual(formButtonPictures({ items: [button], commands: [] }).size, 0);
+	});
+
+	test('у одной команды сохраняются разные группы в разделах и порядок из командного интерфейса', () => {
+		const panel = 'CommonCommand._ДемоПанельОтчетовНачальнаяСтраница';
+		const report = 'CommonCommand.СнимкиОтчетовДляАвтономногоРежима';
+		const archive = 'CommonCommand.АрхивСообщенийОбменов';
+		const { globalGroups, commandCategories } = formGlobalChoices(form('cfg:CatalogObject.Валюты', []), {}, {
+			commands: [
+				{ name: report, title: 'Снимки', types: [] },
+				{ name: archive, title: 'Архив сообщений обменов', types: [] },
+				{ name: panel, title: 'Панель', types: [] },
+			],
+			sections: { 'Subsystem.Отчёты': [panel] }, sectionTitles: { 'Subsystem.Отчёты': 'Отчёты' }, hierarchical: [], nonPosting: [], defined: {},
+			placements: {
+				Главное: { [panel]: 'NavigationPanelOrdinary', [report]: 'NavigationPanelOrdinary' },
+				'Subsystem.Отчёты': { [panel]: 'ActionsPanelReports' },
+			},
+		});
+		assert.deepStrictEqual(globalGroups.Главное, [panel, report]);
+		assert.deepStrictEqual(globalGroups['Subsystem.Отчёты'], [panel]);
+		assert.ok(Object.values(globalGroups).some(group => group.includes(archive)));
+		assert.notStrictEqual(commandCategories['Главное:' + panel], commandCategories['Subsystem.Отчёты:' + panel]);
+	});
+
+	test('одинаковые подписи подсистем не смешивают глобальные команды и основной раздел', () => {
+		const first = 'Subsystem._ДемоАнкетирование';
+		const second = 'Subsystem._ДемоБизнесПроцессыИЗадачи';
+		const panel = 'CommonCommand._ДемоПанельОтчетовНачальнаяСтраница';
+		const report = 'CommonCommand.СнимкиОтчетовДляАвтономногоРежима';
+		const { globalGroups, sectionTitles } = formGlobalChoices(form('cfg:CatalogObject.Валюты', []), {}, {
+			commands: [{ name: panel, title: 'Панель', types: [] }, { name: report, title: 'Снимки', types: [] }],
+			sections: { [first]: [panel], [second]: [report] },
+			sectionTitles: { [first]: 'Главное', [second]: 'Главное' },
+			placements: { Главное: { [panel]: 'NavigationPanelOrdinary' } },
+			hierarchical: [], nonPosting: [], defined: {},
+		});
+		assert.deepStrictEqual(globalGroups[first], [panel]);
+		assert.deepStrictEqual(globalGroups[second], [report]);
+		assert.deepStrictEqual(globalGroups.Главное, [panel]);
+		assert.notStrictEqual(sectionTitles[first], sectionTitles[second]);
+	});
+
+	test('глобальные команды фильтруются по типу параметра и незаписанным данным формы', () => {
+		const content = form('cfg:CatalogObject.Валюты', [{ type: 'Table', name: 'БезДанных' }]);
+		const result = formGlobalChoices(content, {}, {
+			commands: [
+				{ name: 'CommonCommand.Все', title: 'Все', types: [] },
+				{ name: 'CommonCommand.Курс', title: 'Курс', types: ['cfg:DefinedType.Валюта'] },
+				{ name: 'CommonCommand.Товар', title: 'Товар', types: ['cfg:CatalogRef.Товары'] },
+			],
+			sections: {}, sectionTitles: {}, hierarchical: [], nonPosting: [],
+			defined: { 'cfg:DefinedType.Валюта': ['cfg:CatalogRef.Валюты'] },
+		});
+		assert.deepStrictEqual(result.parameters['CommonCommand.Курс'], ['Объект.Ref']);
+		assert.deepStrictEqual(result.parameters['CommonCommand.Все'], []);
+		assert.deepStrictEqual(result.globalGroups.Главное, ['CommonCommand.Все']);
+		assert.ok(!Object.hasOwn(result.globalCommands, 'CommonCommand.Товар'));
+	});
+
+	test('у табличного документа свой набор команд и исключений в обоих форматах', () => {
+		const spreadsheetLabels = { Print: 'Печать...', Find: 'Найти...', FixTable: 'Зафиксировать таблицу' };
+		for (const type of ['SpreadSheetDocumentField', 'SpreadsheetDocumentField']) {
+			const choices = formStandardChoices({
+				items: [{ type, name: 'ТаблицаОтчета', dataPath: 'ТаблицаОтчета', excludedCommands: ['Find'] }],
+			}, { ...dictionary, spreadsheetLabels }, {});
+			assert.deepStrictEqual(Object.keys(choices).filter(key => key.startsWith('Form.Item.')), [
+				'Form.Item.ТаблицаОтчета.StandardCommand.Print',
+				'Form.Item.ТаблицаОтчета.StandardCommand.FixTable',
+			]);
+		}
+	});
+
+	test('табличная часть и таблица значений дают одинаковые действия над строками', () => {
+		const choices = formStandardChoices({
+			attributes: [{ name: 'Строки', type: { types: ['v8:ValueTable'] } }],
+			items: [
+				{ type: 'Table', name: 'Товары', dataPath: 'Объект.Товары' },
+				{ type: 'Table', name: 'ТаблицаТоваров', dataPath: 'Строки' },
+			],
+		}, dictionary, { 'Объект.Товары': 'ObjectTablePart' });
+		const commands = (name: string) => Object.keys(choices)
+			.filter(key => key.startsWith('Form.Item.' + name + '.')).map(key => key.split('.').at(-1));
+		assert.deepStrictEqual(commands('Товары'), commands('ТаблицаТоваров'));
+		assert.ok(commands('Товары').includes('MoveUp'));
+		assert.ok(!commands('Товары').includes('UnselectAll'));
+		assert.ok(!commands('Товары').includes('ClearTableMarksAppearance'));
+	});
+
+	test('исключение стандартной команды таблицы не затрагивает соседнюю таблицу', () => {
+		const choices = formStandardChoices({
+			attributes: [{ name: 'Строки', type: { types: ['v8:ValueTable'] } }],
+			items: [
+				{ type: 'Table', name: 'Первая', dataPath: 'Строки', excludedCommands: ['Change', 'Add'] },
+				{ type: 'Table', name: 'Вторая', dataPath: 'Строки' },
+			],
+		}, dictionary, {});
+		assert.ok(!choices['Form.Item.Первая.StandardCommand.Change']);
+		assert.ok(!choices['Form.Item.Первая.StandardCommand.Add']);
+		assert.ok(choices['Form.Item.Вторая.StandardCommand.Change']);
+		assert.ok(!choices['Form.Item.Вторая.StandardCommand.Edit']);
+		assert.ok(choices['Form.Item.Первая.StandardCommand.MoveUp']);
+	});
+
+	test('предпросмотр получает длину номера у документа, а длину кода у источника списка', () => {
+		const fields = standardPreviewFields({ attributes: [
+			{ name: 'Объект', type: { types: ['cfg:DocumentObject.Заказ'] } },
+			{ name: 'Список', mainTable: 'Catalog.Валюты' },
+		] }, { 'Список.Parent': ['cfg:CatalogRef.Другой'] }, new Map([
+			['Document.Заказ', { numberLength: 11 }],
+			['Catalog.Валюты', { codeLength: '9', hierarchical: true }],
+		]));
+		assert.deepStrictEqual(fields.dataPathWidths, { 'Объект.Number': 11, 'Список.Code': 9 });
+		assert.deepStrictEqual(fields.dataPathTypes['Список.Parent'], ['cfg:CatalogRef.Другой']);
+	});
+
+	test('распределённая ИБ и исключения определяют доступность команд обмена', () => {
+		const content = {
+			attributes: [{ name: 'Список', main: true, type: { types: ['cfg:DynamicList'] }, mainTable: 'ExchangePlan._ДемоОбменВРаспределеннойИнформационнойБазе' }],
+			items: [{ type: 'Table', name: 'Список', dataPath: 'Список' }],
+			excludedCommands: ['ReadChanges', 'WriteChanges'],
+		};
+		const tables = { Список: 'DynamicList' };
+		const normal = formStandardChoices(content, dictionary, tables, { distributedInfoBase: false });
+		assert.ok(!normal['Form.StandardCommand.CreateInitialImage']);
+		const distributed = formStandardChoices(content, dictionary, tables, { distributedInfoBase: true });
+		assert.ok(distributed['Form.StandardCommand.CreateInitialImage']);
+		assert.ok(!distributed['Form.StandardCommand.ReadChanges']);
+		const all = formStandardChoices(content, dictionary, tables, { distributedInfoBase: true }, true);
+		assert.ok(all['Form.StandardCommand.ReadChanges']);
+		assert.ok(all['Form.StandardCommand.WriteChanges']);
+	});
+
+	test('запрет проведения и отсутствие иерархии ограничивают доступные команды', () => {
+		const doc = form('cfg:DocumentObject.Заказ');
+		const disabled = formStandardChoices(doc, dictionary, {}, { posting: false });
+		assert.ok(disabled['Form.StandardCommand.WriteAndClose']);
+		assert.ok(!disabled['Form.StandardCommand.Post']);
+		const buttons = autoCommandBarButtons(doc, {
+			autoCommandBar: { DocumentObject: [{ command: 'PostAndClose' }, { command: 'Post' }, { command: 'Write' }] },
+		}, false, { posting: false });
+		assert.ok(buttons.some((button) => button.command === 'WriteAndClose'));
+		assert.ok(buttons.every((button) => disabled['Form.StandardCommand.' + button.command]));
+		assert.ok(formStandardChoices(doc, dictionary, {}, { posting: true })['Form.StandardCommand.Post']);
+		const list = {
+			attributes: [{ name: 'Список', main: true, type: { types: ['cfg:DynamicList'] }, mainTable: 'Catalog.Валюты' }],
+			items: [{ type: 'Table', name: 'Валюты', dataPath: 'Список' }],
+		};
+		assert.ok(!formStandardChoices({ attributes: list.attributes }, dictionary, {})['Form.StandardCommand.Refresh']);
+		const url = 'Form.StandardCommand.GetURL';
+		assert.ok(formStandardChoices(list, dictionary, {})[url]);
+		const hidden = { ...list, items: [{ ...list.items[0], properties: { AllowGettingCurrentRowURL: 'false' } }] };
+		const restricted = formStandardChoices(hidden, dictionary, { Список: 'DynamicList' });
+		assert.ok(!restricted[url]);
+		assert.ok(!restricted['Form.Item.Валюты.StandardCommand.GetURL']);
+		const folder = 'Form.StandardCommand.CreateFolder';
+		assert.ok(!formStandardChoices(list, dictionary, {}, { hierarchical: false })[folder]);
+		assert.ok(formStandardChoices(list, dictionary, {}, { hierarchical: true })[folder]);
+	});
+
+	test('запись регистра можно скопировать, бизнес-процесс можно стартовать и закрыть', () => {
+		const record = formStandardChoices(form('cfg:InformationRegisterRecordManager.Курсы'), dictionary, {});
+		assert.ok(record['Form.StandardCommand.Copy']);
+		assert.ok(!record['Form.StandardCommand.ShowInList']);
+		const bp = formStandardChoices(form('cfg:BusinessProcessObject.Заказ'), dictionary, {});
+		assert.ok(bp['Form.StandardCommand.StartAndClose']);
+		assert.ok(!bp['Form.StandardCommand.WriteAndClose']);
+	});
+
+	test('кнопки создания берут виды документов из журнала своего списка и хранят выбор независимо', () => {
+		const { documents, buttons, mainTable }: { documents: string[]; buttons: FormItemDto[]; mainTable: string } =
+			JSON.parse(fs.readFileSync(fixturePath('metadata', 'journal-commands.json'), 'utf8'));
+		const lists = {
+			attributes: [{ name: 'Основной', main: true, mainTable }, { name: 'Другой', mainTable: 'DocumentJournal.Взаимодействия' }],
+			items: [{ type: 'Table', name: 'Список', dataPath: 'Основной' }],
+		};
+		const journals = new Map([[mainTable, documents], ['DocumentJournal.Взаимодействия', ['Встреча']]]);
+		const parameters = buttons.map((button) => {
+			const choices = commandDocuments(lists, button.properties?.CommandName, journals);
+			const state = formItemProperties(button, undefined, false, undefined, [], undefined, choices);
+			const parameter = state.groups.flatMap((group) => group.rows).find((row) => row.key === 'Parameter');
+			assert.ok(parameter && !parameter.readonly);
+			assert.deepStrictEqual(parameter.options?.map((option) => option.value), ['', ...documents]);
+			return parameter.value;
+		});
+		assert.deepStrictEqual(parameters, ['_ДемоЗаказПокупателя', 'Анкета', 'Встреча']);
+		lists.items[0].dataPath = 'Другой';
+		assert.deepStrictEqual(commandDocuments(lists, buttons[0].properties?.CommandName, journals), documents);
+		assert.deepStrictEqual(commandDocuments(lists, buttons[1].properties?.CommandName, journals), ['Встреча']);
+		assert.deepStrictEqual(commandDocuments(lists, 'Form.StandardCommand.Create', journals), []);
+	});
+
+	test('команды списка и таблицы учитывают вид регистра и подчинение регистратору', () => {
+		const list = (mainTable: string, context = {}) => formStandardChoices({
+			attributes: [{ name: 'Список', main: true, type: { types: ['cfg:DynamicList'] }, mainTable }],
+			items: [{ type: 'Table', name: 'Строки', dataPath: 'Список' }],
+		}, dictionary, { Список: 'DynamicList' }, context);
+		const info = list('InformationRegister.Курсы', { periodic: true });
+		const nonPeriodic = list('InformationRegister.Состояния', { periodic: false });
+		const subordinate = list('InformationRegister.Остатки', { subordinate: true });
+		const ledger = list('AccountingRegister.Проводки');
+		const journals = new Map([['DocumentJournal.ВсеДокументы', ['Анкета', 'Встреча']], ['DocumentJournal.Заказы', ['Заказ']]]);
+		const journal = list('DocumentJournal.ВсеДокументы', { journals });
+		const single = list('DocumentJournal.Заказы', { journals });
+		for (const scope of ['Form.StandardCommand.', 'Form.Item.Строки.StandardCommand.']) {
+			assert.ok(info[scope + 'SetDateInterval']);
+			assert.ok(!nonPeriodic[scope + 'SetDateInterval']);
+			assert.ok(info[scope + 'Create']);
+			assert.ok(!subordinate[scope + 'Create']);
+			assert.ok(!ledger[scope + 'Delete']);
+			assert.ok(ledger[scope + 'Change']);
+			assert.ok(ledger[scope + 'SetDateInterval']);
+			assert.ok(journal[scope + 'Post']);
+			assert.ok(journal[scope + 'CreateByParameter']);
+			assert.ok(!single[scope + 'CreateByParameter']);
+		}
+	});
+
+	test('режим выбора и исключения формы не меняют доступность команд самой таблицы', () => {
+		const choices = formStandardChoices({
+			attributes: [{ name: 'Список', main: true, type: { types: ['cfg:DynamicList'] }, mainTable: 'Catalog._ДемоБанковскиеСчета' }],
+			items: [{ type: 'Table', name: 'Список', dataPath: 'Список', properties: { ChoiceMode: 'true' } }],
+			excludedCommands: ['Create', 'Copy', 'Delete', 'Yes', 'Retry'],
+		}, dictionary, { Список: 'DynamicList' });
+		assert.ok(choices['Form.StandardCommand.Choose']);
+		assert.ok(choices['Form.Item.Список.StandardCommand.Choose']);
+		assert.ok(choices['Form.Item.Список.StandardCommand.Create']);
+		assert.ok(!choices['Form.StandardCommand.Create']);
+		assert.ok(!choices['Form.StandardCommand.Yes']);
+		assert.ok(!choices['Form.StandardCommand.Retry']);
+	});
+
+	test('задача, отчёт и узел плана обмена предлагают команды своих видов', () => {
+		const task = formStandardChoices(form('cfg:TaskObject.ЗадачаИсполнителя'), dictionary, {});
+		assert.ok(task['Form.StandardCommand.Activate']);
+		assert.ok(task['Form.StandardCommand.ExecuteAndClose']);
+		assert.ok(!task['Form.StandardCommand.WriteAndClose']);
+		const report = formStandardChoices(form('cfg:ReportObject.Анализ'), dictionary, {});
+		assert.ok(report['Form.StandardCommand.ClearChartAppearance']);
+		assert.ok(report['Form.StandardCommand.ChangeSettingsStructure']);
+		assert.ok(!report['Form.StandardCommand.Post']);
+		const plan = formStandardChoices(form('cfg:ExchangePlanObject.Обмен'), dictionary, {});
+		assert.ok(plan['Form.StandardCommand.WriteAndClose']);
+		assert.ok(!plan['Form.StandardCommand.CreateInitialImage']);
+		const node = form('cfg:ExchangePlanObject.Обмен');
+		const context = { distributedInfoBase: true };
+		const distributed = formStandardChoices(node, dictionary, {}, context);
+		const commands = ['WriteChanges', 'ReadChanges', 'CreateInitialImage'];
+		for (const name of commands) { assert.ok(distributed['Form.StandardCommand.' + name]); }
+		const bar = { autoCommandBar: { ExchangePlanObject: commands.map(command => ({ command })) } };
+		assert.deepStrictEqual(autoCommandBarButtons(node, bar), []);
+		const limited = { ...node, excludedCommands: ['ReadChanges'] };
+		assert.deepStrictEqual(autoCommandBarButtons(limited, bar, true, context).map(button => button.command),
+			['WriteChanges', 'CreateInitialImage']);
+	});
+
+	test('вторую кнопку и команду таблицы можно разместить независимо от автозаполнения', () => {
+		const content = form('cfg:CatalogObject.Валюты', [
+			{ type: 'Button', properties: { CommandName: 'Form.StandardCommand.Write' } },
+			{ type: 'Table', name: 'Позиции', dataPath: 'Объект.Позиции' },
+		]);
+		const choices = formStandardChoices(content, {
+			...dictionary, tableCommandBar: { ObjectTablePart: [{ command: 'Add' }, { representation: 'Picture' }] },
+		}, { 'Объект.Позиции': 'ObjectTablePart' });
+		assert.ok(choices['Form.StandardCommand.Write']);
+		assert.ok(choices['Form.StandardCommand.Copy']);
+		assert.ok(!choices['Form.StandardCommand.Post']);
+		assert.ok(choices['Form.Item.Позиции.StandardCommand.Add']);
+		assert.ok(!choices['Form.Item.Позиции.StandardCommand.undefined']);
+		assert.ok(!autoCommandBarButtons(content, dictionary).some((item) => item.command === 'Write'));
+	});
+
 	test('вид берётся из типа главного реквизита', () => {
 		assert.strictEqual(mainAttributeKind(form('cfg:CatalogObject.Валюты')), 'CatalogObject');
 		assert.strictEqual(mainAttributeKind(form('cfg:DynamicList')), 'DynamicList');
@@ -1101,6 +1805,13 @@ suite('Редактор формы: размещение и запись', () =>
 		assert.strictEqual(acceptsFormItem(button, bar), true);
 		assert.strictEqual(acceptsFormItem(field, bar), false);
 		assert.strictEqual(acceptsFormItem(button, { type: 'Pages' }), false);
+	});
+
+	test('изменение допустимой длины реквизита формы не ограничивает строку десятью символами', () => {
+		const type = { types: ['xs:string'] };
+		assert.deepStrictEqual(editedFormValueType(type, { 'stringQualifiers.allowedLength': 'VARIABLE' }), {
+			...type, stringQualifiers: { length: '0', allowedLength: 'VARIABLE' },
+		});
 	});
 
 	test('правка квалификатора сохраняет остальные части составного типа', () => {

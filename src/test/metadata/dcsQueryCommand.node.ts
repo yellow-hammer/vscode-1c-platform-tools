@@ -357,15 +357,25 @@ describe('Команда агента dcs.query: комментарии и пу�
 		assert.ok(!('error' in panel), 'сообщение панели с пустым текстом разбирается');
 	});
 
-	test('apply моделью с потерей комментариев: запись идёт, в ответе comments и предупреждение', async () => {
+	test('apply сохраняет комментарий при смене флага и предупреждает при потере после пересборки', async () => {
 		const info = { dataSets: [{ name: 'Основной', type: 'query', query: TEXT, autoFillFields: false }], parameters: [] };
 		const io: DcsQueryIo = {
 			readInfo: async () => ({ json: JSON.parse(JSON.stringify(info)) as unknown }),
 			runBatch: async () => ({ exitCode: 0, stdout: JSON.stringify(['']), stderr: '' }),
 			errorText: (result) => result.stderr,
 		};
-		const model = JSON.parse(JSON.stringify(dcsQueryParse(api, TEXT).model)) as { statements: Array<{ parts: Array<{ distinct: boolean }> }> };
+		const model = JSON.parse(JSON.stringify(dcsQueryParse(api, TEXT).model)) as {
+			statements: Array<{ parts: Array<{ distinct: boolean; fields: Array<{ alias: string }> }> }>;
+		};
 		model.statements[0].parts[0].distinct = true;
+		const flag = dcsQueryActionOf({ action: 'apply', dataSet: 'Основной', model });
+		assert.ok(!('error' in flag) && flag.action === 'apply');
+		const kept = await dcsQueryApply(api, io, flag, { objectXml: 'C:/x/Template.xml', schemaVersion: 'V2_20' });
+		assert.ok('data' in kept);
+		assert.deepEqual(kept.data.comments, { total: 1, dropped: 0 });
+		assert.equal(kept.warning, undefined);
+
+		model.statements[0].parts[0].fields[0].alias = 'Ссылка2';
 		const action = dcsQueryActionOf({ action: 'apply', dataSet: 'Основной', model });
 		assert.ok(!('error' in action) && action.action === 'apply');
 		const outcome = await dcsQueryApply(api, io, action as Extract<DcsQueryAction, { action: 'apply' }>, { objectXml: 'C:/x/Template.xml', schemaVersion: 'V2_20' });

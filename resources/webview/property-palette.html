@@ -2,7 +2,11 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
-<style>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src {{CSP_SOURCE}} 'nonce-{{UI_NONCE}}'; script-src 'nonce-{{UI_NONCE}}';">
+<link rel="stylesheet" href="{{SHARED_URI}}/metadata-types.css" />
+<link rel="stylesheet" href="{{SHARED_URI}}/picture-picker.css" />
+<style nonce="{{UI_NONCE}}">
+{{UI_STYLES}}
 	body {
 		margin: 0;
 		padding: 0;
@@ -20,48 +24,22 @@
 		align-items: center;
 		padding: 6px 8px;
 	}
-	.toolbar input {
-		flex: 1;
-		min-width: 0;
-		padding: 3px 6px;
-		border-radius: 2px;
-		border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
-		background: var(--vscode-input-background);
-		color: var(--vscode-input-foreground);
-		font-family: inherit;
-		font-size: inherit;
-	}
-	.toolbar input:focus {
-		outline: 1px solid var(--vscode-focusBorder);
-		outline-offset: -1px;
-	}
-	.toolbar button {
-		flex: none;
-		background: transparent;
-		border: 1px solid transparent;
-		border-radius: 3px;
-		color: var(--vscode-foreground);
-		font-family: inherit;
-		font-size: 11px;
-		padding: 3px 6px;
-		cursor: pointer;
-		opacity: 0.7;
-	}
+	.toolbar .ui-find { flex: 1; }
+	.toolbar button { flex: none; }
 	.toolbar button.is-active {
 		opacity: 1;
 		border-color: var(--vscode-focusBorder);
 	}
 	.header {
-		padding: 0 10px 6px 10px;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: var(--ui-space-2) var(--ui-space-4);
+		padding: var(--ui-space-2) var(--ui-space-4) var(--ui-space-4);
 	}
-	.title {
-		font-weight: 600;
-		word-break: break-word;
-	}
-	.subtitle {
-		font-size: 11px;
-		opacity: 0.7;
-	}
+	.header:empty { display: none; }
+	.title { color: var(--ui-bright); font-weight: 600; overflow-wrap: anywhere; }
+	.subtitle { color: var(--ui-muted); font-size: var(--ui-compact-font-size); overflow-wrap: anywhere; }
 	.list {
 		flex: 1;
 		min-height: 0;
@@ -70,45 +48,54 @@
 		padding-bottom: 4px;
 	}
 	.group-title {
-		padding: 6px 10px 2px 10px;
-		font-size: 11px;
-		text-transform: uppercase;
-		letter-spacing: 0.03em;
-		opacity: 0.7;
+		position: sticky;
+		top: 0;
+		background: var(--ui-head);
+		box-shadow: inset 0 -1px var(--ui-edge);
+		padding: var(--ui-space-2) var(--ui-space-4);
+		font-weight: 600;
+		color: var(--ui-bright);
+		overflow-wrap: anywhere;
 	}
 	.row {
+		min-height: var(--ui-row-height);
 		display: flex;
 		gap: 8px;
-		padding: 2px 10px;
-		align-items: baseline;
+		padding: var(--ui-space-1) var(--ui-space-4);
+		scroll-margin-block-start: var(--ui-control-height);
+		align-items: center;
+		border-bottom: 1px solid var(--ui-edge);
 		cursor: default;
 	}
 	.row:hover {
 		background: var(--vscode-list-hoverBackground);
 	}
 	.row.is-selected {
-		background: var(--vscode-list-activeSelectionBackground);
-		color: var(--vscode-list-activeSelectionForeground);
+		background: var(--ui-selection-bg);
+		color: var(--ui-selection-fg);
 		outline: 1px dotted var(--vscode-contrastActiveBorder, transparent);
 		outline-offset: -1px;
 	}
+	.row-value.with-preview { display: flex; align-items: center; gap: 4px; min-width: 0; }
+	.row-value.with-preview img { flex: none; object-fit: contain; }
+	.row-value.with-preview button { min-width: 0; }
 	.row-label {
-		flex: 0 0 45%;
-		opacity: 0.8;
+		flex: 0 0 min(44%, 21em);
+		color: var(--ui-caption);
 		word-break: break-word;
 	}
+	.row.is-selected .row-label { color: inherit; }
 	.row-value {
 		flex: 1;
 		min-width: 0;
 		word-break: break-word;
 	}
 	.row.is-changed .row-label {
-		opacity: 1;
 		font-weight: 600;
 	}
 	.row-state {
 		display: block;
-		font-size: 11px;
+		font-size: 0.92em;
 		opacity: 0.75;
 	}
 	.row-state.is-extended {
@@ -119,21 +106,26 @@
 		color: inherit;
 		opacity: 0.8;
 	}
-	.row-value input[type="text"],
+	.row-value input:is([type="text"], [type="password"]),
 	.row-value textarea,
 	.row-value select,
 	.row-value .list-button {
 		width: 100%;
 		box-sizing: border-box;
-		padding: 1px 3px;
-		border: 1px solid transparent;
-		border-radius: 2px;
-		background: transparent;
-		color: inherit;
+		min-height: var(--ui-row-height);
+		padding: 1px var(--ui-space-2);
+		border: 1px solid var(--ui-contrast-border);
+		border-radius: var(--ui-radius-sm);
+		background: var(--ui-input-bg);
+		color: var(--ui-input-fg);
 		font-family: inherit;
 		font-size: inherit;
 	}
-	.row-value input[type="text"]:hover,
+	.row-value :is(input, select, textarea):is(:disabled, [readonly]) {
+		background: transparent;
+		color: inherit;
+	}
+	.row-value input:is([type="text"], [type="password"]):hover,
 	.row-value textarea:hover,
 	.row-value select:hover,
 	.row-value .list-button:hover {
@@ -188,7 +180,7 @@
 		border-color: transparent;
 		text-decoration: underline;
 	}
-	.row-value input[type="text"]:focus,
+	.row-value input:is([type="text"], [type="password"]):focus,
 	.row-value textarea:focus,
 	.row-value select:focus {
 		background: var(--vscode-input-background);
@@ -199,6 +191,9 @@
 	.row-value textarea {
 		display: block;
 		resize: vertical;
+		field-sizing: content;
+		min-height: var(--ui-control-height);
+		max-height: 12em;
 	}
 	/* Раскрытый список рисует браузер: фон ему нужен непрозрачный, а схема тёмная в тёмных темах */
 	.row-value select:focus,
@@ -214,7 +209,14 @@
 		margin: 0;
 		vertical-align: middle;
 	}
+	@media (min-width: 740px) {
+		.row-value { max-width: 52em; }
+		.toolbar .ui-find { max-width: 30em; }
+		.header { padding-top: var(--ui-space-1); }
+		.row-value input[type=text], .row-value select { min-height: var(--ui-control-height); }
+	}
 	.save-bar {
+		background: var(--ui-head);
 		display: none;
 		gap: 8px;
 		align-items: center;
@@ -227,7 +229,7 @@
 	.save-status {
 		flex: 1;
 		min-width: 0;
-		font-size: 11px;
+		font-size: 0.92em;
 		opacity: 0.8;
 		word-break: break-word;
 	}
@@ -235,51 +237,43 @@
 		opacity: 1;
 		color: var(--vscode-errorForeground);
 	}
-	.save-bar button {
-		flex: none;
-		padding: 3px 10px;
-		border: none;
-		border-radius: 2px;
-		background: var(--vscode-button-background);
-		color: var(--vscode-button-foreground);
-		font-family: inherit;
-		font-size: inherit;
-		cursor: pointer;
-	}
-	.save-bar button:disabled {
-		opacity: 0.5;
-		cursor: default;
-	}
 	.hint {
 		border-top: 1px solid var(--vscode-panel-border);
 		padding: 6px 10px;
-		min-height: 32px;
-		font-size: 11px;
-		opacity: 0.8;
+		max-height: 20vh;
+		overflow: auto;
+		font-size: var(--ui-compact-font-size);
+		color: var(--ui-caption);
+		overflow-wrap: anywhere;
 	}
+	.hint:empty { display: none; }
 	.hint-name {
 		font-weight: 600;
 	}
 	.empty {
-		padding: 8px 10px;
-		opacity: 0.6;
+		padding: var(--ui-space-4);
+		color: var(--ui-muted);
 	}
 </style>
 </head>
-<body>
+<body class="ui-root ui-checks">
 	<div class="toolbar">
-		<input id="search" type="text" placeholder="Поиск свойства" />
-		<button id="sortToggle" type="button" title="По алфавиту">А-Я</button>
+		<div class="ui-find"><input id="search" class="ui-input" aria-label="Поиск свойства" type="text" placeholder="Поиск свойства" /></div>
+		<button id="sortToggle" aria-pressed="false" class="ui-button" type="button" title="По алфавиту">А-Я</button>
 	</div>
 	<div id="header" class="header"></div>
 	<div id="list" class="list"><div class="empty">Ничего не выделено</div></div>
 	<div id="hint" class="hint"></div>
 	<div id="saveBar" class="save-bar">
-		<span id="saveStatus" class="save-status"></span>
-		<button id="saveBtn" type="button" disabled>Записать</button>
+		<span id="saveStatus" role="status" class="save-status"></span>
+		<button id="saveBtn" class="ui-button primary" type="button" disabled>Сохранить</button>
 	</div>
-	<script>
+	<script nonce="{{UI_NONCE}}" src="{{SHARED_URI}}/metadata-name.js"></script>
+	<script nonce="{{UI_NONCE}}" src="{{SHARED_URI}}/command-pictures.js"></script>
+	<script nonce="{{UI_NONCE}}" src="{{SHARED_URI}}/picture-picker.js"></script>
+	<script nonce="{{UI_NONCE}}">
 		const vscode = acquireVsCodeApi();
+		window.installPicturePicker(vscode);
 		const header = document.getElementById('header');
 		const list = document.getElementById('list');
 		const hint = document.getElementById('hint');
@@ -292,6 +286,7 @@
 		let editable = false;
 		let selectedKey;
 		let alphabetical = false;
+		let titleEdited = false;
 		// Правки копятся до кнопки: в конфигураторе свойство тоже применяется не по каждому нажатию.
 		const draft = new Map();
 		const listSummaries = new Map();
@@ -306,6 +301,7 @@
 
 		/** Значение как его читают: булево словом, константа перечисления - подписью. */
 		function displayText(row) {
+			if (row.secret) { return row.value ? '••••••' : ''; }
 			const value = row.value || '';
 			if (row.kind === 'boolean') {
 				return value === 'true' ? 'Да' : value === 'false' ? 'Нет' : value;
@@ -337,13 +333,26 @@
 		 * Правка держится, только пока отличается от того, что показано: иначе строка снова обычная.
 		 * Перерисовки нет намеренно - иначе редактор терял бы фокус на каждом изменении.
 		 */
-		function edit(row, line, value) {
+		function setDraft(row, line, value) {
 			if (value === (initialValues.get(row.key) ?? row.value ?? '')) {
 				draft.delete(row.key);
 			} else {
 				draft.set(row.key, value);
 			}
-			line.classList.toggle('is-changed', draft.has(row.key));
+			line?.classList.toggle('is-changed', draft.has(row.key));
+		}
+
+		function edit(row, line, value) {
+			setDraft(row, line, value);
+			if (row.suggestTitle && !titleEdited) {
+				const title = current.groups.flatMap(group => group.rows).find(item => item.key === 'title');
+				if (title && !title.readonly) {
+					const field = document.getElementById('property-title');
+					const suggested = draft.has(row.key) ? synonymFromName(value) : '';
+					if (field) { field.value = suggested; }
+					setDraft(title, field?.closest('.row'), suggested);
+				}
+			}
 			syncSaveBar();
 			if (row.rebuilds) {
 				// Состав строк зависит от значения: просим пересобрать показ, файл не трогаем
@@ -393,7 +402,10 @@
 				field.rows = 3;
 				field.setAttribute('aria-label', row.label);
 				field.value = draftValue(row);
-				field.addEventListener('input', () => edit(row, line, field.value));
+				field.addEventListener('input', () => {
+					if (row.key === 'title') { titleEdited = true; }
+					edit(row, line, field.value);
+				});
 				if (row.editorLabel) {
 					const group = element('div');
 					const button = element('button', 'list-button', row.editorLabel);
@@ -405,7 +417,8 @@
 				return field;
 			}
 			const field = element('input');
-			field.type = 'text';
+			field.type = row.secret ? 'password' : 'text';
+			if (row.secret) { field.autocomplete = 'new-password'; }
 			field.value = draftValue(row);
 			field.addEventListener('input', () => edit(row, line, field.value));
 			return field;
@@ -416,7 +429,7 @@
 				+ (selectedKey === row.key ? ' is-selected' : '')
 				+ (draft.has(row.key) ? ' is-changed' : ''));
 			line.dataset.propertyKey = row.key;
-			const label = element('div', 'row-label', row.label);
+			const label = element('label', 'row-label', row.label);
 			if (row.state) {
 				const state = element('span', 'row-state' + (row.state.changed ? ' is-extended' : ''), row.state.label);
 				state.title = row.state.hint;
@@ -440,8 +453,51 @@
 				value.append(actions);
 			} else if (editable && !row.readonly) {
 				value.append(editor(row, line));
+				const control = value.querySelector('input,textarea,select');
+				if (row.secret && control) {
+					const reveal = element('button', 'row-action', 'Показать');
+					reveal.type = 'button';
+					reveal.addEventListener('click', () => {
+						control.type = control.type === 'password' ? 'text' : 'password';
+						reveal.textContent = control.type === 'password' ? 'Показать' : 'Скрыть';
+					});
+					value.classList.add('with-preview');
+					value.append(reveal);
+				}
+				if (control) {
+					control.id ||= 'property-' + row.key;
+					label.htmlFor = control.id;
+				}
 			} else {
 				value.textContent = row.kind === 'list' ? row.summary : displayText(row);
+				if (!value.textContent && !row.actions) { value.textContent = 'Не задано'; }
+				if (row.hint) {
+					value.title = row.hint;
+					value.tabIndex = 0;
+					value.setAttribute('aria-description', row.hint);
+				}
+			}
+			if (row.picture && draftValue(row)) {
+				const picture = JSON.parse(draftValue(row));
+				if (picture.variant === 'standard') {
+					const label = window.commandPictures.labels[picture.reference];
+					const caption = value.querySelector('button') ?? value;
+					if (typeof label === 'string') {
+						caption.textContent = label;
+						caption.title = label + ' · ' + picture.reference;
+					}
+					value.classList.add('with-preview');
+					value.prepend(window.commandPictures.picture(picture.reference));
+				}
+			}
+			if (row.preview) {
+				const image = element('img');
+				image.alt = '';
+				image.width = image.height = 20;
+				if (window.setPicturePreview(image, row.preview)) {
+					value.classList.add('with-preview');
+					value.prepend(image);
+				}
 			}
 			line.append(value);
 			// Выделение переставляем классом: перерисовка вырвала бы фокус из редактора под курсором.
@@ -458,12 +514,16 @@
 
 		let dirty = false;
 		function syncSaveBar() {
+			if (dirty && draft.size === 0) {
+				saveStatus.textContent = '';
+				saveStatus.classList.remove('is-error');
+			}
 			if (dirty !== (draft.size > 0)) {
 				dirty = draft.size > 0;
 				vscode.postMessage({ type: 'draftChanged', dirty });
 			}
 			saveBar.classList.toggle('is-shown', editable);
-			saveBtn.disabled = draft.size === 0;
+			saveBtn.disabled = !editable || draft.size === 0;
 			if (draft.size > 0) {
 				saveStatus.classList.remove('is-error');
 				saveStatus.textContent = 'Изменено свойств: ' + draft.size;
@@ -490,7 +550,7 @@
 					.flatMap((group) => group.rows)
 					.filter((row) => matches(row, query))
 					.sort((a, b) => a.label.localeCompare(b.label, 'ru'));
-				if (rows.length === 0) { list.append(element('div', 'empty', 'Ничего не найдено')); return; }
+				if (rows.length === 0) { list.append(element('div', 'empty', 'Совпадений нет. Измените запрос или очистите поиск.')); return; }
 				rows.forEach((row) => list.append(renderRow(row)));
 				return;
 			}
@@ -502,18 +562,25 @@
 				list.append(element('div', 'group-title', group.title));
 				rows.forEach((row) => list.append(renderRow(row)));
 			}
-			if (shown === 0) { list.append(element('div', 'empty', 'Ничего не найдено')); }
+			if (shown === 0) { list.append(element('div', 'empty', 'Совпадений нет. Измените запрос или очистите поиск.')); }
 		}
 
 		search.addEventListener('input', render);
+		search.addEventListener('keydown', (event) => {
+			if (event.key === 'Escape' && search.value) {
+				search.value = '';
+				render();
+			}
+		});
 		sortToggle.addEventListener('click', () => {
 			alphabetical = !alphabetical;
 			sortToggle.classList.toggle('is-active', alphabetical);
+			sortToggle.setAttribute('aria-pressed', String(alphabetical));
 			render();
 		});
 
 		function apply(saveDocument = false) {
-			if (draft.size === 0 && !saveDocument) { return; }
+			if (!editable || (draft.size === 0 && !saveDocument)) { return; }
 			saveBtn.disabled = true;
 			saveStatus.classList.remove('is-error');
 			saveStatus.textContent = current?.deferredSave && !saveDocument ? 'Применяем...' : 'Записываем...';
@@ -527,6 +594,7 @@
 			editable = canEdit;
 			saveBtn.textContent = state?.deferredSave ? 'Применить' : 'Записать';
 			draft.clear();
+			titleEdited = false;
 			listSummaries.clear();
 			initialValues.clear();
 			for (const group of state?.groups ?? []) {
@@ -546,12 +614,16 @@
 				reset(message.state, message.editable === true);
 				if (message.focusKey) {
 					const row = Array.from(list.querySelectorAll('.row')).find(el => el.dataset.propertyKey === message.focusKey);
-					const input = row?.querySelector('input');
-					input?.focus();
-					input?.select();
+					const control = row?.querySelector('input, select, textarea');
+					control?.focus();
+					control?.select?.();
 					vscode.postMessage({ type: 'propertyFocused', key: message.focusKey });
 				}
 				saveStatus.textContent = '';
+			} else if (message.type === 'accessChanged') {
+				editable = message.editable;
+				syncSaveBar();
+				render();
 			} else if (message.type === 'textChanged') {
 				const row = current?.groups.flatMap((group) => group.rows).find((item) => item.key === message.key);
 				if (!row) { return; }
@@ -564,6 +636,7 @@
 			} else if (message.type === 'listEdited') {
 				const row = current?.groups.flatMap((group) => group.rows).find((item) => item.key === message.key);
 				if (!row || (row.kind !== 'list' && !row.editorLabel) || row.readonly) { return; }
+				if (row.key === 'picture' || row.picture) { row.preview = message.preview; }
 				if (message.value === (initialValues.get(row.key) ?? row.value ?? '')) {
 					draft.delete(row.key);
 					listSummaries.delete(row.key);
@@ -572,6 +645,7 @@
 					listSummaries.set(row.key, message.summary);
 				}
 				render();
+				document.getElementById('property-' + row.key)?.focus({ preventScroll: true });
 				syncSaveBar();
 				if (row.rebuilds) {
 					vscode.postMessage({ type: 'preview', edits: Object.fromEntries(draft) });

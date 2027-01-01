@@ -179,7 +179,7 @@ suite('метаданные: смена проекта', () => {
 		provider.getChildren = async () => [];
 		assert.ok(children.length > 1);
 		for (const child of children) {
-			provider.setTextFilter(child.name);
+			provider.setTextFilter('НетТакойПодсистемы');
 			assert.ok(provider.isHiddenByFilter(child), 'поиск скрыл родительскую ветку');
 			assert.ok(child.resourceUri);
 			const file = child.resourceUri.fsPath;

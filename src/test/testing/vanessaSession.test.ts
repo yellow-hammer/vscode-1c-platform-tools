@@ -68,7 +68,10 @@ suite('vanessa: настройки сеанса', () => {
 	});
 
 	test('при любом wait отказ возвращается агенту без запуска менеджера или подмены сценария файлом', async () => {
-		const commands = new TestCommands(undefined, { observeVanessaRun: async () => assert.fail('Прогон не принят') });
+		const commands = new TestCommands(undefined, {
+			observeVanessaRun: async () => assert.fail('Прогон не принят'),
+			runYaxunitSession: async () => assert.fail('Запуск YAxUnit не ожидался')
+		});
 		Object.defineProperty(commands, 'vrunner', { value: testingVRunner({
 			getWorkspaceRoot: () => path.dirname(fixturePath('VAParams.json')),
 			getVRunnerVersion: async () => parseVRunnerVersion('3.1.0'),

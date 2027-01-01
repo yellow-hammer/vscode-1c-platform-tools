@@ -15,9 +15,10 @@ export interface TestingFlow {
  * Регистрирует интеграцию с панелью тестирования VS Code
  *
  * @param isProjectRef - Мутируемая ссылка «открыт проект 1С»
+ * @param context - Контекст компонентов расширения
  * @returns Disposable'ы фичи и коллбэк пересборки дерева
  */
-export function registerTestingFlow(isProjectRef: { current: boolean }): TestingFlow {
-	const { controller, disposables, rebuild } = registerTestingFeature({ isProjectRef });
+export function registerTestingFlow(isProjectRef: { current: boolean }, context: vscode.ExtensionContext): TestingFlow {
+	const { controller, disposables, rebuild } = registerTestingFeature({ isProjectRef, context });
 	return { testingController: controller, testingFeatureDisposables: disposables, rebuildTesting: rebuild };
 }

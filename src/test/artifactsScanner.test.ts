@@ -6,6 +6,8 @@ import { scanArtifacts, scanProjectArtifacts, type Artifact } from '../features/
 import { isOutsideScanRoot, projectRelativePath } from '../features/artifacts/projectScan';
 import { invalidateProjectLayout, setLayoutExclusions } from '../shared/projectLayout';
 import { detectWorkspaceProjects, scanRootsOf } from '../shared/workspaceProjects';
+import { ProjectArtifactsTreeDataProvider } from '../features/artifacts/projectArtifactsView';
+import { createMockExtensionContext } from './fixtures/mocks/vscodeMocks';
 import { fixturePath } from './fixtures/helpers/fixturePath';
 
 /** Рабочие области с исходным кодом в обоих форматах. */
@@ -117,7 +119,7 @@ suite('артефакты: скан проектов', () => {
 		assert.deepStrictEqual(names(result.processors), ['binary:Печать.epf']);
 	});
 
-	test('расширения подпроектов показываются один раз, у подпроекта; репозиторий расширения у проекта', async function () {
+	test('нетестовые расширения каждого подпроекта доступны и в составе родителя', async function () {
 		this.timeout(60_000);
 		const retail = path.resolve(__dirname, '../../src/test/fixtures/workspaceProjects/розница');
 		const snapshot = await detectWorkspaceProjects([{ name: 'розница', root: retail }]);
@@ -126,12 +128,38 @@ suite('артефакты: скан проектов', () => {
 		assert.deepStrictEqual(
 			results.map((result) => [path.basename(result.root), names(result.extensions)]),
 			[
-				['розница', ['source:Адаптер', 'source:Доработки']],
+				['розница', ['source:Адаптер', 'source:Доработки', 'source:КлиентМетрик', 'source:МенеджерПакетов', 'source:ЭкспортМетрик']],
 				['менеджер-пакетов', ['source:МенеджерПакетов', 'source:ТестыМенеджераПакетов']],
-				['метрики', ['source:КлиентМетрик']],
+				['метрики', ['source:КлиентМетрик', 'source:ЭкспортМетрик']],
 				['экспорт', ['source:ЭкспортМетрик']],
 			]
 		);
+		const context = createMockExtensionContext();
+		for (const mode of ['list', 'folder'] as const) {
+			const tree = new ProjectArtifactsTreeDataProvider(context, async () => results);
+			tree.getViewMode = () => mode;
+			for (const project of await tree.getChildren()) {
+				assert.ok('result' in project);
+				const sections = await tree.getChildren(project);
+				const section = sections.find((item) => 'sectionId' in item && item.sectionId === 'extensions');
+				assert.ok(section);
+				const items = await tree.getChildren(section);
+				const targets: string[] = [];
+				while (items.length) {
+					const item = items.pop()!;
+					if ('children' in item) {
+						items.push(...item.children);
+					} else {
+						assert.ok('openTargetUri' in item);
+						assert.strictEqual(item.projectRoot, project.result.root);
+						assert.strictEqual(item.command?.arguments?.[0], item.openTargetUri);
+						assert.strictEqual(item.resourceUri?.fsPath, path.dirname(item.openTargetUri.fsPath));
+						targets.push(item.openTargetUri.fsPath);
+					}
+				}
+				assert.deepStrictEqual(targets.sort(), project.result.extensions.map((item) => item.sourceEntryUri!.fsPath).sort());
+			}
+		}
 	});
 });
 

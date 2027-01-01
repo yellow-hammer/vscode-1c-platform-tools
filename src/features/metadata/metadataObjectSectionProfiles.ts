@@ -81,6 +81,7 @@ export const METADATA_OBJECT_SECTION_SOURCES_BY_TYPE: Readonly<Record<string, re
 		WebService: ['operations'],
 		HTTPService: ['urlTemplates'],
 		IntegrationService: ['channels'],
+		Sequence: ['dimensions'],
 		Queue: ['dimensions', 'attributes'],
 		Enum: ['values', 'forms', 'commands', 'templates'],
 		DocumentJournal: ['columns', 'forms', 'commands', 'templates'],
@@ -124,6 +125,9 @@ export const METADATA_SECTION_TITLE_BY_SOURCE: Readonly<Record<MetadataObjectSec
 	functions: 'Функции',
 };
 
+/** В дереве Конфигуратора у этих объектов состав идёт сразу под объектом. */
+export const METADATA_DIRECT_CHILD_TYPES: ReadonlySet<string> = new Set(['HTTPService', 'WebService', 'Sequence']);
+
 export const METADATA_OBJECT_NON_EXPANDABLE_TYPES: readonly string[] = [
 	'CommonModule',
 	'SessionParameter',
@@ -147,5 +151,4 @@ export const METADATA_OBJECT_NON_EXPANDABLE_TYPES: readonly string[] = [
 	'Language',
 	'Constant',
 	'DocumentNumerator',
-	'Sequence',
 ];

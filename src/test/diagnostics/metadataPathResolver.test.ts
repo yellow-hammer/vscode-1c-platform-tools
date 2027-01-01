@@ -2,6 +2,19 @@ import * as assert from 'node:assert';
 import { resolveBslPathFromMetadata } from '../../features/diagnostics/metadataPathResolver';
 
 suite('metadataPathResolver', () => {
+	// Имена модулей из вывода /CheckConfig 8.3.27.2214.
+	for (const [metadataPath, file] of [
+		['Бот.Бот1.Модуль', 'Bots/Бот1/Ext/Module.bsl'],
+		['СервисИнтеграции.СервисИнтеграции1.Модуль', 'IntegrationServices/СервисИнтеграции1/Ext/Module.bsl'],
+		['Константа.Константа1.МодульМенеджераЗначения', 'Constants/Константа1/Ext/ValueManagerModule.bsl'],
+		['Справочник.Справочник1.Команда.Команда1.МодульКоманды', 'Catalogs/Справочник1/Commands/Команда1/Ext/CommandModule.bsl'],
+	]) {
+		test(metadataPath, () => {
+			assert.strictEqual(resolveBslPathFromMetadata(metadataPath), file);
+			assert.strictEqual(resolveBslPathFromMetadata(metadataPath, 'edt'), file.replace('/Ext/', '/'));
+		});
+	}
+
 	test('общий модуль → CommonModules/.../Ext/Module.bsl', () => {
 		assert.strictEqual(
 			resolveBslPathFromMetadata('ОбщийМодуль.РаботаСФайлами.Модуль'),

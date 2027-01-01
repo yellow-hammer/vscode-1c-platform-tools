@@ -13,12 +13,46 @@ function clear(className) {
 	}
 }
 
+// На узком экране у областей один список с поиском по началу имени с клавиатуры.
+const areaSelect = document.createElement('select');
+if (areas.length) {
+	areaSelect.className = 'ui-input area-select';
+	areaSelect.setAttribute('aria-label', 'Перейти к области');
+	areaSelect.appendChild(new Option('Область…', ''));
+	for (const [kind, label] of [['rows', 'Строки'], ['columns', 'Колонки'], ['cells', 'Ячейки']]) {
+		const group = document.createElement('optgroup');
+		group.label = label;
+		areas.forEach((area, index) => {
+			if ((['rows', 'columns'].includes(area.kind) ? area.kind : 'cells') !== kind) { return; }
+			const start = kind === 'columns' ? area.beginColumn : area.beginRow;
+			const end = kind === 'columns' ? area.endColumn : area.endRow;
+			const range = start >= 0 ? ' (' + (start + 1) + (end > start ? '…' + (end + 1) : '') + ')' : '';
+			group.appendChild(new Option(area.name + range, String(index)));
+		});
+		if (group.children.length) { areaSelect.appendChild(group); }
+	}
+	areaSelect.addEventListener('change', () => {
+		const chip = document.querySelector('[data-area="' + areaSelect.value + '"]');
+		if (chip) { chip.click(); }
+		else {
+			clear('mark');
+			for (const item of document.querySelectorAll('.chip.active')) {
+				item.classList.remove('active');
+				item.setAttribute('aria-pressed', 'false');
+			}
+			remember({ area: undefined });
+		}
+	});
+	document.querySelector('.main').prepend(areaSelect);
+}
+
 function showArea(chip, scroll) {
+	areaSelect.value = chip.dataset.area;
 	clear('mark');
 	for (const item of document.querySelectorAll('.chip')) {
-		item.classList.remove('active');
+		item.classList.toggle('active', item === chip);
+		item.setAttribute('aria-pressed', String(item === chip));
 	}
-	chip.classList.add('active');
 	const area = areas[Number(chip.dataset.area)];
 	const beginRow = area.beginRow < 0 ? 0 : area.beginRow;
 	const endRow = area.endRow < 0 ? rowCount - 1 : area.endRow;
@@ -56,7 +90,7 @@ const found = document.querySelector('.found');
 let hits = [];
 let hit = 0;
 
-function search(next, scroll = true) {
+function search(next, scroll = true, direction = 1) {
 	const query = input.value.trim().toLowerCase();
 	remember({ query: input.value });
 	clear('hit');
@@ -69,7 +103,7 @@ function search(next, scroll = true) {
 		hits = [...document.querySelectorAll('tbody td')].filter((cell) => (cell.dataset.fullText ?? cell.textContent).toLowerCase().includes(query));
 		hit = 0;
 	} else if (hits.length) {
-		hit = (hit + 1) % hits.length;
+		hit = (hit + direction + hits.length) % hits.length;
 	}
 	found.textContent = hits.length ? (hit + 1) + ' из ' + hits.length : 'нет';
 	const cell = hits[hit];
@@ -84,7 +118,8 @@ function search(next, scroll = true) {
 input.addEventListener('input', () => search(false));
 input.addEventListener('keydown', (event) => {
 	if (event.key === 'Enter') {
-		search(true);
+		event.preventDefault();
+		search(true, true, event.shiftKey ? -1 : 1);
 	}
 });
 

@@ -4,57 +4,104 @@
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{{NONCE}}';">
 <style>
+{{UI_STYLES}}
 {{CHROME_STYLES}}
-	.toolbar input[type=text] { width: 220px; }
+	.toolbar { border-color: var(--ui-line); }
+	.toolbar .ui-find { width: min(100%, 220px); }
+	.toolbar .ui-tabs { flex: 0 1 auto; max-width: calc(100% - 2.2em); }
+	.toolbar .ui-tabs button { font-size: 1em; }
+	.toolbar .commands { display: flex; flex-wrap: wrap; gap: var(--ui-space-3); }
+	@media (max-width: 580px) {
+		.toolbar { align-items: flex-start; }
+		.toolbar .ui-find { flex: 1 1 12em; }
+		.toolbar .subtitle { align-self: center; }
+	}
 	/* Подключение слева от кнопок: они уходят к правому краю.
 	   Число строк не сжимается — длинное имя подключения обрезается, счётчик остаётся. */
-	.toolbar .subtitle { color: var(--vscode-descriptionForeground); font-size: 0.85em;
-		margin-right: auto; display: flex; align-items: baseline; min-width: 0; }
+	.toolbar .subtitle { color: var(--vscode-descriptionForeground); font-size: 0.92em;
+		margin-right: auto; display: flex; align-items: baseline; gap: var(--ui-space-2); min-width: 0; }
 	.toolbar .subtitle .connection { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 	.toolbar .subtitle .count { flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
-	.tabs { display: flex; gap: 4px; }
-	.tabs button.active { background: var(--vscode-button-background); color: var(--vscode-button-foreground);
-		outline: 1px solid var(--vscode-contrastActiveBorder, transparent); outline-offset: 1px; }
 	.scroll { flex: 1; min-height: 0; overflow: auto; }
-	table { border-collapse: collapse; width: 100%; font-size: 0.88em; }
-	th, td { padding: 5px 10px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
-	th { position: sticky; top: 0; background: var(--vscode-editor-background); cursor: pointer;
-		user-select: none; font-weight: 600; }
-	th:hover { color: var(--vscode-textLink-foreground); }
+	.scroll:has(th:focus) { scroll-padding-inline: min(34vw, 20em) 6em; }
+	th[tabindex] { cursor: pointer; user-select: none; }
+	th[tabindex]:hover { color: var(--ui-link); }
 	th .arrow { opacity: 0.6; margin-left: 4px; }
-	td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-	/* Строки выделяются щелчком, поэтому выделять текст мышью незачем */
 	tbody { user-select: none; }
-	tbody tr { cursor: default; }
-	tbody tr:hover { background: var(--vscode-list-hoverBackground); }
-	tbody tr.picked { background: var(--vscode-list-activeSelectionBackground);
-		color: var(--vscode-list-activeSelectionForeground);
-		outline: 1px dotted var(--vscode-contrastActiveBorder, transparent); outline-offset: -1px; }
-	td.actions { text-align: right; }
-	td.actions button { margin-left: 4px; }
+	/* Под кнопками не должны просвечивать прокручиваемые данные. */
+	.ui-table th { z-index: 2; }
+	.ui-root .ui-table th:not(.actions) {
+		white-space: normal;
+		line-height: 1.3;
+		text-wrap: balance;
+	}
+	.ui-root .ui-table th { vertical-align: middle; }
+	.ui-root .ui-table td.identity { font-weight: 500; }
+	.ui-root .ui-table tr:focus-within:not(.picked) td { background: var(--ui-hover-bg); }
+	.ui-table .identity { position: sticky; left: 0; max-width: min(34vw, 20em);
+		box-shadow: inset -1px 0 var(--ui-line); }
+	.ui-root .ui-table td.identity:not(.num) {
+		min-width: min(34vw, 11em); white-space: normal; overflow-wrap: anywhere;
+	}
+	.ui-table :is(th,td).actions {
+		position: sticky; right: 0; width: 1%; text-align: center;
+		box-shadow: inset 1px 0 var(--ui-line);
+	}
+	.ui-table th:is(.identity,.actions) { z-index: 3; }
+	.ui-table td.actions { padding: 2px var(--ui-space-2); }
+	.ui-table td:is(.identity,.actions) { background: var(--ui-bg); }
+	.ui-table tr:hover td:is(.identity,.actions) { background: var(--ui-hover-bg); }
+	.ui-table tr.picked td:is(.identity,.actions) { background: var(--ui-selection-bg); }
+	.actions button + button { margin-inline-start: var(--ui-space-2); }
+	.actions button svg { width: var(--ui-icon-size); height: var(--ui-icon-size); vertical-align: middle; }
+	.actions .icon:not(.danger) { color: var(--ui-link); }
+	.picked .actions .icon:not(.danger) { color: inherit; }
+	@media (min-width: 768px) {
+		.scroll:has(th:focus):has(.actions .danger) { scroll-padding-inline-end: 19em; }
+		.chrome .actions button.icon.danger { display: inline-flex; gap: var(--ui-space-2); align-items: center;
+			padding-inline: var(--ui-space-3); border-color: var(--ui-line); }
+	}
+	@media (max-width: 767px) {
+		.actions button span { display: none; }
+	}
 	.state { padding: 14px 18px; color: var(--vscode-descriptionForeground); }
+	.row-details { width: min(28em, 86vw); max-height: 75vh; overflow: auto; padding: var(--ui-space-4);
+		background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); color: var(--vscode-foreground);
+		border: 1px solid var(--ui-border); white-space: normal; text-align: left; }
+	.row-details dl { margin: 0 0 var(--ui-space-4); overflow-wrap: anywhere; }
+	.row-details dt { color: var(--vscode-descriptionForeground); }
+	.row-details dd { margin: 0 0 var(--ui-space-3); user-select: text; }
+	.actions .row-details button { display: block; margin: var(--ui-space-2) 0; }
 	.state.error { color: var(--fail); }
 </style>
 </head>
-<body>
-<div class="chrome">
-	<div class="toolbar">
-		<div class="tabs" id="tabs"></div>
-		<input type="text" id="filter" placeholder="Поиск по таблице">
+<body class="ui-root">
+<div class="chrome ui-controls">
+	<div class="toolbar ui-bar">
+		<svg class="ui-symbol success" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 13h4l3-9 4 16 3-7h4"/></svg>
+		<div class="ui-tabs ui-line-tabs" aria-label="Списки кластера" id="tabs"></div>
+		<div class="ui-find"><input type="text" id="filter" aria-label="Поиск по таблице" placeholder="Поиск по таблице"></div>
 		<span class="subtitle">
 			<span class="connection" id="subtitle"></span>
 			<span class="count" id="rowcount"></span>
 		</span>
 		<button id="bulk" hidden></button>
-		<button id="refresh">Обновить</button>
-		<button id="csv" title="Скопировать выбранные строки, а без выбора всю таблицу">Копировать</button>
+		<div class="commands">
+			<button id="refresh">Обновить</button>
+			<button id="csv" title="Скопировать выбранные строки, а без выбора всю таблицу">Копировать</button>
+		</div>
 	</div>
 	<div class="scroll" id="scroll">
-		<div class="state" id="state">Загружаю…</div>
-		<table id="table" hidden><thead id="head"></thead><tbody id="body"></tbody></table>
+		<div class="state" id="state" role="status">Загрузка…</div>
+		<table class="ui-table" id="table" hidden><thead id="head"></thead><tbody id="body"></tbody></table>
 	</div>
 </div>
+<template id="propertiesIcon"><svg aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor" fill="none"><path d="M1 4h3m3 0h8M1 12h8m3 0h3M4 2h3v4H4zM9 10h3v4H9z"/></svg></template>
+<template id="interruptIcon"><svg aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor" fill="none"><circle cx="8" cy="8" r="6.5"/><path d="M3.5 12.5l9-9"/></svg></template>
+<template id="stopIcon"><svg aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor" fill="none"><rect x="3" y="3" width="10" height="10" rx="1"/></svg></template>
+<template id="disconnectIcon"><svg aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor" fill="none"><path d="M6 4l1-1a4 4 0 0 1 6 6l-1 1M4 6 3 7a4 4 0 0 0 6 6l1-1M2 2l12 12"/></svg></template>
 <script nonce="{{NONCE}}">
+{{UI_SCRIPT}}
 const vscodeApi = acquireVsCodeApi();
 const TAB_TITLES = {
 	infobases: 'Информационные базы',
@@ -80,6 +127,8 @@ let anchorId = null;
 let sortIndex = 0;
 let sortAscending = true;
 let filter = '';
+/** Сообщение вместо таблицы: идёт загрузка или она не удалась */
+let notice = null;
 
 function post(message) { vscodeApi.postMessage(message); }
 
@@ -145,6 +194,7 @@ function copyRows() {
 
 function renderTabs() {
 	const tabs = document.getElementById('tabs');
+	const focused = tabs.contains(document.activeElement);
 	tabs.textContent = '';
 	for (const item of kinds) {
 		const button = document.createElement('button');
@@ -153,6 +203,9 @@ function renderTabs() {
 		button.addEventListener('click', () => selectKind(item));
 		tabs.appendChild(button);
 	}
+	const active = tabs.querySelector('.active') || tabs.firstElementChild;
+	webviewUi.tabs(tabs, active);
+	if (focused) { active?.focus(); }
 }
 
 function renderBulk() {
@@ -171,8 +224,11 @@ function renderHead() {
 	columns.forEach((column, index) => {
 		const th = document.createElement('th');
 		th.textContent = column.title;
+		webviewUi.activateByKey(th);
 		if (numeric(column)) { th.className = 'num'; }
+		if (index === 0) { th.classList.add('identity'); }
 		if (index === sortIndex) {
+			th.setAttribute('aria-sort', sortAscending ? 'ascending' : 'descending');
 			const arrow = document.createElement('span');
 			arrow.className = 'arrow';
 			arrow.textContent = sortAscending ? '▲' : '▼';
@@ -182,42 +238,90 @@ function renderHead() {
 			if (sortIndex === index) { sortAscending = !sortAscending; }
 			else { sortIndex = index; sortAscending = true; }
 			render();
+			head.querySelector('[aria-sort]')?.focus();
 		});
 		tr.appendChild(th);
 	});
-	if (kind !== 'locks') {
+	{
 		const actions = document.createElement('th');
-		actions.textContent = 'Действия';
+		actions.className = 'actions';
+		actions.textContent = kind === 'locks' ? 'Подробности' : 'Действия';
 		tr.appendChild(actions);
 	}
 	head.appendChild(tr);
 }
 
-function actionButton(label, title, handler) {
+function actionButton(icon, label, title, handler) {
 	const button = document.createElement('button');
-	button.textContent = label;
-	button.title = title;
+	if (icon === 'remove') {
+		button.className = 'remove';
+		webviewUi.removeButton(button, title, title);
+	} else {
+		button.className = 'icon';
+		button.title = title;
+		button.setAttribute('aria-label', title);
+		button.appendChild(document.getElementById(icon).content.cloneNode(true));
+		if (label) {
+			button.classList.add('danger');
+			const caption = document.createElement('span');
+			caption.textContent = label;
+			button.appendChild(caption);
+		}
+	}
 	button.addEventListener('click', handler);
 	return button;
+}
+
+const narrowRows = matchMedia('(max-width: 580px)');
+narrowRows.addEventListener('change', renderBody);
+
+function rowDetails(row, actions) {
+	const toggle = document.createElement('button');
+	toggle.className = 'icon';
+	toggle.title = kind === 'locks' ? 'Данные блокировки' : 'Данные и действия';
+	toggle.setAttribute('aria-label', toggle.title);
+	toggle.textContent = '…';
+	const details = document.createElement('div');
+	details.className = 'row-details';
+	details.popover = 'auto';
+	toggle.popoverTargetElement = details;
+	const list = document.createElement('dl');
+	const fields = row.cells.map((cell, index) => ({ title: columns[index].title, text: cell.text }));
+	for (const field of fields.concat(row.details ?? [])) {
+		const label = document.createElement('dt');
+		const value = document.createElement('dd');
+		label.textContent = field.title;
+		value.textContent = field.text || '–';
+		list.append(label, value);
+	}
+	details.append(list, ...actions.children);
+	for (const button of details.querySelectorAll('button')) {
+		button.textContent = button.title || button.getAttribute('aria-label');
+		button.classList.remove('icon', 'remove');
+		button.addEventListener('click', () => details.hidePopover());
+	}
+	details.addEventListener('click', event => event.stopPropagation());
+	actions.append(toggle, details);
 }
 
 function rowActions(row) {
 	const actions = document.createElement('td');
 	actions.className = 'actions';
 	if (kind === 'sessions') {
-		actions.appendChild(actionButton('Прервать вызов', 'Прервать текущий серверный вызов',
+		actions.appendChild(actionButton('interruptIcon', 'Прервать вызов', 'Прервать вызов на сервере',
 			() => post({ type: 'interrupt', id: row.id, label: row.label })));
-		actions.appendChild(actionButton('Завершить', 'Завершить сеанс',
+		actions.appendChild(actionButton('stopIcon', 'Завершить', 'Завершить сеанс',
 			() => post({ type: 'terminate', id: row.id, label: row.label })));
 	} else if (kind === 'connections') {
-		actions.appendChild(actionButton('Разорвать', 'Разорвать соединение',
+		actions.appendChild(actionButton('disconnectIcon', 'Разорвать', 'Разорвать соединение',
 			() => post({ type: 'disconnect', id: row.id, processId: row.processId, label: row.label })));
 	} else if (kind === 'infobases') {
-		actions.appendChild(actionButton('Свойства', 'Открыть свойства базы',
+		actions.appendChild(actionButton('propertiesIcon', '', 'Открыть свойства базы',
 			() => post({ type: 'infobaseProperties', id: row.id })));
-		actions.appendChild(actionButton('Удалить', 'Удалить базу из кластера',
+		actions.appendChild(actionButton('remove', '', 'Удалить базу из кластера',
 			() => post({ type: 'infobaseDrop', id: row.id })));
 	}
+	if (narrowRows.matches || kind === 'locks') { rowDetails(row, actions); }
 	return actions;
 }
 
@@ -226,26 +330,32 @@ function renderBody() {
 	body.textContent = '';
 	visibleRows().forEach((row, index) => {
 		const tr = document.createElement('tr');
+		webviewUi.activateByKey(tr);
 		if (picked.has(row.id)) { tr.className = 'picked'; }
 		// Кнопки строки выполняют своё действие и выделение не меняют
 		tr.addEventListener('click', (event) => {
 			if (event.target.closest('button')) { return; }
 			pickRow(row, index, event);
+			body.children[index]?.focus({ preventScroll: true });
 		});
 		row.cells.forEach((cell, cellIndex) => {
 			const td = document.createElement('td');
 			td.textContent = cell.text;
 			if (numeric(columns[cellIndex])) { td.className = 'num'; }
+			if (cellIndex === 0) {
+				td.classList.add('identity');
+				td.title = cell.text;
+			}
 			tr.appendChild(td);
 		});
-		if (kind !== 'locks') { tr.appendChild(rowActions(row)); }
+		tr.appendChild(rowActions(row));
 		body.appendChild(tr);
 	});
 }
 
 function renderCount(shownCount) {
 	const count = document.getElementById('rowcount');
-	if (connectionLabel === '') {
+	if (connectionLabel === '' || notice) {
 		count.textContent = '';
 		return;
 	}
@@ -261,13 +371,22 @@ function render() {
 	renderCount(shown.length);
 	table.hidden = shown.length === 0;
 	state.hidden = shown.length > 0;
-	state.className = 'state';
+	state.className = notice && notice.error ? 'state error' : 'state';
 	if (shown.length === 0) {
-		state.textContent = rows.length === 0 ? EMPTY_TITLES[kind] : 'Ничего не найдено';
+		const emptyTitle = rows.length === 0 ? EMPTY_TITLES[kind] : 'Совпадений нет. Измените запрос или очистите поиск.';
+		state.textContent = notice ? notice.text : emptyTitle;
 		return;
 	}
 	renderHead();
 	renderBody();
+}
+
+/** Показывает сообщение вместо таблицы и убирает прежние строки: действия над ними уже недоступны */
+function showNotice(text, error) {
+	notice = { text: text, error: error };
+	rows = [];
+	clearPicked();
+	render();
 }
 
 function selectKind(next) {
@@ -322,22 +441,12 @@ window.addEventListener('error', (event) => {
 window.addEventListener('message', (event) => {
 	const data = event.data;
 	if (data.type === 'loading') {
-		document.getElementById('table').hidden = true;
-		const state = document.getElementById('state');
-		state.hidden = false;
-		state.className = 'state';
-		state.textContent = 'Загружаю…';
+		showNotice('Загрузка…', false);
 		return;
 	}
 	if (data.type === 'failed') {
 		kinds = data.kinds || kinds;
-		renderTabs();
-		document.getElementById('table').hidden = true;
-		document.getElementById('rowcount').textContent = '';
-		const state = document.getElementById('state');
-		state.hidden = false;
-		state.className = 'state error';
-		state.textContent = data.message;
+		showNotice(data.message, true);
 		return;
 	}
 	if (data.type === 'data') {
@@ -345,6 +454,7 @@ window.addEventListener('message', (event) => {
 		kinds = data.kinds;
 		columns = data.columns;
 		rows = data.rows;
+		notice = null;
 		connectionLabel = data.subtitle;
 		// Выбор сбрасывается: строки перечитаны, и часть отмеченных объектов на
 		// сервере могло уже не остаться.

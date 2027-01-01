@@ -13,7 +13,7 @@ export interface FormDataNode {
 
 /** Одно дерево для выбора привязки и страницы реквизитов. */
 export function formDataTree(attributes: readonly FormAttributeDto[], items: readonly FormItemDto[],
-	titles: Record<string, string>, types: Record<string, string[]>, tables: Record<string, string>,
+	titles: Record<string, string>, types: Record<string, FormValueType>, tables: Record<string, string>,
 	queryFields?: (query: string) => string[]): FormDataNode[] {
 	const roots: FormDataNode[] = [];
 	const nodes = new Map<string, FormDataNode>();
@@ -22,7 +22,7 @@ export function formDataTree(attributes: readonly FormAttributeDto[], items: rea
 		if (known) { return known; }
 		const at = path.lastIndexOf('.');
 		const node: FormDataNode = { path, name: path.slice(at + 1), title: Object.hasOwn(titles, path) ? titles[path] : undefined,
-			type: { types: Object.hasOwn(types, path) ? types[path] : undefined }, children: [] };
+			type: Object.hasOwn(types, path) ? types[path] : undefined, children: [] };
 		const siblings = at < 0 ? roots : ensure(path.slice(0, at)).children;
 		siblings.push(node);
 		nodes.set(path, node);

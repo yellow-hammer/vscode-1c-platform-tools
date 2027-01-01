@@ -11,6 +11,7 @@
 
 import { appTitle, formatBytes, formatRacDateTime } from './presentation';
 import { formatMillis } from './activityTable';
+import { isRacFlagOn, processEnabledField } from './model';
 import type { RacRecord } from './racOutput';
 import type { PropertySection, PropertyValues } from './propertiesForm';
 
@@ -180,7 +181,7 @@ export function formatCardValue(value: string, format: Format = 'text'): string 
 		case 'app':
 			return appTitle(value);
 		case 'flag':
-			return value === 'yes' || value === 'on' || value === '1' ? 'да' : 'нет';
+			return isRacFlagOn(value) ? 'да' : 'нет';
 		case 'seconds':
 			return value === '0' ? '' : `${value} с`;
 		default:
@@ -216,7 +217,8 @@ export function toReadonlyValues(kind: ReadonlyCardKind, record: RacRecord): Pro
 	const values: PropertyValues = {};
 	for (const section of CARDS[kind]) {
 		for (const field of section.fields) {
-			values[field.key] = formatCardValue(record[field.key] ?? '', field.format);
+			const raw = field.key === 'turned-on' ? processEnabledField(record) : record[field.key] ?? '';
+			values[field.key] = formatCardValue(raw, field.format);
 		}
 	}
 	return values;

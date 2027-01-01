@@ -3,17 +3,13 @@ import {
 	applyLinkedCommands,
 	readVrunnerLink,
 	referencedBuildFiles,
-	writeVrunnerLink,
 } from '../../features/serviceFiles/vrunnerLink';
 
 suite('ссылка профиля на файл vrunner', () => {
-	test('пишется в выбранный профиль и не затирает базу', () => {
-		const profile = { vrunner: { ibconnection: '/F./build/ib', settings: 'autumn-properties.local.json' } };
-		const next = writeVrunnerLink(profile, 'v3', './tools/vrunner.local.json');
-		assert.strictEqual(readVrunnerLink(next, 'v3'), 'tools/vrunner.local.json');
-		assert.strictEqual((next.vrunner as { ibconnection: string }).ibconnection, '/F./build/ib');
-		assert.strictEqual((next.vrunner as { settings: string }).settings, 'autumn-properties.local.json');
-		assert.strictEqual(readVrunnerLink(profile, 'v3'), undefined);
+	test('читает ссылку из профилей vrunner 2 и 3', () => {
+		const file = './tools/vrunner.local.json';
+		assert.strictEqual(readVrunnerLink({ $vrunnerFile: file }, 'v2'), 'tools/vrunner.local.json');
+		assert.strictEqual(readVrunnerLink({ vrunner: { serviceFile: file } }, 'v3'), 'tools/vrunner.local.json');
 	});
 
 	test('личный файл настроек ссылкой на vrunner не считается', () => {

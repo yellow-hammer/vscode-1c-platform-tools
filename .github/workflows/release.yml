@@ -57,10 +57,10 @@ jobs:
         with:
           fetch-depth: 0 # нужно для git-cliff
 
-      - name: Установить Node.js 22
+      - name: Установить Node.js 24
         uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'npm'
 
       - name: Установить зависимости
@@ -138,22 +138,10 @@ jobs:
             exit 1
           fi
 
-      - name: Обновить версию в package.json
+      - name: Обновить версию в package.json и package-lock.json
         if: steps.mode.outputs.test != 'true'
-        run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
-          BRANCH="main"
-          git checkout $BRANCH
-          # Обновляем версию в package.json и package-lock.json. Совпадение версии не ошибка: после сбоя Release запускают заново с той же версией
-          npm version "${{ steps.ver.outputs.version }}" --no-git-tag-version --allow-same-version
-          git add package.json package-lock.json
-          if git diff --staged --quiet; then
-            echo "Версия уже совпадает — коммит не нужен"
-          else
-            git commit -m "chore(release): prepare for v${{ steps.ver.outputs.version }}"
-            git push origin $BRANCH
-          fi
+        # После сбоя Release можно запустить заново с той же версией.
+        run: npm version "${{ steps.ver.outputs.version }}" --no-git-tag-version --allow-same-version
 
       - name: Установить git-cliff
         if: steps.mode.outputs.test != 'true'
@@ -165,11 +153,10 @@ jobs:
         id: changelog
         if: steps.mode.outputs.test != 'true'
         run: |
-          # --tag помечает версией релиза коммиты, которые ещё не покрыты тегом:
-          # без него шаг «Обновить версию» уводит main вперёд тега, и первой
-          # секцией журнала становится [Unreleased], попадая в описание релиза
+          # --tag помещает изменения после последнего тега в раздел новой версии вместо [Unreleased].
           git-cliff --config cliff.toml --tag "v${{ steps.ver.outputs.version }}" --output CHANGELOG.md
 
+          CHANGELOG=""
           if [ -f CHANGELOG.md ]; then
             # Извлекаем только последний релиз (первый ## [version] до следующего ##)
             CHANGELOG=$(awk '
@@ -183,18 +170,18 @@ jobs:
             # Удаляем пустые строки в конце
             CHANGELOG=$(echo "$CHANGELOG" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
 
-            # Секция [Unreleased] в описании релиза означает, что версия не
-            # определилась: лучше ссылка на историю коммитов, чем такой заголовок
-            if echo "$CHANGELOG" | head -n1 | grep -q 'Unreleased'; then
+            # Первой может стоять секция [Unreleased] или прошлая версия, если у новой
+            # нет записей: лучше ссылка на историю коммитов, чем чужое описание
+            if ! echo "$CHANGELOG" | head -n1 | grep -qF "[${{ steps.ver.outputs.version }}]"; then
               CHANGELOG=""
             fi
+          fi
 
-            # Если changelog пустой или слишком короткий — fallback на историю коммитов
-            if [ -z "$CHANGELOG" ] || [ ${#CHANGELOG} -lt 20 ]; then
-              CHANGELOG="## Изменения\n\nСм. [историю коммитов](https://github.com/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.ref }})"
-            fi
-          else
-            CHANGELOG="## Изменения\n\nСм. [историю коммитов](https://github.com/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.ref }})"
+          # Записей нет или от раздела остался один заголовок: ссылка на историю коммитов
+          if ! echo "$CHANGELOG" | grep -q '^- '; then
+            TAG="v${{ steps.ver.outputs.version }}"
+            PREVIOUS_TAG=$(git describe --tags --abbrev=0)
+            CHANGELOG=$(printf '## Изменения\n\nСм. [историю коммитов](%s)' "https://github.com/${{ github.repository }}/compare/$PREVIOUS_TAG...$TAG")
           fi
 
           # Многострочный вывод в GitHub Actions
@@ -215,36 +202,35 @@ jobs:
           } > "$RUNNER_TEMP/release-notes.md"
         continue-on-error: true
 
-      - name: Закоммитить CHANGELOG
-        if: steps.mode.outputs.test != 'true'
-        run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
-          BRANCH="main"
-          if [ -f CHANGELOG.md ]; then
-            git add CHANGELOG.md
-            if git diff --staged --quiet; then
-              echo "CHANGELOG.md без изменений — коммит не нужен"
-            else
-              git commit -m "chore(deps): update changelog"
-              git push origin $BRANCH
-            fi
-          fi
-
-      - name: Запомнить коммит релиза
-        id: release-commit
-        if: steps.mode.outputs.test != 'true'
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
       - name: Собрать VSIX
         run: npm run package
 
       - name: Определить путь к VSIX
         id: vsix
         run: |
-          VSIX=$(ls -1 *.vsix | head -n1)
-          echo "path=$VSIX" >> "$GITHUB_OUTPUT"
-          echo "Собран VSIX: $VSIX"
+          files=(*.vsix)
+          if [[ ${#files[@]} != 1 || ! -s "${files[0]}" ]]; then
+            echo "После сборки ожидается один непустой файл VSIX."
+            exit 1
+          fi
+          echo "path=${files[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Зафиксировать версию и журнал в main
+        id: release-commit
+        if: steps.mode.outputs.test != 'true'
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add package.json package-lock.json
+          # Сбой генерации не должен удалить или обнулить журнал в main.
+          if [ -s CHANGELOG.md ]; then
+            git add CHANGELOG.md
+          fi
+          if ! git diff --staged --quiet; then
+            git commit -m "chore(release): подготовили v${{ steps.ver.outputs.version }}"
+            git push origin HEAD:main
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Заметки релиза на случай пустого журнала
         if: steps.mode.outputs.test != 'true'

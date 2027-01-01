@@ -69,7 +69,8 @@ export async function addBspRegistration(moduleUri: vscode.Uri, report: boolean,
 	}
 	const block = buildBspRegistration({
 		report,
-		presentation: presentation.trim().replaceAll("'", '"'),
+		// Апостроф закрыл бы строку внутри НСтр, а кавычка в литерале удваивается
+		presentation: presentation.trim().replaceAll(/['"]/g, '""'),
 		commandId: report ? 'ОткрытьФорму' : 'ВыполнитьОбработку',
 	});
 

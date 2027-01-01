@@ -15,7 +15,7 @@
     "oscript",
     "cursor"
   ],
-  "version": "0.9.40",
+  "version": "0.9.50",
   "publisher": "yellow-hammer",
   "extensionKind": [
     "workspace"
@@ -68,7 +68,7 @@
   },
   "engines": {
     "vscode": "^1.125.0",
-    "node": ">=20.0.0"
+    "node": ">=24.5.0"
   },
   "categories": [
     "Debuggers",
@@ -100,8 +100,29 @@
       "platform-tools-va-session": {
         "description": "Сеанс Vanessa Automation",
         "default": {
-          "fontPath": "./resources/va-session.woff",
+          "fontPath": "./resources/test-sessions.woff",
           "fontCharacter": "\\E001"
+        }
+      },
+      "platform-tools-va-session-active": {
+        "description": "Сеанс VA открыт",
+        "default": {
+          "fontPath": "./resources/test-sessions.woff",
+          "fontCharacter": "\\E004"
+        }
+      },
+      "platform-tools-yaxunit-session": {
+        "description": "Повторный запуск YAxUnit",
+        "default": {
+          "fontPath": "./resources/test-sessions.woff",
+          "fontCharacter": "\\E002"
+        }
+      },
+      "platform-tools-yaxunit-session-active": {
+        "description": "Повторный запуск YAxUnit включён",
+        "default": {
+          "fontPath": "./resources/test-sessions.woff",
+          "fontCharacter": "\\E003"
         }
       }
     },
@@ -1032,6 +1053,17 @@
         "category": "1С: Метаданные"
       },
       {
+        "command": "1c-platform-tools.metadata.editModuleQuery",
+        "title": "Открыть конструктор запроса",
+        "shortTitle": "Конструктор запроса…",
+        "icon": {
+          "light": "resources/1c-icon.svg",
+          "dark": "resources/1c-icon.svg"
+        },
+        "category": "1С: Метаданные",
+        "enablement": "resourceScheme == file && resourceExtname =~ /\\.bsl$/i && !editorReadonly"
+      },
+      {
         "command": "1c-platform-tools.metadata.revealInTree",
         "title": "Показать в дереве",
         "category": "1С: Метаданные",
@@ -1184,6 +1216,18 @@
         "command": "1c-platform-tools.metadata.openModule",
         "title": "Открыть модуль",
         "shortTitle": "Модуль",
+        "category": "1С: Метаданные"
+      },
+      {
+        "command": "1c-platform-tools.metadata.openServiceHandler",
+        "title": "Открыть обработчик",
+        "shortTitle": "Обработчик",
+        "category": "1С: Метаданные"
+      },
+      {
+        "command": "1c-platform-tools.metadata.openCommandModule",
+        "title": "Открыть модуль команды",
+        "shortTitle": "Модуль команды",
         "category": "1С: Метаданные"
       },
       {
@@ -1366,6 +1410,12 @@
         "title": "Копировать текст ошибки",
         "category": "1С: Метаданные",
         "icon": "$(copy)"
+      },
+      {
+        "command": "1c-platform-tools.metadata.showReadErrors",
+        "title": "Показать ошибки чтения в журнале",
+        "category": "1С: Метаданные",
+        "icon": "$(warning)"
       },
       {
         "command": "1c-platform-tools.metadata.showLog",
@@ -1689,7 +1739,7 @@
       },
       {
         "command": "1c-platform-tools.cf.loadIncrement",
-        "title": "Загрузить изменения (git diff)",
+        "title": "Загрузить изменения",
         "category": "1С: Конфигурация"
       },
       {
@@ -1743,6 +1793,11 @@
         "category": "1С: Расширения"
       },
       {
+        "command": "1c-platform-tools.cfe.loadIncrement",
+        "title": "Загрузить изменения",
+        "category": "1С: Расширения"
+      },
+      {
         "command": "1c-platform-tools.cfe.loadByList",
         "title": "Загрузить из objlist.txt",
         "category": "1С: Расширения"
@@ -1755,6 +1810,11 @@
       {
         "command": "1c-platform-tools.cfe.dump",
         "title": "Выгрузить расширения в исходный код",
+        "category": "1С: Расширения"
+      },
+      {
+        "command": "1c-platform-tools.cfe.dumpIncrement",
+        "title": "Выгрузить изменения в исходный код",
         "category": "1С: Расширения"
       },
       {
@@ -2222,11 +2282,6 @@
         "category": "1С: Служебные файлы"
       },
       {
-        "command": "1c-platform-tools.serviceFiles.linkVrunner",
-        "title": "Сделать файлом сборки профиля",
-        "category": "1С: Служебные файлы"
-      },
-      {
         "command": "1c-platform-tools.serviceFiles.createBuildFile",
         "title": "Создать файл сборки",
         "category": "1С: Служебные файлы"
@@ -2352,7 +2407,7 @@
         "command": "1c-platform-tools.test.vanessaSessionClose",
         "title": "Завершить сеанс VA",
         "category": "1С: Запуск",
-        "icon": "$(primitive-square)"
+        "icon": "$(platform-tools-va-session-active)"
       },
       {
         "command": "1c-platform-tools.test.vanessaSessionBusy",
@@ -2384,6 +2439,23 @@
       {
         "command": "1c-platform-tools.test.yaxunit",
         "title": "YAxUnit тесты",
+        "category": "1С: Тестирование"
+      },
+      {
+        "command": "1c-platform-tools.test.enableYaxunitSession",
+        "title": "Включить запуск YAxUnit без перезапуска 1С",
+        "category": "1С: Тестирование",
+        "icon": "$(platform-tools-yaxunit-session)"
+      },
+      {
+        "command": "1c-platform-tools.test.disableYaxunitSession",
+        "title": "Отключить запуск YAxUnit без перезапуска 1С",
+        "category": "1С: Тестирование",
+        "icon": "$(platform-tools-yaxunit-session-active)"
+      },
+      {
+        "command": "1c-platform-tools.test.yaxunitSessionRun",
+        "title": "Запустить тесты в сеансе YAxUnit",
         "category": "1С: Тестирование"
       },
       {
@@ -2957,6 +3029,18 @@
           "when": "1c-platform-tools.is1CProject"
         },
         {
+          "command": "1c-platform-tools.test.enableYaxunitSession",
+          "when": "false"
+        },
+        {
+          "command": "1c-platform-tools.test.disableYaxunitSession",
+          "when": "false"
+        },
+        {
+          "command": "1c-platform-tools.test.yaxunitSessionRun",
+          "when": "false"
+        },
+        {
           "command": "1c-platform-tools.test.mutatosItem",
           "when": "false"
         },
@@ -3030,10 +3114,6 @@
         },
         {
           "command": "1c-platform-tools.serviceFiles.ensure",
-          "when": "false"
-        },
-        {
-          "command": "1c-platform-tools.serviceFiles.linkVrunner",
           "when": "false"
         },
         {
@@ -3121,6 +3201,14 @@
           "when": "false"
         },
         {
+          "command": "1c-platform-tools.metadata.openServiceHandler",
+          "when": "false"
+        },
+        {
+          "command": "1c-platform-tools.metadata.openCommandModule",
+          "when": "false"
+        },
+        {
           "command": "1c-platform-tools.metadata.openFormModule",
           "when": "false"
         },
@@ -3203,6 +3291,10 @@
         {
           "command": "1c-platform-tools.metadata.copyError",
           "when": "false"
+        },
+        {
+          "command": "1c-platform-tools.metadata.showReadErrors",
+          "when": "1c-platform-tools.metadata.hasReadErrors"
         },
         {
           "command": "1c-platform-tools.metadata.showLog",
@@ -3527,6 +3619,16 @@
       ],
       "testing/item/context": [
         {
+          "command": "1c-platform-tools.test.enableYaxunitSession",
+          "when": "controllerId == '1c-platform-tools-tests' && testId == 'framework:yaxunit' && 1c-platform-tools.yaxunitSession == off",
+          "group": "navigation"
+        },
+        {
+          "command": "1c-platform-tools.test.disableYaxunitSession",
+          "when": "controllerId == '1c-platform-tools-tests' && testId == 'framework:yaxunit' && 1c-platform-tools.yaxunitSession == on",
+          "group": "navigation"
+        },
+        {
           "command": "1c-platform-tools.test.vanessaSessionStart",
           "when": "controllerId == '1c-platform-tools-tests' && testId == 'framework:vanessa' && 1c-platform-tools.vaSession != busy && 1c-platform-tools.vaSession != open",
           "group": "navigation"
@@ -3588,6 +3690,16 @@
           "command": "1c-platform-tools.test.vanessaSessionClose",
           "when": "view == workbench.view.testing && 1c-platform-tools.is1CProject && 1c-platform-tools.project.kind != onescript && 1c-platform-tools.vaSession == open",
           "group": "navigation@12.5"
+        },
+        {
+          "command": "1c-platform-tools.test.enableYaxunitSession",
+          "when": "view == workbench.view.testing && 1c-platform-tools.yaxunitSession == off",
+          "group": "navigation@12.6"
+        },
+        {
+          "command": "1c-platform-tools.test.disableYaxunitSession",
+          "when": "view == workbench.view.testing && 1c-platform-tools.yaxunitSession == on",
+          "group": "navigation@12.6"
         },
         {
           "command": "1c-platform-tools.infobaseList.openStartWindow",
@@ -3828,6 +3940,11 @@
           "command": "1c-platform-tools.metadata.validateDump",
           "when": "view == 1c-platform-tools-metadata-tree && 1c-platform-tools.project.kind != onescript",
           "group": "navigation@1"
+        },
+        {
+          "command": "1c-platform-tools.metadata.showReadErrors",
+          "when": "view == 1c-platform-tools-metadata-tree && 1c-platform-tools.metadata.hasReadErrors",
+          "group": "navigation@2"
         },
         {
           "command": "1c-platform-tools.metadata.refresh",
@@ -4447,6 +4564,16 @@
           "group": "1_open@2"
         },
         {
+          "command": "1c-platform-tools.metadata.openServiceHandler",
+          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )mdServiceHandler( |$)/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "1c-platform-tools.metadata.openCommandModule",
+          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )mdCommandModule( |$)/",
+          "group": "1_open@2"
+        },
+        {
           "command": "1c-platform-tools.metadata.openModule",
           "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )mdModule( |$)/",
           "group": "1_open@2"
@@ -4588,17 +4715,17 @@
         },
         {
           "command": "1c-platform-tools.metadata.renameObject",
-          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )(metadataObjectProperties(Subsystem)?|metadataLeafFile)( |$)/",
+          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )(metadataObjectProperties(Subsystem)?|metadataLeafFile)( |$)/ && !(viewItem =~ /(^| )mdAdopted( |$)/)",
           "group": "5_edit@1"
         },
         {
           "command": "1c-platform-tools.metadata.duplicateObject",
-          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )(metadataObjectProperties(Subsystem)?|metadataLeafFile)( |$)/",
+          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )(metadataObjectProperties(Subsystem)?|metadataLeafFile)( |$)/ && !(viewItem =~ /(^| )mdAdopted( |$)/)",
           "group": "5_edit@2"
         },
         {
           "command": "1c-platform-tools.cfe.borrowObject",
-          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )metadataObjectProperties( |$)/",
+          "when": "view == 1c-platform-tools-metadata-tree && viewItem =~ /(^| )(metadataObjectProperties|mdBorrowForm)( |$)/ && !(viewItem =~ /(^| )mdExtensionObject( |$)/)",
           "group": "3_create@9"
         },
         {
@@ -4761,6 +4888,11 @@
       ],
       "editor/context": [
         {
+          "command": "1c-platform-tools.metadata.editModuleQuery",
+          "when": "resourceScheme == file && resourceExtname =~ /\\.bsl$/i && !editorReadonly",
+          "group": "1c_metadata@2"
+        },
+        {
           "command": "1c-platform-tools.artifacts.decompileConfigurationFromEditor",
           "when": "1c-platform-tools.is1CProject == true && resourceExtname == '.cf'",
           "group": "1c_artifacts@1"
@@ -4900,7 +5032,7 @@
         "command": "1c-platform-tools.editors.save",
         "key": "ctrl+s",
         "mac": "cmd+s",
-        "when": "1c-platform-tools.propertiesPaletteFocused || focusedView == '1c-platform-tools-properties-palette' || activeCustomEditorId == '1c-platform-tools.formEditor' || activeCustomEditorId == '1c-platform-tools.pipelineEditor' || activeCustomEditorId == '1c-platform-tools.hooksEditor' || activeWebviewPanelId == '1cMetadataObjectProperties' || activeWebviewPanelId == '1cJobSchedule' || activeWebviewPanelId == '1cMetadataSourceProperties' || activeWebviewPanelId == '1cClusterObjectProperties' || activeWebviewPanelId == '1cClusterAdminProperties' || activeWebviewPanelId == '1cClusterConnections'"
+        "when": "1c-platform-tools.propertiesPaletteFocused || focusedView == '1c-platform-tools-properties-palette' || activeCustomEditorId == '1c-platform-tools.formEditor' || activeCustomEditorId == '1c-platform-tools.pipelineEditor' || activeCustomEditorId == '1c-platform-tools.hooksEditor' || activeWebviewPanelId == '1cFormPreview' || activeWebviewPanelId == '1cMetadataObjectProperties' || activeWebviewPanelId == '1cJobSchedule' || activeWebviewPanelId == '1cMetadataSourceProperties' || activeWebviewPanelId == '1cClusterObjectProperties' || activeWebviewPanelId == '1cClusterAdminProperties' || activeWebviewPanelId == '1cClusterConnections'"
       },
       {
         "command": "1c-platform-tools.metadata.revealInTree",
@@ -5598,6 +5730,14 @@
             "scope": "resource",
             "description": "Показывать в панели тестирования тестовые обработки xUnit/Vanessa-ADD (исходники в каталоге тестов; перед прогоном собираются в .epf). Активен только при наличии исходного кода конфигурации: тесты выполняются в информационной базе."
           },
+          "1c-platform-tools.test.yaxunitSessionTimeout": {
+            "type": "integer",
+            "default": 120,
+            "minimum": 1,
+            "maximum": 86400,
+            "scope": "resource",
+            "description": "Сколько секунд ждать результата YAxUnit при запуске без перезапуска 1С."
+          },
           "1c-platform-tools.test.frameworks.yaxunit": {
             "type": "boolean",
             "default": true,
@@ -5874,15 +6014,17 @@
     "cross-spawn": "^7.1.2",
     "cytoscape": "^3.35.1",
     "cytoscape-elk": "^2.4.0",
-    "fast-xml-parser": "^5.12.1",
-    "glob": "^15.0.10",
+    "fast-xml-parser": "^5.12.2",
+    "glob": "^15.0.17",
     "jsonc-parser": "^3.3.1",
+    "ws": "^8.23.4",
     "yauzl": "^3.4.0"
   },
   "devDependencies": {
     "@types/cross-spawn": "^6.0.6",
     "@types/node": "26.x",
     "@types/vscode": "^1.125.0",
+    "@types/ws": "^8.18.2",
     "@types/yauzl": "^3.4.0",
     "@types/yazl": "^3.3.1",
     "@vscode/test-cli": "^0.0.16",
@@ -5891,7 +6033,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.76.0",
+    "typescript-eslint": "^8.77.0",
     "vitepress": "^1.6.4",
     "yazl": "^3.3.1"
   }

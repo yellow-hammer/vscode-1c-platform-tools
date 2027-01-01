@@ -8,7 +8,7 @@
 	<link rel="stylesheet" href="{{BASE_CSS_URI}}">
 	<link rel="stylesheet" href="{{CSS_URI}}">
 </head>
-<body>
+<body class="ui-root ui-checks">
 	<div class="page">
 		<header class="page-header">
 			<div class="header-main">
@@ -16,40 +16,17 @@
 					<span class="kind-badge">{{SOURCE_KIND_LABEL}}</span>
 					<span id="originBadges" class="origin-badges"></span>
 				</div>
-				<h1 class="title">{{SOURCE_LABEL}}</h1>
+				<div class="metadata-heading">
+					<span class="metadata-symbol symbol-config" aria-hidden="true">{{HEADER_ICON}}</span>
+					<h1 class="title">{{SOURCE_LABEL}}</h1>
+				</div>
 			</div>
 		</header>
 
-		<section id="readonlyNotice" class="warnings hidden"></section>
-
 		<div class="content">
 			<div class="edit-columns">
-				<div class="edit-group" id="modulesSection">
-					<div class="section-title">Модули</div>
-					<div class="edit-fields">
-						<div class="edit-row">
-							<label class="edit-label">Модуль приложения</label>
-							<div class="edit-control">
-								<button id="openApplicationModule" class="edit-module-link" type="button">Открыть</button>
-							</div>
-						</div>
-						<div class="edit-row">
-							<label class="edit-label">Модуль сеанса</label>
-							<div class="edit-control">
-								<button id="openSessionModule" class="edit-module-link" type="button">Открыть</button>
-							</div>
-						</div>
-						<div class="edit-row">
-							<label class="edit-label">Модуль внешнего соединения</label>
-							<div class="edit-control">
-								<button id="openExternalConnectionModule" class="edit-module-link" type="button">Открыть</button>
-							</div>
-						</div>
-					</div>
-				</div>
-
-				<div class="edit-group">
-					<div class="section-title">Основные</div>
+				<details class="edit-group" open>
+					<summary class="section-title">Основные</summary>
 					<div class="edit-fields">
 						<div class="edit-row">
 							<label class="edit-label" for="name">Имя</label>
@@ -80,10 +57,34 @@
 							<div class="edit-control"><div id="defaultRoles" class="edit-chips"></div></div>
 						</div>
 					</div>
-				</div>
+				</details>
 
-				<div class="edit-group">
-					<div class="section-title">Представление</div>
+				<details class="edit-group" id="modulesSection" open>
+					<summary class="section-title">Модули</summary>
+					<div class="edit-fields">
+						<div class="edit-row">
+							<label class="edit-label">Модуль приложения</label>
+							<div class="edit-control">
+								<button id="openApplicationModule" class="edit-module-link" type="button">Открыть</button>
+							</div>
+						</div>
+						<div class="edit-row">
+							<label class="edit-label">Модуль сеанса</label>
+							<div class="edit-control">
+								<button id="openSessionModule" class="edit-module-link" type="button">Открыть</button>
+							</div>
+						</div>
+						<div class="edit-row">
+							<label class="edit-label">Модуль внешнего соединения</label>
+							<div class="edit-control">
+								<button id="openExternalConnectionModule" class="edit-module-link" type="button">Открыть</button>
+							</div>
+						</div>
+					</div>
+				</details>
+
+				<details class="edit-group" open>
+					<summary class="section-title">Представление</summary>
 					<div class="edit-fields">
 						<div class="edit-row">
 							<label class="edit-label" for="briefInformation">Краткая информация</label>
@@ -106,10 +107,10 @@
 							<div class="edit-control"><input id="configurationInformationAddress" class="edit-input" type="text"></div>
 						</div>
 					</div>
-				</div>
+				</details>
 
-				<div class="edit-group">
-					<div class="section-title">Разработка</div>
+				<details class="edit-group" open>
+					<summary class="section-title">Разработка</summary>
 					<div class="edit-fields">
 						<div class="edit-row">
 							<label class="edit-label" for="vendor">Поставщик</label>
@@ -124,10 +125,10 @@
 							<div class="edit-control"><input id="updateCatalogAddress" class="edit-input" type="text"></div>
 						</div>
 					</div>
-				</div>
+				</details>
 
-				<div class="edit-group">
-					<div class="section-title">Совместимость</div>
+				<details class="edit-group" open>
+					<summary class="section-title">Совместимость</summary>
 					<div class="edit-fields">
 						<div class="edit-row">
 							<label class="edit-label" for="dataLockControlMode">Режим управления блокировкой данных</label>
@@ -154,21 +155,24 @@
 							<div class="edit-control"><select id="compatibilityMode" class="edit-input"></select></div>
 						</div>
 					</div>
-				</div>
+				</details>
 			</div>
 		</div>
 	</div>
 
+	<section id="readonlyNotice" class="warnings support-notice" role="status" hidden></section>
 	<footer class="save-bar">
-		<span id="status" class="save-status"></span>
+		<span id="status" role="status" class="save-status"></span>
 		<button id="saveBtn" class="primary-btn" type="button">Сохранить</button>
 	</footer>
 	<script nonce="{{NONCE}}">
+		window.__SOURCE_DRAFT__ = {{DRAFT_JSON}};
 		window.__INITIAL_DATA__ = {{INITIAL_JSON}};
 		window.__SOURCE_KIND__ = "{{SOURCE_KIND}}";
 		window.__DICTIONARIES__ = {{DICTIONARIES_JSON}};
 		window.__SUPPORT__ = {{SUPPORT_JSON}};
 	</script>
+	<script nonce="{{NONCE}}" src="{{UI_JS_URI}}"></script>
 	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
 </body>
 </html>

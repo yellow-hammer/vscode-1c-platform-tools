@@ -199,6 +199,19 @@ suite('vrunnerPlanner', () => {
 		assert.ok(stepsUseIbConnection(steps, '/F./build/out/ib_B'));
 	});
 
+	test('команды кластера 3.x отклоняют явную строку подключения, сохраняя настройки профиля', () => {
+		const explicitIbConnection = '/Sserver\\test';
+		const overrideArgs = ['--ibconnection', '/Sserver\\base', '--v8version', '8.3.27'];
+		for (const kind of ['session.lock', 'session.unlock', 'session.kill', 'session.closed', 'session.list', 'jobs.lock', 'jobs.unlock'] as const) {
+			assert.throws(() => planIntents([{ kind }], { version: V3, overrideArgs, explicitIbConnection }), /ibConnection/);
+			const { steps } = planIntents([{ kind }], { version: V3, overrideArgs });
+			assert.ok(steps[0].includes('--v8version'));
+			assert.ok(!steps[0].includes('--ibconnection'));
+		}
+		const { steps } = planIntents([{ kind: 'session.kill' }], { version: V2, overrideArgs, explicitIbConnection });
+		assert.ok(stepsUseIbConnection(steps, explicitIbConnection));
+	});
+
 	test('проверка EDT на 3.x не принимает строку подключения', () => {
 		const { steps, notices } = planIntents(
 			[{ kind: 'validate.edt' }],

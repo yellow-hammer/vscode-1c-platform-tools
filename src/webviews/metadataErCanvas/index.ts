@@ -16,10 +16,10 @@ import elk from 'cytoscape-elk';
 import type { Core, EdgeSingular, ElementDefinition, EventObject, NodeSingular } from 'cytoscape';
 import type {
 	ErExportFormat,
-	ErEdge,
 	ErScope,
 	ErSubgraph,
 } from '../../features/metadata/er/erTypes';
+import { countEdges, type EdgeCounts } from './edgeCounts';
 import { exportFromWebview } from './exporters';
 import { computeNodeLabel, nodeIdToKey, toCytoscapeElements } from './graphAdapter';
 import type { NodeLabelOptions } from './graphAdapter';
@@ -66,8 +66,8 @@ interface State {
 	currentLayout: 'cose' | 'elk' | 'breadthfirst';
 	/** true — пользователь явно выбрал раскладку; false — применяем авто-выбор один раз */
 	layoutSetByUser: boolean;
-	/** Последние известные счётчики рёбер по виду связи; сохраняются при снятии фильтров. */
-	edgeCountByKind: Map<string, number>;
+	/** Счётчики рёбер по виду связи; у снятых видов сохраняются, пока набор объектов прежний. */
+	edgeCounts: EdgeCounts | undefined;
 	/** Параметры отображения меток узлов. */
 	nodeLabelOptions: NodeLabelOptions;
 }
@@ -88,7 +88,7 @@ const state: State = {
 	currentFormat: 'mermaid',
 	currentLayout: 'elk',
 	layoutSetByUser: false,
-	edgeCountByKind: new Map(),
+	edgeCounts: undefined,
 	nodeLabelOptions: { showType: false, showName: true, showSynonym: false },
 };
 
@@ -123,10 +123,18 @@ function updateCounts(): void {
 	}
 	const n = state.subgraph.nodes.length;
 	const e = state.subgraph.edges.length;
-	if (state.truncated) {
-		el.textContent = `${n} объектов, ${e} связей (усечено из ${state.fullNodeCount})`;
-	} else {
-		el.textContent = `${n} объектов, ${e} связей`;
+	const nodes = state.truncated ? `Объекты ${n} из ${state.fullNodeCount}` : `Объекты ${n}`;
+	el.textContent = `${nodes} · Связи ${e}`;
+	const full = document.querySelector<HTMLButtonElement>('#er-export-full');
+	if (full) {
+		full.hidden = !state.truncated;
+		full.title = 'Выгрузить всю выборку в Mermaid или Draw.io. Объектов: ' + state.fullNodeCount;
+	}
+	const button = document.querySelector<HTMLButtonElement>('#er-export');
+	if (button) {
+		const coverage = state.truncated ? `${n} из ${state.fullNodeCount}` : String(n);
+		button.textContent = state.truncated ? `Экспорт (${coverage})` : 'Экспорт';
+		button.title = `Объектов в файле: ${coverage}. Связей: ${e}. Глубина: ${state.scope.hops}`;
 	}
 }
 
@@ -138,7 +146,7 @@ function humanScopeLabel(scope: ErScope): string {
 		return `подсистема: ${scope.label}`;
 	}
 	if (scope.kind === 'selection') {
-		return scope.seeds.length === 0 ? 'конструктор: пусто' : `конструктор: ${scope.seeds.length} объектов`;
+		return scope.seeds.length === 0 ? 'Конструктор' : `Конструктор · выбрано ${scope.seeds.length}`;
 	}
 	return 'весь граф';
 }
@@ -155,6 +163,7 @@ function refreshHopsButtons(): void {
 	document.querySelectorAll<HTMLButtonElement>('.er-hops-btn').forEach((btn) => {
 		const val = Number(btn.dataset['hops'] ?? -1);
 		btn.classList.toggle('er-hops-btn--active', val === hops);
+		btn.setAttribute('aria-pressed', String(val === hops));
 	});
 }
 
@@ -185,25 +194,6 @@ const COUNT_CAP = 1000;
 function edgeCountLabel(n: number | undefined): string {
 	if (n === undefined || n === 0) { return ''; }
 	return n > COUNT_CAP ? `${COUNT_CAP}+` : String(n);
-}
-
-/**
- * Обновляет `state.edgeCountByKind` по новому подграфу.
- * При `reset = true` (открытие новой диаграммы) очищает старые счётчики целиком.
- * При `reset = false` (смена фильтра) обновляет только виды, присутствующие в ответе,
- * оставляя счётчики отключённых видов нетронутыми.
- */
-function updateEdgeCounts(edges: readonly ErEdge[], reset: boolean): void {
-	if (reset) {
-		state.edgeCountByKind.clear();
-	}
-	const fresh = new Map<string, number>();
-	for (const edge of edges) {
-		fresh.set(edge.kind, (fresh.get(edge.kind) ?? 0) + 1);
-	}
-	for (const [kind, count] of fresh) {
-		state.edgeCountByKind.set(kind, count);
-	}
 }
 
 function rebuildRelationCheckboxes(): void {
@@ -250,7 +240,7 @@ function rebuildRelationCheckboxes(): void {
 	for (const countEl of Array.from(container.querySelectorAll<HTMLSpanElement>('.er-filter-count'))) {
 		const cb = countEl.closest('label')?.querySelector<HTMLInputElement>('input[name="er-relation"]');
 		if (!cb) { continue; }
-		const n = state.edgeCountByKind.get(cb.value);
+		const n = state.edgeCounts?.byKind.get(cb.value);
 		countEl.textContent = edgeCountLabel(n);
 	}
 	updateRelationFilterHint();
@@ -321,7 +311,8 @@ function refreshChips(): void {
 		remove.type = 'button';
 		remove.className = 'er-chip-remove';
 		remove.textContent = '×';
-		remove.title = 'Убрать объект со схемы';
+		remove.title = 'Убрать со схемы ' + seedKey;
+		remove.setAttribute('aria-label', remove.title);
 		remove.addEventListener('click', (e) => {
 			e.stopPropagation();
 			removeSeed(seedKey);
@@ -528,6 +519,10 @@ function rebuildCanvas(): void {
 		});
 		applySeedClasses(state.cy, seeds);
 		bindCanvasEvents(state.cy);
+	}
+	const seed = state.scope.seeds[0];
+	if (seed && window.innerWidth <= 480 && state.cy.zoom() < 0.6) {
+		focusNodeInCanvas(seed);
 	}
 	updateCounts();
 }
@@ -794,6 +789,11 @@ function bindToolbar(): void {
 		state.currentFormat = (event.target as HTMLSelectElement).value as ErExportFormat;
 	});
 	document.querySelector<HTMLButtonElement>('#er-export')?.addEventListener('click', exportCurrent);
+	document.querySelector<HTMLButtonElement>('#er-export-full')?.addEventListener('click', () => {
+		if (state.graphReady && state.truncated) {
+			vscode.postMessage({ type: 'exportFull' });
+		}
+	});
 	document.querySelector<HTMLButtonElement>('#er-add-object')?.addEventListener('click', () => {
 		vscode.postMessage({ type: 'pickAndAddObject' });
 	});
@@ -819,21 +819,23 @@ function bindToolbar(): void {
 		requestScope({ ...state.scope, relationKinds: [] });
 	});
 	document.querySelector<HTMLButtonElement>('#er-side-close')?.addEventListener('click', hideSidePanel);
-	document.querySelector<HTMLButtonElement>('#er-filter-toggle')?.addEventListener('click', () => {
-		const sidebar = document.querySelector<HTMLElement>('#er-filter-sidebar');
-		const btn = document.querySelector<HTMLButtonElement>('#er-filter-toggle');
-		if (!sidebar) {
-			return;
-		}
-		sidebar.hidden = !sidebar.hidden;
-		btn?.setAttribute('aria-expanded', String(!sidebar.hidden));
-	});
-	document.querySelector<HTMLButtonElement>('#er-filter-close')?.addEventListener('click', () => {
-		const sidebar = document.querySelector<HTMLElement>('#er-filter-sidebar');
-		if (sidebar) {
-			sidebar.hidden = true;
-		}
-	});
+	const filterToggle = document.querySelector<HTMLButtonElement>('#er-filter-toggle');
+	const sidebar = document.querySelector<HTMLElement>('#er-filter-sidebar');
+	const filterClose = document.querySelector<HTMLButtonElement>('#er-filter-close');
+	if (filterToggle && sidebar) {
+		const showFilters = (show: boolean): void => {
+			sidebar.hidden = !show;
+			filterToggle.setAttribute('aria-expanded', String(show));
+			(show ? filterClose : filterToggle)?.focus();
+		};
+		filterToggle.addEventListener('click', () => showFilters(sidebar.hidden));
+		filterClose?.addEventListener('click', () => showFilters(false));
+		sidebar.addEventListener('keydown', (event) => {
+			if (event.key === 'Escape') {
+				showFilters(false);
+			}
+		});
+	}
 
 	document.querySelector<HTMLInputElement>('#er-show-type')?.addEventListener('change', (e) => {
 		state.nodeLabelOptions = {
@@ -864,6 +866,14 @@ function bindToolbar(): void {
 
 	const pickerBtn = document.querySelector<HTMLButtonElement>('#er-label-picker-btn');
 	const pickerPanel = document.querySelector<HTMLDivElement>('#er-label-picker-panel');
+	const picker = document.querySelector<HTMLDivElement>('#er-label-picker');
+	picker?.addEventListener('keydown', (event) => {
+		if (event.key === 'Escape' && pickerPanel && !pickerPanel.hidden) {
+			pickerPanel.hidden = true;
+			pickerBtn?.setAttribute('aria-expanded', 'false');
+			pickerBtn?.focus();
+		}
+	});
 	pickerBtn?.addEventListener('click', () => {
 		if (!pickerPanel) {
 			return;
@@ -872,7 +882,6 @@ function bindToolbar(): void {
 		pickerBtn.setAttribute('aria-expanded', String(!pickerPanel.hidden));
 	});
 	document.addEventListener('click', (e) => {
-		const picker = document.querySelector<HTMLDivElement>('#er-label-picker');
 		if (pickerPanel && !pickerPanel.hidden && picker && !picker.contains(e.target as Node)) {
 			pickerPanel.hidden = true;
 			pickerBtn?.setAttribute('aria-expanded', 'false');
@@ -1142,7 +1151,7 @@ function handleInit(payload: InitPayload): void {
 	state.catalog = payload.catalog;
 	state.availableFormats = payload.availableFormats;
 	state.currentFormat = payload.defaultFormat;
-	updateEdgeCounts(payload.subgraph.edges, true);
+	state.edgeCounts = countEdges(payload.subgraph.edges, payload.scope);
 	// graphReady=false если каталог пустой — граф ещё подгружается
 	state.graphReady = payload.catalog.length > 0 || payload.subgraph.nodes.length > 0;
 	refreshScopeLabel();
@@ -1156,7 +1165,7 @@ function handleInit(payload: InitPayload): void {
 
 function bindMessageHandlers(): void {
 	window.addEventListener('message', (event: MessageEvent) => {
-		if (typeof event.origin === 'string' && !event.origin.startsWith('vscode-webview://')) {
+		if (event.origin !== window.origin) {
 			return;
 		}
 		const message = event.data as HostToWebviewMessage | undefined;
@@ -1181,7 +1190,7 @@ function bindMessageHandlers(): void {
 				state.availableRelationKinds = p.availableRelationKinds;
 				state.catalog = p.catalog;
 				state.graphReady = true;
-				updateEdgeCounts(p.subgraph.edges, false);
+				state.edgeCounts = countEdges(p.subgraph.edges, p.scope, state.edgeCounts);
 				setLoading(false);
 				refreshScopeLabel();
 				refreshFilters();
@@ -1200,7 +1209,7 @@ function bindMessageHandlers(): void {
 				state.subgraph = p.subgraph;
 				state.truncated = p.truncated;
 				state.fullNodeCount = p.fullNodeCount;
-				updateEdgeCounts(p.subgraph.edges, false);
+				state.edgeCounts = countEdges(p.subgraph.edges, p.scope, state.edgeCounts);
 				refreshScopeLabel();
 				refreshFilters();
 				rebuildCanvas();

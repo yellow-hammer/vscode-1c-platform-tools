@@ -21,11 +21,12 @@ import { mapResults, KnownCase } from './testResultMapper';
 import { parseJUnitXml, JUnitCase } from './parsers/junitParser';
 import { parseCucumberJson } from './parsers/cucumberParser';
 import { ReportTarget } from './projectTestConfig';
+import { YaxunitSessions } from './yaxunitSession';
+import { selectYaxunitModule } from './yaxunitModule';
 import { RunQueue } from './runQueue';
 import { routeReportCases, RoutableFile } from './batchRouter';
 import { BUILD_SUBDIRS, DEFAULT_PATHS } from '../../shared/pathDefaults';
 import { formatLaunchPreface } from './launchPreface';
-import { hasProjectFile } from '../../shared/projectLayout';
 import { projectConfiguration } from '../../shared/projectConfiguration';
 import {
 	currentRoot,
@@ -57,6 +58,12 @@ const ONESCRIPT_RUNNER_CONTEXT = '1c-platform-tools.test.onescriptRunner';
  */
 function setOneScriptRunnerContext(runner: OneScriptRunner | undefined): void {
 	void vscode.commands.executeCommand('setContext', ONESCRIPT_RUNNER_CONTEXT, runner);
+}
+
+/** Показывает кнопку YA вместе с корнем YAxUnit. Без набора действие недоступно. */
+function setYaxunitSessionContext(enabled: boolean | undefined): void {
+	const mode = enabled === undefined ? undefined : enabled ? 'on' : 'off';
+	void vscode.commands.executeCommand('setContext', '1c-platform-tools.yaxunitSession', mode);
 }
 
 const runTag = new vscode.TestTag('1cpt:run');
@@ -120,6 +127,7 @@ function sameRoot(left: string | undefined, right: string | undefined): boolean 
 
 /** Параметры {@link TestingController}. */
 export interface TestingControllerOptions {
+	yaxunit?: YaxunitSessions;
 	/** Идентификатор контроллера панели тестирования. */
 	id?: string;
 	/** Каталоги, которые проекту не принадлежат. */
@@ -245,6 +253,7 @@ async function runActionStep(step: AdapterRunStep): Promise<CancellableProcessRe
 export class TestingController implements vscode.Disposable {
 	private readonly controller: vscode.TestController;
 	private readonly queue = new RunQueue();
+	private readonly yaxunit?: YaxunitSessions;
 	private readonly disposables: vscode.Disposable[] = [];
 	private watchers: vscode.FileSystemWatcher[] = [];
 	/** fileItemId → запись */
@@ -272,7 +281,6 @@ export class TestingController implements vscode.Disposable {
 	 * отчёта раскладываются обратно по узлам-файлам.
 	 */
 	private readonly fileLabels = new Map<string, string>();
-	private runCounter = 0;
 	/** Таймер дебаунса пересборки */
 	private rebuildTimer: ReturnType<typeof setTimeout> | undefined;
 	/** Цепочка пересборок: гарантирует, что rebuild не выполняется конкурентно */
@@ -294,6 +302,10 @@ export class TestingController implements vscode.Disposable {
 		options: TestingControllerOptions = {}
 	) {
 		this.projectRoot = currentRoot();
+		this.yaxunit = options.yaxunit;
+		if (this.yaxunit) {
+			this.disposables.push(this.yaxunit, this.yaxunit.onDidChange(() => this.showLaunch()));
+		}
 		this.scanRootOf = options.scanRootOf ?? projectScanRootOf;
 		this.controller = vscode.tests.createTestController(options.id ?? '1c-platform-tools-tests', '1С: Тесты');
 		// Ручной Refresh выполняет пересборку и ждёт её (спиннер в панели)
@@ -352,7 +364,12 @@ export class TestingController implements vscode.Disposable {
 		return runWithProject(root, () => {
 			const { profile, environment } = this.vrunner.launchSummary();
 			const hasEnvironment = environment.files.length > 0 || environment.id !== undefined;
+			const state = adapter.id === 'yaxunit' ? this.yaxunit?.state(root) : undefined;
+			if (state) {
+				setYaxunitSessionContext(state.enabled);
+			}
 			const parts = [
+				state?.description ?? '',
 				adapter.usesVanessaRunner ? `профиль: ${profile.label}` : '',
 				hasEnvironment ? `окружение: ${environmentLabel(environment.id, environment.files)}` : '',
 			].filter(Boolean);
@@ -403,6 +420,93 @@ export class TestingController implements vscode.Disposable {
 				refused,
 			};
 		});
+	}
+
+	/** Переключает обычный запуск на строке YAxUnit для текущего проекта и профиля. */
+	public setYaxunitMode(enabled: boolean): void {
+		const root = this.treeRoot;
+		if (root && this.yaxunit && sameRoot(root, this.projectRoot) && ensureWorkspaceTrusted('прогон тестов')) {
+			runWithProject(root, () => this.yaxunit?.setEnabled(root, enabled));
+		}
+	}
+
+	/**
+	 * @param root Проект вызова MCP, в том числе указанный через projectPath.
+	 * @param modulePath Путь к Module.bsl.
+	 * @param methods Выбранные процедуры.
+	 * @returns Промис, который разрешается результатом общего с панелью прогона.
+	 */
+	public async runYaxunitSession(root: string, modulePath: string, methods?: string[]): Promise<StructuredCommandResult> {
+		await this.rebuildChain;
+		const uri = vscode.Uri.file(path.resolve(root, modulePath));
+		const entry = sameRoot(root, this.treeRoot) && sameRoot(root, this.projectRoot)
+			? this.files.get(fileItemId('yaxunit', uri.toString())) : undefined;
+		const key = runWithProject(root, () => this.yaxunit?.key(root));
+		this.activeRuns++;
+		try {
+			if (entry) {
+				await this.resolveFile(entry, true);
+			}
+			const items = entry ? this.leafItems(entry.item).filter(item =>
+				!methods || methods.includes(this.caseMethodNames.get(item.id) ?? item.label)) : [];
+			const unit = entry && items.length ? { entry, items, caseNames: methods } : undefined;
+			const run = unit ? this.controller.createTestRun(new vscode.TestRunRequest(items), 'YAxUnit (MCP)') : undefined;
+			const cancellation = new vscode.CancellationTokenSource();
+			try {
+				return await this.queue.enqueue(() => runWithProject(root, () =>
+					this.executeYaxunit(root, uri.fsPath, methods, key, run?.token ?? cancellation.token, run, unit)));
+			} finally {
+				run?.end();
+				cancellation.dispose();
+			}
+		} finally {
+			this.activeRuns--;
+			this.flushPendingRebuild();
+		}
+	}
+
+	private async executeYaxunit(
+		root: string, file: string, methods: string[] | undefined, key: string | undefined, token: vscode.CancellationToken,
+		run?: vscode.TestRun, unit?: RequestUnit
+	): Promise<StructuredCommandResult> {
+		const items = unit?.items ?? [];
+		const output = (text: string) => run?.appendOutput(text.trimEnd().replace(/\r?\n/g, '\r\n') + '\r\n',
+			undefined, items.length === 1 ? items[0] : undefined);
+		try {
+			const problem = this.vrunner.profileProblem() ?? this.vrunner.environmentProblem();
+			if (problem) {
+				throw new Error(problem);
+			}
+			for (const item of items) {
+				run?.started(item);
+			}
+			const selected = await selectYaxunitModule(root, file, methods);
+			const sessions = this.yaxunit;
+			if (!sessions || sessions.key(root) !== key || token.isCancellationRequested) {
+				throw new Error('Запуск YAxUnit отменён. Проверьте выбранный профиль.');
+			}
+			const { cases, source } = await this.vrunner.runOnThisMachine(() => sessions.run(root, selected, token, output));
+			if (run && unit) {
+				this.applyResults(run, unit, cases);
+			}
+			const failed = cases.filter(c => c.status === 'failed' || c.status === 'error');
+			const passed = cases.filter(c => c.status === 'passed').length;
+			const success = !failed.length && passed > 0;
+			const stdout = 'YAxUnit · ' + passed + '/' + cases.length;
+			return {
+				success, exitCode: success ? 0 : 1, stdout,
+				stderr: failed.map(c => c.name + ': ' + (c.message ?? c.status)).join('\n'),
+				data: { source, modulePath: path.relative(root, file), total: cases.length, passed, cases },
+			};
+		} catch (error) {
+			const stderr = error instanceof Error ? error.message : String(error);
+			if (run && token.isCancellationRequested) {
+				this.skipBeforeResult(run, items, stderr);
+			} else if (run) {
+				this.markErrored(run, items, stderr);
+			}
+			return { success: false, exitCode: 1, stdout: '', stderr };
+		}
 	}
 
 	/** Корень проекта, для которого строится дерево */
@@ -656,6 +760,7 @@ export class TestingController implements vscode.Disposable {
 		if (!sameRoot(root, this.treeRoot)) {
 			this.files.clear();
 			this.controller.items.replace([]);
+			setYaxunitSessionContext(undefined);
 			this.treeRoot = root;
 		}
 		const runner = resolveOneScriptRunner(root).kind;
@@ -713,6 +818,7 @@ export class TestingController implements vscode.Disposable {
 		this.files.clear();
 		this.controller.items.replace([]);
 		this.treeRoot = undefined;
+		setYaxunitSessionContext(undefined);
 		setOneScriptRunnerContext(undefined);
 	}
 
@@ -944,6 +1050,9 @@ export class TestingController implements vscode.Disposable {
 			} else {
 				if (current.children.size === 0) {
 					this.controller.items.delete(current.id);
+					if (adapter.id === 'yaxunit') {
+						setYaxunitSessionContext(undefined);
+					}
 				}
 				current = undefined;
 			}
@@ -1043,6 +1152,12 @@ export class TestingController implements vscode.Disposable {
 			const run = this.controller.createTestRun(request);
 
 			const launch = await this.launchForRun(root, units);
+			const single = units.length === 1 && units[0].entry.adapter.id === 'yaxunit' ? units[0] : undefined;
+			// Набор и отладка сохраняют обычный запуск. В сеанс уходит только явно выбранный модуль или его методы.
+			const sessionKey = !debug && single && request.include?.length && request.include.every(item =>
+				item.id === single.entry.item.id || single.items.some(test => test.id === item.id))
+				? runWithProject(root, () => this.yaxunit?.state(root).enabled ? this.yaxunit.key(root) : undefined)
+				: undefined;
 			// Тесты запускает движок проекта: ниже ВерсияСреды он предупреждает, но не мешает.
 			// vanessa-runner в Docker работает движком образа, а не этой машины
 			const local = launch.units.some((unit) => !unit.entry.adapter.usesVanessaRunner);
@@ -1077,7 +1192,12 @@ export class TestingController implements vscode.Disposable {
 						if (token.isCancellationRequested || !await this.prepareRun(root, launch.units, run, debug)) {
 							return;
 						}
-						passed = await this.runUnits(run, launch.units, token, root);
+						if (single && sessionKey && single.entry.item.uri) {
+							passed = (await this.executeYaxunit(root, single.entry.item.uri.fsPath, single.caseNames,
+								sessionKey, token, run, single)).success;
+						} else {
+							passed = await this.runUnits(run, launch.units, token, root);
+						}
 					} catch (error) {
 						const message = error instanceof Error ? error.message : String(error);
 						this.dropUnits(run, launch.units, [...launch.units], message);
@@ -1852,55 +1972,15 @@ export class TestingController implements vscode.Disposable {
 		}
 	}
 
-	/**
-	 * Абсолютный путь к базовому каталогу временных отчётов прогонов
-	 *
-	 * Подкаталог testapi внутри каталога сборки: копия фильтра YAxUnit,
-	 * выбранные обработки xUnit и очистка прерванных прогонов.
-	 *
-	 * @param root - Корень проекта
-	 * @returns Абсолютный путь
-	 */
-	private reportsBaseDir(root: string): string {
-		const out = projectConfiguration(root).get<string>('path.out', DEFAULT_PATHS.out);
-		return path.join(root, out, BUILD_SUBDIRS.testapi);
-	}
-
-	/**
-	 * Удаляет базовый каталог отчётов проекта целиком
-	 *
-	 * Вызывается при старте, чтобы убрать каталоги, оставшиеся от прерванных
-	 * прогонов прошлых сессий. Папку без `packagedef` не трогает.
-	 */
-	public async cleanupAllReports(): Promise<void> {
-		if (!this.projectRoot || !hasProjectFile(this.projectRoot)) {
-			return;
-		}
-		const baseDir = this.reportsBaseDir(this.projectRoot);
-		try {
-			await fs.rm(baseDir, { recursive: true, force: true });
-		} catch (error) {
-			log.debug(`Очистка каталога отчётов ${baseDir} не удалась: ${(error as Error).message}`);
-		}
-	}
-
-	/**
-	 * Создаёт каталог отчёта прогона внутри workspace
-	 *
-	 * Каталог внутри workspace обязателен для Docker-режима: контейнер видит
-	 * только смонтированную рабочую область.
-	 */
+	/** В одном каталоге сборки могут идти прогоны из нескольких окон. */
 	private async createReportDir(adapterId: string, root: string): Promise<string | undefined> {
-		const baseDir = this.reportsBaseDir(root);
-
-		this.runCounter += 1;
-		const dir = path.join(baseDir, `${adapterId}-${Date.now()}-${this.runCounter}`);
-
+		const out = projectConfiguration(root).get<string>('path.out', DEFAULT_PATHS.out);
+		const baseDir = path.resolve(root, out, BUILD_SUBDIRS.testapi);
 		try {
-			await fs.mkdir(dir, { recursive: true });
-			return dir;
+			await fs.mkdir(baseDir, { recursive: true });
+			return await fs.mkdtemp(path.join(baseDir, `${adapterId}-`));
 		} catch (error) {
-			log.error(`Не удалось создать каталог отчёта ${dir}: ${(error as Error).message}`);
+			log.error(`Не удалось создать каталог отчёта в ${baseDir}: ${(error as Error).message}`);
 			return undefined;
 		}
 	}
@@ -1995,8 +2075,8 @@ export class TestingController implements vscode.Disposable {
 		}
 		try {
 			await fs.rm(reportDir, { recursive: true, force: true });
-		} catch {
-			// Не критично: каталог почистится при следующей активации
+		} catch (error) {
+			log.warn(`Не удалось удалить каталог отчёта ${reportDir}: ${(error as Error).message}`);
 		}
 	}
 

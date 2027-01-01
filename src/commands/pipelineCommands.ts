@@ -9,14 +9,14 @@
 
 import * as vscode from 'vscode';
 import { withGroupedFinishSignals } from '../features/tasks/taskFinishSignal';
-import { exec } from 'node:child_process';
+import { runShellStep } from '../shared/shellStep';
 import { BaseCommand } from './baseCommand';
 import type { CommandExecutionOptions, StructuredCommandResult } from '../shared/commandExecutionTypes';
 import { logger } from '../shared/logger';
 import { commandSupportsWait } from '../shared/mcpCommandPolicy';
 import { commandTitle } from '../shared/commandCatalog';
 import { readPipelines, readPipelinesForUpdate, writePipelines, pipelinesFilePath } from '../shared/pipelines/pipelineFile';
-import { isOneScriptProject } from '../shared/workspaceProjects';
+import { isOneScriptProject, projectRootKey } from '../shared/workspaceProjects';
 import {
 	mergePipelineTemplates,
 	mergeSummary,
@@ -144,20 +144,21 @@ export class PipelineCommands extends BaseCommand {
 			return this.rejectIfWait(opts, environmentProblem) ?? this.offerLaunchFix(environmentProblem);
 		}
 
-		if (this.running.has(pipeline.id)) {
+		const runKey = `${projectRootKey(workspaceRoot)}\0${pipeline.id}`;
+		if (this.running.has(runKey)) {
 			const message = `Пайплайн «${pipeline.name}» уже выполняется`;
 			return this.rejectIfWait(opts, message) ?? this.showInfo(message);
 		}
 
-		this.running.add(pipeline.id);
+		this.running.add(runKey);
 		let result: PipelineRunResult;
 		try {
-			emitPipelineRunEvent({ kind: 'start', pipelineId: pipeline.id });
+			emitPipelineRunEvent(workspaceRoot, { kind: 'start', pipelineId: pipeline.id });
 			result = await this.execute(pipeline, workspaceRoot, run, opts);
 		} finally {
-			this.running.delete(pipeline.id);
+			this.running.delete(runKey);
 		}
-		emitPipelineRunEvent({
+		emitPipelineRunEvent(workspaceRoot, {
 			kind: 'finish',
 			pipelineId: pipeline.id,
 			success: result.success,
@@ -442,13 +443,13 @@ export class PipelineCommands extends BaseCommand {
 
 		const observer = {
 			onNodeStart: (node: PipelineNode, number: number): void => {
-				emitPipelineRunEvent({ kind: 'nodeStart', pipelineId: pipeline.id, nodeId: node.id, number });
+				emitPipelineRunEvent(workspaceRoot, { kind: 'nodeStart', pipelineId: pipeline.id, nodeId: node.id, number });
 			},
 			onNodeRetry: (node: PipelineNode, attempt: number): void => {
 				log.warn(`Шаг «${nodeLabel(node, commandTitle)}» упал, попытка ${attempt + 1}`);
 			},
 			onNodeFinish: (outcome: NodeOutcome): void => {
-				emitPipelineRunEvent({ kind: 'nodeFinish', pipelineId: pipeline.id, outcome });
+				emitPipelineRunEvent(workspaceRoot, { kind: 'nodeFinish', pipelineId: pipeline.id, outcome });
 				const statusText = outcome.status === 'ok' ? 'выполнен' : 'ошибка';
 				const attemptsText = outcome.attempts ? `, попыток ${outcome.attempts}` : '';
 				log.info(
@@ -571,35 +572,17 @@ ${result.stderr ?? ''}`
 		}
 		// Без префикса кодировки вывод oscript и 1С на Windows приходит в OEM
 		const command = `${SHELL_ENCODING_PREFIX}${script}`;
-		return new Promise<NodeExecutionResult>((resolve) => {
-			exec(
-				command,
-				{
-					cwd,
-					env: this.vrunner.launchEnv(),
-					windowsHide: true,
-					maxBuffer: 10 * 1024 * 1024,
-					...(node.timeout !== undefined ? { timeout: node.timeout * 1000 } : {}),
-				},
-				(error, stdout, stderr) => {
-					const output = `${stdout}${stderr}`.trim();
-					this.logStepOutput(nodeLabel(node, commandTitle), output);
-					if (!error) {
-						log.info(`Команда оболочки завершилась: ${script}`);
-						resolve({ success: true, exitCode: 0 });
-						return;
-					}
-					const exitCode = typeof error.code === 'number' ? error.code : 1;
-					const tail = output.slice(-SHELL_OUTPUT_LIMIT);
-					log.warn(`Команда оболочки упала (${exitCode}): ${script}\n${tail}`);
-					resolve({
-						success: false,
-						exitCode,
-						message: stepErrorLine(tail) ?? `код возврата ${exitCode}`,
-					});
-				}
-			);
-		});
+		const { exitCode, stdout, stderr, timeoutMessage } = await runShellStep(command, cwd, this.vrunner.launchEnv(), node.timeout);
+		const output = `${stdout}${stderr}`.trim();
+		this.logStepOutput(nodeLabel(node, commandTitle), output);
+		if (exitCode === 0) {
+			log.info(`Команда оболочки завершилась: ${script}`);
+			return { success: true, exitCode };
+		}
+		const tail = output.slice(-SHELL_OUTPUT_LIMIT);
+		const message = timeoutMessage ?? stepErrorLine(tail) ?? `код возврата ${exitCode}`;
+		log.warn(`Команда оболочки упала (${timeoutMessage ?? exitCode}): ${script}\n${tail}`);
+		return { success: false, exitCode, message };
 	}
 
 	/**

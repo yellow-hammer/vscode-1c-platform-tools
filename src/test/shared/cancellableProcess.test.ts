@@ -172,6 +172,15 @@ suite('отменяемый процесс: программа с аргумен
 		assert.strictEqual(result.success, false);
 	});
 
+	test('ограничение вывода считает байты и не выдаёт переполнение за отмену по токену', async function () {
+		this.timeout(15000);
+		const result = await runCancellableCommand(echoArgs('абвг'), { maxBuffer: 6 });
+		assert.strictEqual(result.success, false);
+		assert.strictEqual(result.cancelled, false);
+		assert.strictEqual(result.exitCode, -1);
+		assert.strictEqual(result.stdout, 'абв');
+	});
+
 	test('отмена по ходу: уборка при отмене, потом уборка после выхода процесса', async function () {
 		this.timeout(15000);
 		const cts = new vscode.CancellationTokenSource();

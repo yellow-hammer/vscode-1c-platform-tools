@@ -53,7 +53,8 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 	constructor(
 		private readonly _context: vscode.ExtensionContext,
 		private readonly _readSubsystems: () => Promise<SubsystemRoot[]>,
-		private readonly _onSelectionChanged: (selection: FilterSelection) => void
+		private readonly _onSelectionChanged: (selection: FilterSelection) => void,
+		private readonly _onSubsystemsLoaded?: (roots: readonly SubsystemRoot[]) => void
 	) {}
 
 	get roots(): readonly SubsystemNode[] {
@@ -115,6 +116,7 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 			const roots = await this._readSubsystems();
 			if (!this._reloadRequested) {
 				this._roots = roots;
+				this._onSubsystemsLoaded?.(roots);
 				if (this._checked.size) {
 					const paths = subsystemPaths(roots);
 					const selected = [...this._checked].map((path) => paths.get(directoryKey(path)));
@@ -221,15 +223,8 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 		});
 	}
 
-	private iconUri(webview: vscode.Webview, ...parts: string[]): string {
-		return webview.asWebviewUri(vscode.Uri.joinPath(this._context.extensionUri, 'resources', ...parts)).toString();
-	}
-
 	private async html(webview: vscode.Webview): Promise<string> {
-		// Значок подсистемы — тот же файл, что и в дереве метаданных.
-		const iconLight = this.iconUri(webview, 'metadata-tree-icons', 'subsystem.svg');
-		const iconDark = this.iconUri(webview, 'metadata-tree-icons', 'dark', 'subsystem.svg');
 		const template = await loadWebviewTemplate(this._context.extensionUri, 'metadata-filters.html');
-		return fillWebviewTemplate(template, { ICON_LIGHT: iconLight, ICON_DARK: iconDark });
+		return fillWebviewTemplate(template, { CSP_SOURCE: webview.cspSource });
 	}
 }

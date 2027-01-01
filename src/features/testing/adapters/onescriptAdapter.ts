@@ -205,7 +205,7 @@ export class OneScriptAdapter implements TestFrameworkAdapter {
 	 */
 	private async ensureReportsDir(): Promise<string> {
 		const workspaceRoot = this.vrunner.getWorkspaceRoot() ?? '';
-		const reportsDir = path.join(workspaceRoot, this.vrunner.getOutPath(), BUILD_SUBDIRS.onescript);
+		const reportsDir = path.resolve(workspaceRoot, this.vrunner.getOutPath(), BUILD_SUBDIRS.onescript);
 		await fs.mkdir(reportsDir, { recursive: true });
 		return reportsDir;
 	}

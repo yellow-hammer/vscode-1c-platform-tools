@@ -85,7 +85,7 @@ export class TestCommands extends BaseCommand {
 	 */
 	constructor(
 		private readonly context: vscode.ExtensionContext | undefined,
-		private readonly testing: Pick<TestingController, 'observeVanessaRun'>
+		private readonly testing: Pick<TestingController, 'observeVanessaRun' | 'runYaxunitSession'>
 	) {
 		super();
 		if (context) {
@@ -350,6 +350,7 @@ export class TestCommands extends BaseCommand {
 	async runSyntaxCheck(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
 		const commandName = getSyntaxCheckCommandName();
 		await this.ensureSyntaxCheckReportDir(opts);
+		const startedAtMs = Date.now();
 		const result = await this.runIntent(
 			{ kind: 'validate.syntaxCheck' },
 			opts, commandName.title, undefined, commandName.id,
@@ -359,7 +360,22 @@ export class TestCommands extends BaseCommand {
 			return result;
 		}
 
-		const errors = await this.readSyntaxCheckErrors(opts);
+		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const reportPath = workspaceRoot && await this.syntaxCheckJUnitPath(opts, workspaceRoot);
+		if (!workspaceRoot || !reportPath) {
+			return result;
+		}
+		const errors = await this.readSyntaxCheckErrors(reportPath, workspaceRoot, startedAtMs);
+		if (!errors) {
+			// В начале stdout: последнюю строку вывода пайплайн показывает как причину сбоя
+			return {
+				...result,
+				stdout: [
+					`Отчёт синтаксического контроля не найден, не обновился или повреждён (ожидался: ${reportPath}); список ошибок неизвестен.`,
+					result.stdout,
+				].filter(Boolean).join(NL),
+			};
+		}
 		return errors.length > 0 ? { ...result, errors } : result;
 	}
 
@@ -406,40 +422,30 @@ export class TestCommands extends BaseCommand {
 	/**
 	 * Читает ошибки синтаксического контроля из jUnit-отчёта.
 	 *
-	 * Путь к отчёту берётся из секции syntax-check профиля. Отчёта нет:
-	 * проверка могла упасть до записи, тогда остаётся stdout.
+	 * Проверка могла упасть до записи отчёта. Файл старше запуска остался от
+	 * прошлой проверки: его ошибки могли уже исправить.
 	 *
 	 * Адрес файла ищется по корням раскладки правилами формата каждого корня:
 	 * в проекте EDT модуль лежит в src и без Ext.
 	 *
-	 * @param opts — опции выполнения (нужны для выбора файла настроек)
-	 * @returns список ошибок (пустой, если отчёта нет или он не разобрался)
+	 * @param reportPath - Абсолютный путь отчёта
+	 * @param workspaceRoot - Корень проекта
+	 * @param startedAtMs - Время старта проверки
+	 * @returns Список ошибок; undefined, если отчёта этой проверки нет или он не разобрался
 	 */
 	private async readSyntaxCheckErrors(
-		opts?: CommandExecutionOptions
-	): Promise<SyntaxCheckError[]> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
-		if (!workspaceRoot) {
-			return [];
-		}
-
-		const reportPath = await this.syntaxCheckJUnitPath(opts, workspaceRoot);
-		if (!reportPath) {
-			return [];
-		}
-
-		let xml: string;
-		try {
-			xml = await fs.readFile(reportPath, 'utf8');
-		} catch {
-			return [];
-		}
-
+		reportPath: string,
+		workspaceRoot: string,
+		startedAtMs: number
+	): Promise<SyntaxCheckError[] | undefined> {
 		let findings: SyntaxCheckFinding[];
 		try {
-			findings = parseSyntaxCheckFindings(xml);
+			if ((await fs.stat(reportPath)).mtimeMs < startedAtMs) {
+				return undefined;
+			}
+			findings = parseSyntaxCheckFindings(await fs.readFile(reportPath, 'utf8'));
 		} catch {
-			return [];
+			return undefined;
 		}
 
 		const roots = await this.syntaxCheckRoots(workspaceRoot);
@@ -763,6 +769,25 @@ export class TestCommands extends BaseCommand {
 	}
 
 	/**
+	 * @param opts Путь к Module.bsl и необязательный список методов.
+	 * @returns Промис, который разрешается результатом запуска для агента.
+	 */
+	async runYaxunitSession(opts?: CommandExecutionOptions): Promise<StructuredCommandResult> {
+		const root = this.getExecutionCwd(opts);
+		if (!root || !opts?.modulePath || typeof opts.modulePath !== 'string') {
+			return this.executionError('Укажите modulePath в проекте 1С.');
+		}
+		if (opts.wait === false || opts.settingsFile !== undefined || opts.ibConnection !== undefined) {
+			return this.executionError('Запуск в сеансе YAxUnit использует активный профиль и требует wait: true.');
+		}
+		try {
+			return await this.testing.runYaxunitSession(root, opts.modulePath, opts.methods);
+		} catch (error) {
+			return this.executionError(error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	/**
 	 * Запускает тесты YAxUnit
 	 *
 	 * Готовый конфиг берётся только из секции yaxunit активного профиля.
@@ -922,13 +947,13 @@ export class TestCommands extends BaseCommand {
 	 * Каталоги из профиля и постоянные каталоги отчётов OneScript и 1bdd.
 	 *
 	 * @param workspaceRoot - Корень workspace
-	 * @param outPath - Путь к результатам сборки (относительно workspace)
+	 * @param outPath - Каталог результатов сборки
 	 * @returns Массив путей к результатам тестов (относительно workspace)
 	 */
 	private async getAllureResultPaths(workspaceRoot: string, outPath: string): Promise<string[]> {
 		const absoluteDirs = new Set<string>(await this.declaredResultDirs(workspaceRoot));
 		for (const name of [BUILD_SUBDIRS.onescript, '1bdd']) {
-			const dir = path.join(workspaceRoot, outPath, name);
+			const dir = path.resolve(workspaceRoot, outPath, name);
 			const names = await fs.readdir(dir).catch(() => undefined);
 			if (names && names.length > 0) {
 				absoluteDirs.add(dir);

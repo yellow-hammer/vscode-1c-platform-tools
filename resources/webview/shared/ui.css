@@ -1,0 +1,428 @@
+/* Только страницы с явным подключением. У листа, графа и предпросмотра свои контролы. */
+.ui-root {
+	--ui-bg: var(--vscode-editor-background);
+	--ui-fg: var(--vscode-foreground);
+	--ui-muted: var(--vscode-descriptionForeground, var(--ui-fg));
+	--ui-surface: var(--vscode-editorWidget-background, var(--ui-bg));
+	--ui-border: var(--vscode-widget-border, var(--vscode-panel-border, var(--ui-muted)));
+	--ui-focus: var(--vscode-focusBorder);
+	--ui-contrast-border: var(--vscode-contrastBorder, transparent);
+	--ui-active-border: var(--vscode-contrastActiveBorder, var(--ui-focus));
+	--ui-input-bg: var(--vscode-input-background, var(--ui-bg));
+	--ui-input-fg: var(--vscode-input-foreground, var(--ui-fg));
+	--ui-input-border: var(--vscode-input-border, var(--ui-border));
+	--ui-select-bg: var(--vscode-dropdown-background, var(--ui-input-bg));
+	--ui-select-fg: var(--vscode-dropdown-foreground, var(--ui-input-fg));
+	--ui-select-border: var(--vscode-dropdown-border, var(--ui-input-border));
+	--ui-primary-bg: var(--vscode-button-background);
+	--ui-primary-fg: var(--vscode-button-foreground);
+	--ui-primary-hover: var(--vscode-button-hoverBackground, var(--ui-primary-bg));
+	--ui-secondary-bg: var(--vscode-button-secondaryBackground, var(--ui-surface));
+	--ui-secondary-fg: var(--vscode-button-secondaryForeground, var(--ui-fg));
+	--ui-secondary-hover: var(--vscode-button-secondaryHoverBackground, var(--ui-hover-bg));
+	--ui-selection-bg: var(--vscode-list-activeSelectionBackground);
+	--ui-selection-fg: var(--vscode-list-activeSelectionForeground, var(--ui-fg));
+	--ui-hover-bg: var(--vscode-list-hoverBackground);
+	--ui-link: var(--vscode-textLink-foreground);
+	--ui-link-hover: var(--vscode-textLink-activeForeground, var(--ui-link));
+	--ui-error: var(--vscode-errorForeground);
+	--ui-warning: var(--vscode-editorWarning-foreground);
+	--ui-success: var(--vscode-charts-green);
+	--ui-font: var(--vscode-font-family);
+	--ui-font-size: var(--vscode-font-size);
+	--ui-compact-font-size: calc(var(--ui-font-size) * 0.92);
+	--ui-code-font: var(--vscode-editor-font-family);
+	--ui-space-1: 2px;
+	--ui-space-2: 4px;
+	--ui-space-3: 6px;
+	--ui-space-4: 8px;
+	--ui-space-5: 12px;
+	--ui-space-6: 16px;
+	--ui-space-7: 24px;
+	--ui-radius-sm: 3px;
+	--ui-radius-md: 4px;
+	--ui-control-height: 28px;
+	--ui-row-height: 24px;
+	--ui-icon-size: 16px;
+	--ui-line-height: 1.4;
+	--ui-bright: color-mix(in srgb, var(--vscode-editor-foreground, var(--ui-fg)) 55%, light-dark(black, white));
+	--ui-head: color-mix(in srgb, var(--ui-bg) 94%, var(--ui-bright));
+	--ui-edge: color-mix(in srgb, var(--ui-bg) 90%, var(--ui-bright));
+	--ui-line: color-mix(in srgb, var(--ui-bg) 84%, var(--ui-bright));
+	--ui-control-line: color-mix(in srgb, var(--ui-input-bg) 85%, var(--ui-input-fg));
+	--ui-caption: color-mix(in srgb, var(--ui-muted) 78%, var(--ui-bright));
+}
+
+.ui-root:not(:focus-within) {
+	--ui-selection-bg: var(--vscode-list-inactiveSelectionBackground, var(--vscode-list-activeSelectionBackground));
+	--ui-selection-fg: var(--vscode-list-inactiveSelectionForeground, var(--ui-fg));
+}
+
+.ui-root:is(.vscode-dark, .vscode-high-contrast:not(.vscode-high-contrast-light)) { color-scheme: dark; }
+.ui-root:is(.vscode-light, .vscode-high-contrast-light) { color-scheme: light; }
+
+/* Только формы настроек. Флажки внутри макетов 1С сохраняют размеры документа. */
+.ui-checks input[type=checkbox] {
+	width: var(--ui-icon-size);
+	height: var(--ui-icon-size);
+	flex: none;
+	margin: 0;
+	accent-color: var(--ui-primary-bg);
+	cursor: pointer;
+}
+.ui-checks input[type=checkbox]:disabled { cursor: default; }
+.ui-checks input[type=checkbox]:focus-visible { outline: 1px solid var(--ui-focus); outline-offset: 2px; }
+
+.ui-root:is(.vscode-high-contrast, .vscode-high-contrast-light) {
+	--ui-bright: var(--ui-fg);
+	--ui-head: var(--ui-bg);
+	--ui-edge: var(--ui-border);
+	--ui-line: var(--ui-border);
+	--ui-control-line: var(--vscode-input-border, var(--ui-border));
+	--ui-caption: var(--ui-fg);
+}
+
+/* Заголовок редактора и подпись типа объекта. */
+.ui-heading {
+	display: flex;
+	align-items: center;
+	gap: var(--ui-space-4);
+	min-width: 0;
+	max-width: 100%;
+	color: var(--ui-bright);
+}
+.ui-heading h1 {
+	font-size: 1.35em;
+	font-weight: 600;
+	line-height: 1.25;
+	letter-spacing: -0.015em;
+	overflow-wrap: anywhere;
+	margin: 0;
+}
+.ui-symbol {
+	width: 1.6em;
+	height: 1.6em;
+	flex: none;
+	color: var(--ui-link);
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.6;
+	stroke-linejoin: round;
+	stroke-linecap: round;
+}
+.ui-symbol.success { color: var(--ui-success); }
+.ui-symbol.violet { color: var(--vscode-charts-purple, var(--ui-link)); }
+.ui-symbol.gold { color: var(--ui-warning); }
+.vscode-high-contrast .ui-symbol { color: inherit; }
+.ui-kind {
+	flex-shrink: 0;
+	max-width: min(52vw, 32em);
+	color: var(--ui-muted);
+	font-size: var(--ui-compact-font-size);
+	padding-inline-start: var(--ui-space-5);
+	border-inline-start: 1px solid var(--ui-line);
+	overflow-wrap: anywhere;
+}
+.ui-count { font-size: var(--ui-compact-font-size); font-weight: 400; color: var(--ui-muted); font-variant-numeric: tabular-nums; }
+.ui-bar .ui-heading { margin-inline-end: auto; }
+.ui-root .ui-bar:has(.ui-heading) {
+	border-color: var(--ui-line);
+	gap: var(--ui-space-4);
+	padding: var(--ui-space-5) var(--ui-space-6);
+}
+@media (max-width: 540px), (max-height: 480px) {
+	.ui-root .ui-bar:has(.ui-heading) { gap: var(--ui-space-3); padding: var(--ui-space-4) var(--ui-space-5); }
+	.ui-heading h1 { font-size: 1.16em; }
+}
+
+:where(.ui-root .ui-controls, .ui-root.ui-controls, .ui-root .ui-bar, .ui-root .ui-tabs) {
+	font: var(--ui-font-size)/var(--ui-line-height) var(--ui-font);
+	color: var(--ui-fg);
+}
+
+:where(.ui-root) .ui-bar {
+	display: flex;
+	align-items: center;
+	gap: var(--ui-space-3);
+	flex-wrap: wrap;
+	min-width: 0;
+	padding: var(--ui-space-4) var(--ui-space-5);
+	border-bottom: 1px solid var(--ui-border);
+}
+
+:where(.ui-root) :where(.ui-controls button, .ui-bar button, .ui-button, .primary-btn, .ghost-btn) {
+	box-sizing: border-box;
+	font: inherit;
+	line-height: 1.3;
+	min-height: var(--ui-control-height);
+	max-width: 100%;
+	padding: var(--ui-space-2) var(--ui-space-4);
+	border-radius: var(--ui-radius-md);
+	border: 1px solid var(--vscode-button-border, var(--ui-contrast-border));
+	background: var(--ui-secondary-bg);
+	color: var(--ui-secondary-fg);
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+:where(.ui-root) :where(.ui-controls button, .ui-bar button, .ui-button, .ghost-btn):where(:hover:not(:disabled)) {
+	background: var(--ui-secondary-hover);
+}
+:where(.ui-root) :where(.ui-controls button.primary, .ui-button.primary, .primary-btn) {
+	background: var(--ui-primary-bg);
+	color: var(--ui-primary-fg);
+}
+:where(.ui-root) :where(.ui-controls button.primary, .ui-button.primary, .primary-btn):where(:hover:not(:disabled)) {
+	background: var(--ui-primary-hover);
+}
+:where(.ui-root) :where(.ui-controls button, .ui-bar button, .ui-button, .ghost-btn, .primary-btn):disabled {
+	opacity: 0.55;
+	cursor: default;
+}
+
+:where(.ui-root) :where(.ui-controls input:not([type=checkbox],[type=radio],[type=color],[type=range],[type=file]),
+	.ui-controls textarea, .ui-controls select, .ui-input, .edit-input) {
+	box-sizing: border-box;
+	font: inherit;
+	line-height: 1.3;
+	min-width: 0;
+	width: 100%;
+	min-height: var(--ui-control-height);
+	color: var(--ui-input-fg);
+	background: var(--ui-input-bg);
+	border: 1px solid var(--ui-input-border);
+	border-radius: var(--ui-radius-md);
+	padding: var(--ui-space-2) var(--ui-space-4);
+}
+:where(.ui-root) :where(.ui-controls select, .ui-controls option, select.ui-input, select.ui-input option, select.edit-input, select.edit-input option) {
+	background: var(--ui-select-bg);
+	color: var(--ui-select-fg);
+	border-color: var(--ui-select-border);
+}
+:where(.ui-root) :where(.ui-controls, .ui-input) :where(input,textarea,select):disabled {
+	color: var(--vscode-disabledForeground, var(--ui-muted));
+}
+.ui-root :is(.ui-search, .ui-find) {
+	position: relative;
+	min-width: 0;
+}
+.ui-root .ui-search { margin-inline: var(--ui-space-4); }
+.ui-root :is(.ui-search, .ui-find) input {
+	padding-inline-start: 28px;
+	border-color: var(--ui-control-line);
+}
+/* Лупа не перехватывает щелчок по строке поиска. */
+.ui-root :is(.ui-search, .ui-find)::before,
+.ui-root :is(.ui-search, .ui-find)::after {
+	content: '';
+	position: absolute;
+	pointer-events: none;
+	color: var(--ui-caption);
+}
+.ui-root :is(.ui-search, .ui-find)::before {
+	left: 9px;
+	top: calc(50% - 6px);
+	width: 8px;
+	height: 8px;
+	border: 1.4px solid;
+	border-radius: 50%;
+}
+.ui-root :is(.ui-search, .ui-find)::after {
+	left: 17px;
+	top: calc(50% + 2px);
+	width: 6px;
+	height: 1.4px;
+	background: currentColor;
+	transform-origin: left center;
+	transform: rotate(45deg);
+}
+.ui-root .ui-search input { padding-right: var(--ui-control-height); }
+.ui-root .ui-search input::placeholder { color: var(--vscode-input-placeholderForeground); }
+.ui-root .ui-search button {
+	position: absolute;
+	top: 50%;
+	right: var(--ui-space-1);
+	transform: translateY(-50%);
+	height: var(--ui-row-height);
+	width: var(--ui-row-height);
+	padding: 0;
+	border: 0;
+	border-radius: var(--ui-radius-sm);
+	background: transparent;
+	color: var(--ui-fg);
+	font: inherit;
+	cursor: pointer;
+}
+.ui-root .ui-search button:hover { background: var(--ui-hover-bg); }
+.ui-root .ui-search button.hidden { display: none; }
+.ui-root [aria-invalid=true] { border-color: var(--ui-error); }
+
+.ui-root .ui-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	min-width: 0;
+	gap: var(--ui-space-1);
+}
+.ui-root :where(.ui-tabs, .dcs-subtabs, .dcs-qd-vtabs) > [role=tab] {
+	background: transparent;
+	color: var(--ui-fg);
+	font: inherit;
+	padding: var(--ui-space-2) var(--ui-space-4);
+	min-height: var(--ui-control-height);
+	border: 1px solid transparent;
+	border-radius: var(--ui-radius-sm);
+	cursor: pointer;
+}
+.ui-root :where(.ui-tabs, .dcs-subtabs, .dcs-qd-vtabs) > [role=tab]:hover { background: var(--ui-hover-bg); }
+.ui-root :where(.ui-tabs, .dcs-subtabs, .dcs-qd-vtabs) > [role=tab][aria-selected=true] {
+	background: var(--ui-selection-bg);
+	color: var(--ui-selection-fg);
+	border-bottom: 2px solid var(--ui-active-border);
+}
+.ui-root :is(.ui-tabstrip, .pane-tabs, .ui-line-tabs) [role=tab] {
+	color: var(--ui-caption);
+	border-radius: 0;
+	position: relative;
+	border: none;
+}
+.ui-root :is(.ui-tabstrip, .pane-tabs, .ui-line-tabs) [role=tab][aria-selected=true] {
+	color: var(--ui-bright);
+	background: color-mix(in srgb, var(--ui-bg) 50%, var(--ui-head));
+	font-weight: 500;
+}
+.ui-root :is(.ui-tabstrip, .pane-tabs, .ui-line-tabs) [role=tab][aria-selected=true]::after {
+	content: '';
+	position: absolute;
+	inset: auto var(--ui-space-3) 0;
+	height: 2px;
+	background: var(--ui-active-border);
+}
+.ui-root .ui-tabstrip { display: flex; gap: 6px; align-items: center; min-width: 0; margin-bottom: 8px; }
+.ui-root .ui-tabstrip.hidden { display: none; }
+.ui-root .ui-tabstrip .ui-tabs { flex-wrap: nowrap; overflow: hidden; align-items: center; }
+.ui-root .ui-tabstrip .ui-tabs > button {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	flex: 0 0 auto;
+}
+.ui-root .ui-tabstrip .ui-tabs:not([data-measuring]) > button:not([hidden]):is([aria-selected=true], [data-pinned]) {
+	flex-shrink: 1;
+	min-width: 0;
+}
+.ui-root .ui-tabstrip select.ui-input { width: 5.3em; flex: none; cursor: pointer; }
+@media (max-width: 480px) {
+	.ui-root .ui-tabstrip select.ui-input { width: 4.9em; }
+	.ui-root .ui-tabstrip .ui-tabs > button { padding-inline: 4px; }
+	.ui-root .ui-tabstrip .ui-tabs:not([data-measuring]) > button[aria-selected=true]:not([hidden]) {
+		min-width: 5.6em;
+	}
+	.ui-root .ui-tabstrip .ui-tabs:not([data-measuring]) > button {
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+}
+:where(.ui-root) :where(.warnings, .form-readonly-notice) {
+	padding: var(--ui-space-4) var(--ui-space-5);
+	border-left: 3px solid var(--ui-warning);
+	background: color-mix(in srgb, var(--ui-warning) 12%, transparent);
+	color: var(--ui-fg);
+	border-radius: var(--ui-radius-md);
+	font-size: var(--ui-compact-font-size);
+	line-height: var(--ui-line-height);
+	overflow-wrap: anywhere;
+}
+.ui-root .warnings strong { font-weight: 600; }
+
+/* Короткая отметка у названия, полное объяснение внизу редактора. */
+.ui-root .origin-badge {
+	box-sizing: border-box;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+	font-size: 11px;
+	line-height: 1.35;
+	text-transform: uppercase;
+	letter-spacing: 0.02em;
+	padding: 2px 9px;
+	border-radius: 999px;
+	border: 1px solid var(--ui-border);
+	color: var(--ui-muted);
+}
+.ui-root :is(.origin-badge-adopted, .origin-badge-locked) {
+	color: var(--ui-fg);
+	border-color: var(--ui-warning);
+}
+.ui-root .support-notice {
+	flex: none;
+	min-width: 0;
+	max-height: 30vh;
+	box-sizing: border-box;
+	overflow: auto;
+	margin: var(--ui-space-4) var(--ui-space-5);
+}
+
+.ui-root .ui-confirm {
+	color: var(--ui-fg);
+	background: var(--ui-surface);
+	border: 1px solid var(--ui-border);
+	max-width: min(28em, 80vw);
+	border-radius: var(--ui-radius-md);
+	padding: var(--ui-space-6);
+}
+.ui-root .ui-confirm p { overflow-wrap: anywhere; margin: 0 0 var(--ui-space-6); }
+.ui-root .ui-confirm button + button { margin-left: var(--ui-space-4); }
+.ui-root .ui-confirm::backdrop { background: var(--vscode-widget-shadow, #0006); }
+
+.ui-root .ui-table { width: 100%; border-collapse: collapse; font: inherit; }
+.ui-root .ui-table :is(th,td) {
+	padding: var(--ui-space-2) var(--ui-space-4);
+	border-bottom: 1px solid var(--ui-border);
+	white-space: nowrap;
+	text-align: left;
+}
+.ui-root .ui-table th {
+	position: sticky;
+	top: 0;
+	background: var(--ui-head);
+	font-weight: 600;
+	color: var(--ui-bright);
+	box-shadow: inset 0 -1px var(--ui-line);
+}
+.ui-root .ui-table th + th { border-inline-start: 1px solid var(--ui-edge); }
+.ui-root .ui-table th[aria-sort]:not([aria-sort=none]) { color: var(--ui-link); }
+.ui-root .ui-table th:hover { background: var(--ui-hover-bg); }
+.ui-root .ui-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.ui-root .ui-table tbody tr:hover { background: var(--ui-hover-bg); }
+.ui-root .ui-table tbody tr:is(.picked, .selected) {
+	color: var(--ui-selection-fg);
+	background: var(--ui-selection-bg);
+	outline: 1px solid var(--ui-active-border);
+	outline-offset: -1px;
+}
+.ui-root :is(.ui-link, .edit-module-link) {
+	font: inherit;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--ui-link);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+.ui-root :is(.ui-link, .edit-module-link):hover { color: var(--ui-link-hover); }
+
+/* Внутренний контур остаётся виден в прокручиваемых списках. */
+.ui-root :focus-visible {
+	outline: 1px solid var(--ui-focus);
+	outline-offset: -1px;
+}
+.ui-root :is(button, a, summary, [role=tab]):focus-visible {
+	outline: 2px solid var(--ui-focus);
+	outline-offset: -2px;
+}
+.ui-root :is(.ui-link, .edit-module-link):focus-visible { outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+	.ui-root :where(.ui-controls, .ui-bar, .ui-tabs) * {
+		animation: none !important;
+		transition: none !important;
+	}
+}

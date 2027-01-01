@@ -62,7 +62,6 @@ const HIDDEN_PREFIXES = [
 	`${COMMAND_PREFIX}serviceFiles.revealInTree`,
 	`${COMMAND_PREFIX}serviceFiles.baseSetReady`,
 	`${COMMAND_PREFIX}serviceFiles.ensure`,
-	`${COMMAND_PREFIX}serviceFiles.linkVrunner`,
 	`${COMMAND_PREFIX}serviceFiles.createBuildFile`,
 	`${COMMAND_PREFIX}serviceFiles.addVariant`,
 	`${COMMAND_PREFIX}serviceFiles.addVrunner`,
@@ -110,6 +109,8 @@ const WITH_SYNC_RESULT_EXACT = [
  * «open», «removeView» или «toggleVisibility».
  */
 const HIDDEN_EXACT = [
+	`${COMMAND_PREFIX}test.enableYaxunitSession`,
+	`${COMMAND_PREFIX}test.disableYaxunitSession`,
 	// Представления кнопки сеанса VA. Агент управляет прогонами отдельными MCP-командами.
 	`${COMMAND_PREFIX}test.vanessaSessionBusy`,
 	`${COMMAND_PREFIX}test.vanessaSessionClose`,

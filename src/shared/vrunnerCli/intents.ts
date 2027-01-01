@@ -66,15 +66,8 @@ export type VRunnerIntent =
 	| { kind: 'cf.build'; src: string; out: string; common?: CommonArgs }
 	/** Разобрать .cf-файл в исходники. */
 	| { kind: 'cf.decompileFile'; file: string; out: string; common?: CommonArgs }
-	/**
-	 * Выгрузить конфигурацию ИБ в исходники.
-	 *
-	 * Выгрузка в непустой каталог идёт инкрементально: vanessa-runner сам просит
-	 * у конфигуратора `-update`, а файл версий тот берёт из каталога выгрузки.
-	 * Отдельной опции для файла версий здесь нет: `--versions` на файл внутри
-	 * каталога выгрузки ломает инкремент - конфигуратор отвечает «Каталог не пуст».
-	 */
-	| { kind: 'cf.dumpIbToSrc'; out: string; common?: CommonArgs }
+	/** Выгрузить конфигурацию ИБ в исходники. Синхронизация доступна с vanessa-runner 3.2.0. */
+	| { kind: 'cf.dumpIbToSrc'; out: string; sync?: boolean; common?: CommonArgs }
 	/** Выгрузить конфигурацию ИБ в .cf. */
 	| { kind: 'cf.unloadIbToCf'; out: string; common?: CommonArgs }
 	/** Создать файл поставки конфигурации (.cf). */
@@ -110,7 +103,7 @@ export type VRunnerIntent =
 	 */
 	| { kind: 'cfe.buildCfe'; src: string; out: string; extensionName?: string; common?: CommonArgs }
 	/** Загрузить расширение в ИБ из исходников (опционально обновить БД). */
-	| { kind: 'cfe.loadFromSrc'; src: string; extensionName: string; updateDb?: boolean; common?: CommonArgs }
+	| { kind: 'cfe.loadFromSrc'; src: string; extensionName: string; increment?: boolean; updateDb?: boolean; common?: CommonArgs }
 	/**
 	 * Загрузить расширение в ИБ из .cfe-файла.
 	 *
@@ -118,7 +111,7 @@ export type VRunnerIntent =
 	 */
 	| { kind: 'cfe.loadFromCfeFile'; file: string; extensionName: string; active?: boolean; common?: CommonArgs }
 	/** Выгрузить установленное расширение из ИБ в исходники. */
-	| { kind: 'cfe.dumpIbToSrc'; extensionName: string; out: string; common?: CommonArgs }
+	| { kind: 'cfe.dumpIbToSrc'; extensionName: string; out: string; sync?: boolean; common?: CommonArgs }
 	/** Выгрузить установленное расширение из ИБ в .cfe. */
 	| { kind: 'cfe.unloadIbToCfe'; extensionName: string; out: string; common?: CommonArgs }
 	/**

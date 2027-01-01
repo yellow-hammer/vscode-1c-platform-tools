@@ -8,21 +8,29 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import * as vscode from 'vscode';
+import { pickCommonPicture, picturePreview, PicturePicker } from './metadataPicture';
+import { childFieldsPatch, typeList } from '../properties/childNodePropertiesSpec';
+import { choiceEdits, choicePaletteGroups, editChoiceList, isChoiceEdit, type ChoiceProperties } from '../properties/choicePaletteFields';
+import { pickChildTypes } from '../properties/childNodeTypePicker';
+import { metadataHeaderIcon, metadataTreeIconUris } from './metadataIcons';
+import { loadWebviewTemplate, webviewUiScriptUri } from '../../shared/webviewTemplate';
 import { openJobSchedule } from './jobSchedulePanel';
 import { registerFormPanel } from '../editors/formPanels';
 import { beginOpenPanel, endOpenPanel, revealOpenPanel, trackOpenPanel } from '../editors/openPanels';
-import { findHandlerLine, openObjectFormViewer, type OpenFormViewerParams } from './formViewerPanel';
-import { ensureBslModuleFile } from './bslModuleFile';
+import { openFormViewer, openObjectFormViewer, type OpenFormViewerParams } from './formViewerPanel';
+import { ensureBslModuleFile, openBslMethod } from './bslModuleFile';
 import {
 	commandModuleFileOf,
 	commonModuleMethod,
 	formatOfFile,
+	isModuleKind,
 	moduleFileOf,
+	formContentFileOf, formModuleNextTo,
 	objectDirectoryOf,
-	type ModuleKind,
+	objectFile,
 } from '../../shared/objectPaths';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
-import { isMetadataFileDirty, metadataFileVersion, watchMetadataFile, type MetadataFileWatch } from './metadataFileChanges';
+import { isMetadataFileDirty, metadataFileVersion, watchMetadataFile, watchMetadataSupport, type MetadataFileWatch } from './metadataFileChanges';
 import { logger } from '../../shared/logger';
 import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
 import {
@@ -35,13 +43,17 @@ import {
 import {
 	applyEditedScalars,
 	applyEnumDictionary,
-	applyTypeOptions,
+	PRIMITIVE_TYPES,
+	TYPE_DEFAULT_QUALIFIERS,
+	TYPE_QUALIFIER_GROUPS,
+	normalizeTypeValue,
 	type MetadataRefTypeDictionary,
 	labelOf,
 	type EnumValueLabels,
 	ensureCurrentSelectValues,
 	findUnknownEnumValues,
 	normalizeTabLayout,
+	objectFormOptions,
 	withTemplatesTab,
 	buildCatalogEditTabs,
 	buildCommonModuleEditTabs,
@@ -105,6 +117,9 @@ interface MdObjectPropertiesDto {
 	synonym: string;
 	/** Язык, на котором прочитаны и будут записаны тексты: у конфигурации он свой. */
 	languageCode?: string;
+	languageCodes?: string[];
+	explanations?: Record<string, string>;
+	picture?: string;
 	/** Свойства, за которыми стоит язык: список приходит от md-sparrow. */
 	localStringProperties?: string[];
 	comment: string;
@@ -114,6 +129,8 @@ interface MdObjectPropertiesDto {
 	contentRefs?: string[];
 	catalog?: Record<string, unknown>;
 	document?: Record<string, unknown>;
+	register?: Record<string, unknown>;
+	valueType?: unknown;
 	/** Скалярные свойства вида без моста: имя элемента выгрузки → значение. */
 	scalars?: Record<string, unknown>;
 	scalarMeta?: Record<string, ScalarPropertyMeta>;
@@ -166,6 +183,7 @@ interface MetadataPanelTab {
 		| 'refContent'
 		| 'commandInterface'
 		| 'roleRights'
+		| 'roleTemplates'
 		| 'objectRights'
 		| 'predefined'
 		| 'additionalIndexes'
@@ -175,7 +193,22 @@ interface MetadataPanelTab {
 	data?: unknown;
 }
 
+async function loadCommonChoices(runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	params: OpenMetadataObjectPropertiesParams, schema: string, editable?: MetadataPanelEditableModel) {
+	if (editable?.props.kind !== 'commonAttribute') { return; }
+	const result = await runMdSparrowJson<ChoiceProperties>(runtime, {
+		op: 'cf-md-child-choice-get', objectXml: params.objectXmlFsPath, schemaVersion: schema,
+		kind: 'commonAttribute', name: editable.props.internalName,
+	}, params.cwd);
+	if (result.ok) {
+		editable.choices = { generation: result.value.generation, groups: choicePaletteGroups(result.value) };
+	} else {
+		log.warn('Свойства выбора общего реквизита: ' + result.error.slice(0, ERR_PREVIEW));
+	}
+}
+
 interface MetadataPanelEditableModel {
+	choices?: { generation: string; groups: ReturnType<typeof choicePaletteGroups> };
 	props: MdObjectPropertiesDto;
 	tabs: MetadataEditTabSpec[];
 	/** Заимствованный объект расширения: форма та же, но только просмотр. */
@@ -207,6 +240,8 @@ interface MetadataPanelStructureLists {
 
 interface MetadataNamedRow {
 	name: string;
+	/** Тип из md-sparrow только для показа. */
+	type?: unknown;
 	synonym: string;
 	comment: string;
 }
@@ -275,7 +310,7 @@ interface MetadataPanelRefContentModel {
 
 /** Командный интерфейс подсистемы: видимость и размещение команд. */
 interface MetadataPanelCommandInterfaceModel {
-	visibility: Array<{ command: string; common: boolean }>;
+	visibility: Array<CommandDefault & { roles: NonNullable<CommandVisibilityEntry['roles']>; outside?: boolean }>;
 	placement: Array<{ command: string; group: string; place: string }>;
 	/** Порядок команд внутри групп из файла настроек. */
 	order: Array<{ command: string; group: string }>;
@@ -304,6 +339,7 @@ interface MetadataPanelOriginModel {
 
 /** Права роли: кросс-таблица объектов и прав. */
 interface MetadataPanelRoleRightsModel {
+	templates?: Array<{ name: string; condition: string }>;
 	setForNewObjects: boolean;
 	setForAttributesByDefault: boolean;
 	independentRightsOfChildObjects: boolean;
@@ -383,7 +419,14 @@ interface PredefinedModel extends PredefinedDraft {
 
 const PREDEFINED_KINDS = new Set(['catalog', 'chartOfCharacteristicTypes', 'chartOfAccounts', 'chartOfCalculationTypes']);
 
-const COMPOSITION_SECTIONS = ['functionalOptions', 'commonAttributes', 'exchangePlans'] as const;
+const RELATION_TYPES = {
+	sequences: ['Sequence', 'Последовательность', 'refContent'],
+	documentJournals: ['DocumentJournal', 'ЖурналДокументов', 'edit_registered'],
+	recorders: ['Document', 'Документ', 'edit_movements'],
+} as const;
+const COMPOSITION_SECTIONS = [
+	'functionalOptions', 'commonAttributes', 'exchangePlans', 'sequences', 'documentJournals', 'recorders',
+] as const;
 type CompositionSection = (typeof COMPOSITION_SECTIONS)[number];
 
 const EXCHANGE_TYPES = [
@@ -396,6 +439,31 @@ function isCompositionSection(value: unknown): value is CompositionSection {
 	return typeof value === 'string' && COMPOSITION_SECTIONS.some((section) => section === value);
 }
 
+// Виды из деревьев «Состав» Конфигуратора. Одна таблица для прямой и обратной связи.
+const COMMON_ATTRIBUTE_TYPES = [
+	'ExchangePlan', 'Catalog', 'Document', 'DocumentJournal', 'ChartOfCharacteristicTypes',
+	'ChartOfAccounts', 'ChartOfCalculationTypes', 'InformationRegister', 'AccumulationRegister',
+	'AccountingRegister', 'CalculationRegister', 'BusinessProcess', 'Task',
+];
+const FUNCTIONAL_OPTION_TYPES = [
+	...COMMON_ATTRIBUTE_TYPES, 'Subsystem', 'CommonAttribute', 'FilterCriterion', 'CommonCommand',
+	'CommonForm', 'Constant', 'Enum', 'Report', 'DataProcessor',
+];
+
+/** Участие в составе общего реквизита задаётся для самого объекта данных. */
+export function supportsCommonAttributes(objectType: string): boolean {
+	return COMMON_ATTRIBUTE_TYPES.includes(objectType);
+}
+
+function relationTarget(cfgPath: string | undefined, section: CompositionSection, name: string) {
+	if (!cfgPath || !Object.hasOwn(RELATION_TYPES, section) || !/^[\p{L}_][\p{L}\p{Nd}_]*$/u.test(name)) {
+		return undefined;
+	}
+	const [objectType, type, initialTabId] = RELATION_TYPES[section as keyof typeof RELATION_TYPES];
+	const relative = objectFile(formatOfFile(cfgPath), type, name);
+	return relative ? { objectXmlFsPath: path.join(path.dirname(objectDirectoryOf(cfgPath)), relative), objectType, initialTabId } : undefined;
+}
+
 interface CompositionEdit {
 	section: CompositionSection;
 	name: string;
@@ -406,12 +474,11 @@ interface CompositionEdit {
 interface CompositionTarget {
 	suffix: string;
 	label: string;
-	depth: number;
 }
 
 function compositionTargets(structure: MdObjectStructureDto | null): CompositionTarget[] {
-	const targets: CompositionTarget[] = [{ suffix: '', label: structure?.internalName || 'Объект', depth: 0 }];
-	function addRows(rows: unknown, type: string, depth: number, parent = ''): void {
+	const targets: CompositionTarget[] = [{ suffix: '', label: structure?.internalName || 'Объект' }];
+	function addRows(rows: unknown, type: string, parent = ''): void {
 		for (const item of Array.isArray(rows) ? rows : []) {
 			const row = typeof item === 'string' ? { name: item, synonym: undefined, attributes: undefined } : item;
 			if (!isRecord(row) || typeof row.name !== 'string') {
@@ -422,18 +489,17 @@ function compositionTargets(structure: MdObjectStructureDto | null): Composition
 			targets.push({
 				suffix,
 				label: typeof row.synonym === 'string' && row.synonym ? row.synonym : labels?.[row.name] || row.name,
-				depth,
 			});
 			if (type === 'TabularSection') {
-				addRows(row.attributes, 'Attribute', depth + 1, suffix);
+				addRows(row.attributes, 'Attribute', suffix);
 			}
 		}
 	}
-	addRows(structure?.attributes, 'Attribute', 1);
-	addRows(structure?.tabularSections, 'TabularSection', 1);
-	addRows(structure?.commands, 'Command', 1);
-	addRows(structure?.dimensions, 'Dimension', 1);
-	addRows(structure?.resources, 'Resource', 1);
+	addRows(structure?.attributes, 'Attribute');
+	addRows(structure?.tabularSections, 'TabularSection');
+	addRows(structure?.commands, 'Command');
+	addRows(structure?.dimensions, 'Dimension');
+	addRows(structure?.resources, 'Resource');
 	return targets;
 }
 
@@ -558,6 +624,7 @@ interface OpenMetadataObjectPropertiesParams {
 	mainCfgPath?: string;
 	schemaFlag?: string;
 	objectType?: string;
+	metadataTypeOrder?: readonly string[];
 	/** Вкладка, открываемая первой: по умолчанию первая в списке. */
 	initialTabId?: string;
 	propertyPalette?: OpenFormViewerParams['propertyPalette'];
@@ -678,7 +745,10 @@ const PROPERTY_LABEL_BY_KEY: Record<string, string> = {
 	standardAttributesXml: 'Стандартные реквизиты (XML)',
 	characteristicsXml: 'Характеристики (XML)',
 	catalog: 'Свойства справочника',
+	actionOnConfigurationObjectMissing: 'Действие при отсутствии объекта конфигурации',
+	actionOnConfigurationExtensionChangeError: 'Действие при ошибке изменения расширения конфигурации',
 	actionPeriod: 'Период действия',
+	autoConnect: 'Подключаться автоматически',
 	auxiliaryForm: 'Вспомогательная форма',
 	auxiliaryLoadForm: 'Вспомогательная форма загрузки',
 	auxiliarySaveForm: 'Вспомогательная форма сохранения',
@@ -686,18 +756,22 @@ const PROPERTY_LABEL_BY_KEY: Record<string, string> = {
 	category: 'Категория',
 	chartOfAccounts: 'План счетов',
 	chartOfCalculationTypes: 'План видов расчёта',
+	color: 'Цвет',
 	correspondence: 'Корреспонденция',
 	defaultForm: 'Основная форма',
 	defaultLoadForm: 'Основная форма загрузки',
 	defaultSaveForm: 'Основная форма сохранения',
 	descriptorFileName: 'Имя файла описания',
 	enableTotalsSplitting: 'Разрешить разделение итогов',
+	externalIntegrationServiceAddress: 'Адрес внешнего сервиса интеграции',
 	formType: 'Тип формы',
 	languageCode: 'Код языка',
 	location: 'Хранение',
+	locationURL: 'URL описания веб-сервиса',
 	moveBoundaryOnPosting: 'Перемещать границу при проведении',
 	namespace: 'URI пространства имён',
 	periodAdjustmentLength: 'Длина корректировки периода',
+	password: 'Пароль',
 	periodicity: 'Периодичность',
 	privilegedGetMode: 'Привилегированный режим при получении',
 	representation: 'Отображение',
@@ -706,11 +780,18 @@ const PROPERTY_LABEL_BY_KEY: Record<string, string> = {
 	schedule: 'График',
 	scheduleDate: 'Дата графика',
 	scheduleValue: 'Значение графика',
+	serverURL: 'URL сервера',
 	sessionMaxAge: 'Время жизни сеанса, сек',
+	style: 'Стиль',
 	templateType: 'Тип макета',
+	timeout: 'Тайм-аут',
 	type: 'Тип',
 	includeInCommandInterface: 'Включать в командный интерфейс',
-	useOneCommand: 'Использовать одну команду',
+	useInInterfaceCompatibilityMode: 'Использовать в режиме совместимости интерфейса',
+	useOneCommand: 'Подсистема с одной командой',
+	useOSAuthentication: 'Использовать аутентификацию ОС',
+	useOSProxy: 'Использовать прокси-сервер ОС',
+	user: 'Пользователь',
 };
 
 const XML_FRAGMENT_KEYS = new Set<string>(['standardAttributesXml', 'characteristicsXml']);
@@ -1062,6 +1143,7 @@ function asNamedRows(value: unknown): MetadataNamedRow[] {
 		}
 		out.push({
 			name,
+			...(record.type ? { type: record.type } : {}),
 			synonym: typeof record.synonym === 'string' ? record.synonym : '',
 			comment: typeof record.comment === 'string' ? record.comment : '',
 		});
@@ -1147,9 +1229,6 @@ export async function runMdSparrowJson<T>(
 /** Словари формата в рамках сеанса: набор констант меняется только вместе с версией формата. */
 const enumDictionaryCache = new Map<string, MetadataEnumDictionary>();
 
-/** Ссылочные типы конфигурации: читаются раз на конфигурацию, состав меняется вместе с ней. */
-const refTypesCache = new Map<string, MetadataRefTypeDictionary>();
-
 /**
  * Ссылочные типы конфигурации: чем может быть реквизит.
  *
@@ -1159,7 +1238,7 @@ const refTypesCache = new Map<string, MetadataRefTypeDictionary>();
  * @param cwd - Рабочий каталог запуска
  * @returns Вид объекта -> тексты ссылочных типов; при ошибке пусто
  */
-async function readRefTypes(
+export async function readRefTypes(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	configurationXml: string,
 	schema: string,
@@ -1169,22 +1248,21 @@ async function readRefTypes(
 		// Внешние отчёты и обработки живут без конфигурации: ссылочных типов у них нет
 		return {};
 	}
-	const cacheKey = `${configurationXml}|${schema}`;
-	const cached = refTypesCache.get(cacheKey);
-	if (cached) {
-		return cached;
+	const source = { configurationXml, schemaVersion: schema };
+	const [refs, defined] = await Promise.all([
+		runMdSparrowJson<MetadataRefTypeDictionary>(runtime, { ...source, op: 'cf-list-ref-types' }, cwd),
+		runMdSparrowJson<string[]>(runtime, { ...source, op: 'cf-list-child-objects', tag: 'DefinedType' }, cwd),
+	]);
+	if (!refs.ok) {
+		log.warn(`ссылочные типы конфигурации: ${refs.error}`);
 	}
-	const res = await runMdSparrowJson<MetadataRefTypeDictionary>(
-		runtime,
-		{ op: 'cf-list-ref-types', configurationXml, schemaVersion: schema },
-		cwd
-	);
-	if (!res.ok) {
-		log.warn(`ссылочные типы конфигурации: ${res.error}`);
-		return {};
+	if (!defined.ok) {
+		log.warn(`определяемые типы конфигурации: ${defined.error}`);
 	}
-	refTypesCache.set(cacheKey, res.value);
-	return res.value;
+	return {
+		...(refs.ok ? refs.value : {}),
+		...(defined.ok && defined.value.length ? { DefinedType: defined.value.map((name) => `cfg:DefinedType.${name}`) } : {}),
+	};
 }
 
 /**
@@ -1384,13 +1462,19 @@ function appendSectionTab(
 function buildProfileTabs(
 	objectType: string,
 	props: MdObjectPropertiesDto | null,
-	structure: MdObjectStructureDto | null
+	structure: MdObjectStructureDto | null,
+	editable?: MetadataPanelEditableModel
 ): MetadataPanelTab[] {
 	const profile: MetadataObjectPropertyProfile = metadataObjectPropertyProfileByType(objectType);
 	const tabs: MetadataPanelTab[] = [{ id: 'overview', title: 'Общее', render: 'overview' }];
 	const propsRecord = isRecord(props) ? props : null;
 	const rawScalars = collectRawScalarMap(propsRecord);
 	const consumedScalarKeys = new Set<string>(['kind', 'internalName', 'synonym', 'comment', 'languageCode']);
+	for (const tab of editable?.tabs ?? []) {
+		for (const group of tab.groups) {
+			addConsumedKeys(consumedScalarKeys, group.fields.map((field) => field.path));
+		}
+	}
 
 	for (const group of profile.scalarGroups) {
 		const data = collectScalarPropertiesByKeys(propsRecord, group.keys);
@@ -1478,7 +1562,7 @@ function buildTabs(
 	objectRights = false,
 	dataContext?: MetadataObjectDataContext
 ): MetadataPanelTab[] {
-	const profileTabs = buildProfileTabs(objectType, props, structure).filter(
+	const profileTabs = buildProfileTabs(objectType, props, structure, editable).filter(
 		// Дерево состава с флажками замещает вкладку-просмотр состава
 		(tab) => !(refContent && tab.id === 'contentRefs')
 	);
@@ -1505,12 +1589,23 @@ function buildTabs(
 		const formsIndex = out.findIndex((tab) => tab.id === 'edit_forms' || tab.id === 'section_forms');
 		out.splice(dataIndex >= 0 ? dataIndex + 1 : formsIndex >= 0 ? formsIndex : out.length, 0, ...dataTabs);
 	}
+	if (dataContext && props) {
+		const links: MetadataPanelTab[] = [];
+		if (objectType === 'Document') {
+			links.push({ id: 'sequences', title: 'Последовательности', render: 'composition' },
+				{ id: 'documentJournals', title: 'Журналы', render: 'composition' });
+		} else if (['AccumulationRegister', 'AccountingRegister', 'CalculationRegister'].includes(objectType) ||
+			objectType === 'InformationRegister') {
+			links.push({ id: 'recorders', title: 'Регистраторы', render: 'composition' });
+		}
+		const forms = out.findIndex((tab) => tab.id === 'edit_forms' || tab.id === 'section_forms');
+		out.splice(forms < 0 ? out.length : forms, 0, ...links);
+	}
 	if (subsystems && subsystems.nodes.length > 0) {
 		// Как в конфигураторе: подсистемы сразу после «Основных»
 		out.splice(Math.min(1, out.length), 0, { id: 'subsystems', title: 'Подсистемы', render: 'subsystems' });
 	}
-	if (dataContext && !isFileChildDescriptor(objectType) &&
-		objectType !== 'FunctionalOption' && objectType !== 'FunctionalOptionsParameter') {
+	if (dataContext && FUNCTIONAL_OPTION_TYPES.includes(objectType)) {
 		const index = out.findIndex((tab) => tab.id === 'subsystems');
 		out.splice(index >= 0 ? index + 1 : 1, 0, {
 			id: 'functionalOptions',
@@ -1520,13 +1615,17 @@ function buildTabs(
 		});
 	}
 	if (refContent) {
-		out.push({ id: 'refContent', title: refContent.title, render: 'refContent' });
+		const index = objectType === 'FilterCriterion' ? out.findIndex((tab) => tab.id === 'edit_forms') : -1;
+		out.splice(index < 0 ? out.length : index, 0, { id: 'refContent', title: refContent.title, render: 'refContent' });
 	}
 	if (commandInterface) {
 		out.push({ id: 'commandInterface', title: 'Командный интерфейс', render: 'commandInterface' });
 	}
 	if (roleRights) {
 		out.push({ id: 'roleRights', title: 'Права', render: 'roleRights' });
+		if (roleRights.templates) {
+			out.push({ id: 'roleTemplates', title: 'Шаблоны ограничений', render: 'roleTemplates' });
+		}
 	}
 	if (objectRights) {
 		// Права ролей панель запрашивает, когда вкладку открыли
@@ -1656,8 +1755,7 @@ function buildEditableModel(
 	internalName: string,
 	candidates: MetadataEditCandidates = EMPTY_CANDIDATES,
 	enums: MetadataEnumDictionary = {},
-	origin?: MetadataPanelOriginModel,
-	refTypes: MetadataRefTypeDictionary = {}
+	origin?: MetadataPanelOriginModel
 ): MetadataPanelEditableModel | undefined {
 	const model = buildEditableModelBySpec(props, structure, internalName, candidates);
 	if (!model) {
@@ -1673,8 +1771,7 @@ function buildEditableModel(
 		? withTemplatesTab(model.tabs, rawNameList(structure?.templates))
 		: model.tabs;
 	const withEnums = applyEnumDictionary(normalizeTabLayout(withTemplates), enums, valueLabels);
-	const withTypes = applyTypeOptions(withEnums, refTypes, mdObjectKindLabels());
-	const withCurrent = ensureCurrentSelectValues(withTypes, props as unknown as Record<string, unknown>, valueLabels);
+	const withCurrent = ensureCurrentSelectValues(withEnums, props as unknown as Record<string, unknown>, valueLabels);
 	const withLanguage = withEditLanguage(withCurrent, props?.languageCode, props?.localStringProperties);
 	const tabs = withPropertyStates(
 		withTabsForStructure(withLanguage, buildStructureLists(props, structure)),
@@ -1853,7 +1950,27 @@ function buildSimpleEditableTabs(
 					scalarRefOptionsFor(props, sections, candidates)
 				)
 			: [];
-		return buildGenericEditTabs(objectTypeFromKind(props.kind ?? ''), sections, scalarGroups);
+		if (props.kind === 'subsystem' && props.explanations && typeof props.picture === 'string') {
+			const languages = [...new Set([props.languageCode, ...props.languageCodes ?? [], ...Object.keys(props.explanations)])]
+				.filter((code): code is string => !!code && /^[a-zA-Z0-9_-]+$/.test(code));
+			scalarGroups.unshift({
+				title: 'Основные',
+				fields: [
+					...languages.map((code) => ({
+						path: 'explanations.' + code, control: 'textarea' as const,
+						label: languages.length === 1 && code === 'ru' ? 'Пояснение' : 'Пояснение (' + code + ')',
+					})),
+					{ path: 'picture', label: 'Картинка', control: 'picture' },
+				],
+			});
+		}
+		const tabs = buildGenericEditTabs(objectTypeFromKind(props.kind ?? ''), sections, scalarGroups);
+		if ((props.kind === 'filterCriterion' || props.kind === 'definedType') && props.valueType) {
+			tabs.push({ id: 'edit_data', title: 'Данные', groups: [
+				{ title: 'Данные', fields: [{ path: 'valueType', label: 'Тип', control: 'type' }] },
+			] });
+		}
+		return tabs;
 	}
 	const kindProps = simpleKindProps(props);
 	if (!kindProps) {
@@ -1875,7 +1992,7 @@ function buildSimpleEditableTabs(
 		case 'constant':
 			return buildConstantEditTabs(input);
 		case 'commonModule':
-			return buildCommonModuleEditTabs();
+			return buildCommonModuleEditTabs(kindProps.clientSpecified === true || kindProps.client === true);
 		case 'sessionParameter':
 			return buildSessionParameterEditTabs();
 		case 'documentNumerator':
@@ -2036,21 +2153,12 @@ function scalarRefOptionsFor(
 	if (!wantsForms) {
 		return out;
 	}
-	const objectType = objectTypeFromKind(props.kind ?? '');
-	const formOptions: MetadataEditOption[] = [
-		...(sections.forms ?? []).map((name) => ({
-			value: `${objectType}.${props.internalName}.Form.${name}`,
-			label: name,
-		})),
-		...candidates.commonFormNames.map((name) => ({
-			value: `CommonForm.${name}`,
-			label: name,
-			hint: 'Общая форма',
-		})),
-	];
-	if (formOptions.length === 0) {
-		return out;
-	}
+	const formOptions = objectFormOptions(
+		objectTypeFromKind(props.kind ?? ''),
+		props.internalName ?? '',
+		sections.forms ?? [],
+		candidates.commonFormNames
+	);
 	for (const name of FORM_REF_SCALARS) {
 		if (name in meta && !(name in out)) {
 			out[name] = formOptions;
@@ -2162,7 +2270,6 @@ function buildViewModel(
 	commandInterface?: MetadataPanelCommandInterfaceModel,
 	roleRights?: MetadataPanelRoleRightsModel,
 	origin?: MetadataPanelOriginModel,
-	refTypes: MetadataRefTypeDictionary = {},
 	schema = '',
 	inheritance?: ObjectPropertyInheritance
 ): MetadataPanelViewModel {
@@ -2170,11 +2277,16 @@ function buildViewModel(
 	const internalName = props?.internalName || structure?.internalName || path.parse(params.objectXmlFsPath).name;
 	const objectKind = props?.kind || structure?.kind || declaredObjectType || 'object';
 	const objectType = declaredObjectType || normalizeObjectType(objectTypeFromKind(objectKind));
-	const editable = buildEditableModel(props, structure, internalName, candidates, enums, origin, refTypes);
+	const editable = buildEditableModel(props, structure, internalName, candidates, enums, origin);
 	if (editable && inheritance) {
 		Object.assign(editable, projectInheritedProperties(editable.props, editable.tabs, inheritance, editable.readonly));
 	}
 	const structureLists = editable ? buildStructureLists(props, structure) : undefined;
+	if (editable?.readonly && structureLists) {
+		for (const list of structureLists.lists) {
+			list.editable = false;
+		}
+	}
 	const configured = Boolean(params.cfgPath && props);
 	const tabs = buildTabs(
 		props,
@@ -2188,7 +2300,8 @@ function buildViewModel(
 		hasObjectRights(objectType),
 		configured ? { objectXmlPath: params.objectXmlFsPath, schema, internalName } : undefined
 	);
-	const commonAttributes = configured && objectType !== 'CommonAttribute' && tabs.some((tab) => tab.id === 'edit_data');
+	const commonAttributes = configured && supportsCommonAttributes(objectType) &&
+		tabs.some((tab) => tab.id === 'edit_data');
 	return {
 		objectKind,
 		objectKindLabel: kindLabel(objectKind, objectType),
@@ -2258,12 +2371,12 @@ function buildStructureLists(
 	const raw = props as unknown as Record<string, unknown> | null;
 	const structureRecord = structure as unknown as Record<string, unknown> | null;
 	const lists: MetadataPanelStructureList[] = [];
-	if (props?.kind === 'subsystem') {
+	if (props?.kind === 'subsystem' && asNamedRows(props.nestedSubsystems).length > 0) {
 		// Вложенные подсистемы создаются в дереве: панель их показывает тем же
 		// видом, что остальные разделы состава
 		lists.push({
 			key: 'nestedSubsystems',
-			tab: 'edit_data',
+			tab: 'edit_main',
 			title: 'Вложенные подсистемы',
 			addLabel: '',
 			editable: false,
@@ -2401,7 +2514,7 @@ interface RefContentSectionSpec {
 const REF_CONTENT_BY_KIND: Readonly<Record<string, { title: string; sections: readonly RefContentSectionSpec[] }>> = {
 	functionalOption: {
 		title: 'Состав',
-		sections: [{ key: 'contentRefs', title: 'Состав', tags: null, subsystems: true }],
+		sections: [{ key: 'contentRefs', title: 'Состав', tags: FUNCTIONAL_OPTION_TYPES, subsystems: true }],
 	},
 	functionalOptionsParameter: {
 		title: 'Использование',
@@ -2411,8 +2524,7 @@ const REF_CONTENT_BY_KIND: Readonly<Record<string, { title: string; sections: re
 		title: 'Состав',
 		sections: [{ key: 'contentRefs', title: 'Состав', tags: null }],
 	},
-	// Состав критерия - ссылки на реквизиты: дерево кандидатов не строим,
-	// существующие ссылки показываются списком и снимаются
+	// Кандидаты зависят от выбранного типа. Загружаем их при первом открытии состава.
 	filterCriterion: {
 		title: 'Состав',
 		sections: [{ key: 'contentRefs', title: 'Состав', tags: [] }],
@@ -2440,7 +2552,7 @@ const REF_CONTENT_BY_KIND: Readonly<Record<string, { title: string; sections: re
 			{
 				key: 'contentMembers',
 				title: 'Состав',
-				tags: null,
+				tags: COMMON_ATTRIBUTE_TYPES,
 				modes: {
 					options: [
 						{ value: 'AUTO', label: 'Авто' },
@@ -2505,7 +2617,7 @@ async function loadRefContentModel(
 			}
 			rawRefs = membersRes.value;
 		}
-		sections.push(buildRefContentSection(section, res.value, rawRefs));
+		sections.push(buildRefContentSection(section, res.value, rawRefs, params.metadataTypeOrder));
 	}
 	if (sections.length === 0) {
 		return undefined;
@@ -2516,7 +2628,8 @@ async function loadRefContentModel(
 function buildRefContentSection(
 	spec: RefContentSectionSpec,
 	allObjects: Record<string, string[]>,
-	rawRefs: unknown
+	rawRefs: unknown,
+	metadataTypeOrder: readonly string[] = []
 ): MetadataPanelRefContentSection {
 	// Состав с режимами приходит объектами {ref, mode}: ссылки и режимы врозь
 	const members = Array.isArray(rawRefs)
@@ -2530,7 +2643,9 @@ function buildRefContentSection(
 		? rawRefs.map((item) => (isRecord(item) ? String(item.ref ?? '') : String(item))).filter(Boolean)
 		: [];
 	const groups: MetadataPanelRefContentGroup[] = [];
-	for (const [tag, names] of Object.entries(allObjects)) {
+	// Виды, ещё не попавшие в дерево, тоже доступны для выбора.
+	for (const tag of new Set([...metadataTypeOrder, ...Object.keys(allObjects)])) {
+		const names = allObjects[tag];
 		if (!Array.isArray(names) || names.length === 0 || tag === 'Subsystem') {
 			continue;
 		}
@@ -2559,14 +2674,15 @@ function buildRefContentSection(
 export function buildRefContentSectionsForTest(
 	kind: string,
 	props: unknown,
-	allObjects: Record<string, string[]>
+	allObjects: Record<string, string[]>,
+	metadataTypeOrder?: readonly string[]
 ): MetadataPanelRefContentSection[] | undefined {
 	const spec = REF_CONTENT_BY_KIND[kind];
 	if (!spec) {
 		return undefined;
 	}
 	const raw = isRecord(props) ? props : {};
-	return spec.sections.map((section) => buildRefContentSection(section, allObjects, raw[section.key]));
+	return spec.sections.map((section) => buildRefContentSection(section, allObjects, raw[section.key], metadataTypeOrder));
 }
 
 interface CommandVisibilityEntry {
@@ -2575,26 +2691,55 @@ interface CommandVisibilityEntry {
 	roles?: Array<{ role: string; value: string }>;
 }
 
+interface CommandDefault {
+	command: string;
+	presentation?: string;
+	group: string;
+	common: boolean;
+}
+
+interface SubsystemCommands {
+	visibility: CommandVisibilityEntry[];
+	placement: Array<{ command: string; value: string; place?: string }>;
+	order: Array<{ command: string; value: string }>;
+	subsystemsOrder: string[];
+	groupsOrder: string[];
+	contentCommands: string[];
+	commandDefaults?: CommandDefault[];
+	allowedCommands?: string[];
+}
+
+/** Отдельный файл, который меняет вкладка командного интерфейса подсистемы. */
+export function commandInterfaceFile(owner: string): string {
+	const directory = objectDirectoryOf(owner);
+	return formatOfFile(owner) === 'edt'
+		? path.join(directory, 'CommandInterface.cmi')
+		: path.join(directory, 'Ext', 'CommandInterface.xml');
+}
+
+/** Проверяет версию, с которой составили списки команд в открытой панели. */
+export async function commandInterfaceWriteConflict(owner: string, watch?: MetadataFileWatch): Promise<string | undefined> {
+	if (await watch?.isCurrent()) {
+		return undefined;
+	}
+	return isMetadataFileDirty(commandInterfaceFile(owner))
+		? 'Сохраните или отмените правки в файле командного интерфейса.'
+		: 'Командный интерфейс изменился. Перечитайте свойства.';
+}
+
 function readCommandInterface(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	params: OpenMetadataObjectPropertiesParams,
-	schema: string
+	schema: string,
+	roles?: string[]
 ) {
-	return runMdSparrowJson<{
-		visibility: CommandVisibilityEntry[];
-		placement: Array<{ command: string; value: string; place?: string }>;
-		order: Array<{ command: string; value: string }>;
-		subsystemsOrder: string[];
-		groupsOrder: string[];
-		contentCommands: string[];
-	}>(
+	return runMdSparrowJson<SubsystemCommands>(
 		runtime,
-		{ op: 'cf-md-subsystem-command-interface-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
+		{ op: 'cf-md-subsystem-command-interface-get', objectXml: params.objectXmlFsPath, schemaVersion: schema, roles },
 		params.cwd
 	);
 }
 
-/** Командный интерфейс подсистемы: видимость команд правится, размещение показывается. */
 async function loadCommandInterfaceModel(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	params: OpenMetadataObjectPropertiesParams,
@@ -2609,27 +2754,35 @@ async function loadCommandInterfaceModel(
 		log.warn(`командный интерфейс: ${res.error.slice(0, ERR_PREVIEW)}`);
 		return undefined;
 	}
-	const visibility = res.value.visibility.map((entry) => ({
-		command: entry.command,
-		common: entry.value === 'true',
-	}));
-	// Стандартные команды состава видны и без файла настроек: их даёт md-sparrow
-	const known = new Set(visibility.map((entry) => entry.command));
-	for (const command of res.value.contentCommands) {
-		if (!known.has(command)) {
-			visibility.push({ command, common: false });
-		}
-	}
+	return buildSubsystemCommands(res.value);
+}
+
+/** Настройки изменяют автоматический состав. В файле могут остаться команды удалённых объектов. */
+export function buildSubsystemCommands(data: SubsystemCommands): MetadataPanelCommandInterfaceModel {
+	const defaults: CommandDefault[] = data.commandDefaults ?? data.contentCommands.map((command) =>
+		({ command, group: 'NavigationPanelOrdinary', common: false }));
+	const automatic = new Map(defaults.map((row) => [row.command, row]));
+	const saved = new Map(data.visibility.map((row) => [row.command, row]));
+	const groups = new Map([...data.order, ...data.placement].map((row) => [row.command, row.value]));
+	const commands = new Set([...automatic.keys(), ...groups.keys(), ...saved.keys()]);
+	const visibility = [...commands].map((command) => {
+		const item = automatic.get(command);
+		const entry = saved.get(command);
+		return {
+			command,
+			presentation: item?.presentation,
+			group: groups.get(command) || item?.group || '',
+			common: entry ? entry.value === 'true' : item?.common ?? false,
+			roles: entry?.roles ?? [],
+			outside: data.commandDefaults !== undefined && !item,
+		};
+	});
 	return {
 		visibility,
-		placement: res.value.placement.map((entry) => ({
-			command: entry.command,
-			group: entry.value,
-			place: entry.place ?? '',
-		})),
-		order: res.value.order.map((entry) => ({ command: entry.command, group: entry.value })),
-		subsystemsOrder: res.value.subsystemsOrder,
-		groupsOrder: res.value.groupsOrder,
+		placement: data.placement.map(({ command, value, place }) => ({ command, group: value, place: place ?? '' })),
+		order: data.order.map(({ command, value }) => ({ command, group: value })),
+		subsystemsOrder: data.subsystemsOrder,
+		groupsOrder: data.groupsOrder,
 	};
 }
 
@@ -2704,6 +2857,7 @@ async function loadRoleRightsModel(
 		}
 	}
 	return {
+		templates: res.value.templates,
 		setForNewObjects: res.value.setForNewObjects === true,
 		setForAttributesByDefault: res.value.setForAttributesByDefault === true,
 		independentRightsOfChildObjects: res.value.independentRightsOfChildObjects === true,
@@ -2761,15 +2915,24 @@ async function loadObjectRights(
 }
 
 /** Разбирает правки прав ролей на объект из сообщения webview: роль, право, выдано или снято. */
-function parseObjectRightsEdits(raw: unknown): Array<{ role: string; right: string; value: boolean }> {
-	if (!Array.isArray(raw)) {
-		return [];
-	}
-	const out: Array<{ role: string; right: string; value: boolean }> = [];
+export function parseObjectRightsEdits(raw: unknown) {
+	const out: Array<{ role: string; right: string; value?: boolean;
+		restrictions?: { index?: number; fields: string[]; condition: string }[] }> = [];
+	if (!Array.isArray(raw)) { return out; }
 	for (const item of raw) {
-		if (isRecord(item) && typeof item.role === 'string' && typeof item.right === 'string' && typeof item.value === 'boolean') {
-			out.push({ role: item.role, right: item.right, value: item.value });
-		}
+		if (!isRecord(item) || typeof item.role !== 'string' || typeof item.right !== 'string' ||
+			!/^[\p{L}_][\p{L}\p{Nd}_]*$/u.test(item.role)) { throw new Error('Проверьте роль и право.'); }
+		const value = typeof item.value === 'boolean' ? item.value : undefined;
+		const restrictions = Array.isArray(item.restrictions) ? item.restrictions.map((row: unknown) => {
+			if (!isRecord(row) || !Array.isArray(row.fields) || row.fields.some((f) => typeof f !== 'string' || !f.trim()) ||
+				typeof row.condition !== 'string' || !row.condition.trim() ||
+				(row.index !== undefined && (typeof row.index !== 'number' || !Number.isInteger(row.index) || row.index < 0))) {
+				throw new Error('Проверьте поля и условие ограничения.');
+			}
+			return { index: row.index, fields: row.fields as string[], condition: row.condition };
+		}) : undefined;
+		if (value === undefined && !restrictions) { throw new Error('Не указано изменение права.'); }
+		out.push({ role: item.role, right: item.right, value, restrictions });
 	}
 	return out;
 }
@@ -2840,20 +3003,40 @@ function buildSubsystemsModel(
  *
  * @param edits - Изменённые флажки
  * @param stored - Видимость из файла перед записью
+ * @param defaults - Автоматическая видимость команд состава из md-sparrow
  * @returns Полная секция видимости с учётом правок
  */
 export function applyCommandVisibilityEdits(
 	edits: readonly unknown[],
-	stored: readonly CommandVisibilityEntry[]
+	stored: readonly CommandVisibilityEntry[],
+	defaults: readonly Pick<CommandDefault, 'command' | 'common'>[] = []
 ): CommandVisibilityEntry[] {
 	const entries = new Map(stored.map((entry) => [entry.command, entry]));
+	const automatic = new Map(defaults.map(({ command, common }) => [command, String(common)]));
+	const changed = new Set<string>();
 	for (const item of edits) {
 		if (isRecord(item) && typeof item.command === 'string' && typeof item.common === 'boolean') {
 			const { command, common } = item;
-			entries.set(command, { ...entries.get(command), command, value: String(common) });
+			const current = entries.get(command);
+			if ('role' in item) {
+				const { role, value } = item;
+				if (typeof role !== 'string' || !/^Role\.[^.]+$/.test(role) || (value !== null && typeof value !== 'boolean')) {
+					continue;
+				}
+				const roles = (current?.roles ?? []).filter((entry) => entry.role !== role);
+				if (value !== null) {
+					roles.push({ role, value: String(value) });
+				}
+				entries.set(command, { command, value: current?.value ?? String(common), roles });
+			} else {
+				entries.set(command, { ...current, command, value: String(common) });
+			}
+			changed.add(command);
 		}
 	}
-	return [...entries.values()];
+	// Удаляем переопределение только после применения всех исключений по ролям.
+	return [...entries.values()].filter((entry) => !changed.has(entry.command)
+		|| entry.roles?.length || automatic.get(entry.command) !== entry.value);
 }
 
 /** Полное размещение команд после правок: команда, группа, способ; null без правок. */
@@ -3051,13 +3234,14 @@ async function openMetadataObjectPropertiesEditorInner(
 	const subsystems = buildSubsystemsModel(subsystemNodes, params, propsDto, structureDto);
 	const scheduleAware = await withScheduleCandidates(runtime, params, schema, propsDto, candidates);
 	const refContent = await loadRefContentModel(runtime, params, schema, propsDto);
+	const commandsFile = propsDto?.kind === 'subsystem' ? commandInterfaceFile(params.objectXmlFsPath) : undefined;
+	const commandsVersion = commandsFile && await metadataFileVersion(commandsFile);
 	const commandInterface = await loadCommandInterfaceModel(runtime, params, schema, propsDto);
 	const rights: PanelRightsState = {};
 	const rightsFile = propsDto?.kind === 'role' ? roleRightsFile(params.objectXmlFsPath) : undefined;
 	const rightsVersion = rightsFile && await metadataFileVersion(rightsFile);
 	const roleRights = await loadRoleRightsModel(runtime, params, schema, propsDto);
 	const origin = await loadOriginModel(runtime, params, propsDto);
-	const refTypes = await readRefTypes(runtime, params.cfgPath ?? '', schema, params.cwd);
 	const inheritance = await readObjectInheritance(runtime, params, schema, propsDto);
 	const viewModel = buildViewModel(
 		params,
@@ -3071,21 +3255,91 @@ async function openMetadataObjectPropertiesEditorInner(
 		commandInterface,
 		roleRights,
 		origin,
-		refTypes,
 		schema,
 		inheritance
 	);
+	await loadCommonChoices(runtime, params, schema, viewModel.editable);
 	const title = panelTitleForKind(viewModel.objectKind, viewModel.internalName);
 	const webviewRoot = vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview');
 	const panel = vscode.window.createWebviewPanel('1cMetadataObjectProperties', title, vscode.ViewColumn.Active, {
 		enableScripts: true,
 		retainContextWhenHidden: true,
-		localResourceRoots: [webviewRoot],
+		localResourceRoots: [webviewRoot, vscode.Uri.joinPath(context.extensionUri, 'resources', 'metadata-tree-icons')],
 	});
 	registerFormPanel(panel);
 	trackOpenPanel('objectProperties', params.objectXmlFsPath, panel);
+	const pictures = new PicturePicker(panel.webview);
+	panel.onDidDispose(() => pictures.dispose());
 	panel.webview.onDidReceiveMessage(
-		async (msg: { type?: string; request?: number; section?: unknown; source?: string } | null) => {
+		async (msg: { type?: string; id?: number; types?: unknown; request?: number; section?: unknown; source?: string; name?: string; value?: unknown } | null) => {
+			if (msg?.type === 'editCommonChoice' && viewModel.editable?.choices && !viewModel.editable.readonly &&
+				typeof msg.name === 'string' && isChoiceEdit(msg.name) && typeof msg.value === 'string') {
+				const result = await editChoiceList(msg.name, msg.value);
+				if (result) {
+					void panel.webview.postMessage({ type: 'commonChoice', request: msg.request, name: msg.name, result });
+				}
+				return;
+			}
+			if ((msg?.type === 'pickCommandRoles' || msg?.type === 'filterCommandRoles') && viewModel.commandInterface && Array.isArray(msg.section)) {
+				const filtering = msg.type === 'filterCommandRoles';
+				const selected = new Set(Array.isArray(msg.value) ? msg.value : []);
+				const roles = msg.section.filter((role): role is string => typeof role === 'string' && /^Role\.[^.]+$/.test(role));
+				const result = await vscode.window.showQuickPick(roles.map((role) => ({
+					label: role.slice(5), role, picked: selected.has(role),
+				})), { title: filtering ? 'Отбор по ролям' : 'Видимость команд по ролям', placeHolder: 'Имя роли', canPickMany: true });
+				if (!result) { return; }
+				const picked = result.map((row) => row.role);
+				if (!filtering) {
+					void panel.webview.postMessage({ type: 'commandRolesPicked', roles: picked });
+					return;
+				}
+				const filtered = picked.length ? await readCommandInterface(runtime, params, schema, picked) : undefined;
+				if (filtered && (!filtered.ok || !Array.isArray(filtered.value.allowedCommands))) {
+					log.warn(filtered.ok ? 'Нет списка прав на команды' : filtered.error);
+					void vscode.window.showWarningMessage('Не удалось отобрать команды. Проверьте роли и версию md-sparrow.');
+					return;
+				}
+				void panel.webview.postMessage({ type: 'commandRolesFiltered', roles: picked,
+					commands: filtered?.ok ? filtered.value.allowedCommands : undefined, request: msg.request });
+				return;
+			}
+			if ((msg?.type === 'previewPicture' || msg?.type === 'pickPicture') && params.cfgPath &&
+				typeof msg.value === 'string' && viewModel.editable) {
+				const field = viewModel.editable.tabs.flatMap((tab) => tab.groups).flatMap((group) => group.fields)
+					.find((item) => item.control === 'picture');
+				if (!field) { return; }
+				if (msg.type === 'previewPicture') {
+					const src = await picturePreview(params.cfgPath, msg.value);
+					void panel.webview.postMessage({ type: 'picturePreview', reference: msg.value, src });
+				} else if (!viewModel.editable.readonly && !field.readonly) {
+					let value: string | undefined;
+					try {
+						const name = await pickCommonPicture(pictures.choose, {
+							runtime, configurationXml: params.cfgPath, schemaVersion: schema, cwd: params.cwd,
+						}, msg.value.replace(/^CommonPicture\./, ''));
+						value = name && 'CommonPicture.' + name;
+					} catch (error) {
+						void vscode.window.showErrorMessage(String(error));
+					}
+					void panel.webview.postMessage({ type: 'valueTypePicked', request: msg.request, value });
+				}
+				return;
+			}
+			if (msg?.type === 'pickValueType' && viewModel.editable && !viewModel.editable.readonly) {
+				const field = viewModel.editable.tabs.flatMap((tab) => tab.groups).flatMap((group) => group.fields)
+					.find((item) => item.path === msg.source && item.control === 'type' && !item.readonly);
+				if (!field && msg.source !== 'type') {
+					return;
+				}
+				const refTypes = await readRefTypes(runtime, params.cfgPath ?? '', schema, params.cwd);
+				const current = typeList(msg.value);
+				const types = await pickChildTypes(msg.name || viewModel.internalName, current, refTypes, mdObjectKindLabels(), field?.label);
+				// Возвращаем правку только в черновик. Отмена и подтверждение без изменений не меняют DTO.
+				const value = types && !isDeepStrictEqual(types, current)
+					? childFieldsPatch({ type: msg.value }, { types: JSON.stringify(types) }).type : undefined;
+				void panel.webview.postMessage({ type: 'valueTypePicked', request: msg.request, value });
+				return;
+			}
 			if (msg?.type === 'loadStandardAttributes' && viewModel.standardAttributes) {
 				const result = await runMdSparrowJson<unknown>(
 					runtime,
@@ -3159,6 +3413,93 @@ async function openMetadataObjectPropertiesEditorInner(
 							}
 				);
 			}
+			if (msg?.type === 'loadBasedOn' && params.cfgPath) {
+				const root = path.dirname(objectDirectoryOf(params.cfgPath));
+				const result = await runMdSparrowJson<{ edges: { kind: string; sourceKey: string; targetKey: string }[] }>(
+					runtime, { op: 'cf-md-graph', projectRoot: path.dirname(root), cfDir: path.basename(root) }, params.cwd
+				);
+				if (!result.ok) {
+					log.warn('Ввод на основании: ' + result.error.slice(0, ERR_PREVIEW));
+				}
+				const key = viewModel.objectType + '.' + viewModel.internalName;
+				const sources = result.ok ? [...new Set(result.value.edges
+					.filter((edge) => edge.kind === 'documentBasedOn' && edge.targetKey === key)
+					.map((edge) => edge.sourceKey))] : undefined;
+				void panel.webview.postMessage({ type: 'basedOnSources', sources });
+				return;
+			}
+			if (msg?.type === 'openRoleTemplates' && params.cfgPath && typeof msg.name === 'string'
+				&& /^[\p{L}_][\p{L}\p{Nd}_]*$/u.test(msg.name)) {
+				const relative = objectFile(formatOfFile(params.cfgPath), 'Роль', msg.name);
+				if (relative) {
+					const objectXmlFsPath = path.join(path.dirname(objectDirectoryOf(params.cfgPath)), relative);
+					if (await fileExists(objectXmlFsPath)) {
+						await openMetadataObjectPropertiesEditor(context, { ...params, objectXmlFsPath,
+							objectType: 'Role', initialTabId: 'roleTemplates' });
+					}
+				}
+				return;
+			}
+			if (msg?.type === 'pickChoiceForm' && params.cfgPath && Array.isArray(msg.types)) {
+				const choices = candidates.commonFormNames.map((name) => ({
+					label: name, description: 'Общая форма', value: 'CommonForm.' + name,
+				}));
+				const keys = new Set<string>();
+				for (const type of msg.types) {
+					if (typeof type === 'string' && /^cfg:\w+Ref\./u.test(type)) {
+						keys.add(type.slice(4).replace('Ref.', '.'));
+					}
+				}
+				if (!keys.size && !msg.types.length) {
+					keys.add(viewModel.objectType + '.' + viewModel.internalName);
+				}
+				for (const key of keys) {
+					const target = choiceFormTarget(params.cfgPath, key);
+					if (!target || target.kind === 'CommonForm' || target.form || !await fileExists(target.objectXml)) { continue; }
+					const structure = await runMdSparrowJson<MdObjectStructureDto>(runtime,
+						{ op: 'cf-md-object-structure-get', objectXml: target.objectXml, schemaVersion: schema }, params.cwd);
+					for (const name of rawNameList(structure.ok ? structure.value.forms : [])) {
+						choices.push({ label: name, description: key, value: key + '.Form.' + name });
+					}
+				}
+				choices.unshift({ label: 'По умолчанию', description: '', value: '' });
+				const selected = await vscode.window.showQuickPick(choices, { title: 'Форма выбора', matchOnDescription: true });
+				if (selected) { void panel.webview.postMessage({ type: 'choiceFormSelected', id: msg.id, value: selected.value }); }
+				return;
+			}
+			if (msg?.type === 'openChoiceForm' && params.cfgPath && typeof msg.name === 'string') {
+				const target = choiceFormTarget(params.cfgPath, msg.name);
+				if (target && (target.kind === 'CommonForm' || target.form)) {
+					const formXmlFsPath = formContentFileOf(target.objectXml, target.form);
+					if (await fileExists(formXmlFsPath)) {
+						await openFormViewer({ formXmlFsPath, moduleFsPath: formModuleNextTo(formXmlFsPath),
+							title: target.form ? target.owner + '.' + target.form : target.owner,
+							cwd: params.cwd, cfgPath: params.cfgPath, schemaFlag: schema, propertyPalette: params.propertyPalette,
+							ownerFile: target.objectXml });
+						return;
+					}
+				}
+				void vscode.window.showWarningMessage('Форма не найдена. Проверьте имя и владельца формы.');
+				return;
+			}
+			if (msg?.type === 'openBasedOn' && params.cfgPath && typeof msg.name === 'string') {
+				const file = basedOnTarget(params.cfgPath, msg.name);
+				if (file) { await openMetadataObjectPropertiesEditor(context, { ...params, ...file }); }
+				return;
+			}
+			if (msg?.type === 'openRelation' && isCompositionSection(msg.section) && typeof msg.name === 'string') {
+				const target = relationTarget(params.cfgPath, msg.section, msg.name);
+				if (target && await fileExists(target.objectXmlFsPath)) {
+					await openMetadataObjectPropertiesEditor(context, { ...params, ...target });
+				}
+			}
+			if (msg?.type === 'loadCriterionFields' && viewModel.objectKind === 'filterCriterion') {
+				const result = await runMdSparrowJson<Record<string, string[]>>(
+					runtime, { op: 'cf-filter-criterion-fields', objectXml: params.objectXmlFsPath, schemaVersion: schema }, params.cwd
+				);
+				void panel.webview.postMessage({ type: 'criterionFields', request: msg.request,
+					...(result.ok ? { fields: result.value } : { error: toUserFacingReadError(result.error).slice(0, ERR_PREVIEW) }) });
+			}
 			if (msg?.type === 'loadComposition' && isCompositionSection(msg.section) &&
 				(msg.section === 'commonAttributes' ? viewModel.commonAttributes :
 					viewModel.tabs.some((tab) => tab.id === msg.section && tab.render === 'composition'))) {
@@ -3221,6 +3562,11 @@ async function openMetadataObjectPropertiesEditorInner(
 		const relatedWatches = await Promise.all(relatedFiles.map(async (file) =>
 			watchMetadataFile(file, await metadataFileVersion(file), undefined, source.dir)
 		));
+		const commandsWatch = commandsFile && commandsVersion
+			? watchMetadataFile(commandsFile, commandsVersion, undefined, source.dir) : undefined;
+		if (commandsWatch) {
+			relatedWatches.push(commandsWatch);
+		}
 		if (rightsFile && rightsVersion) {
 			rights.role = watchMetadataFile(rightsFile, rightsVersion, undefined, source.dir);
 			relatedWatches.push(rights.role);
@@ -3236,12 +3582,14 @@ async function openMetadataObjectPropertiesEditorInner(
 			runtime,
 			schema,
 			viewModel.editable,
+			{ props: propsDto, structure: structureDto, origin },
 			candidates,
 			enums,
 			watch,
 			rights,
 			subsystems,
-			relatedWatches
+			relatedWatches,
+			commandsWatch
 		);
 	}
 
@@ -3378,6 +3726,30 @@ const BASED_ON_TAG_LABEL: Record<string, string> = {
 	ExchangePlan: 'План обмена',
 };
 
+const FORM_OWNERS: Record<string, string> = {
+	Catalog: 'Справочник', Document: 'Документ', ExchangePlan: 'ПланОбмена', Enum: 'Перечисление',
+	ChartOfAccounts: 'ПланСчетов', ChartOfCharacteristicTypes: 'ПланВидовХарактеристик',
+	ChartOfCalculationTypes: 'ПланВидовРасчета', BusinessProcess: 'БизнесПроцесс', Task: 'Задача',
+	CommonForm: 'ОбщаяФорма',
+};
+
+export function choiceFormTarget(cfg: string, value: string) {
+	const match = /^(\w+)\.([\p{L}_][\p{L}\p{Nd}_]*)(?:\.Form\.([\p{L}_][\p{L}\p{Nd}_]*))?$/u.exec(value);
+	if (!match || !Object.hasOwn(FORM_OWNERS, match[1]) || (match[1] === 'CommonForm' && match[3])) { return; }
+	const [, kind, owner, form] = match;
+	const file = objectFile(formatOfFile(cfg), FORM_OWNERS[kind], owner);
+	if (!file) { return; }
+	const objectXml = path.join(path.dirname(objectDirectoryOf(cfg)), file);
+	return { objectXml, kind, owner, form };
+}
+
+/** Обратная связь открывает владельца, только он записывает основание ввода. */
+export function basedOnTarget(cfgPath: string, key: string) {
+	const target = choiceFormTarget(cfgPath, key);
+	if (!target || target.form || !Object.hasOwn(BASED_ON_TAG_LABEL, target.kind)) { return undefined; }
+	return { objectXmlFsPath: target.objectXml, objectType: target.kind, initialTabId: 'edit_basedon' };
+}
+
 const REGISTER_TAG_LABEL: Record<string, string> = {
 	InformationRegister: 'Регистр сведений',
 	AccumulationRegister: 'Регистр накопления',
@@ -3502,6 +3874,7 @@ interface MetadataPanelSaveMessage {
 	content?: unknown;
 	/** Изменённая видимость команд подсистемы. */
 	commandVisibility?: unknown;
+	commonChoices?: Record<string, string>;
 	/** Полное размещение команд после правок. */
 	commandPlacement?: unknown;
 	/** Полный порядок команд после перестановок. */
@@ -3514,6 +3887,7 @@ interface MetadataPanelSaveMessage {
 	roleRights?: unknown;
 	/** Изменённые флаги прав по умолчанию роли. */
 	roleRightsFlags?: unknown;
+	roleTemplates?: unknown;
 	/** Изменённые права ролей на объект. */
 	objectRights?: unknown;
 	predefined?: unknown;
@@ -3530,6 +3904,7 @@ const IDENTIFIER_RE = /^[A-Za-zА-ЯЁа-яё_][A-Za-zА-ЯЁа-яё0-9_]*$/;
  * synonym нет - синоним не правили.
  */
 interface MetadataStructRowEdit {
+	type?: unknown;
 	originalName?: string;
 	name: string;
 	synonym?: string;
@@ -3608,16 +3983,17 @@ const STRUCT_OPS: Record<
 		del: 'cf-md-command-delete',
 		reorder: 'cf-md-command-reorder',
 	},
-	// Перестановки признаков md-sparrow пока не умеет: панель их не предлагает
 	accountingFlags: {
 		add: 'cf-md-accounting-flag-add',
 		rename: 'cf-md-accounting-flag-rename',
 		del: 'cf-md-accounting-flag-delete',
+		reorder: 'cf-md-accounting-flag-reorder',
 	},
 	extDimensionAccountingFlags: {
 		add: 'cf-md-ext-dimension-accounting-flag-add',
 		rename: 'cf-md-ext-dimension-accounting-flag-rename',
 		del: 'cf-md-ext-dimension-accounting-flag-delete',
+		reorder: 'cf-md-ext-dimension-accounting-flag-reorder',
 	},
 };
 
@@ -3641,8 +4017,13 @@ function parseStructRow(value: unknown): MetadataStructRowEdit | null {
 	}
 	const originalName =
 		typeof value.originalName === 'string' && value.originalName.length > 0 ? value.originalName : undefined;
+	const type = value.type === undefined ? undefined : normalizeTypeValue(value.type, value.type);
+	if (type && !type.ok) {
+		throw new Error('Выберите тип реквизита.');
+	}
 	return {
 		originalName,
+		...(type ? { type: type.value } : {}),
 		name: typeof value.name === 'string' ? value.name.trim() : '',
 		synonym: typeof value.synonym === 'string' ? value.synonym : undefined,
 		deleted: value.deleted === true,
@@ -4059,11 +4440,27 @@ export function projectStructNames(
 	return result;
 }
 
-function structureSynonyms(edits: MetadataStructureEdits): Array<{ kind: string; name: string; synonym: string }> {
+/** Синонимы адресуются по именам после операций состава, у вложенных реквизитов важен и владелец. */
+export function structureSynonymPatch(edits: MetadataStructureEdits) {
 	const lists = [...edits.lists, { kind: 'tabularSections', rows: edits.tabularSections }];
-	return lists.flatMap(({ kind, rows }) => rows.flatMap(({ name, synonym, deleted }) =>
+	const synonyms = lists.flatMap(({ kind, rows }) => rows.flatMap(({ name, synonym, deleted }) =>
 		!deleted && synonym !== undefined ? [{ kind, name, synonym }] : []
 	));
+	const children = [
+		...edits.lists.flatMap(({ kind, rows }) =>
+			['attributes', 'dimensions', 'resources'].includes(kind)
+				? rows.flatMap(({ name, type, deleted }) => !deleted && type !== undefined
+					? [{ kind, name, fields: { type } }] : [])
+				: []),
+		...edits.tabularSections.flatMap((section) => section.deleted ? [] :
+			section.attributes.flatMap(({ name, synonym, type, deleted }) =>
+				!deleted && (synonym !== undefined || type !== undefined)
+					? [{ kind: 'attributes', tabularSection: section.name, name, fields: {
+						...(synonym !== undefined ? { synonym } : {}), ...(type !== undefined ? { type } : {}),
+					} }]
+					: [])),
+	];
+	return { synonyms, children };
 }
 
 /** Только изменённые поля: прочие могут быть обновлены операциями состава. */
@@ -4102,15 +4499,6 @@ export function applySynonymEdits(dto: Record<string, unknown>, edits: MetadataS
 	setEditedSynonyms(dto.tabularSections, edits.tabularSections);
 }
 
-/** Виды модулей объекта, которые панель предлагает открыть. */
-const PANEL_MODULE_KINDS: ReadonlySet<string> = new Set<ModuleKind>([
-	'object',
-	'manager',
-	'module',
-	'valueManager',
-	'recordSet',
-]);
-
 /** Открывает модуль команды объекта, создавая пустой файл при отсутствии. */
 async function openCommandModuleFromPanel(objectXmlFsPath: string, commandName: string): Promise<void> {
 	await openModuleFile(commandModuleFileOf(objectXmlFsPath, commandName), 'Создан пустой модуль команды');
@@ -4118,10 +4506,11 @@ async function openCommandModuleFromPanel(objectXmlFsPath: string, commandName: 
 
 /** Открывает модуль объекта заданного вида, создавая пустой файл при отсутствии. */
 async function openObjectModuleFromPanel(objectXmlFsPath: string, moduleKind: string): Promise<void> {
-	if (!PANEL_MODULE_KINDS.has(moduleKind)) {
+	if (!isModuleKind(moduleKind)) {
+		void vscode.window.showErrorMessage('Не удалось открыть модуль. Неизвестный вид модуля.');
 		return;
 	}
-	const modulePath = moduleFileOf(objectXmlFsPath, moduleKind as ModuleKind);
+	const modulePath = moduleFileOf(objectXmlFsPath, moduleKind);
 	await openModuleFile(modulePath, `Создан пустой модуль: ${path.basename(modulePath)}`);
 }
 
@@ -4146,14 +4535,7 @@ async function openCommonModuleMethod(params: OpenMetadataObjectPropertiesParams
 		void vscode.window.showErrorMessage('Укажите метод общего модуля.');
 		return;
 	}
-	const file = vscode.Uri.file(path.join(params.cwd, target.file));
-	const doc = await vscode.workspace.openTextDocument(file);
-	const line = findHandlerLine(doc.getText(), target.method);
-	if (line < 0) {
-		void vscode.window.showErrorMessage(`Метод «${target.method}» не найден.`);
-		return;
-	}
-	await vscode.window.showTextDocument(doc, { preview: false, selection: new vscode.Range(line, 0, line, 0) });
+	await openBslMethod(path.join(params.cwd, target.file), target.method);
 }
 
 function fileExists(file: string): Promise<boolean> {
@@ -4258,12 +4640,14 @@ function registerEditableSaveHandler(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	schema: string,
 	editable: MetadataPanelEditableModel,
+	current: { props: MdObjectPropertiesDto | null; structure: MdObjectStructureDto | null; origin?: MetadataPanelOriginModel },
 	candidates: MetadataEditCandidates,
 	enums: MetadataEnumDictionary,
 	watch: MetadataFileWatch,
 	rights: PanelRightsState,
 	subsystemsModel?: MetadataPanelSubsystemsModel,
-	relatedWatches: MetadataFileWatch[] = []
+	relatedWatches: MetadataFileWatch[] = [],
+	commandsWatch?: MetadataFileWatch
 ): void {
 	const watches = [watch, ...relatedWatches];
 	const enqueue = params.enqueueMutation ?? (<T,>(fn: () => Promise<T>): Promise<T> => fn());
@@ -4283,6 +4667,29 @@ function registerEditableSaveHandler(
 	for (const watcher of watches) {
 		watcher.onDidChange(externalChange);
 	}
+
+	// Меняются только права. Версия файла и черновик на странице остаются прежними.
+	watchMetadataSupport(panel, () => params.objectXmlFsPath, () => inTurn(async () => {
+		const origin = await loadOriginModel(runtime, params, current.props);
+		if (current.origin?.support === origin?.support && current.origin?.readonlyReason === origin?.readonlyReason) {
+			return;
+		}
+		const next = buildEditableModel(current.props, current.structure, current.props?.internalName ?? '', candidates, enums, origin);
+		if (!next) {
+			return;
+		}
+		const inheritance = await readObjectInheritance(runtime, params, schema, current.props);
+		if (inheritance) {
+			Object.assign(next, projectInheritedProperties(next.props, next.tabs, inheritance, next.readonly));
+		}
+		current.origin = origin;
+		editable.readonly = next.readonly;
+		editable.tabs = next.tabs;
+		const structureLists = buildStructureLists(current.props, current.structure);
+		await panel.webview.postMessage({
+			type: 'supportChanged', origin, readonly: editable.readonly, editableTabs: editable.tabs, structureLists,
+		});
+	}));
 
 	/** Перечитывает объект и отдаёт модель странице; при неудаче возвращает причину. */
 	async function rereadAndPushModel(): Promise<string | undefined> {
@@ -4315,7 +4722,6 @@ function registerEditableSaveHandler(
 		rights.object = undefined;
 		const roleRights = await loadRoleRightsModel(runtime, params, schema, propsResult.value);
 		const origin = await loadOriginModel(runtime, params, propsResult.value);
-		const refTypes = await readRefTypes(runtime, params.cfgPath ?? '', schema, params.cwd);
 		const inheritance = await readObjectInheritance(runtime, params, schema, propsResult.value);
 		const vm = buildViewModel(
 			params,
@@ -4329,19 +4735,23 @@ function registerEditableSaveHandler(
 			commandInterface,
 			roleRights,
 			origin,
-			refTypes,
 			schema,
 			inheritance
 		);
+		await loadCommonChoices(runtime, params, schema, vm.editable);
 		if (vm.editable) {
+			current = { props: propsResult.value, structure: structureDto, origin };
+			editable.choices = vm.editable.choices;
+			editable.readonly = vm.editable.readonly;
 			editable.props = vm.editable.props;
 			editable.tabs = vm.editable.tabs;
 		}
 		void panel.webview.postMessage({
 			type: 'modelUpdated',
+			readonly: editable.readonly,
 			tabs: vm.tabs,
 			props: editable.props,
-			editableTabs: editable.tabs,
+			editableTabs: editable.tabs, choices: editable.choices,
 			structureLists: vm.structureLists,
 			subsystems: vm.subsystems,
 			refContent: vm.refContent,
@@ -4481,21 +4891,43 @@ function registerEditableSaveHandler(
 		const add = (op: MdSparrowParams['op'], payload: unknown): void => {
 			operations.push({ ...base, op, payloadJson: JSON.stringify(payload) });
 		};
+		if (msg.commonChoices && Object.keys(msg.commonChoices).length) {
+			const shown = editable.choices;
+			if (!shown || editable.props.kind !== 'commonAttribute' ||
+				!Object.entries(msg.commonChoices).every(([key, value]) => isChoiceEdit(key) && typeof value === 'string')) {
+				throw new Error('Перечитайте свойства выбора общего реквизита.');
+			}
+			const choiceTarget = { ...base, kind: 'commonAttribute', name: editable.props.internalName };
+			const current = await runMdSparrowJson<ChoiceProperties>(runtime,
+				{ ...choiceTarget, op: 'cf-md-child-choice-get' }, params.cwd);
+			if (!current.ok || current.value.readonly) { throw new Error('Свойства выбора недоступны для записи.'); }
+			const change = choiceEdits(current.value, shown.generation, msg.commonChoices);
+			operations.push({ ...choiceTarget, op: 'cf-md-child-choice-set', payloadJson: JSON.stringify(change) });
+		}
 		const roleRightsEdits = parseRoleRightsEdits(msg.roleRights);
 		const roleRightsFlags = parseRoleRightsFlags(msg.roleRightsFlags);
-		if (roleRightsEdits.length > 0 || Object.keys(roleRightsFlags).length > 0) {
-			add('cf-role-rights-set', { edits: roleRightsEdits, flags: roleRightsFlags });
+		const templates = msg.roleTemplates;
+		if (templates !== undefined && (!rights.role || !Array.isArray(templates) ||
+			templates.some((item) => !isRecord(item) || typeof item.name !== 'string' || typeof item.condition !== 'string'))) {
+			throw new Error('Проверьте имена и текст шаблонов ограничений.');
+		}
+		if (roleRightsEdits.length > 0 || Object.keys(roleRightsFlags).length > 0 || templates !== undefined) {
+			if (isMetadataFileDirty(roleRightsFile(params.objectXmlFsPath))) {
+				throw new Error('Сохраните изменения файла прав роли.');
+			}
+			add('cf-role-rights-set', { edits: roleRightsEdits, flags: roleRightsFlags, templates });
 		}
 		const objectRightsEdits = parseObjectRightsEdits(msg.objectRights);
 		if (objectRightsEdits.length > 0) {
 			add('cf-object-rights-set', { edits: objectRightsEdits });
 		}
-		if (Array.isArray(msg.commandVisibility) && msg.commandVisibility.length > 0) {
+		const visibilityEdits = Array.isArray(msg.commandVisibility) ? msg.commandVisibility : [];
+		if (visibilityEdits.length > 0) {
 			const current = await readCommandInterface(runtime, params, schema);
 			if (!current.ok) {
 				throw new Error(toUserFacingReadError(current.error).slice(0, ERR_PREVIEW));
 			}
-			const visibility = applyCommandVisibilityEdits(msg.commandVisibility, current.value.visibility);
+			const visibility = applyCommandVisibilityEdits(visibilityEdits, current.value.visibility, current.value.commandDefaults);
 			add('cf-md-subsystem-command-visibility-set', visibility);
 		}
 		const commandInterface = [
@@ -4554,11 +4986,11 @@ function registerEditableSaveHandler(
 				? structReorderOps(structureEdits, projectStructNames(structureEdits, before), base.objectXml, schema)
 				: [];
 			operations.push(...structural, ...reorder);
-			if (structural.length + reorder.length > 0) {
+			const { synonyms, children } = structureSynonymPatch(structureEdits);
+			if (structural.length + reorder.length > 0 || children.length > 0) {
 				const fields = changedObjectFields(before, after);
-				const synonyms = structureSynonyms(structureEdits);
-				if (Object.keys(fields).length > 0 || synonyms.length > 0) {
-					add('cf-md-object-patch', { fields, synonyms });
+				if (Object.keys(fields).length > 0 || synonyms.length > 0 || children.length > 0) {
+					add('cf-md-object-patch', { fields, synonyms, children });
 				}
 			} else {
 				applySynonymEdits(after, structureEdits);
@@ -4609,8 +5041,26 @@ function registerEditableSaveHandler(
 			add('cf-md-additional-indexes-set', msg.additionalIndexes);
 		}
 		const compositionEdits = parseCompositionEdits(msg.composition);
+		if (compositionEdits.some((edit) => edit.section === 'recorders') && read.value.kind === 'informationRegister'
+			&& (!isRecord(after.register) || after.register.writeMode !== 'RECORDER_SUBORDINATE')) {
+			throw new Error('Для независимого регистра отмените изменения в списке регистраторов.');
+		}
+		const ownerType = objectTypeFromKind(editable.props.kind);
+		if (!FUNCTIONAL_OPTION_TYPES.includes(ownerType) && compositionEdits.some((edit) => edit.section === 'functionalOptions')) {
+			throw new Error('Для этого объекта нельзя назначить функциональные опции.');
+		}
+		if (!supportsCommonAttributes(ownerType) &&
+			compositionEdits.some((edit) => edit.section === 'commonAttributes')) {
+			throw new Error('Для этого объекта нельзя назначить общие реквизиты.');
+		}
 		if (compositionEdits.length > 0 && isFileChildDescriptor(objectTypeFromKind(editable.props.kind))) {
 			throw new Error('Включение в состав настраивается в свойствах объекта.');
+		}
+		for (const edit of compositionEdits) {
+			const target = relationTarget(params.cfgPath, edit.section, edit.name);
+			if (target && isMetadataFileDirty(target.objectXmlFsPath)) {
+				throw new Error(`Сохраните изменения объекта «${edit.name}» перед изменением состава.`);
+			}
 		}
 		for (const section of COMPOSITION_SECTIONS) {
 			const edits = compositionEdits.filter((edit) => edit.section === section);
@@ -4625,6 +5075,12 @@ function registerEditableSaveHandler(
 		}
 		if (predefined) {
 			add('cf-md-predefined-set', predefined);
+		}
+		if (visibilityEdits.length > 0 || commandInterface.some(({ edits }) => edits !== null)) {
+			const conflict = await commandInterfaceWriteConflict(params.objectXmlFsPath, commandsWatch);
+			if (conflict) {
+				throw new Error(conflict);
+			}
 		}
 		if (rights.role && !(await rights.role.isCurrent())) {
 			throw new Error('Права роли изменились. Перечитайте свойства.');
@@ -4648,9 +5104,17 @@ function registerEditableSaveHandler(
 		try {
 			// Для правки нужны данные с учётом предыдущих записей в очереди.
 			await enqueue(async () => {
+				const objectXml = params.objectXmlFsPath;
+				if (isMetadataFileDirty(objectXml)) {
+					throw new Error('Сначала сохраните или отмените правки в файле объекта.');
+				}
+				// План собирается заново с диска. Защищаем эту версию до завершения записи в CLI.
+				const expectedSha256 = await metadataFileVersion(objectXml);
 				const operations = await saveOperations(msg);
 				if (operations.length > 0) {
-					const error = await runOneMutation(operations.length === 1 ? operations[0] : { op: 'batch', operations });
+					const mutation: MdSparrowParams = operations.length === 1 && operations[0].objectXml === objectXml
+						? operations[0] : { op: 'batch', operations };
+					const error = await runOneMutation({ ...mutation, objectXml, expectedSha256 });
 					if (error) {
 						throw new Error(error);
 					}
@@ -4827,7 +5291,7 @@ function registerEditableSaveHandler(
 				await inTurn(reload);
 				return;
 			}
-			if (msg.type !== 'save' || saving) {
+			if (msg.type !== 'save' || saving || editable.readonly) {
 				return;
 			}
 			saving = true;
@@ -4847,18 +5311,27 @@ async function loadMetadataObjectHtml(
 	extensionUri: vscode.Uri,
 	viewModel: MetadataPanelViewModel
 ): Promise<string> {
-	const templateUri = vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.html');
-	const bytes = await vscode.workspace.fs.readFile(templateUri);
-	const template = new TextDecoder('utf-8').decode(bytes);
+	const template = await loadWebviewTemplate(extensionUri, 'metadata-object.html');
 	const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.css'));
 	const rightsJsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object-rights.js'));
 	const dataJsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object-data.js'));
 	const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.js'));
-	const initialJson = JSON.stringify(viewModel).replaceAll('<', String.raw`\u003c`);
+	const initialJson = JSON.stringify({
+		...viewModel,
+		icons: metadataTreeIconUris(webview, extensionUri),
+		primitiveTypes: PRIMITIVE_TYPES,
+		qualifierGroups: TYPE_QUALIFIER_GROUPS,
+		defaultQualifiers: TYPE_DEFAULT_QUALIFIERS,
+	}).replaceAll('<', String.raw`\u003c`);
+	const headerIcon = await metadataHeaderIcon(extensionUri, viewModel.objectType);
 	return template
+		.replaceAll('{{HEADER_ICON}}', () => headerIcon)
 		.replaceAll('{{CSP_SOURCE}}', () => webview.cspSource)
 		.replaceAll('{{CSS_URI}}', () => cssUri.toString())
 		.replaceAll('{{JS_URI}}', () => jsUri.toString())
+		.replaceAll('{{SHARED_URI}}', () => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'shared')).toString())
+		.replaceAll('{{METADATA_TYPES_URI}}', () => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'shared', 'metadata-types.js')).toString())
+		.replaceAll('{{UI_JS_URI}}', () => webviewUiScriptUri(webview, extensionUri))
 		.replaceAll('{{RIGHTS_JS_URI}}', () => rightsJsUri.toString())
 		.replaceAll('{{DATA_JS_URI}}', () => dataJsUri.toString())
 		.replaceAll('{{INITIAL_JSON}}', () => initialJson)

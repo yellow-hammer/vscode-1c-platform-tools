@@ -10,6 +10,10 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
+import { resolveProjectLayout } from '../../shared/projectLayout';
+import { baseFormSource, canDeleteFormItem, inheritedFormContent, type FormDataOrigin } from './formInheritance';
+import { metadataHeaderIcon } from './metadataIcons';
+import { loadWebviewTemplate, webviewUiScriptUri } from '../../shared/webviewTemplate';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import { runMdSparrowParamsRead, type MdSparrowParams } from './mdSparrowParams';
 import { mdSparrowFileReader, type MdSparrowFileReader } from './mdSparrowFileInfo';
@@ -29,10 +33,10 @@ import { registerFormPanel } from '../editors/formPanels';
 import { edtRootOf, findConfigurationXmlAbove } from './dcsTargets';
 import { pickDumpFormat } from './dumpFormatPick';
 import {
-	affectsFormDocument, applyFormChanges, createBlankFormPrototype, formReadonlyReason,
+	affectsFormDocument, applyFormChanges, createBlankFormPrototype, formReadonlyReason, formReadonlyState,
 	isFormDocumentDirty, registerFormCompanionSaves, saveFormDocument, withFormSnapshot, type FormCompanionChange,
 } from './formEditingDocument';
-import { ensureMdObjectKindLabels, mdObjectKindLabels } from './metadataObjectPropertiesPanel';
+import { ensureMdObjectKindLabels, mdObjectKindLabels, readRefTypes } from './metadataObjectPropertiesPanel';
 import {
 	FORM_DATA_TABS, FORM_ITEM_KINDS, acceptsFormItem, canChangeStructure, dataOperation, editedFormValueType, findFormAttribute,
 	formDataProperties, formItemNames, formItemsUsingData, formNameConflict, formTables, formTypeLabel, formValueTypes,
@@ -43,17 +47,20 @@ import { formEventChoices, formHandlerProcedures, formHandlerStub, type FormEven
 import { loadDcsQueryModel } from './dcsQueryOps';
 import { editFormList, type ListSettingsChange } from './formListEditor';
 import { dynamicListEdits, dynamicListTableError, dynamicListTableName, dynamicListTableNames, isDynamicList, type FormDynamicList } from './formDynamicList';
+import { commandSelection, commandSelectionRow, nestedChange, nestedRow, pickCommandSelection, pickNestedProperty, type FormNestedField } from './formNestedProperties';
 import { formDataTree, pickFormDataPath } from './formDataPaths';
 import { FORM_INTERFACE_GROUP_LABELS, formInterfaceOperation, type FormInterfaceItem } from './formCommandInterface';
 import {
-	formAppearanceChange, formAppearanceSummary, formAppearanceVariants, isFormAppearanceKind,
+	COMMAND_PICTURES, commandPictureReference, formAppearanceChange, formAppearanceSummary, formAppearanceVariants, isFormAppearanceKind,
 	pickFormAppearanceProperty, type FormStructuredProperty,
 } from './formAppearanceProperties';
+import { picturePreview, type ChoosePicture } from './metadataPicture';
 import { runMdSparrowMutation } from './mdSparrowMutationQueue';
+import { metadataFileVersion, watchMetadataFile, watchMetadataSupport } from './metadataFileChanges';
 import {
-	formContentFileOf, formModuleNextTo, formOwnerFileOf, formatOfFile, helpDirectoryOf, objectDirectoryOf,
+	formContentFileOf, formModuleNextTo, formOwnerFileOf, formatOfFile, helpDirectoryOf, objectDirectoryOf, objectFile,
 } from '../../shared/objectPaths';
-import { declaredMethodName, declaresMethod } from '../../shared/bslDeclaration';
+import { declaredMethodName, findHandlerLine } from '../../shared/bslDeclaration';
 
 /** Обработчик события формы или элемента. */
 export interface FormEventDto {
@@ -79,6 +86,8 @@ interface FormItemPropertyChange {
 	property: string;
 	value?: string | null;
 	structuredValue?: FormStructuredProperty;
+	nestedValue?: ReturnType<typeof nestedChange>;
+	commandSet?: ReturnType<typeof commandSelection>;
 }
 
 /** Словарь: вид элемента формы -> состав его свойств. */
@@ -86,6 +95,8 @@ export type FormItemPropertyDictionary = Record<string, FormItemPropertySpecDto[
 
 /** Элемент формы с вложенными элементами. */
 export interface FormItemDto {
+	borrowed?: boolean;
+	excludedCommands?: string[];
 	type?: string;
 	attached?: boolean;
 	name?: string;
@@ -98,6 +109,7 @@ export interface FormItemDto {
 	titleLocation?: string;
 	representation?: string;
 	visible?: boolean;
+	userVisible?: boolean;
 	enabled?: boolean;
 	readOnly?: boolean;
 	width?: string;
@@ -111,6 +123,7 @@ export interface FormItemDto {
 	/** Свойства, записанные в файле: имя узла XML -> значение. */
 	properties?: Record<string, string>;
 	structuredProperties?: Record<string, FormStructuredProperty>;
+	nestedProperties?: Record<string, FormNestedField[]>;
 }
 
 /** Реквизит формы; у реквизита-таблицы заполнены колонки. */
@@ -124,11 +137,12 @@ export interface FormValueType {
 	binaryDataQualifiers?: { length?: string; allowedLength?: string };
 }
 
-export interface FormAttributeDto {
+export interface FormAttributeDto extends FormDataOrigin {
 	name?: string;
 	title?: string;
 	type?: FormValueType;
 	main?: boolean;
+	required?: boolean;
 	savedData?: boolean;
 	columns?: FormAttributeDto[];
 	/** Основная таблица динамического списка: по её полям идут пути к данным списка. */
@@ -138,7 +152,10 @@ export interface FormAttributeDto {
 
 /** Содержимое формы, как его отдаёт md-sparrow. */
 export interface FormContentDto {
+	adopted?: boolean;
 	title?: string;
+	/** Пути с проверкой заполнения с учётом типов реквизитов текущей формы. */
+	requiredPaths?: string[];
 	/**
 	 * Свойства самой формы, записанные в корне файла: имя узла XML -> значение.
 	 *
@@ -147,13 +164,14 @@ export interface FormContentDto {
 	 */
 	properties?: Record<string, string>;
 	structuredProperties?: Record<string, FormStructuredProperty>;
+	nestedProperties?: Record<string, FormNestedField[]>;
 	/** Команды, исключённые из состава формы. */
 	excludedCommands?: string[];
 	commandInterface?: FormInterfaceItem[];
 	items?: FormItemDto[];
 	attributes?: FormAttributeDto[];
-	commands?: { name?: string; title?: string; toolTip?: string; action?: string }[];
-	parameters?: { name?: string; type?: FormValueType; key?: boolean }[];
+	commands?: (FormDataOrigin & { name?: string; title?: string; toolTip?: string; action?: string; picture?: FormStructuredProperty })[];
+	parameters?: (FormDataOrigin & { name?: string; type?: FormValueType; key?: boolean })[];
 	events?: FormEventDto[];
 }
 
@@ -251,6 +269,7 @@ export interface StandardCommandsDto {
 	labels?: Record<string, string>;
 	/** То же для стандартных команд таблицы: у них своя приставка и свои подписи. */
 	tableLabels?: Record<string, string>;
+	spreadsheetLabels?: Record<string, string>;
 	/** Команды у правого края панели, в том порядке, в каком они там идут. */
 	atRight?: string[];
 	/** Вид главного реквизита формы -> кнопки, которыми платформа наполнит её панель. */
@@ -387,24 +406,53 @@ async function resolveFormEditor(
 		panel.dispose();
 		return;
 	}
-	const read = (snapshot: string) => readFormContent(runtime, snapshot, schema, params.cwd);
+	const ownerFile = params.ownerFile ?? formOwnerFileOf(file);
+	const ownerVersion = ownerFile && await metadataFileVersion(ownerFile);
+	const readLocal = (snapshot: string) => readFormContent(runtime, snapshot, schema, params);
+	const initialRead = document.isDirty ? withFormSnapshot(document, document.getText(), readLocal) : readLocal(file);
+	const baseRead = initialRead.then(async (initial) => {
+		if (!initial.adopted) { return; }
+		const root = vscode.workspace.getWorkspaceFolder(document.uri)?.uri.fsPath;
+		if (!root) { return; }
+		try {
+			const source = baseFormSource(await resolveProjectLayout(root), file);
+			if (!source) { return; }
+			const baseParams = { ...params, ...source, ownerFile: formOwnerFileOf(source.formXmlFsPath) };
+			const baseSchema = await formSchemaFlag(context, { ...baseParams, schemaFlag: undefined }, mdSparrowFileReader(runtime));
+			if (baseSchema === undefined) { return; }
+			const base = await readFormContent(runtime, source.formXmlFsPath, baseSchema, baseParams);
+			return { base, baseParams, baseSchema };
+		} catch (error) {
+			log.warn('Не удалось прочитать основную форму: ' + errorText(error));
+			return;
+		}
+	});
+	const read = async (snapshot: string) => {
+		const local = await readLocal(snapshot);
+		const source = await baseRead;
+		return source ? inheritedFormContent(local, source.base) : local;
+	};
 	const readBuffer = () => withFormSnapshot(document, document.getText(), read);
 	let contentVersion = document.version;
-	const readConfiguration = (op: 'cf-configuration-properties-get' | 'cf-list-ref-types' | 'cf-list-all-child-objects') =>
+	const readConfiguration = (op: 'cf-configuration-properties-get' | 'cf-list-all-child-objects') =>
 		params.cfgPath ? runMdSparrowParamsRead(runtime, {
 			op, configurationXml: params.cfgPath, schemaVersion: schema,
 		}, { cwd: params.cwd }) : undefined;
-	const [initial, dictionary, { getTitles, isSection }, readonlyReason, catalog, configuration] = await Promise.all([
-		document.isDirty ? readBuffer() : read(file),
+	const [initial, dictionary, { getTitles, previewFields, isSection, loadGlobals, loadPreviewSources, commonPictures, journals }, readonlyState, catalog, configuration] = await Promise.all([
+		Promise.all([initialRead, baseRead]).then(([local, source]) =>
+			source ? inheritedFormContent(local, source.base) : local),
 		loadItemPropertyDictionary(runtime, schema, params.cwd, file),
-		loadTitleSource(runtime, params, schema),
-		params.prototype ? undefined : formReadonlyReason(runtime, file, params.cwd),
+		baseRead.then((source) => loadTitleSource(runtime, params, schema, source)),
+		params.prototype ? undefined : formReadonlyState(runtime, file, params.cwd),
 		readFormItemKinds(runtime, file, schema, params.cwd),
 		readConfiguration('cf-configuration-properties-get'),
 		ensureMdObjectKindLabels(runtime, params.cwd),
 	]);
+	let readonlyReason = readonlyState?.reason;
+	let readonlySource = readonlyState?.source;
 	const compatibilityMode: string | undefined = configuration?.exitCode === 0
 		? (JSON.parse(configuration.stdout) as { compatibilityMode?: string }).compatibilityMode : undefined;
+	await loadPreviewSources(initial);
 	let content = initial;
 	let selection: FormSelection | undefined = { kind: 'form' };
 	const palette = params.propertyPalette;
@@ -436,14 +484,22 @@ async function resolveFormEditor(
 		}
 		return names;
 	};
-	const attributeTree = (titles: ReturnType<typeof getTitles>) => formDataTree(content.attributes ?? [], content.items ?? [],
-		titles.dataPathTitles, titles.dataPathTypes, titles.tableKinds, listFields);
+	const formData = () => {
+		const { ownerTypes, ...titles } = getTitles(content);
+		const attributeTree = formDataTree(content.attributes ?? [], content.items ?? [],
+			titles.dataPathTitles, ownerTypes, titles.tableKinds, listFields);
+		return { titles, attributeTree };
+	};
+	const bindingTree = () => formData().attributeTree
+		.filter((node) => !findFormAttribute(content, node.path)?.inherited)
+		.map((node) => ({ ...node, children: node.children.filter((child) => !findFormAttribute(content, child.path)?.inherited) }));
 	const viewModel = () => {
-		const titles = getTitles(content);
+		const { titles, attributeTree } = formData();
 		return {
-			title: params.title, formTitle: content.title ?? '', content, layoutDefaults: layoutDefaults(dictionary),
-			attributeTree: attributeTree(titles),
-			...titles, readonlyReason,
+			title: params.title, formTitle: content.title ?? '', content, kindLabels: kinds, layoutDefaults: layoutDefaults(dictionary),
+			attributeTree,
+			...titles, ...previewFields(content, titles.dataPathTypes),
+			readonlyReason, readonlySource,
 			containerKinds: catalog && [...new Set(catalog.flatMap((kind) => kind.parents ?? []))],
 			itemKindLabels: catalog && Object.fromEntries(catalog.map(({ type, label }) => [type, label])),
 			dirty: isFormDocumentDirty(document), version: contentVersion,
@@ -452,9 +508,15 @@ async function resolveFormEditor(
 			events: formEventChoices(content.events, eventContextFor()),
 		};
 	};
+	let preview: vscode.WebviewPanel | undefined;
+	const contentMessage = () => ({ type: 'content', model: viewModel(), selection });
 	const publish = () => {
 		if (isOpen()) {
-			void panel.webview.postMessage({ type: 'content', model: viewModel(), selection });
+			const message = contentMessage();
+			void panel.webview.postMessage(message);
+			if (preview?.visible) {
+				void preview.webview.postMessage(message);
+			}
 		}
 	};
 	const refreshDocument = async () => {
@@ -464,6 +526,7 @@ async function resolveFormEditor(
 		const version = document.version;
 		// При повторе VS Code сообщает о тексте раньше, чем обновляет isDirty.
 		const next = await readBuffer();
+		await loadPreviewSources(next);
 		if (!isOpen() || document.version !== version) {
 			throw new Error('Форма изменилась во время чтения. Повторите действие.');
 		}
@@ -482,6 +545,7 @@ async function resolveFormEditor(
 		const result = await applyFormChanges(document, runtime, schema, params.cwd, operations, version, read, isOpen, companion, settings);
 		content = result.content;
 		contentVersion = document.version;
+		await loadPreviewSources(content);
 		return result.answers;
 	};
 	const saveDocument = () => saveFormDocument(document);
@@ -497,7 +561,7 @@ async function resolveFormEditor(
 				throw new Error('Обновите компонент метаданных для редактирования свойств формы.');
 			}
 			await mutate(itemPropertyOperations({
-				type: 'Form', properties: content.properties, structuredProperties: content.structuredProperties,
+				type: 'Form', properties: content.properties, structuredProperties: content.structuredProperties, nestedProperties: content.nestedProperties, excludedCommands: content.excludedCommands,
 			}, dictionary, edits, []));
 		}
 		onApplied();
@@ -509,12 +573,8 @@ async function resolveFormEditor(
 	});
 
 	const pickType = async (current?: FormValueType, allowDynamicList = false): Promise<FormValueType | undefined> => {
-		const types = await readConfiguration('cf-list-ref-types');
-		if (types && types.exitCode !== 0) {
-			throw new Error('Не удалось прочитать список типов конфигурации.');
-		}
-		return pickFormValueType(types?.exitCode === 0 ? JSON.parse(types.stdout) as Record<string, string[]> : {},
-			kinds, current, allowDynamicList);
+		const types = await readRefTypes(runtime, params.cfgPath ?? '', schema, params.cwd);
+		return pickFormValueType(types, kinds, current, allowDynamicList);
 	};
 	const pickDynamicListTable = async (current = ''): Promise<string | undefined> => {
 		const result = await readConfiguration('cf-list-all-child-objects');
@@ -532,6 +592,8 @@ async function resolveFormEditor(
 		});
 		return entered === undefined ? undefined : dynamicListTableName(entered, kinds, true);
 	};
+	const pictureSource = params.cfgPath
+		? { runtime, configurationXml: params.cfgPath, schemaVersion: schema, cwd: params.cwd } : undefined;
 	const dataEntry = (target: Extract<FormSelection, { kind: FormDataTab }>) =>
 		target.kind === 'attributes' ? findFormAttribute(content, target.name)
 			: content[target.kind]?.find((entry) => entry.name === target.name);
@@ -551,16 +613,68 @@ async function resolveFormEditor(
 		return { type: 'Form', compatibilityMode, formKind: (kind === 'ReportObject' || kind === 'ExternalReportObject') ? 'report' : writableObject ? 'object' : undefined };
 	};
 
+	const mobileCommands = (items: FormItemDto[]): { label: string; value: string }[] => items.flatMap((item) => {
+		const named = item.name && ['CommandBar', 'Button', 'Popup', 'UsualGroup', 'ButtonGroup'].includes(item.type ?? '')
+			? [{ label: item.name, value: item.name }] : [];
+		return [...named, ...mobileCommands(item.items ?? [])];
+	});
+
+	const nestedOptions = async (field: FormNestedField) => {
+		const cfg = params.cfgPath;
+		if (field.kind === 'type') {
+			const raw = field.value.replace(/^cfg:/, '');
+			const family = raw.slice(0, raw.lastIndexOf('.') + 1);
+			if (!family) { return []; }
+			const refs = await readRefTypes(runtime, cfg ?? '', schema, params.cwd);
+			return Object.values(refs).flat().filter((ref) => ref.startsWith('cfg:' + family))
+				.map((ref) => ({ label: formTypeLabel(ref, kinds), value: schema ? ref : ref.slice(4) }));
+		}
+		if (field.kind !== 'reference' || !cfg) { return undefined; }
+		const match = /^Enum\.([\p{L}_][\p{L}\p{Nd}_]*)\.EnumValue\./u.exec(field.value);
+		if (match) {
+			const relative = objectFile(formatOfFile(cfg), 'Перечисление', match[1]);
+			if (!relative) { return []; }
+			const result = await runMdSparrowParamsRead(runtime, { op: 'cf-md-object-structure-get',
+				objectXml: path.join(path.dirname(objectDirectoryOf(cfg)), relative), schemaVersion: schema }, { cwd: params.cwd });
+			if (result.exitCode !== 0) { throw new Error('Не удалось прочитать значения перечисления.'); }
+			const structure = JSON.parse(result.stdout) as { values?: string[] };
+			return (structure.values ?? []).map((label) => ({ label, value: match[0] + label }));
+		}
+		const [kind, name, extra] = field.value.split('.');
+		if (name && !extra) {
+			const result = await readConfiguration('cf-list-all-child-objects');
+			const objects = result?.exitCode === 0 ? JSON.parse(result.stdout) as Record<string, string[]> : {};
+			return (objects[kind] ?? []).map((label) => ({ label, value: kind + '.' + label }));
+		}
+		return undefined;
+	};
+
 	const editPaletteList = (
 		targetVersion: () => number, item: FormItemDto
-	) => async (key: string, value: string) => {
+	) => async (key: string, value: string, _edits: unknown, choose: ChoosePicture) => {
+		const current = item.id ? findItemById(content.items ?? [], item.id) : content;
+		if (key === 'CommandSet' && current) {
+			if (targetVersion() !== document.version) { throw new Error('Форма изменилась. Выберите свойство снова.'); }
+			const prefix = item.id ? `Form.Item.${item.name}.StandardCommand.` : 'Form.StandardCommand.';
+			return pickCommandSelection(prefix, getTitles(content, false, true).standard, current.excludedCommands ?? [], value);
+		}
+		const fields = nestedFields(current?.nestedProperties, key);
+		if (fields?.length) {
+			if (targetVersion() !== document.version) {
+				throw new Error('Форма изменилась. Выберите свойство снова.');
+			}
+			const mobile = key === 'MobileDeviceCommandBarContent';
+			return pickNestedProperty(propertyLabel(key), fields, value, {
+				path: (path) => pickFormDataPath(bindingTree(), path, false),
+				options: mobile ? async () => mobileCommands(content.items ?? []) : nestedOptions,
+			}, mobile);
+		}
 		const spec = itemSpecs(item, dictionary).find(({ name }) => name === key);
 		if (key.endsWith('DataPath') && spec && item.id) {
 			if (targetVersion() !== document.version) {
 				throw new Error('Форма изменилась. Выберите свойство снова.');
 			}
-			const titles = getTitles(content);
-			const tree = attributeTree(titles);
+			const tree = bindingTree();
 			const path = await pickFormDataPath(tree, value, Boolean(value && editableSpec(spec)));
 			return path === undefined ? undefined : { value: path, summary: path || 'Выбрать…' };
 		}
@@ -568,7 +682,7 @@ async function resolveFormEditor(
 			if (targetVersion() !== document.version) {
 				throw new Error('Форма изменилась. Выберите свойство снова.');
 			}
-			return pickFormAppearanceProperty(spec.kind, propertyLabel(key), spec.values, spec.fields, value, !schema);
+			return pickFormAppearanceProperty(spec.kind, propertyLabel(key), spec.values, spec.fields, value, !schema, choose, pictureSource);
 		}
 		return undefined;
 	};
@@ -603,7 +717,8 @@ async function resolveFormEditor(
 				let itemName = item.name;
 				const canChooseSource = catalog?.some((kind) => kind.requiresSourceTable);
 				const properties = (value: FormItemDto) => formItemProperties(value, dictionary, !readonlyReason,
-					eventContextFor(value), canChooseSource ? formTables(content.items ?? []) : []);
+					eventContextFor(value), canChooseSource ? formTables(content.items ?? []) : [], commonPictures,
+					commandDocuments(content, value.properties?.CommandName, journals));
 				const refreshVersion = () => { targetVersion = contentVersion; };
 				palette.show(file, properties(item), readonlyReason ? undefined : (edits, save) =>
 					runMdSparrowMutation(async () => {
@@ -612,7 +727,8 @@ async function resolveFormEditor(
 						if (targetVersion !== contentVersion || !current || current.name !== itemName || current.type !== item.type) {
 							throw new Error('Элемент изменился. Выберите его снова.');
 						}
-						await mutate(itemPropertyOperations(current, dictionary, edits, formItemNames(content.items ?? [])));
+						await mutate(itemPropertyOperations(current, dictionary, edits, formItemNames(content.items ?? []),
+							commandDocuments(content, current.properties?.CommandName, journals)));
 						targetVersion = contentVersion;
 						const updated = findItemById(content.items ?? [], target.id) ?? {};
 						itemName = updated.name;
@@ -628,8 +744,8 @@ async function resolveFormEditor(
 			}
 		} else if (target?.kind === 'form') {
 			const rootProperties = () => formItemProperties({ type: 'Form', name: content.title || params.title,
-				properties: content.properties, structuredProperties: content.structuredProperties, events: content.events },
-				dictionary, !readonlyReason, eventContextFor());
+				properties: content.properties, structuredProperties: content.structuredProperties, nestedProperties: content.nestedProperties, excludedCommands: content.excludedCommands, events: content.events },
+				dictionary, !readonlyReason, eventContextFor(), [], commonPictures);
 			const refreshVersion = () => { targetVersion = contentVersion; };
 			palette.show(file, rootProperties(), readonlyReason ? undefined : async (edits, save) => {
 				await applyRootProperties(edits, save, targetVersion, refreshVersion);
@@ -639,11 +755,22 @@ async function resolveFormEditor(
 			return;
 		} else if (target && target.kind !== 'binding' && 'name' in target) {
 			const entry = dataEntry(target);
+			if (entry?.inherited) {
+				palette.show(file, formDataProperties(target.kind, entry, kinds, commonPictures));
+				return;
+			}
 			if (entry) {
 				let dataTarget = target;
-				const applyDataEdits = (edits: Readonly<Record<string, string>>, save?: boolean, settings?: ListSettingsChange) =>
+				const selected = () => selection?.kind === dataTarget.kind && selection.name === dataTarget.name;
+				const applyDataEdits = (
+					edits: Readonly<Record<string, string>>, save?: boolean, settings?: ListSettingsChange, listVersion?: number
+				) =>
 					runMdSparrowMutation(async () => {
 						await refreshDocument();
+						if (listVersion !== undefined && listVersion !== contentVersion) {
+							throw new Error(settings ? 'Форма изменилась. Откройте настройки списка заново.'
+								: 'Форма изменилась. Скопируйте запрос и откройте конструктор заново.');
+						}
 						if (targetVersion !== contentVersion || !dataEntry(dataTarget)) {
 							throw new Error('Состав формы изменился.');
 						}
@@ -654,15 +781,15 @@ async function resolveFormEditor(
 							await saveDocument();
 						}
 						const next: typeof target = { ...dataTarget, name };
-						if (selection === dataTarget) {
+						if (selected()) {
 							selection = next;
 						}
 						dataTarget = next;
 						publish();
 						const saved = dataEntry(next);
-						return saved && formDataProperties(target.kind, saved, kinds);
+						return saved && formDataProperties(target.kind, saved, kinds, commonPictures);
 					});
-				palette.show(file, formDataProperties(target.kind, entry, kinds), readonlyReason ? undefined : applyDataEdits, async (edits) => {
+				palette.show(file, formDataProperties(target.kind, entry, kinds, commonPictures), readonlyReason ? undefined : applyDataEdits, async (edits) => {
 						const source = dynamicListEdits(edits);
 						if (edits.type === undefined && !source) {
 							return undefined;
@@ -676,20 +803,29 @@ async function resolveFormEditor(
 							...existing,
 							customQuery: source?.customQuery ?? existing?.customQuery,
 						} }, kinds);
-					}, async (key, value, draft) => {
+					}, async (key, value, draft, choose) => {
+						if (key === 'picture' && dataTarget.kind === 'commands') {
+							if (targetVersion !== document.version) {
+								throw new Error('Форма изменилась. Выберите команду снова.');
+							}
+							return pickFormAppearanceProperty('picture', 'Картинка', COMMAND_PICTURES, undefined, value, !schema, choose, pictureSource);
+						}
 						if ((key === 'dynamicList.queryText' || key === 'dynamicList.settings') && dataTarget.kind === 'attributes') {
 							const attribute = findFormAttribute(content, dataTarget.name);
-							const tree = attributeTree(getTitles(content)).find((node) => node.path === dataTarget.name);
+							const tree = formData().attributeTree.find((node) => node.path === dataTarget.name);
 							const queryMode = key === 'dynamicList.queryText';
-							const result = await editFormList(context, runtime, document, dataTarget.name, queryMode ? 'query' : 'settings',
-								queryMode ? value : draft['dynamicList.queryText'] ?? attribute?.dynamicList?.queryText ?? '',
-								tree?.children.map((node) => node.name) ?? [], schema);
-							if (result && selection === dataTarget && !readonlyReason) {
-								if ('query' in result) {
-									await applyDataEdits({ ...draft, [key]: result.query });
-								} else {
-									await applyDataEdits(draft, false, result.settings);
-								}
+							// Палитра может сменить выделение или записать другую правку, пока открыт конструктор.
+							const version = targetVersion;
+							const applied = await editFormList(context, runtime, document, {
+								attribute: dataTarget.name, mode: queryMode ? 'query' : 'settings',
+								query: queryMode ? value : draft['dynamicList.queryText'] ?? attribute?.dynamicList?.queryText ?? '',
+								fields: tree?.children.map((node) => node.name) ?? [], schemaFlag: schema,
+								apply: async (result) => {
+									const edits = 'query' in result ? { ...draft, [key]: result.query } : draft;
+									await applyDataEdits(edits, false, 'settings' in result ? result.settings : undefined, version);
+								},
+							});
+							if (applied && isOpen() && palette.owner === file && (selected() || !palette.hasDraft)) {
 								showSelection();
 								await vscode.commands.executeCommand('1c-platform-tools.properties.show');
 							}
@@ -720,7 +856,7 @@ async function resolveFormEditor(
 						if (await editCommandHandler(dataTarget.name, targetVersion, action as FormEventAction)) {
 							targetVersion = contentVersion;
 							publish();
-							return formDataProperties('commands', dataEntry(dataTarget) ?? entry, kinds);
+							return formDataProperties('commands', dataEntry(dataTarget) ?? entry, kinds, commonPictures);
 						}
 						return undefined;
 					});
@@ -739,10 +875,10 @@ async function resolveFormEditor(
 		showSelection();
 		publish();
 	};
-	async function focusNewName() {
+	async function focusNewProperty(key = 'name') {
 		if (palette) {
 			await vscode.commands.executeCommand(PROPERTY_PALETTE_VIEW_ID + '.focus');
-			palette.focusProperty(file, 'name');
+			palette.focusProperty(file, key);
 		}
 	}
 	async function editEvent(target: FormEventTarget, eventKey?: string, action?: FormEventAction): Promise<boolean> {
@@ -899,39 +1035,171 @@ async function resolveFormEditor(
 		publish();
 	}).catch((error: unknown) => {
 		if (isOpen()) {
-			void panel.webview.postMessage({ type: 'formError', message: errorText(error).slice(0, ERR_PREVIEW) });
+			const message = { type: 'formError', message: errorText(error).slice(0, ERR_PREVIEW) };
+			void panel.webview.postMessage(message);
+			void preview?.webview.postMessage(message);
 		}
 	});
+	// Проверка заполнения может измениться в карточке объекта при неизменной версии формы.
+	const ownerWatch = ownerFile && ownerVersion ? watchMetadataFile(ownerFile, ownerVersion) : undefined;
+	ownerWatch?.onDidChange(() => void runMdSparrowMutation(async () => {
+		if (!isOpen()) { return; }
+		await ownerWatch.remember();
+		const version = document.version;
+		const next = document.isDirty ? await readBuffer() : await read(file);
+		if (isOpen() && version === document.version && version === contentVersion) {
+			content.requiredPaths = next.requiredPaths;
+			publish();
+		}
+	}).catch((error: unknown) => log.warn('Не удалось обновить отметки заполнения: ' + errorText(error))));
 	const changes = vscode.workspace.onDidChangeTextDocument((event) => {
 		if (event.document === document && event.contentChanges.length > 0) {
 			refresh();
 		}
 	});
+	if (!params.prototype) {
+		watchMetadataSupport(panel, () => file, async () => {
+			const state = await formReadonlyState(runtime, file, params.cwd);
+			if (!isOpen() || (state?.reason === readonlyReason && state?.source === readonlySource)) {
+				return;
+			}
+			readonlyReason = state?.reason;
+			readonlySource = state?.source;
+			publish();
+			if (panel.active || palette?.owner === file) {
+				palette?.refreshAccess(file, !readonlyReason, showSelection);
+			}
+		});
+	}
 	const saves = vscode.workspace.onDidSaveTextDocument((saved) => {
 		if (affectsFormDocument(document, saved)) {
 			publish();
 		}
 	});
 	panel.onDidDispose(() => {
+		preview?.dispose();
+		ownerWatch?.dispose();
 		changes.dispose();
 		saves.dispose();
 		palette?.clear(file);
 	});
+	let ownerVisible = panel.visible;
 	panel.onDidChangeViewState(({ webviewPanel }) => {
+		if (!ownerVisible && webviewPanel.visible) {
+			sendLayout();
+			void panel.webview.postMessage(contentMessage());
+		}
+		ownerVisible = webviewPanel.visible;
 		if (webviewPanel.active && selection && palette?.owner !== file) {
 			showSelection();
 		}
 	});
 
-	panel.webview.onDidReceiveMessage((message: FormRequest) => {
+	// У предпросмотра нет собственного документа, очереди правок или обработчика сохранения.
+	const sendLayout = () => {
+		if (isOpen()) {
+			void panel.webview.postMessage({ type: 'previewLayout', detached: Boolean(preview) });
+		}
+	};
+	async function detach(mode: 'beside' | 'window') {
+		if (preview) {
+			preview.reveal(preview.viewColumn, false);
+			return;
+		}
+		const target = vscode.window.createWebviewPanel('1cFormPreview', 'Предпросмотр: ' + params.title,
+			vscode.ViewColumn.Beside, { enableScripts: true, localResourceRoots: [webviewRoot], retainContextWhenHidden: true });
+		registerFormPanel(target);
+		preview = target;
+		target.onDidDispose(() => {
+			if (preview === target) {
+				preview = undefined;
+				sendLayout();
+			}
+		});
+		let visible = target.visible;
+		target.onDidChangeViewState(() => {
+			if (preview !== target) { return; }
+			if (!visible && target.visible) { void target.webview.postMessage(contentMessage()); }
+			visible = target.visible;
+			if (target.active && palette?.owner !== file) { showSelection(); }
+		});
+		let moveOnReady = mode === 'window';
+		target.webview.onDidReceiveMessage((message: FormRequest) => {
+			if (target !== preview || !isOpen()) { return; }
+			receive(message, target);
+			if (moveOnReady && message?.type === 'ready') {
+				moveOnReady = false;
+				void movePreviewToWindow(target);
+			}
+		});
+		try {
+			const html = await loadFormViewerHtml(target.webview, context.extensionUri, viewModel(), true);
+			if (preview !== target) { return; }
+			target.webview.html = html;
+			sendLayout();
+		} catch (error) {
+			target.dispose();
+			throw error;
+		}
+	}
+
+	async function movePreviewToWindow(target: vscode.WebviewPanel) {
+		// Команда действует на активную вкладку. К моменту ready фокус мог смениться.
+		const active = vscode.window.tabGroups.activeTabGroup.activeTab;
+		if (!target.active || !(active?.input instanceof vscode.TabInputWebview) || active.label !== target.title) { return; }
+		try {
+			await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');
+			// После переноса активируем предпросмотр уже в группе нового окна.
+			if (preview === target) {
+				target.reveal(target.viewColumn, false);
+			}
+		} catch (error) {
+			log.warn('Предпросмотр оставлен рядом: ' + errorText(error));
+		}
+	}
+
+	const receive = (message: FormRequest, sender: vscode.WebviewPanel) => {
+		const other = sender === panel ? preview : panel;
+		if (message?.type === 'preview') {
+			if (message.mode === 'inline') {
+				panel.reveal(panel.viewColumn, false);
+				preview?.dispose();
+			} else if (sender === panel) {
+				void detach(message.mode).catch((error: unknown) => {
+					void vscode.window.showErrorMessage('Не удалось открыть предпросмотр. ' + errorText(error));
+				});
+			}
+			return;
+		}
+		if (message?.type === 'drag') {
+			if (!readonlyReason && message.version === contentVersion) {
+				void other?.webview.postMessage(message);
+			}
+			return;
+		}
 		if (message?.type === 'ready') {
-			if (panel.active) {
+			if (sender.active) {
 				showSelection();
 			}
-			publish();
+			if (sender === panel) { sendLayout(); }
+			void sender.webview.postMessage(contentMessage());
 			if (contentVersion !== document.version) {
 				refresh();
 			}
+			return;
+		}
+		if (message?.type === 'globalCommands') {
+			void loadGlobals().then(() => {
+				if (isOpen()) {
+					const { globalCommands, globalGroups, commandCategories, sectionPictures, sectionTitles } = getTitles(content);
+					void sender.webview.postMessage({ type: 'globalCommands', globalCommands, globalGroups, commandCategories, sectionPictures, sectionTitles });
+				}
+			}).catch((error: unknown) => {
+				log.warn('Не удалось получить глобальные команды: ' + errorText(error));
+				if (isOpen()) {
+					void sender.webview.postMessage({ type: 'globalCommands', error: 'Не удалось прочитать команды конфигурации.' });
+				}
+			});
 			return;
 		}
 		if (message?.type === 'contextEvents') {
@@ -944,7 +1212,7 @@ async function resolveFormEditor(
 				key: choice.key, handler: choice.handler, canCreate: choice.canCreate && !readonlyReason,
 				nativeName: choice.nativeName,
 			}));
-			void panel.webview.postMessage({ type: 'contextEvents', seq: message.seq, choices });
+			void sender.webview.postMessage({ type: 'contextEvents', seq: message.seq, choices });
 			return;
 		}
 		if (message?.type === 'select' || message?.type === 'showProperties') {
@@ -954,6 +1222,9 @@ async function resolveFormEditor(
 			}
 			selection = message.selection;
 			showSelection();
+			if (other && (other === panel || other.visible)) {
+				void other.webview.postMessage({ type: 'selection', selection, version: contentVersion });
+			}
 			if (message.type === 'showProperties') {
 				void vscode.commands.executeCommand(`${PROPERTY_PALETTE_VIEW_ID}.focus`);
 			}
@@ -1004,7 +1275,7 @@ async function resolveFormEditor(
 					if (operations) {
 						const [id] = await apply([operations]);
 						updateSelection({ kind: 'item', id });
-						await focusNewName();
+						await focusNewProperty();
 					}
 					return;
 				}
@@ -1024,21 +1295,40 @@ async function resolveFormEditor(
 					updateSelection({ kind: 'item', id: message.id });
 					return;
 				}
+				case 'borrowAttribute': {
+					const source = await baseRead;
+					const attribute = content.attributes?.find((entry) => entry.name === message.name);
+					if (readonlyReason || !attribute?.inherited || !params.cfgPath || !source?.baseParams.cfgPath) {
+						throw new Error('Выберите реквизит основной формы.');
+					}
+					await apply([{
+						op: 'cf-form-attribute-borrow', name: message.name, configurationXml: params.cfgPath,
+						mainConfigurationXml: source.baseParams.cfgPath,
+					}]);
+					updateSelection({ kind: 'attributes', name: message.name });
+					return;
+				}
 				case 'addData': {
 					const operation = prepareNewData(content, message.tab, message.parent);
 					if (operation) {
 						await apply([operation]);
 						updateSelection({ kind: message.tab, name: operation.name! });
-						await focusNewName();
+						await focusNewProperty();
 					}
 					return;
 				}
 				case 'delete': {
 					const target = message.selection;
 					if (target.kind === 'item') {
-						requireStructuralItem(content, target.id);
+						if (!canDeleteFormItem(requireStructuralItem(content, target.id))) {
+							throw new Error('Нельзя удалить заимствованный элемент формы.');
+						}
 						await apply([{ op: 'cf-form-item-delete', itemId: target.id }]);
 					} else if (target.kind !== 'form' && target.kind !== 'binding' && dataEntry(target)) {
+						const entry = dataEntry(target);
+						if (entry?.inherited || entry?.borrowed) {
+							throw new Error('Нельзя удалить данные основной формы.');
+						}
 						const linked = formItemsUsingData(content.items ?? [], target.kind, target.name);
 						if (linked.length > 0) {
 							const remove = 'Удалить вместе с элементами';
@@ -1067,19 +1357,38 @@ async function resolveFormEditor(
 				case 'placeCommand': {
 					const placement = resolvePlacement(content, catalog, message.target, message.position);
 					const button = catalog?.find((kind) => kind.type === 'Button');
-					const command = content.commands?.find((entry) => entry.name === message.name);
-					if (!button || !acceptsFormItem(button, placement.parent) || !command?.name) {
+					const local = content.commands?.find((entry) => entry.name === message.name);
+					const { standard, globalCommands, dataPathTypes, parameterPaths } = getTitles(content, true);
+					const known = Object.hasOwn(standard, message.name) || Object.hasOwn(globalCommands, message.name);
+					if (local?.inherited || !button || !acceptsFormItem(button, placement.parent) || (!local && !known)) {
 						throw new Error('В этом месте нельзя разместить кнопку команды.');
 					}
-					const names = formItemNames(content.items ?? []);
-					const name = formNameConflict(command.name, names) ? nextFormName(command.name, names) : command.name;
-					const [id] = await apply([{
-						op: 'cf-form-item-add', parentId: placement.parentId, beforeId: placement.beforeId,
-						payloadJson: JSON.stringify({ type: 'Button', name, commandName: `Form.Command.${command.name}` }),
-					}]);
+					const commandName = local ? `Form.Command.${local.name}` : message.name;
+					let dataPath: string | undefined;
+					if (!local && Object.hasOwn(globalCommands, commandName)) {
+						const available = parameterPaths?.[commandName];
+						if (!available || available.length) {
+							const paths = available ?? formCommandPaths(content, dataPathTypes, commandName);
+							const param = await vscode.window.showQuickPick([
+								...(available ? [] : [{ label: 'Без параметра', value: '' }]),
+								...paths.map((value) => ({ label: value, value })),
+							], { title: 'Параметр команды' });
+							if (!param) {
+								return;
+							}
+							dataPath = param.value || undefined;
+						}
+					}
+					const [id] = await apply([placeCommandButton(content, placement, commandName, dataPath)]);
 					updateSelection({ kind: 'item', id });
+					if (CREATE_BY_PARAMETER.test(commandName)) { await focusNewProperty('Parameter'); }
 					return;
 				}
+				case 'openSource':
+					if (!readonlyReason) {
+						await vscode.window.showTextDocument(document, { viewColumn: panel.viewColumn, preview: false });
+					}
+					return;
 				case 'openModule':
 				case 'openHandler': {
 					const handler = message.type === 'openHandler' ? message.handler : undefined;
@@ -1104,13 +1413,20 @@ async function resolveFormEditor(
 				void vscode.window.showErrorMessage(errorText(error).slice(0, ERR_PREVIEW));
 			}
 		}).finally(() => {
-			if (isOpen()) {
-				void panel.webview.postMessage({ type: 'operationDone' });
+			if (isOpen() && (sender === panel || sender === preview)) {
+				void sender.webview.postMessage({ type: 'operationDone' });
 			}
 		});
-	});
+	};
+	panel.webview.onDidReceiveMessage((message: FormRequest) => receive(message, panel));
 	if (isOpen()) {
 		panel.webview.html = await loadFormViewerHtml(panel.webview, context.extensionUri, viewModel());
+		// В файле кнопка хранит ссылку. Её представление нужно и без открытия вкладки команд.
+		if (params.cfgPath && hasGlobalButtons(content.items ?? [])) {
+			void loadGlobals().then(publish).catch((error: unknown) => {
+				log.warn('Не удалось получить подписи команд формы: ' + errorText(error));
+			});
+		}
 	}
 }
 
@@ -1190,11 +1506,20 @@ export function mainAttributeKind(content: FormContentDto): string {
 export function autoCommandBarButtons(
 	content: FormContentDto,
 	standardCommands: StandardCommandsDto = {},
-	ownerHasHelp: boolean | undefined = undefined
+	ownerHasHelp: boolean | undefined = undefined,
+	context: CommandContext = {}
 ): StandardCommandDto[] {
 	const kind = mainAttributeKind(content);
-	const set = standardCommands.autoCommandBar?.[kind] ?? [];
+	let set = standardCommands.autoCommandBar?.[kind] ?? [];
+	if (kind === 'ExchangePlanObject' && !context.distributedInfoBase) {
+		set = set.filter((button) => !button.command || !EXCHANGE_COMMANDS.includes(button.command));
+	}
+	if (kind === 'DocumentObject' && context.posting === false) {
+		set = set.filter((button) => button.command !== 'Post' && button.command !== 'UndoPosting')
+			.map((button) => button.command === 'PostAndClose' ? { ...button, command: 'WriteAndClose' } : button);
+	}
 	const placed = placedStandardCommands(content.items ?? []);
+	for (const command of content.excludedCommands ?? []) { placed.add(command); }
 	return set
 		.filter((button) => !button.command || !placed.has(button.command))
 		.filter((button) => button.command !== 'Help' || ownerHasHelp !== false || kind === 'DynamicList');
@@ -1267,8 +1592,9 @@ export function tableDataKinds(
 ): Record<string, string> {
 	const out: Record<string, string> = {};
 	for (const attribute of formAttributes) {
-		if (attribute.name && attribute.type?.types?.[0] === 'cfg:DynamicList') {
-			out[attribute.name] = 'DynamicList';
+		const type = attribute.type?.types?.[0];
+		if (attribute.name && (type === 'cfg:DynamicList' || type === 'v8:ValueTable' || type === 'v8:ValueTree')) {
+			out[attribute.name] = type.slice(type.indexOf(':') + 1);
 		}
 	}
 	if (!mainAttribute || !readsOwner(formAttributes.find((attribute) => attribute.name === mainAttribute), structure)) {
@@ -1280,6 +1606,474 @@ export function tableDataKinds(
 		}
 	}
 	return out;
+}
+
+/** Картинка самой кнопки имеет приоритет над картинкой команды формы. */
+export function formButtonPictures(content: FormContentDto): Map<string, FormStructuredProperty> {
+	const pictures = new Map<string, FormStructuredProperty>();
+	const commands = new Map((content.commands ?? []).map(command => ['Form.Command.' + command.name, command.picture]));
+	const visit = (items: FormItemDto[]) => {
+		for (const item of items) {
+			const mode = item.properties?.Representation;
+			if (item.id && item.type === 'Button' && (mode === 'Picture' || mode === 'PictureAndText')) {
+				const picture = item.structuredProperties?.Picture ?? commands.get(item.properties?.CommandName ?? '');
+				if (picture) { pictures.set(item.id, picture); }
+			}
+			if (item.items) { visit(item.items); }
+		}
+	};
+	visit(content.items ?? []);
+	return pictures;
+}
+
+export interface GlobalCommandCatalog {
+	commands: { name: string; title: string; types: string[]; group?: string }[];
+	sections: Record<string, string[]>;
+	sectionTitles: Record<string, string>;
+	sectionPictures?: Record<string, string>;
+	placements?: Record<string, Record<string, string>>;
+	defined: Record<string, string[]>;
+	hierarchical: string[];
+	nonPosting: string[];
+}
+
+function concreteTypes(types: string[], defined: Record<string, string[]>): Set<string> {
+	const expanded = new Set(types);
+	for (const type of expanded) {
+		for (const value of defined[type] ?? []) {
+			expanded.add(value);
+		}
+	}
+	return expanded;
+}
+
+/** Параметр берётся из текущего черновика формы, включая ещё не записанные реквизиты. */
+export function formCommandPaths(
+	content: FormContentDto, ownerPaths: Record<string, string[]>, command: string, required?: string[],
+	defined: Record<string, string[]> = {}
+): string[] {
+	const paths = new Set<string>();
+	for (const item of content.commandInterface ?? []) {
+		if (item.command === command && item.parameter) {
+			paths.add(item.parameter);
+		}
+	}
+	const allowed = required && concreteTypes(required, defined);
+	const add = (path: string, types: string[]) => {
+		if (!allowed || [...concreteTypes(types, defined)].some((type) =>
+			allowed.has(type) || (allowed.has('cfg:AnyIBRef') && type.includes('Ref.')))) {
+			paths.add(path);
+		}
+	};
+	for (const attribute of content.attributes ?? []) {
+		if (!attribute.name) {
+			continue;
+		}
+		const types = formValueTypes(attribute.type);
+		add(attribute.name, types);
+		const refs = types.filter((type) => type.includes('Object.')).map((type) => type.replace('Object.', 'Ref.'));
+		if (refs.length) {
+			add(`${attribute.name}.Ref`, refs);
+		}
+	}
+	for (const [path, types] of Object.entries(ownerPaths)) {
+		add(path, types);
+	}
+	function visit(items: readonly FormItemDto[]) {
+		for (const item of items) {
+			if (item.type === 'Table' && item.name) {
+				const attribute = content.attributes?.find((a) => a.name === item.dataPath);
+				const prefix = `Items.${item.name}.CurrentData.`;
+				if (attribute?.mainTable) {
+					const [kind, name] = attribute.mainTable.split('.');
+					if (name) {
+						add(prefix + 'Ref', [`cfg:${kind}Ref.${name}`]);
+					}
+				} else if (!item.dataPath && !allowed) {
+					paths.add(prefix + 'Ref');
+				}
+				for (const column of attribute?.columns ?? []) {
+					if (column.name) {
+						add(prefix + column.name, formValueTypes(column.type));
+					}
+				}
+				for (const [path, types] of Object.entries(ownerPaths)) {
+					if (item.dataPath && path.startsWith(item.dataPath + '.')) {
+						add(prefix + path.slice(item.dataPath.length + 1), types);
+					}
+				}
+			}
+			visit(item.items ?? []);
+		}
+	}
+	visit(content.items ?? []);
+	return [...paths];
+}
+
+/** Реальные типы параметра проверяются перед показом и ещё раз перед размещением команды. */
+export function formGlobalChoices(
+	content: FormContentDto, ownerPaths: Record<string, string[]>, catalog: GlobalCommandCatalog
+) {
+	const globalCommands: Record<string, string> = {};
+	const globalGroups: Record<string, string[]> = {};
+	const commandCategories: Record<string, string> = {};
+	const categories = new Map([
+		['NavigationPanelImportant', 'Важное'], ['NavigationPanelOrdinary', 'Обычное'],
+		['NavigationPanelSeeAlso', 'См. также'], ['ActionsPanelCreate', 'Создать'],
+		['ActionsPanelReports', 'Отчёты'], ['ActionsPanelTools', 'Сервис'],
+		...Object.entries(FORM_INTERFACE_GROUP_LABELS),
+	]);
+	const parameters: Record<string, string[]> = {};
+	const main = 'Главное';
+	const unassigned = 'Вне разделов';
+	const sectionsOrder = [main, ...Object.keys(catalog.sections)];
+	const hasSections = sectionsOrder.length > 1 || Boolean(catalog.placements?.[main]);
+	const groups = new Map<string, Set<string>>();
+	function include(ref: string, section: string) {
+		const sections = groups.get(ref) ?? new Set<string>();
+		sections.add(section);
+		groups.set(ref, sections);
+	}
+	for (const [section, refs] of Object.entries(catalog.sections)) {
+		for (const ref of refs) { include(ref, section); }
+	}
+	const parameterized = 'Параметризуемые';
+	const byGroup = new Map<string, string[]>();
+	for (const { name, title, types, group } of catalog.commands) {
+		const owner = name.split('.').slice(0, 2).join('.');
+		const paths = types.length ? formCommandPaths(content, ownerPaths, name, types, catalog.defined) : [];
+		if (types.length && !paths.length) {
+			continue;
+		}
+		parameters[name] = paths;
+		const sections = types.length ? new Set([parameterized]) : new Set(groups.get(owner));
+		if (!types.length) {
+			for (const [section, entries] of Object.entries(catalog.placements ?? {})) {
+				if (Object.hasOwn(entries, name)) { sections.add(section); }
+			}
+		}
+		// Без настройки разделов команды доступны в главном разделе. При явной настройке сохраняем её состав.
+		if (!sections.size) { sections.add(hasSections ? unassigned : main); }
+		for (const section of sections) {
+			const placement = catalog.placements?.[section]?.[name] || group;
+			if (!types.length && placement) {
+				const category = categories.get(placement) ?? placement.replace(/^CommandGroup\./u, '');
+				commandCategories[section + ':' + name] = category;
+				commandCategories[name] ??= category;
+			}
+			const commands = byGroup.get(section) ?? [];
+			commands.push(name);
+			byGroup.set(section, commands);
+		}
+		globalCommands[name] = title || name.split('.').at(-1)!;
+	}
+	for (const section of [...sectionsOrder, parameterized, unassigned]) {
+		const commands = byGroup.get(section);
+		if (commands?.length) {
+			const order = [...categories.values()];
+			const positions = new Map(Object.keys(catalog.placements?.[section] ?? {}).map((name, i) => [name, i]));
+			const rank = (name: string) => {
+				const index = order.indexOf(commandCategories[section + ':' + name]);
+				return index < 0 ? order.length : index;
+			};
+			globalGroups[section] = commands.sort((a, b) => rank(a) - rank(b)
+				|| (positions.get(a) ?? positions.size) - (positions.get(b) ?? positions.size)
+				|| globalCommands[a].localeCompare(globalCommands[b], 'ru'));
+		}
+	}
+	// Состояние дерева и картинки привязаны к ссылке. Уточняем только совпадающие подписи.
+	const sectionTitles: Record<string, string> = {};
+	const labels = new Map<string, number>();
+	const sections = Object.keys(globalGroups);
+	for (const section of sections) {
+		const title = catalog.sectionTitles[section] || section;
+		labels.set(title, (labels.get(title) ?? 0) + 1);
+	}
+	for (const section of sections) {
+		const title = catalog.sectionTitles[section];
+		if (title) {
+			const name = section.slice('Subsystem.'.length);
+			const detail = title === name ? (Object.hasOwn(globalGroups, title) ? 'подсистема' : '') : name;
+			sectionTitles[section] = labels.get(title) === 1 || !detail ? title : title + ' (' + detail + ')';
+		}
+	}
+	return { globalCommands, globalGroups, commandCategories, parameters, sectionTitles };
+}
+
+const CREATE_BY_PARAMETER = /^Form\.(?:Item\.([^.]+)\.)?StandardCommand\.CreateByParameter$/;
+
+/** Команда формы относится к основному списку. Команда таблицы может вести в другой журнал. */
+export function commandDocuments(content: FormContentDto, command: string | undefined,
+	journals: ReadonlyMap<string, readonly string[]>): readonly string[] {
+	const match = CREATE_BY_PARAMETER.exec(command ?? '');
+	if (!match) { return []; }
+	const table = match[1] && findTable(content.items ?? [], match[1]);
+	const source = content.attributes?.find((entry) => match[1] ? table && entry.name === table.dataPath : entry.main);
+	return source?.mainTable ? journals.get(source.mainTable) ?? [] : [];
+}
+
+function findTable(items: readonly FormItemDto[], name: string): FormItemDto | undefined {
+	for (const item of items) {
+		if (item.type === 'Table' && item.name === name) { return item; }
+		const found = item.items && findTable(item.items, name);
+		if (found) { return found; }
+	}
+	return undefined;
+}
+
+// Имена из выгрузки Конфигуратора 8.3.27 после переноса. Они не совпадают с подписями команд.
+const STANDARD_BUTTON_NAMES = new Map([
+	['Abort', 'Прервать'], ['Activate', 'Активировать'], ['Add', 'Добавить'], ['Cancel', 'Отмена'],
+	['CancelEdit', 'ОтменитьРедактирование'], ['CancelSearch', 'ОтменитьПоиск'], ['Change', 'Изменить'],
+	['ChangeHistory', 'ИсторияИзменений'], ['ChangeSettingsStructure', 'ИзменитьСоставНастроек'],
+	['ChangeVariant', 'ИзменитьВариант'], ['Choose', 'Выбрать'],
+	['ClearChartAppearance', 'ОчиститьОформлениеДиаграмм'], ['Close', 'Закрыть'],
+	['CompactViewMode', 'КомпактныйРежимОтображения'], ['Copy', 'Скопировать'],
+	['CopyToClipboard', 'КопироватьВБуферОбмена'], ['Create', 'Создать'],
+	['CreateByParameter', 'СоздатьПоПараметру'], ['CreateFolder', 'СоздатьГруппу'],
+	['CreateInitialImage', 'СоздатьНачальныйОбраз'], ['CustomizeForm', 'ИзменитьФорму'], ['Delete', 'Удалить'],
+	['DynamicListStandardSettings', 'СтандартныеНастройкиДинамическогоСписка'],
+	['EndEdit', 'ЗакончитьРедактирование'], ['Execute', 'Выполнить'], ['ExecuteAndClose', 'ВыполнитьИЗакрыть'],
+	['Find', 'Найти'], ['FindByCurrentValue', 'ПоискПоТекущемуЗначению'], ['Generate', 'Сформировать'],
+	['GetURL', 'ПолучитьНавигационнуюСсылку'], ['Help', 'Справка'], ['HierarchicalList', 'ИерархическийСписок'],
+	['Ignore', 'Пропустить'], ['LevelDown', 'УровеньВниз'], ['LevelUp', 'УровеньВверх'], ['List', 'Список'],
+	['ListSettings', 'НастройкаСписка'], ['LoadDynamicListSettings', 'ЗагрузитьНастройкиДинамическогоСписка'],
+	['LoadReportSettings', 'ЗагрузитьНастройкиОтчета'], ['LoadVariant', 'ЗагрузитьВариант'],
+	['MoveDown', 'ПереместитьВниз'], ['MoveItem', 'ПеренестиЭлемент'], ['MoveUp', 'ПереместитьВверх'],
+	['NewWindow', 'НовоеОкно'], ['No', 'Нет'], ['OK', 'ОК'], ['OpenFromMainServer', 'ОткрытьСОсновногоСервера'],
+	['OpenFromStandaloneServer', 'ОткрытьСАвтономногоСервера'], ['OutputList', 'ВывестиСписок'],
+	['Post', 'Провести'], ['PostAndClose', 'ПровестиИЗакрыть'], ['Print', 'Печать'],
+	['ReadChanges', 'ПрочитатьИзменения'], ['Refresh', 'Обновить'], ['ReportSettings', 'НастройкиОтчета'],
+	['Reread', 'Перечитать'], ['RestoreValues', 'ВосстановитьЗначения'], ['Retry', 'Повторить'],
+	['Save', 'Сохранить'], ['SaveDynamicListSettings', 'СохранитьНастройкиДинамическогоСписка'],
+	['SaveReportSettings', 'СохранитьНастройкиОтчета'], ['SaveValues', 'СохранитьЗначения'],
+	['SaveVariant', 'СохранитьВариант'], ['SearchEverywhere', 'НайтиВезде'], ['SelectAll', 'ВыделитьВсе'],
+	['SetDateInterval', 'УстановитьИнтервал'], ['SetDeletionMark', 'УстановитьПометкуУдаления'],
+	['ShowInList', 'ПоказатьВСписке'], ['ShowMultipleSelection', 'ПоказатьМножественноеВыделение'],
+	['ShowRowRearrangement', 'ПоказатьПерестановкуСтрок'], ['SortListAsc', 'СортироватьСписокПоВозрастанию'],
+	['SortListDesc', 'СортироватьСписокПоУбыванию'], ['StandardSettings', 'СтандартныеНастройки'],
+	['Start', 'Старт'], ['StartAndClose', 'СтартИЗакрыть'], ['Tree', 'Дерево'],
+	['UndoPosting', 'ОтменаПроведения'], ['Write', 'Записать'], ['WriteAndClose', 'ЗаписатьИЗакрыть'],
+	['WriteChanges', 'ЗаписатьИзменения'], ['Yes', 'Да'],
+]);
+
+function commandButtonName(items: FormItemDto[], placement: FormPlacement, command: string): string {
+	const tail = command.slice(command.lastIndexOf('.') + 1);
+	const source = /^Form\.(?:Item\.([^.]+)\.)?StandardCommand\.\w+$/.exec(command);
+	const suffix = source && STANDARD_BUTTON_NAMES.get(tail);
+	if (!suffix || (source[1] && !findTable(items, source[1]))) { return tail; }
+
+	// При переносе между панелями префикс даёт место вставки. Ссылка на команду остаётся исходной.
+	let id = placement.parentId;
+	while (id) {
+		const location = itemLocation(items, id);
+		if (location?.item.type === 'Table' && location.item.name) { return location.item.name + suffix; }
+		id = location?.parent?.id;
+	}
+	return 'Форма' + suffix;
+}
+
+/** Перенос создаёт только кнопку. Положение панели и автозаполнение задаются отдельно. */
+export function placeCommandButton(content: FormContentDto, placement: FormPlacement, commandName: string,
+	dataPath?: string): MdSparrowParams {
+	const base = commandButtonName(content.items ?? [], placement, commandName);
+	const names = formItemNames(content.items ?? []);
+	const name = formNameConflict(base, names) ? nextFormName(base, names) : base;
+	return {
+		op: 'cf-form-item-add', parentId: placement.parentId, beforeId: placement.beforeId,
+		payloadJson: JSON.stringify({ type: 'Button', name, commandName, dataPath }),
+	};
+}
+
+interface CommandContext {
+	hierarchical?: boolean;
+	posting?: boolean;
+	periodic?: boolean;
+	subordinate?: boolean;
+	journals?: ReadonlyMap<string, readonly string[]>;
+	distributedInfoBase?: boolean;
+}
+
+const COMMON_FORM_COMMANDS = ['Help', 'CustomizeForm', 'Close', 'Yes', 'No', 'OK', 'Cancel', 'Abort', 'Ignore',
+	'Retry', 'SaveValues', 'RestoreValues', 'OpenFromMainServer', 'OpenFromStandaloneServer'];
+const TABLE_COMMANDS = ['Add', 'Copy', 'Change', 'Delete', 'EndEdit', 'ShowRowRearrangement', 'MoveUp', 'MoveDown',
+	'SortListAsc', 'SortListDesc'];
+const TABLE_SELECTION = ['OutputList', 'CopyToClipboard', 'SelectAll', 'ShowMultipleSelection'];
+const TABLE_SEARCH = ['SearchEverywhere', 'Find', 'CancelSearch', 'FindByCurrentValue'];
+
+function rowCommands(types: string[] | undefined, tablePart: boolean, columns: boolean): string[] {
+	if (types?.includes('v8:ValueTree')) {
+		return [...TABLE_COMMANDS, 'List', 'HierarchicalList', 'Tree', ...TABLE_SELECTION, ...TABLE_SEARCH];
+	}
+	if (tablePart || types?.includes('v8:ValueTable')) {
+		return [...TABLE_COMMANDS, ...TABLE_SELECTION, ...TABLE_SEARCH];
+	}
+	return columns ? [...TABLE_COMMANDS, ...TABLE_SELECTION, 'UnselectAll', ...TABLE_SEARCH, 'ClearTableMarksAppearance'] : [];
+}
+
+const EXCHANGE_COMMANDS = ['WriteChanges', 'ReadChanges', 'CreateInitialImage'];
+
+function listCommands(table: string | undefined, context: CommandContext, item: boolean, element: FormItemDto): string[] {
+	const link = element.properties?.AllowGettingCurrentRowURL !== 'false';
+	const choose = element.properties?.ChoiceMode === 'true' ? ['Choose'] : [];
+	const changeRows = element.properties?.ChangeRowSet !== 'false';
+	const kind = table?.split('.')[0] ?? '';
+	const hierarchy = context.hierarchical && ['Catalog', 'ChartOfCharacteristicTypes', 'ChartOfAccounts'].includes(kind);
+	const journal = kind === 'DocumentJournal';
+	const info = kind === 'InformationRegister';
+	const register = /^(Accounting|Accumulation|Calculation)Register$/.test(kind) || (info && context.subordinate);
+	const period = ['Document', 'BusinessProcess', 'Task'].includes(kind) || journal || register || (info && context.periodic);
+	const posting = journal || (kind === 'Document' && context.posting !== false) ? ['Post', 'UndoPosting'] : [];
+	const changeable = journal || (info && !register) || /^(Catalog|Document|ChartOf\w+|Task|BusinessProcess|ExchangePlan)$/.test(kind);
+	const marked = changeable && !info ? ['SetDeletionMark'] : [];
+	const settings = ['LoadDynamicListSettings', 'SaveDynamicListSettings', 'DynamicListStandardSettings'];
+	const folders = hierarchy && kind !== 'ChartOfAccounts' ? ['CreateFolder'] : [];
+	const exchange = kind === 'ExchangePlan' && context.distributedInfoBase ? EXCHANGE_COMMANDS : [];
+	// При одном виде документа платформа отклоняет CreateByParameter при загрузке.
+	const create = journal && (context.journals?.get(table ?? '')?.length ?? 0) > 1 ? ['Create', 'CreateByParameter'] : ['Create'];
+	const change = changeable || register ? ['Change'] : [];
+	const history = changeable ? ['ChangeHistory'] : [];
+	const url = link && kind ? ['GetURL'] : [];
+	const interval = period ? ['SetDateInterval'] : [];
+	if (item) {
+		return [
+			...interval, 'FindByCurrentValue', 'Find', 'CancelSearch', 'ListSettings', ...settings, 'OutputList', 'Refresh',
+			'ShowMultipleSelection', ...choose,
+			...(changeable && changeRows ? [
+				...(kind === 'Catalog' && folders.length && element.properties?.Representation === 'Tree' ? [] : create),
+				...folders, 'Copy', ...change, ...marked, 'Delete',
+			] : change),
+			...(hierarchy ? ['List', 'HierarchicalList', 'Tree', 'MoveItem', 'LevelUp', 'LevelDown'] : []),
+			...posting, 'CopyToClipboard', 'SearchEverywhere', ...exchange, ...history, ...url,
+		];
+	}
+	return [
+		...(changeable && changeRows ? [...create, 'Copy', ...folders, ...marked, 'Delete'] : []), ...change, 'Refresh', ...choose,
+		...(hierarchy ? ['LevelDown', 'LevelUp', 'MoveItem', 'HierarchicalList', 'List', 'Tree'] : []),
+		'CancelSearch', 'FindByCurrentValue', 'Find', 'OutputList', 'ListSettings', ...posting, ...exchange,
+		...interval, 'SaveDynamicListSettings', 'LoadDynamicListSettings', 'DynamicListStandardSettings',
+		'ShowMultipleSelection', ...history, ...url,
+	];
+}
+
+function objectCommands(kind: string, context: CommandContext): string[] {
+	if (kind === 'ReportObject') {
+		return ['Generate', 'ReportSettings', 'NewWindow', 'EndEdit', 'CancelEdit', 'SaveReportSettings',
+			'LoadReportSettings', 'StandardSettings', 'ChangeVariant', 'SaveVariant', 'LoadVariant', 'Print', 'Save',
+			'ChangeSettingsStructure', 'CompactViewMode', 'ClearChartAppearance'];
+	}
+	if (!WRITABLE_FORM_OBJECTS.has(kind)) {
+		return [];
+	}
+	if (kind === 'InformationRegisterRecordManager') {
+		return ['WriteAndClose', 'Write', 'Copy', 'Reread', 'Delete', 'ChangeHistory'];
+	}
+	const post = kind === 'DocumentObject' && context.posting !== false;
+	const close = kind === 'TaskObject' ? 'ExecuteAndClose' : kind === 'BusinessProcessObject' ? 'StartAndClose'
+		: post ? 'PostAndClose' : 'WriteAndClose';
+	const result = [close, 'Write', 'Reread'];
+	if (kind.endsWith('Object')) {
+		result.push('Copy', 'SetDeletionMark', 'Delete', 'ShowInList');
+		if (kind === 'TaskObject') {
+			result.push('Execute', 'Activate');
+		}
+		if (kind === 'BusinessProcessObject') {
+			result.push('Start');
+		}
+		result.push('ChangeHistory');
+		if (kind === 'ExchangePlanObject' && context.distributedInfoBase) {
+			result.push(...EXCHANGE_COMMANDS);
+		}
+	}
+	if (post) {
+		result.push('Post', 'UndoPosting');
+	}
+	return result;
+}
+
+export function formStandardChoices(
+	content: FormContentDto, commands: StandardCommandsDto, tableKinds: Record<string, string>,
+	context: CommandContext = {}, includeExcluded = false
+): Record<string, string> {
+	const choices: Record<string, string> = {};
+	const kind = mainAttributeKind(content);
+	const main = content.attributes?.find((attribute) => attribute.main);
+	const boundTable = (items: readonly FormItemDto[]): FormItemDto | undefined => {
+		for (const item of items) {
+			if (item.type === 'Table' && item.dataPath === main?.name) {
+				return item;
+			}
+			const nested = item.items && boundTable(item.items);
+			if (nested) {
+				return nested;
+			}
+		}
+	};
+	const table = kind === 'DynamicList' ? boundTable(content.items ?? []) : undefined;
+	const specific = kind === 'DynamicList'
+		? table ? listCommands(main?.mainTable, context, false, table) : []
+		: objectCommands(kind, context);
+	const excluded = new Set(includeExcluded ? [] : content.excludedCommands);
+	for (const command of [...specific, ...COMMON_FORM_COMMANDS]) {
+		if (excluded.has(command) || (command === 'CustomizeForm' && content.properties?.Customizable === 'false')) { continue; }
+		choices[`Form.StandardCommand.${command}`] = commands.labels?.[command] || command;
+	}
+	function visit(items: readonly FormItemDto[]) {
+		for (const item of items) {
+			if (item.name && (item.type === 'SpreadSheetDocumentField' || item.type === 'SpreadsheetDocumentField')) {
+				const hidden = new Set(includeExcluded ? [] : item.excludedCommands);
+				for (const [command, label] of Object.entries(commands.spreadsheetLabels ?? {})) {
+					if (!hidden.has(command)) {
+						choices[`Form.Item.${item.name}.StandardCommand.${command}`] = label;
+					}
+				}
+			} else if (item.type === 'Table' && item.name && item.dataPath) {
+				const src = content.attributes?.find((attribute) => attribute.name === item.dataPath);
+				const kind = tableKinds[item.dataPath];
+				const calculationTypes = main?.name && item.dataPath.startsWith(main.name + '.') &&
+					/\.(?:Base|Displacing|Leading)CalculationTypes$/.test(item.dataPath);
+				const names = kind === 'DynamicList' ? listCommands(src?.mainTable, context, true, item)
+					: rowCommands(src?.type?.types, !!calculationTypes || kind === 'ObjectTablePart', !!src?.columns?.length);
+				const hidden = new Set(includeExcluded ? [] : item.excludedCommands);
+				for (const command of names) {
+					if (hidden.has(command)) { continue; }
+					choices[`Form.Item.${item.name}.StandardCommand.${command}`] = commands.tableLabels?.[command] || commands.labels?.[command] || command;
+				}
+			}
+			visit(item.items ?? []);
+		}
+	}
+	visit(content.items ?? []);
+	// Одна команда бывает и в контекстном меню, и на панели. В двух форматах эти узлы идут
+	// в разном порядке. Сортируем только дополнительные действия, не меняя состав самой формы.
+	const additional = new Map<string, string>();
+	for (const key of placedItemCommands(content.items ?? [])) {
+		if (!Object.hasOwn(choices, key)) {
+			const labels = key.startsWith('Form.Item.') ? commands.tableLabels : commands.labels;
+			const tail = key.split('.').at(-1)!;
+			additional.set(key, labels?.[tail] || tail);
+		}
+	}
+	for (const [key, label] of [...additional].sort(([a, x], [b, y]) => x.localeCompare(y, 'ru') || a.localeCompare(b))) {
+		choices[key] = label;
+	}
+	return choices;
+}
+
+function hasGlobalButtons(items: readonly FormItemDto[]): boolean {
+	return items.some((item) => {
+		const name = item.properties?.CommandName ?? '';
+		return name.startsWith('CommonCommand.') || (!name.startsWith('Form.') && /\.(?:StandardCommand|Command)\./.test(name))
+			|| hasGlobalButtons(item.items ?? []);
+	});
+}
+
+function placedItemCommands(items: readonly FormItemDto[]): string[] {
+	return items.flatMap((item) => {
+		const key = item.properties?.CommandName;
+		const standard = key && /^Form\.(?:Item\.[^.]+\.)?StandardCommand\.\w+$/.test(key);
+		return [...(standard ? [key] : []), ...placedItemCommands(item.items ?? [])];
+	});
 }
 
 /** Стандартные команды, которые форма положила своими кнопками. */
@@ -1316,24 +2110,71 @@ interface FormTitles {
 	autoCommandBarKnown: boolean;
 }
 
+interface PreviewOwner {
+	registeredDocuments?: string[];
+	codeLength?: number | string;
+	numberLength?: number | string;
+	hierarchical?: boolean;
+}
+
+const PREVIEW_OWNERS: Record<string, string> = {
+	Catalog: 'Справочник', Document: 'Документ', DocumentJournal: 'ЖурналДокументов', ExchangePlan: 'ПланОбмена',
+	ChartOfAccounts: 'ПланСчетов', ChartOfCharacteristicTypes: 'ПланВидовХарактеристик',
+	ChartOfCalculationTypes: 'ПланВидовРасчета', BusinessProcess: 'БизнесПроцесс', Task: 'Задача',
+};
+
+/** Размеры полей задаёт владелец данных. Заголовки и ширина самого элемента остаются приоритетными. */
+export function standardPreviewFields(content: FormContentDto, types: Record<string, string[]>,
+	owners: ReadonlyMap<string, PreviewOwner>) {
+	const dataPathWidths: Record<string, number> = {};
+	const dataPathTypes = { ...types };
+	for (const attribute of content.attributes ?? []) {
+		if (!attribute.name) { continue; }
+		const object = attribute.type?.types?.length === 1 && /^cfg:(\w+)Object\.(.+)$/u.exec(attribute.type.types[0]);
+		const source = attribute.mainTable || (object && object[1] + '.' + object[2]);
+		if (!source) { continue; }
+		const owner = owners.get(source);
+		if (!owner) { continue; }
+		for (const [field, length] of [['Code', owner.codeLength], ['Number', owner.numberLength]] as const) {
+			if (Number(length) > 0) { dataPathWidths[attribute.name + '.' + field] = Number(length); }
+		}
+		const parent = attribute.name + '.Parent';
+		if (owner.hierarchical && !dataPathTypes[parent]) {
+			dataPathTypes[parent] = ['cfg:' + source.replace('.', 'Ref.')];
+		}
+	}
+	return { dataPathWidths, dataPathTypes };
+}
+
 async function loadTitleSource(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	params: OpenFormViewerParams,
-	schema: string
+	schema: string,
+	source?: { baseParams: OpenFormViewerParams; baseSchema: string }
 ) {
 	const objectXml = params.ownerFile ?? formOwnerFileOf(params.formXmlFsPath);
-	const [result, standardCommands, hasHelp] = await Promise.all([
+	const original = source?.baseParams.ownerFile;
+	const [result, standardCommands, hasHelp, owner, originalResult] = await Promise.all([
 		objectXml && runMdSparrowParamsRead(
 			runtime, { op: 'cf-md-object-structure-get', objectXml,
 				schemaVersion: formatOfFile(objectXml) === 'edt' ? '' : schema }, { cwd: params.cwd }
 		),
 		loadStandardCommands(runtime, params.cwd),
 		ownerHasHelp(objectXml),
+		objectXml && runMdSparrowParamsRead(runtime, {
+			op: 'cf-md-object-get', objectXml, schemaVersion: formatOfFile(objectXml) === 'edt' ? '' : schema,
+		}, { cwd: params.cwd }),
+		original && runMdSparrowParamsRead(runtime, {
+			op: 'cf-md-object-structure-get', objectXml: original, schemaVersion: source.baseSchema,
+		}, { cwd: params.cwd }),
 	]);
 	let structure: OwnerStructureDto = {};
 	if (result && result.exitCode === 0) {
 		try {
 			structure = JSON.parse(result.stdout) as OwnerStructureDto;
+			if (originalResult && originalResult.exitCode === 0) {
+				structure = inheritedOwner(JSON.parse(originalResult.stdout) as OwnerStructureDto, structure);
+			}
 		} catch {
 			log.warn('форма: структура объекта не разобрана, подписи останутся именами элементов');
 		}
@@ -1344,6 +2185,43 @@ async function loadTitleSource(
 			`${ownerKind}.${structure.internalName}.Command.${name}`, structure.commandSynonyms?.[name] || name,
 		]),
 	) : {};
+	const props = owner && owner.exitCode === 0 ? JSON.parse(owner.stdout) as {
+		catalog?: { hierarchical?: boolean; codeLength?: number };
+		chartOfCharacteristicTypes?: { hierarchical?: boolean };
+		document?: { posting?: string };
+		exchangePlan?: { distributedInfoBase?: boolean };
+		register?: { informationRegisterPeriodicity?: string; writeMode?: string };
+	} : undefined;
+	const journals = new Map<string, string[]>();
+	const context = {
+		hierarchical: props?.catalog?.hierarchical ?? props?.chartOfCharacteristicTypes?.hierarchical ?? ownerKind === 'ChartOfAccounts',
+		posting: props?.document?.posting !== 'DENY',
+		periodic: !!props?.register?.informationRegisterPeriodicity && props.register.informationRegisterPeriodicity !== 'NONPERIODICAL',
+		subordinate: props?.register?.writeMode === 'RECORDER_SUBORDINATE',
+		journals,
+		distributedInfoBase: props?.exchangePlan?.distributedInfoBase,
+	};
+	let globals: GlobalCommandCatalog | undefined;
+	let sectionPictures: Record<string, string | undefined> | undefined;
+	let pendingGlobals: Promise<void> | undefined;
+	const readGlobals = async () => {
+		if (!params.cfgPath) {
+			return;
+		}
+		const result = await runMdSparrowParamsRead(runtime, {
+			op: 'cf-form-global-commands', configurationXml: params.cfgPath, schemaVersion: schema,
+		}, { cwd: params.cwd });
+		if (result.exitCode !== 0) {
+			throw new Error(result.stderr.slice(0, ERR_PREVIEW));
+		}
+		const catalog = JSON.parse(result.stdout) as GlobalCommandCatalog;
+		const cfgPath = params.cfgPath;
+		const pictures = await Promise.all(Object.entries(catalog.sectionPictures ?? {}).map(async ([section, ref]) =>
+			[section, await picturePreview(cfgPath, ref)] as const));
+		sectionPictures = Object.fromEntries(pictures);
+		globals = catalog;
+	};
+	const loadGlobals = () => pendingGlobals ??= readGlobals().finally(() => { pendingGlobals = undefined; });
 	const isSection = (table: string, name: string) => {
 		const [kind, object, tail] = table.split('.');
 		if (!object || tail) {
@@ -1355,21 +2233,109 @@ async function loadTitleSource(
 		}
 		return (structure.tabularSections ?? []).some((section) => section.name?.toUpperCase() === name.toUpperCase());
 	};
-	const getTitles = (content: FormContentDto): FormTitles => {
-		const main = content.attributes?.find((attribute) => attribute.main)?.name ?? '';
+	const owners = new Map<string, PreviewOwner>();
+	const remember = (kind: string, name: string, dto: unknown) => {
+		const key = kind[0].toLowerCase() + kind.slice(1);
+		const section = (dto as Record<string, PreviewOwner> | undefined)?.[key];
+		if (section) { owners.set(kind + '.' + name, section); }
+		if (kind === 'DocumentJournal' && section?.registeredDocuments) {
+			const documents = section.registeredDocuments.flatMap((ref) => {
+				const match = /^Document\.([\p{L}_][\p{L}\p{N}_]*)$/u.exec(ref);
+				return match ? [match[1]] : [];
+			});
+			journals.set(kind + '.' + name, [...new Set(documents)]);
+		}
+	};
+	if (ownerKind && structure.internalName) { remember(ownerKind, structure.internalName, props); }
+	const commonPictures = new Map<string, string | undefined>();
+	const documentTitles = new Map<string, string>();
+	const loadPreviewSources = async (content: FormContentDto) => {
+		const cfg = params.cfgPath;
+		if (!cfg) { return; }
+		const pictures = new Set<FormStructuredProperty>();
+		const sources = new Set((content.attributes ?? []).map((attr) => attr.mainTable));
+		for (const command of content.commands ?? []) {
+			if (command.picture) { pictures.add(command.picture); }
+		}
+		const collect = (node: FormItemDto | FormContentDto) => {
+			for (const [key, value] of Object.entries(node.structuredProperties ?? {})) {
+				if (key.endsWith('Picture') && value?.variant === 'common') { pictures.add(value); }
+			}
+			const parameter = node.nestedProperties?.Parameter?.[0];
+			if (parameter?.kind === 'document' && parameter.value) { sources.add('Document.' + parameter.value); }
+			node.items?.forEach(collect);
+		};
+		collect(content);
+		for (const { variant, reference } of pictures) {
+			if (variant === 'common' && reference && !commonPictures.has(reference)) {
+				commonPictures.set(reference, await picturePreview(cfg, 'CommonPicture.' + reference));
+			}
+		}
+		for (const table of sources) {
+			if (!table || owners.has(table)) { continue; }
+			const match = /^(\w+)\.([\p{L}_][\p{L}\p{Nd}_]*)$/u.exec(table);
+			if (!match || !Object.hasOwn(PREVIEW_OWNERS, match[1])) { continue; }
+			const [, kind, name] = match;
+			const relative = objectFile(formatOfFile(cfg), PREVIEW_OWNERS[kind], name);
+			if (!relative) { continue; }
+			try {
+				const result = await runMdSparrowParamsRead(runtime, { op: 'cf-md-object-get',
+					objectXml: path.join(path.dirname(objectDirectoryOf(cfg)), relative), schemaVersion: schema }, { cwd: params.cwd });
+				if (result.exitCode === 0) {
+					const dto = JSON.parse(result.stdout);
+					remember(kind, name, dto);
+					if (kind === 'Document') { documentTitles.set(name, dto.synonym || name); }
+				}
+			} catch (error) {
+				log.warn(`Форма: не удалось прочитать свойства ${table}: ${String(error)}`);
+			}
+		}
+	};
+	const previewFields = (content: FormContentDto, types: Record<string, string[]>) => {
+		const source = (picture: FormStructuredProperty) => picture.variant === 'common'
+			? commonPictures.get(picture.reference ?? '') : picture.reference;
+		const buttonPictures = Object.fromEntries([...formButtonPictures(content)].map(([id, picture]) => [id, source(picture)]));
+		const commandPictures = Object.fromEntries((content.commands ?? []).flatMap(({ name, picture }) =>
+			name && picture ? [[name, source(picture)]] : []));
+		return { ...standardPreviewFields(content, types, owners), buttonPictures, commandPictures,
+			documentTitles: Object.fromEntries(documentTitles) };
+	};
+	const getTitles = (content: FormContentDto, withParameters = false, includeExcluded = false) => {
+		const attribute = content.attributes?.find((entry) => entry.main);
+		const main = attribute?.name ?? '';
+		const ownerTypes = dataPathValueTypes(structure, main, content.attributes ?? []);
+		const tableKinds = tableDataKinds(structure, main, content.attributes);
+		const table = attribute?.mainTable;
+		const commandContext = globals && table ? {
+			...context,
+			hierarchical: table.startsWith('ChartOfAccounts.') || globals.hierarchical.includes(table),
+			posting: !globals.nonPosting.includes(table),
+		} : context;
+		const standard = formStandardChoices(content, standardCommands, tableKinds, commandContext, includeExcluded);
+		const dataPathTypes = typeNamesByPath(ownerTypes);
+		const { globalCommands, globalGroups, commandCategories, parameters, sectionTitles } = globals
+			? formGlobalChoices(content, dataPathTypes, globals)
+			: { globalCommands: { ...interfaceCommands }, globalGroups: {}, commandCategories: {}, sectionTitles: {}, parameters: {} as Record<string, string[]> };
+		for (const { command } of content.commandInterface ?? []) {
+			if (command && command !== '0' && !command.startsWith('Form.') && !Object.hasOwn(globalCommands, command)) {
+				globalCommands[command] = command.split('.').at(-1) || command;
+			}
+		}
 		return {
+			ownerTypes,
 			dataPathTitles: dataPathTitles(structure, main, content.attributes),
-			dataPathTypes: dataPathTypes(structure, main, content.attributes),
-			commandTitles: commandTitles(structure, content.commands, standardCommands.labels, standardCommands.tableLabels),
+			dataPathTypes,
+			commandTitles: { ...globalCommands, ...standard, ...commandTitles(structure, content.commands, standardCommands.labels, standardCommands.tableLabels) },
+			standard, globalCommands, globalGroups, commandCategories, sectionPictures, sectionTitles, parameterPaths: withParameters ? parameters : undefined,
 			interfaceCommands,
 			commandsAtRight: commandsAtRight(standardCommands),
-			autoCommandBar: autoCommandBarButtons(content, standardCommands, hasHelp),
+			autoCommandBar: autoCommandBarButtons(content, standardCommands, hasHelp, commandContext),
 			tableCommandBar: standardCommands.tableCommandBar ?? {},
-			tableKinds: tableDataKinds(structure, main, content.attributes),
+			tableKinds,
 			autoCommandBarKnown: knowsAutoCommandBar(content, standardCommands),
 		};
 	};
-	return { getTitles, isSection };
+	return { getTitles, previewFields, isSection, loadGlobals, loadPreviewSources, commonPictures, journals };
 }
 
 function allDataTypes(content: FormContentDto, titles: FormTitles): string[] {
@@ -1431,7 +2397,7 @@ function prepareNewData(
 		return undefined;
 	}
 	const table = tab === 'attributes' && parent ? findFormAttribute(content, parent) : undefined;
-	if (parent && (!hasFormColumns(table?.type) || parent.includes('.'))) {
+	if (parent && (table?.inherited || !hasFormColumns(table?.type) || parent.includes('.'))) {
 		throw new Error('Выберите реквизит типа «Таблица значений» или «Дерево значений».');
 	}
 	const entries = parent ? table?.columns : content[tab];
@@ -1464,7 +2430,9 @@ function dataPropertyOperations(
 	const currentType = target.kind === 'attributes' ? findFormAttribute(content, target.name)?.type
 		: content.parameters?.find((entry) => entry.name === target.name)?.type;
 	const type = target.kind === 'commands' ? undefined : editedFormValueType(currentType, edits);
-	const payload = target.kind === 'commands' ? { title: edits.title, toolTip: edits.toolTip, action: edits.action?.trim() }
+	const payload = target.kind === 'commands' ? {
+		title: edits.title, toolTip: edits.toolTip, action: edits.action?.trim(), picture: commandPictureReference(edits.picture),
+	}
 		: { title: target.kind === 'attributes' ? edits.title : undefined,
 			main: target.kind === 'attributes' && edits.main !== undefined ? edits.main === 'true' : undefined,
 			savedData: target.kind === 'attributes' && edits.savedData !== undefined ? edits.savedData === 'true' : undefined,
@@ -1479,12 +2447,12 @@ function dataPropertyOperations(
 
 function itemPropertyOperations(
 	item: FormItemDto, dictionary: FormItemPropertyDictionary | undefined, edits: Readonly<Record<string, string>>,
-	names: readonly string[]
+	names: readonly string[], documents: readonly string[] = []
 ): MdSparrowParams[] {
 	const specs = itemSpecs(item, dictionary);
 	const operations: MdSparrowParams[] = [];
 	const changes = Object.entries(edits).flatMap<FormItemPropertyChange>(([property, value]) => {
-		if (property === 'name' && canChangeStructure(item)) {
+		if (property === 'name' && !item.borrowed && canChangeStructure(item)) {
 			const name = value.trim();
 			const problem = formNameError(name, names, item.name);
 			if (problem) {
@@ -1503,6 +2471,19 @@ function itemPropertyOperations(
 		if (spec && item.id && property === 'DataPath' && value.trim()) {
 			operations.push({ op: 'cf-form-item-bind', itemId: item.id, dataPath: value.trim() });
 			return [];
+		}
+		if (property === 'CommandSet' && spec && canSetCommands(item)) {
+			return [{ itemId: item.id, property, commandSet: commandSelection(item.excludedCommands ?? [], value) }];
+		}
+		const fields = spec && nestedFields(item.nestedProperties, property);
+		if (fields?.[0]?.kind === 'document') {
+			if (value && !documents.includes(value)) {
+				throw new Error('Выберите документ из состава журнала.');
+			}
+			return [{ itemId: item.id, property, nestedValue: { before: fields, values: [value] } }];
+		}
+		if (fields?.length) {
+			return [{ itemId: item.id, property, nestedValue: nestedChange(fields, value) }];
 		}
 		if (!spec || !editableSpec(spec, item.structuredProperties?.[property])) {
 			throw new Error(`Свойство «${propertyLabel(property)}» доступно только для просмотра.`);
@@ -1525,6 +2506,9 @@ function placeFormAttribute(
 	content: FormContentDto, titles: FormTitles, dataPath: string, placement: FormPlacement, catalog: readonly FormItemKindOption[] | undefined
 ): MdSparrowParams {
 	const entry = findFormAttribute(content, dataPath);
+	if (entry?.inherited || findFormAttribute(content, dataPath.split('.')[0])?.inherited) {
+		throw new Error('Сначала заимствуйте реквизит в расширение в Конфигураторе.');
+	}
 	const columns = new Set((entry?.columns ?? []).flatMap((column) => column.name ? [`${dataPath}.${column.name}`] : []));
 	const table = isFormTable(entry?.type) || Object.hasOwn(titles.tableKinds, dataPath);
 	if (!entry && !Object.hasOwn(titles.dataPathTitles, dataPath) && !Object.hasOwn(titles.dataPathTypes, dataPath) && !table) {
@@ -1580,11 +2564,11 @@ async function readFormContent(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	formXmlFsPath: string,
 	schema: string,
-	cwd: string
+	{ cwd, cfgPath }: OpenFormViewerParams
 ): Promise<FormContentDto> {
 	const result = await runMdSparrowParamsRead(
 		runtime,
-		{ op: 'cf-form-content-get', formXml: formXmlFsPath, schemaVersion: schema },
+		{ op: 'cf-form-content-get', formXml: formXmlFsPath, schemaVersion: schema, configurationXml: cfgPath },
 		{ cwd }
 	);
 	if (result.exitCode !== 0) {
@@ -1632,6 +2616,8 @@ const ITEM_KIND_LABELS: Record<string, string> = {
 	RadioButtonField: 'Поле переключателя',
 	PictureField: 'Поле картинки',
 	RepresentableDocumentField: 'Поле отображаемого документа',
+	SpreadSheetDocumentField: 'Поле табличного документа',
+	SpreadsheetDocumentField: 'Поле табличного документа',
 	Table: 'Таблица',
 	Button: 'Кнопка',
 	ButtonGroup: 'Группа кнопок',
@@ -1675,10 +2661,28 @@ function editableSpec(spec: FormItemPropertySpecDto, current?: FormStructuredPro
 		&& (spec.kind !== 'enum' || Boolean(spec.values?.length));
 }
 
+function canSetCommands(item: FormItemDto): boolean {
+	return ['Form', 'Table', 'SpreadSheetDocumentField', 'SpreadsheetDocumentField'].includes(item.type ?? '') && !!item.excludedCommands;
+}
+
+function nestedFields(properties: FormItemDto['nestedProperties'], key: string): FormNestedField[] | undefined {
+	return properties?.[key] ?? (properties && key === 'UserVisible' ? [{ row: 0, name: 'common', detail: '', kind: 'boolean', value: 'true' }] : undefined);
+}
+
 function itemSpecs(item: FormItemDto, dictionary?: FormItemPropertyDictionary): FormItemPropertySpecDto[] {
 	const type = item.type ?? '';
 	const specs = [...(dictionary && Object.hasOwn(dictionary, type) ? dictionary[type] : [])];
 	const known = new Set(specs.map((spec) => spec.name));
+	if (canSetCommands(item) && !known.has('CommandSet')) {
+		specs.push({ name: 'CommandSet', kind: 'complex' });
+		known.add('CommandSet');
+	}
+	for (const name of Object.keys(item.nestedProperties ?? {})) {
+		if (!known.has(name)) {
+			specs.push({ name, kind: 'complex' });
+			known.add(name);
+		}
+	}
 	for (const name of Object.keys(item.properties ?? {})) {
 		if (!known.has(name)) {
 			specs.push({ name, kind: 'string', attribute: true });
@@ -1702,7 +2706,9 @@ export function formItemProperties(
 	dictionary?: FormItemPropertyDictionary,
 	withEventActions = false,
 	eventContext: FormEventContext = { type: item.type },
-	sourceTables: readonly { label: string; value: string }[] = []
+	sourceTables: readonly { label: string; value: string }[] = [],
+	commonPictures?: ReadonlyMap<string, string | undefined>,
+	documents: readonly string[] = []
 ): PropertyPaletteState {
 	const written = item.properties ?? {};
 	const specs = itemSpecs(item, dictionary);
@@ -1722,16 +2728,40 @@ export function formItemProperties(
 			: (Object.hasOwn(written, spec.name) ? written[spec.name] : undefined) ?? spec.defaultValue;
 		const binding = spec.name === 'DataPath' && Boolean(item.id);
 		const dataPath = binding || spec.name.endsWith('DataPath') && editableSpec(spec);
+		const fields = nestedFields(item.nestedProperties, spec.name);
+		const commands = spec.name === 'CommandSet' && canSetCommands(item);
+		if (fields?.[0]?.kind === 'document') {
+			const group = propertyGroupName(spec.name);
+			const parameter = fields[0].value;
+			byGroup.set(group, [...(byGroup.get(group) ?? []), {
+				key: spec.name, label: propertyLabel(spec.name), kind: 'select', value: parameter,
+				readonly: !documents.length && !parameter,
+				options: [{ value: '', label: 'Без параметра' }, ...documents.map((name) => ({ value: name, label: name }))],
+			}]);
+			continue;
+		}
+		if (commands || fields?.length) {
+			const group = propertyGroupName(spec.name);
+			const row = { key: spec.name, label: propertyLabel(spec.name), ...(commands ? commandSelectionRow(item.excludedCommands ?? []) : nestedRow(fields!)) };
+			byGroup.set(group, [...(byGroup.get(group) ?? []), row]);
+			continue;
+		}
 		const structured = item.structuredProperties?.[spec.name];
 		const appearance = isFormAppearanceKind(spec.kind) ? spec.kind : undefined;
+		const readonly = spec.name === 'name' ? item.borrowed || !canChangeStructure(item) : !binding && !editableSpec(spec, structured);
+		const hint = readonly ? (structured ? 'Составное свойство можно изменить в Конфигураторе.' :
+			spec.name === 'id' ? 'Идентификатор назначает платформа.' : 'Свойство доступно только для чтения.')
+			: !structured && written[spec.name] === undefined ? 'Используется значение по умолчанию.' : undefined;
 		const row: PropertyRow = {
 			key: spec.name,
 			label: propertyLabel(spec.name),
 			kind: dataPath ? 'list' : controlKind(spec.kind),
 			value: binding ? item.dataPath || value : appearance ? structured && JSON.stringify(structured) : value || undefined,
+			picture: appearance === 'picture',
+			preview: appearance === 'picture' && structured?.variant === 'common' && structured.reference
+				? commonPictures?.get(structured.reference) : undefined,
 			summary: dataPath ? (binding && item.dataPath) || value || 'Выбрать…' : appearance && formAppearanceSummary(appearance, structured, value),
-			readonly: spec.name === 'name' ? !canChangeStructure(item) : !binding && !editableSpec(spec, structured),
-			hint: !structured && written[spec.name] === undefined ? `${spec.name}, по умолчанию` : spec.name,
+			readonly, hint,
 			options: appearance ? undefined : spec.values?.map((constant) => ({ value: constant, label: enumValueLabel(spec.name, constant) })),
 		};
 		const group = propertyGroupName(spec.name);
@@ -1827,12 +2857,6 @@ async function openFormModuleAt(
 	editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
 }
 
-/** Номер строки объявления процедуры или функции обработчика (-1, если не нашли). */
-export function findHandlerLine(moduleText: string, handler: string): number {
-	const lines = moduleText.split(/\r?\n/);
-	return lines.findIndex((line) => declaresMethod(line, handler));
-}
-
 interface FormViewerViewModel {
 	containerKinds?: string[];
 	itemKindLabels?: Record<string, string>;
@@ -1849,6 +2873,8 @@ interface FormViewerViewModel {
 	dataPathTitles: Record<string, string>;
 	/** Путь к данным объекта -> типы реквизита: по ним платформа даёт полю кнопку выбора. */
 	dataPathTypes: Record<string, string[]>;
+	/** Ширина стандартного поля в знаках, если форма не задала собственную. */
+	dataPathWidths?: Record<string, number>;
 	/** Имя команды -> её синоним: кнопку без заголовка платформа подписывает им. */
 	commandTitles: Record<string, string>;
 	/** Имена команд, кнопки которых платформа держит у правого края командной панели. */
@@ -1863,6 +2889,7 @@ interface FormViewerViewModel {
 	autoCommandBarKnown: boolean;
 	/** Причина, по которой форма открыта только на просмотр; пусто - правка доступна. */
 	readonlyReason?: string;
+	readonlySource?: 'baseForm' | 'support';
 }
 
 /** Реквизит объекта-владельца: имя, синоним и тип значения. */
@@ -1873,6 +2900,23 @@ interface OwnerAttributeDto {
 }
 
 /** Структура объекта-владельца: нужны имена, синонимы и типы реквизитов. */
+function inheritedOwner(base: OwnerStructureDto, local: OwnerStructureDto): OwnerStructureDto {
+	function merge<T extends { name?: string }>(source: T[] = [], current: T[] = []): T[] {
+		return [...new Map([...source, ...current].map((entry) => [entry.name, entry])).values()];
+	}
+	return {
+		...local,
+		attributes: merge(base.attributes, local.attributes),
+		tabularSections: merge(base.tabularSections, local.tabularSections).map((table) => ({
+			...table, attributes: merge(base.tabularSections?.find((other) => other.name === table.name)?.attributes, table.attributes),
+		})),
+		commands: [...new Set([...(base.commands ?? []), ...(local.commands ?? [])])],
+		commandSynonyms: { ...base.commandSynonyms, ...local.commandSynonyms },
+		childSynonyms: { ...base.childSynonyms, ...local.childSynonyms },
+		standardAttributeSynonyms: { ...base.standardAttributeSynonyms, ...local.standardAttributeSynonyms },
+	};
+}
+
 interface OwnerStructureDto {
 	kind?: string;
 	internalName?: string;
@@ -1981,21 +3025,30 @@ export function dataPathTypes(
 	mainAttribute: string,
 	formAttributes: readonly FormAttributeDto[] = []
 ): Record<string, string[]> {
-	const out: Record<string, string[]> = {};
+	return typeNamesByPath(dataPathValueTypes(structure, mainAttribute, formAttributes));
+}
+
+function typeNamesByPath(types: Record<string, FormValueType>): Record<string, string[]> {
+	return Object.fromEntries(Object.entries(types).map(([key, type]) => [key, formValueTypes(type)]));
+}
+
+/** Дереву нужны параметры типа, предпросмотру достаточно имён типов. */
+function dataPathValueTypes(
+	structure: OwnerStructureDto, mainAttribute: string, formAttributes: readonly FormAttributeDto[]
+): Record<string, FormValueType> {
+	const out: Record<string, FormValueType> = {};
 	if (!mainAttribute || !readsOwner(formAttributes.find((attribute) => attribute.name === mainAttribute), structure)) {
 		return out;
 	}
 	for (const attribute of structure.attributes ?? []) {
-		const types = formValueTypes(attribute.type);
-		if (attribute.name && types.length > 0) {
-			out[`${mainAttribute}.${attribute.name}`] = types;
+		if (attribute.name && attribute.type && formValueTypes(attribute.type).length > 0) {
+			out[`${mainAttribute}.${attribute.name}`] = attribute.type;
 		}
 	}
 	for (const section of structure.tabularSections ?? []) {
 		for (const column of section.attributes ?? []) {
-			const types = formValueTypes(column.type);
-			if (section.name && column.name && types.length > 0) {
-				out[`${mainAttribute}.${section.name}.${column.name}`] = types;
+			if (section.name && column.name && column.type && formValueTypes(column.type).length > 0) {
+				out[`${mainAttribute}.${section.name}.${column.name}`] = column.type;
 			}
 		}
 	}
@@ -2007,6 +3060,15 @@ export type LayoutDefaults = Record<string, Record<string, string>>;
 
 /** Свойства, от которых зависит вид превью; остальные умолчания webview не нужны. */
 const LAYOUT_PROPERTIES = [
+	'Visible',
+	'Enabled',
+	'Header',
+	'HorizontalLines',
+	'UseAlternationRowColor',
+	'VerticalLines',
+	'MultiLine',
+	'AutoMarkIncomplete',
+	'MaxHeight',
 	'Group',
 	'PagesRepresentation',
 	'Representation',
@@ -2071,18 +3133,27 @@ export function layoutDefaults(dictionary?: FormItemPropertyDictionary): LayoutD
 async function loadFormViewerHtml(
 	webview: vscode.Webview,
 	extensionUri: vscode.Uri,
-	viewModel: FormViewerViewModel
+	viewModel: FormViewerViewModel,
+	previewOnly = false
 ): Promise<string> {
-	const templatePath = vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'form-viewer.html');
-	const template = await fs.readFile(templatePath.fsPath, 'utf8');
+	const template = await loadWebviewTemplate(extensionUri, 'form-viewer.html');
 	const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'form-viewer.css'));
 	const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'form-viewer.js'));
 	const nonce = createNonce();
-	const initialJson = JSON.stringify(viewModel).replaceAll('<', String.raw`\u003c`);
+	const initialJson = JSON.stringify({ ...viewModel, previewOnly }).replaceAll('<', String.raw`\u003c`);
+	const [headerIcon, attributeIcon] = await Promise.all([
+		metadataHeaderIcon(extensionUri, 'CommonForm'),
+		metadataHeaderIcon(extensionUri, 'CommonAttribute'),
+	]);
 	return template
+		.replaceAll('{{HEADER_ICON}}', () => headerIcon)
+		.replaceAll('{{ATTRIBUTE_ICON}}', () => attributeIcon)
 		.replaceAll('{{CSP_SOURCE}}', () => webview.cspSource)
 		.replaceAll('{{NONCE}}', () => nonce)
 		.replaceAll('{{CSS_URI}}', () => cssUri.toString())
+		.replaceAll('{{PICTURES_URI}}', () => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'shared', 'command-pictures.js')).toString())
+		.replaceAll('{{METADATA_TYPES_URI}}', () => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'shared', 'metadata-types.js')).toString())
+		.replaceAll('{{UI_JS_URI}}', () => webviewUiScriptUri(webview, extensionUri))
 		.replaceAll('{{JS_URI}}', () => jsUri.toString())
 		.replaceAll('{{INITIAL_JSON}}', () => initialJson)
 		.replaceAll('{{FORM_TITLE}}', () => escapeHtml(viewModel.formTitle || viewModel.title));

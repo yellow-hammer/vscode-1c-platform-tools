@@ -80,6 +80,10 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		title: 'Остановить прогон в открытом сеансе Vanessa Automation. Передайте runId из test_vanessaSessionRun для проверки перед остановкой. Сеанс остаётся открытым',
 		category: TESTING,
 	},
+	'1c-platform-tools.test.yaxunitSessionRun': {
+		title: 'Запустить модуль YAxUnit (modulePath) или его методы (methods). Первый запуск из активной ИБ оставляет 1С открытой. Повтор передаёт сохранённый текст модуля в тот же сеанс. В data.source возвращается infobase или module.',
+		category: TESTING,
+	},
 	'1c-platform-tools.test.yaxunit': {
 		title: 'Запустить тесты YAxUnit; результат берётся из jUnit-отчёта прогона',
 		category: TESTING,
@@ -131,6 +135,10 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 	'1c-platform-tools.test.validateEdt': {
 		title: 'Проверить проект EDT и вернуть результат; на выгрузке конфигуратора и на vanessa-runner 2 команда отказывает',
 		category: TESTING,
+	},
+	'1c-platform-tools.edt.import': {
+		title: 'Импортировать выгрузку конфигуратора вместе с расширениями в проект 1C:EDT. Имя проекта передайте в projectName',
+		category: EDT,
 	},
 	'1c-platform-tools.edt.validate': {
 		title: 'Проверить проект EDT и показать замечания в Problems; таблица в ответ не входит',
@@ -209,7 +217,7 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		category: CONFIGURATION,
 	},
 	'1c-platform-tools.cf.loadIncrement': {
-		title: 'Загрузить в ИБ только изменённые объекты конфигурации. Для выгрузки конфигуратора параметр sha задаёт коммит сравнения. Для проекта EDT нужен vanessa-runner 3, sha не используется',
+		title: 'Загрузить изменения конфигурации в ИБ. Параметр sha используется только в vanessa-runner 2.x',
 		category: CONFIGURATION,
 	},
 	'1c-platform-tools.cf.loadByList': {
@@ -225,7 +233,7 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		category: CONFIGURATION,
 	},
 	'1c-platform-tools.cf.dumpIncrement': {
-		title: 'Выгрузить в исходный код только изменённые объекты конфигурации',
+		title: 'Выгрузить изменения конфигурации в исходный код',
 		category: CONFIGURATION,
 	},
 	'1c-platform-tools.cf.unload': {
@@ -252,6 +260,10 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		title: 'Загрузить расширения в ИБ из исходного кода проекта',
 		category: EXTENSIONS,
 	},
+	'1c-platform-tools.cfe.loadIncrement': {
+		title: 'Загрузить изменения расширений в ИБ с помощью vanessa-runner 3 или новее',
+		category: EXTENSIONS,
+	},
 	'1c-platform-tools.cfe.loadByList': {
 		title: 'Загрузить в ИБ объекты расширений по списку из objlist.txt',
 		category: EXTENSIONS,
@@ -262,6 +274,10 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 	},
 	'1c-platform-tools.cfe.dump': {
 		title: 'Выгрузить расширения ИБ в исходный код проекта; пустой каталог расширений заполняется по списку из базы',
+		category: EXTENSIONS,
+	},
+	'1c-platform-tools.cfe.dumpIncrement': {
+		title: 'Выгрузить изменения расширений в исходный код',
 		category: EXTENSIONS,
 	},
 	'1c-platform-tools.cfe.unload': {
@@ -388,7 +404,15 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		category: SERVER,
 	},
 	'1c-platform-tools.server.debug': {
-		title: 'Запустить отладку через автономный сервер ibsrv',
+		title: 'Запустить отладку через автономный сервер ibsrv при включённой настройке server.debug',
+		category: SERVER,
+	},
+	'1c-platform-tools.server.openInBrowser': {
+		title: 'Открыть публикацию в браузере может только пользователь. Адрес доступен через env_status',
+		category: SERVER,
+	},
+	'1c-platform-tools.server.selectServices': {
+		title: 'Сервисы для публикации выбирает пользователь в меню автономного сервера',
 		category: SERVER,
 	},
 

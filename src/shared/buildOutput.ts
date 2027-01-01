@@ -125,15 +125,6 @@ function substitute(template: string, target: BuildOutputTarget): { value: strin
 	return { error: `Нет значения \${${missing}} для ${target.label}${reason ? `: ${reason}` : ''}` };
 }
 
-/** Каталог через прямые разделители, без хвостового. */
-function normalizeDirectory(value: string): string {
-	const slashed = value.replaceAll('\\', '/');
-	if (path.posix.isAbsolute(slashed) || path.win32.isAbsolute(slashed)) {
-		return slashed.length > 1 ? slashed.replace(/\/+$/, '') : slashed;
-	}
-	return path.posix.normalize(slashed).replace(/\/+$/, '') || '.';
-}
-
 /** Имя файла по шаблону без расширения. */
 function resolveName(template: string, target: BuildOutputTarget): { name: string } | { error: string } {
 	if (/[/\\]/.test(template)) {
@@ -179,7 +170,8 @@ function resolveTarget(
 		}
 		name = resolved.name;
 	}
-	return { file: path.posix.join(normalizeDirectory(directory), `${name}.${target.type}`) };
+	const file = path.join(directory.replaceAll('\\', '/'), `${name}.${target.type}`);
+	return { file: file.replaceAll('\\', '/') };
 }
 
 /**

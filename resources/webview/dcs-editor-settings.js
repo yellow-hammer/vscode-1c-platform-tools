@@ -1610,6 +1610,7 @@ window.DcsEditorSettings = function (core) {
 				card.title = WIZARD_TYPE_HINTS[type.value];
 				radio.setAttribute('aria-description', WIZARD_TYPE_HINTS[type.value]);
 				card.appendChild(radio);
+				card.appendChild(core.commandIcon(type.value));
 				const text = el('span', 'dcs-wizard-card-text');
 				text.appendChild(el('span', 'dcs-wizard-card-title', type.label));
 				card.appendChild(text);
@@ -2088,6 +2089,7 @@ window.DcsEditorSettings = function (core) {
 			left.appendChild(el('div', 'dcs-wizard-col-title', 'Доступные поля'));
 			const search = el('input', 'edit-input dcs-wizard-search');
 			search.type = 'search';
+			search.readOnly = false;
 			search.placeholder = 'Поиск поля';
 			search.setAttribute('aria-label', 'Поиск среди доступных полей');
 			search.value = ui.search[step];
@@ -2315,6 +2317,7 @@ window.DcsEditorSettings = function (core) {
 
 		const opened = pushDialog({
 			title: (ctx.newVariant ? 'Конструктор настроек: новый вариант «' : 'Конструктор настроек: вариант «') + ctx.variant + '»',
+			icon: 'wizard',
 			width: 'wide',
 			onClose: () => {
 				if (core.wizardRerender === onWizardDescribed) {
@@ -2581,6 +2584,7 @@ window.DcsEditorSettings = function (core) {
 			hint.appendChild(el('span', '', 'Структура пуста.'));
 			const start = el('button', 'ghost-btn dcs-btn-small', 'Собрать структуру конструктором');
 			start.type = 'button';
+			start.disabled = core.supportLocked;
 			start.addEventListener('click', () => {
 				startSettingsWizard(variantName);
 			});
