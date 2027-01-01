@@ -6,6 +6,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	buildODataUrl,
+	elementPath,
 	entitySetOf,
 	limitPayload,
 	metadataHasEntitySet,
@@ -112,6 +113,13 @@ describe('odataRequest: запрос', () => {
 	test('знаки # и ? в ключе не обрывают путь', () => {
 		assert.equal(buildODataUrl(ROOT, "Catalog_X(Code='A#1')"), `${ROOT}Catalog_X(Code='A%231')?$format=json`);
 		assert.equal(buildODataUrl(ROOT, "Catalog_X(Code='A%231%3F')?$top=1"), `${ROOT}Catalog_X(Code='A%231%3F')?$top=1&$format=json`);
+	});
+
+	test('путь записи сохраняет составной ключ со спецсимволами в строковом измерении', () => {
+		for (const value of ['А/Б(2)', 'C%233%3F', "О''Б"]) {
+			const path = `InformationRegister_РегистрСведений1(Period=datetime'2025-01-01T00:00:00',Измерение1='${value}')`;
+			assert.equal(elementPath(`${path}?$select=Ресурс1`), path);
+		}
 	});
 
 	test('$metadata запрашивается без $format', () => {
@@ -349,6 +357,8 @@ describe('odataClient', () => {
 	for (const { title, resource, options } of [
 		{ title: 'select и expand', resource: "Catalog_X(guid'1')", options: { select: 'Ref_Key,Description', expand: 'Владелец' } },
 		{ title: '$select и $expand в ресурсе', resource: "Catalog_X(guid'1')?$select=Ref_Key,Description&$expand=Владелец", options: undefined },
+		{ title: 'параметры после слеша', resource: "/Catalog_X(guid'1')/?$select=Description", options: undefined },
+		{ title: 'параметры после закодированного ключа', resource: 'Catalog_X%28guid%271%27%29?$select=Description', options: undefined },
 	]) {
 		test(`405 на PATCH: ${title} не сужают элемент для PUT`, async () => {
 			const calls: Array<{ url: string; method: string; body?: string }> = [];
@@ -378,6 +388,8 @@ describe('odataClient', () => {
 			);
 			assert.equal(outcome.success, true, outcome.error ?? '');
 			assert.deepEqual(calls.map((call) => call.method), ['PATCH', 'GET', 'PUT']);
+			assert.equal(calls[0].url, buildODataUrl(ROOT, resource, options));
+			assert.equal(calls[1].url, buildODataUrl(ROOT, resource.split('?')[0]));
 			assert.deepEqual(JSON.parse(calls[2].body ?? ''), { ...element, Description: 'Б' });
 			assert.equal(calls[2].url, calls[1].url);
 		});
@@ -386,32 +398,44 @@ describe('odataClient', () => {
 	for (const { title, resource, options } of [
 		{ title: 'набор с filter и top', resource: 'Catalog_X', options: { filter: "Code eq '000000002'", top: 1 } },
 		{ title: 'набор с отбором в ресурсе', resource: "Catalog_X?$filter=Code eq '000000002'&$top=1", options: undefined },
+		{ title: 'набор с пустыми скобками', resource: 'Catalog_X()', options: undefined },
 		{ title: 'табличная часть элемента', resource: "Catalog_X(guid'1')/Товары", options: undefined },
+		{ title: 'табличная часть с пустыми скобками', resource: "Catalog_X(guid'1')/Товары()", options: undefined },
+		{
+			title: 'срез последних с периодом',
+			resource: "InformationRegister_РегистрСведений1/SliceLast(Period=datetime'2026-02-01T00:00:00')",
+			options: { top: 1 },
+		},
 	]) {
 		test(`405 на PATCH без ключа элемента: ${title} не читается и не записывается`, async () => {
-			const methods: string[] = [];
-			const fetchImpl: FetchLike = async (_url, init) => {
-				methods.push(init.method);
-				const body = init.method === 'PATCH' ? '' : JSON.stringify({ 'odata.metadata': 'm', value: [{ Ref_Key: '1' }, { Ref_Key: '2' }] });
-				const status = init.method === 'PATCH' ? 405 : 200;
-				return {
-					status,
-					statusText: '',
-					ok: status < 300,
-					headers: { get: (name: string) => (name.toLowerCase() === 'content-length' ? String(Buffer.byteLength(body)) : null) },
-					text: async () => body,
-				};
-			};
+			const calls: Array<{ url: string; init: Parameters<FetchLike>[1] }> = [];
 			const outcome = await callOData(
 				{ serviceRoot: ROOT, method: 'PATCH', resource, options, body: { Description: 'Б' } },
-				fetchImpl
+				fakeFetch({ [ROOT]: { status: 405, body: '' } }, calls)
 			);
-			assert.deepEqual(methods, ['PATCH']);
+			assert.deepEqual(calls.map((call) => call.init.method), ['PATCH']);
 			assert.equal(outcome.success, false);
 			assert.equal(outcome.status, 405);
 			assert.match(outcome.error ?? '', /укажите ключ/);
 		});
 	}
+
+	test('405 на PATCH: если вместо элемента пришёл набор, клиент не отправляет его в PUT', async () => {
+		const resource = "Catalog_X(guid'1')";
+		const options = { select: 'Description' };
+		const calls: Array<{ url: string; init: Parameters<FetchLike>[1] }> = [];
+		const fetchImpl = fakeFetch({
+			[buildODataUrl(ROOT, resource, options)]: { status: 405, body: '' },
+			[buildODataUrl(ROOT, resource)]: { status: 200, body: JSON.stringify({ 'odata.metadata': 'm', value: [{ Ref_Key: '1' }] }) },
+		}, calls);
+		const outcome = await callOData(
+			{ serviceRoot: ROOT, method: 'PATCH', resource, options, body: { Description: 'Б' } },
+			fetchImpl
+		);
+		assert.equal(outcome.success, false);
+		assert.deepEqual(calls.map((call) => call.init.method), ['PATCH', 'GET']);
+		assert.match(outcome.error ?? '', /набор/);
+	});
 
 	test('PUT требует тело запроса', async () => {
 		const outcome = await callOData({ serviceRoot: ROOT, method: 'PUT', resource: "Catalog_X(guid'1')" }, fakeFetch({}));

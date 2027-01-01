@@ -9,8 +9,8 @@ import { metadataEntitySets } from './odataComposition';
 import {
 	basicAuthorization,
 	buildODataUrl,
+	elementPath,
 	entitySetOf,
-	hasElementKey,
 	limitPayload,
 	metadataHasEntitySet,
 	parseODataError,
@@ -365,7 +365,8 @@ async function patchViaPut(call: ODataCall, fetchImpl: FetchLike, patchSummary: 
 	});
 
 	// Без ключа чтение вернуло бы набор целиком: параметры выборки ниже отбрасываются
-	if (!hasElementKey(call.resource)) {
+	const resource = elementPath(call.resource);
+	if (!resource) {
 		return failed("в ресурсе нет ключа элемента, укажите ключ, например Catalog_Товары(guid'…')");
 	}
 
@@ -380,7 +381,7 @@ async function patchViaPut(call: ODataCall, fetchImpl: FetchLike, patchSummary: 
 	}
 
 	// С $select пришла бы часть полей, и PUT сбросил бы остальные; $expand добавил бы в тело вложенные объекты
-	const element: ODataCall = { ...call, resource: call.resource.split('?')[0], options: undefined };
+	const element: ODataCall = { ...call, resource, options: undefined };
 	const read = await callOData({ ...element, method: 'GET', body: undefined, fullBody: true }, fetchImpl);
 	if (!read.success) {
 		return failed(`элемент не прочитан: ${read.error ?? read.summary}`);
@@ -392,6 +393,9 @@ async function patchViaPut(call: ODataCall, fetchImpl: FetchLike, patchSummary: 
 	const current = Object.fromEntries(
 		Object.entries(read.data).filter(([key]) => !key.startsWith('odata.') && !key.includes('@'))
 	);
+	if (Object.keys(current).length === 1 && readCount(current) !== undefined) {
+		return failed('вместо одного элемента сервер вернул набор записей');
+	}
 
 	const put = await callOData({ ...element, method: 'PUT', body: { ...current, ...changes } }, fetchImpl);
 	return {
