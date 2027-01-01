@@ -1,4 +1,4 @@
-# Линт, компиляция и тесты расширения в PR и в main.
+# Линт, компиляция, тесты и сборка VSIX в PR и в main.
 name: CI
 
 on:
@@ -40,6 +40,9 @@ jobs:
 
       - name: Запустить тесты (через xvfb для Extension Host)
         run: xvfb-run -a npm test
+
+      - name: Собрать VSIX
+        run: npm run package
 
   # Живой разбор argv и кодировки вывода. Очередь macOS не должна задерживать PR.
   processes:
