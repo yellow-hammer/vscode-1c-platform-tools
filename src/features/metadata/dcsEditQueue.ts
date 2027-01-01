@@ -1,3 +1,4 @@
+import { directoryKey } from '../../shared/projectLayout';
 import type { DcsPanelMessage } from './dcsPanelMessages';
 import type { DcsInfoDto, DcsNodeDto, DcsSettingsDto } from './dcsEditorPanel';
 
@@ -5,8 +6,8 @@ type FlagEdit = { message: DcsPanelMessage; changes: Map<string, boolean>; count
 const closingWrites = new Map<string, Promise<void>>();
 
 /** Повторное открытие ждёт записи только своей схемы. */
-export function closingDcsFlags(file: string): Promise<void> | undefined {
-	return closingWrites.get(file);
+export function closingDcsEdits(file: string): Promise<void> | undefined {
+	return closingWrites.get(directoryKey(file));
 }
 
 const sections = { 'dcs/set-selection': 'selection', 'dcs/set-filter': 'filter', 'dcs/set-order': 'order' } as const;
@@ -22,18 +23,30 @@ function address(message: DcsPanelMessage): string {
 }
 
 /**
- * Объединяет соседние щелчки до начала записи в общей очереди md-sparrow.
- * Задача встаёт в очередь сразу, поэтому повторное открытие может дождаться всех принятых правок.
+ * Все правки вкладки сразу попадают в общую очередь md-sparrow.
+ * Для повторного открытия достаточно дождаться последней из них.
  */
-export function createDcsFlagQueue(
+export function createDcsEditQueue(
 	enqueue: (job: () => Promise<void>) => Promise<void>,
-	write: (edit: FlagEdit) => Promise<void>
+	writeFlag: (edit: FlagEdit) => Promise<void>
 ) {
 	let tail: FlagEdit | undefined;
 	let last: Promise<void> | undefined;
 	let cancelled = false;
 
-	function receive(message: DcsPanelMessage): void {
+	function schedule(job: () => Promise<void>, flag?: FlagEdit): Promise<void> {
+		// Объединяем только соседние щелчки, пока запись ещё не началась.
+		tail = flag;
+		last = enqueue(async () => {
+			if (tail === flag) { tail = undefined; }
+			if (!cancelled) {
+				await job();
+			}
+		});
+		return last;
+	}
+
+	function receiveFlag(message: DcsPanelMessage): void {
 		if (!message.flag) { return; }
 		const { key, checked } = message.flag;
 		if (tail && address(tail.message) === address(message)) {
@@ -42,26 +55,23 @@ export function createDcsFlagQueue(
 			return;
 		}
 		const edit: FlagEdit = { message, changes: new Map([[key, checked]]), count: 1 };
-		tail = edit;
-		last = enqueue(async () => {
-			if (tail === edit) { tail = undefined; }
-			if (!cancelled) { await write(edit); }
-		});
+		void schedule(() => writeFlag(edit), edit);
 	}
 
-	// У временной схемы динамического списка закрытие без «Применить» отменяет черновик.
+	// Удалённый макет и временную схему динамического списка после закрытия не меняем.
 	function close(file?: string): void {
 		if (!file) { cancelled = true; return; }
 		const done = last;
 		if (!done) { return; }
-		closingWrites.set(file, done);
+		const key = directoryKey(file);
+		closingWrites.set(key, done);
 		const clear = () => {
-			if (closingWrites.get(file) === done) { closingWrites.delete(file); }
+			if (closingWrites.get(key) === done) { closingWrites.delete(key); }
 		};
 		void done.then(clear, clear);
 	}
 
-	return { receive, close };
+	return { run: (job: () => Promise<void>) => schedule(job), receiveFlag, close };
 }
 
 function settingsNode(settings: DcsSettingsDto, path: unknown): DcsSettingsDto | DcsNodeDto | undefined {

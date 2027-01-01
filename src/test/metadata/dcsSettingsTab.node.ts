@@ -11,7 +11,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { closingDcsFlags, createDcsFlagQueue, dcsFlagPayload } from '../../features/metadata/dcsFlagEdits';
+import { closingDcsEdits, createDcsEditQueue, dcsFlagPayload } from '../../features/metadata/dcsEditQueue';
 import { createMdSparrowMutationRunner } from '../../features/metadata/mdSparrowMutationQueue';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { readEditorScript, withCoreAccessors } from '../fixtures/helpers/dcsEditorScript';
@@ -2186,13 +2186,13 @@ describe('«Настройки»: правки списков «Выбранны
 			kind: 'case' as const, dataPath, cases: [{}, {}],
 		})) };
 		const written: object[] = [];
-		const queue = createDcsFlagQueue(createMdSparrowMutationRunner(), async (edit) => {
+		const queue = createDcsEditQueue(createMdSparrowMutationRunner(), async (edit) => {
 			const patch = dcsFlagPayload(edit, {}, settings);
 			assert.ok(patch);
 			written.push(patch);
 		});
 		function change(dataPath: string, branch: number, checked: boolean) {
-			queue.receive({
+			queue.receiveFlag({
 				type: 'dcs/set-user-field', variant: 'Т2', payload: { dataPath, branch },
 				flag: { key: 'use', checked },
 			});
@@ -2203,7 +2203,7 @@ describe('«Настройки»: правки списков «Выбранны
 		change(other, 1, false);
 		const file = 'Т2/Template.xml';
 		queue.close(file);
-		await closingDcsFlags(file);
+		await closingDcsEdits(file);
 		assert.deepEqual(written, [
 			{ dataPath: field, branch: 0, use: false },
 			{ dataPath: field, branch: 1, use: true },
@@ -2223,11 +2223,11 @@ describe('«Настройки»: правки списков «Выбранны
 		}
 		const enqueue = createMdSparrowMutationRunner();
 		let saved = settings;
-		const { receive } = createDcsFlagQueue(enqueue, async (edit) => {
+		const { receiveFlag } = createDcsEditQueue(enqueue, async (edit) => {
 			saved = { selection: dcsFlagPayload(edit, {}, saved) };
 		});
 		for (const { type, path, items, flag } of h.sent) {
-			receive({ type, variant: 'Основной', payload: { path, items }, flag });
+			receiveFlag({ type, variant: 'Основной', payload: { path, items }, flag });
 		}
 		await enqueue(async () => undefined);
 		assert.deepEqual(saved.selection.items, settings.selection.items.map((item: object, index: number) =>
