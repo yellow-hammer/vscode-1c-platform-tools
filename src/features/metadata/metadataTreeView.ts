@@ -1438,6 +1438,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	/** Почему дерева нет, когда это не ошибка: например, проект OneScript. */
 	private _notice: string | undefined;
 	private _gitPaths: ReadonlySet<string> | undefined;
+	private _gitOwners?: Map<string, string>;
 	private _workspaceRoot: string | undefined;
 	private edtWatcher?: fs.FSWatcher;
 	/** `packagedef` проекта OneScript и пути, от которых зависит состав его библиотеки. */
@@ -1762,6 +1763,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		this._leavesByGroup.clear();
 		this._leavesBySubgroup.clear();
 		this._flatLeavesBySource.clear();
+		this._gitOwners = undefined;
 		this._notesBySource.clear();
 		this._objectChildrenByLeaf.clear();
 		this._nestedSubsystems.clear();
@@ -1914,6 +1916,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		this._leavesByGroup.clear();
 		this._leavesBySubgroup.clear();
 		this._flatLeavesBySource.clear();
+		this._gitOwners = undefined;
 		this._notesBySource.clear();
 		this._objectChildrenByLeaf.clear();
 		this._nestedSubsystems.clear();
@@ -2199,6 +2202,52 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			return [...group.tasks];
 		}
 		return group.tasks.filter((task) => this.textMatches(String(task.label ?? '')));
+	}
+
+	/** Описание, модуль и формы считаем один раз, даже если изменены сразу несколько файлов. */
+	countChangedObjects(paths: ReadonlySet<string>): number {
+		if (!paths.size) {
+			return 0;
+		}
+		// Индекс строится один раз для загруженного дерева. Дальше обходим только изменения Git.
+		if (!this._gitOwners) {
+			const owners = new Map<string, string>();
+			const add = (file: string, dir: string) => {
+				const owner = directoryKey(file);
+				owners.set(owner, owner);
+				owners.set(directoryKey(dir), owner);
+			};
+			for (const { configurationXmlAbs: file, metadataRootAbs: root } of this._sourceItems) {
+				if (file && root) {
+					add(file, configurationModuleFile(root, formatOfFile(file), ''));
+				}
+			}
+			for (const leaves of this.leafGroups()) {
+				for (const leaf of leaves) {
+					const file = leaf.resourceUri?.fsPath;
+					if (file) {
+						add(file, objectDirectoryOf(file));
+					}
+				}
+			}
+			this._gitOwners = owners;
+		}
+		const changed = new Set<string>();
+		for (const key of paths) {
+			const owner = this._gitOwners.get(key);
+			if (owner) {
+				changed.add(owner);
+			}
+		}
+		return changed.size;
+	}
+
+	private leafGroups(): MetadataLeafTreeItem[][] {
+		return [
+			...this._flatLeavesBySource.values(),
+			...this._leavesByGroup.values(),
+			...this._leavesBySubgroup.values(),
+		];
 	}
 
 	get gitFilterActive(): boolean {
@@ -2491,12 +2540,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	 * @param fileAbs Абсолютный путь открытого файла.
 	 */
 	findLeafForFile(fileAbs: string): MetadataLeafTreeItem | undefined {
-		const groups: Iterable<MetadataLeafTreeItem[]> = [
-			...this._flatLeavesBySource.values(),
-			...this._leavesByGroup.values(),
-			...this._leavesBySubgroup.values(),
-		];
-		for (const leaves of groups) {
+		for (const leaves of this.leafGroups()) {
 			for (const leaf of leaves) {
 				const objectXml = leaf.resourceUri?.fsPath;
 				if (objectXml && metadataObjectOwnsFile(objectXml, fileAbs)) {

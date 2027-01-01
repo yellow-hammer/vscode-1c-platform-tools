@@ -20,6 +20,7 @@ import { readPipelines } from '../../shared/pipelines/pipelineFile';
 import type { Pipeline } from '../../shared/pipelines/pipelineTypes';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { withWorkspaceTrust } from '../../shared/workspaceTrust';
+import { currentProject } from '../../shared/workspaceProjects';
 
 const log = logger.scope('ui');
 
@@ -236,7 +237,7 @@ export function registerMainTreeCommands(
 		workspaceTasksCommands,
 	} = params;
 
-	const refreshCommand = vscode.commands.registerCommand('1c-platform-tools.tools.refresh', (options?: { silent?: boolean }) => {
+	const refreshCommand = vscode.commands.registerCommand('1c-platform-tools.tools.refresh', async (options?: { silent?: boolean }) => {
 		if (!isProjectRef.current) {
 			showNot1CProjectMessage();
 			return;
@@ -245,6 +246,10 @@ export function registerMainTreeCommands(
 		if (options?.silent) {
 			log.debug('Дерево обновлено');
 			return;
+		}
+		const kind = currentProject()?.kind;
+		if (vscode.workspace.isTrusted && (kind === 'designer' || kind === 'onec')) {
+			await VRunnerManager.getInstance().getVRunnerVersion(true);
 		}
 		notifyQuiet('Дерево обновлено');
 	});

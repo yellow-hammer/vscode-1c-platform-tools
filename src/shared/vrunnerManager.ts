@@ -1100,13 +1100,18 @@ export class VRunnerManager {
 		return this.activeSettingsSchema();
 	}
 
+	/** Уже определённая версия для текущего проекта и выбранного способа запуска. */
+	public getCachedVRunnerVersion(): VRunnerVersion | undefined {
+		return this.vrunnerVersionCacheByRoot.get(this.versionCacheKey()) ?? undefined;
+	}
+
 	/**
 	 * Версия vrunner из кэша детекта (для отображения в UI без ожидания).
 	 *
 	 * @returns Строка версии (например '3.0.0_beta') или undefined
 	 */
 	public getCachedVRunnerVersionLabel(): string | undefined {
-		return this.vrunnerVersionCacheByRoot.get(this.versionCacheKey())?.raw;
+		return this.getCachedVRunnerVersion()?.raw;
 	}
 
 	/**

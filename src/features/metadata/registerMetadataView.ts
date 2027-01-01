@@ -134,7 +134,7 @@ export function registerMetadataView(
 		})
 	);
 
-	registerMetadataGitFilter(context, metadataTreeProvider, metadataFilterProvider);
+	registerMetadataGitFilter(context, metadataTreeProvider, metadataFilterProvider, metadataTreeView);
 
 	const syncMetadataCatalogSelectionContext = (): void => {
 		const has = metadataTreeView.selection.some(
