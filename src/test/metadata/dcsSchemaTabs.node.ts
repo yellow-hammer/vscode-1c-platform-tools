@@ -947,6 +947,50 @@ describe('Текст запроса набора: запись по концу �
 	const GOOD = 'ВЫБРАТЬ\n\tВал.Ссылка КАК Ссылка\nИЗ\n\tСправочник.Валюты КАК Вал';
 	const BROKEN = 'ВЫБРАТЬ\n\tВал.Ссылка КАК Ссылка\nИЗ';
 
+	test('запрос списка: до ответа нельзя начать другую правку или закрыть окно, после отказа можно повторить', () => {
+		const body = Object.assign(el('div'), { inert: false });
+		const buttons = [{ id: 'query' }, { id: 'ok', primary: true }, { id: 'cancel' }];
+		const buttonEls = { query: el('button'), ok: el('button'), cancel: el('button') };
+		const shell = { box: el('div'), actionsEl: el('div'), buttonEls };
+		const level = { body, buttons, shell, isOpen: () => true, setError: (text: string) => errors.push(text) };
+		const errors: string[] = [];
+		const posted: string[] = [];
+		const code = `
+			const formListMode = 'query', background = null, document = {};
+			const dialogStack = { depth: () => 1, top: () => level, indexOf: () => 0 };
+			const vscode = { postMessage: msg => posted.push(msg.text) };
+			const affectedVariant = () => '', resourceRefusalText = (_, error) => error;
+			const setStatus = () => {}, clearReplyFocus = () => {}, retryQueryDrafts = () => {};
+			let saving = false, editOrigin, pendingVariant, pendingSelect, pendingDataSet, pendingRename, resourceReply, pendingPathCommit;
+			let closed = false;
+			function closeDialogLevels() { closed = true; }
+			level.shell.level = level;
+			${topFunction('send(type, fields) {')}
+			${topFunction('editSource() {')}
+			${topFunction('postEdit(type, fields) {')}
+			${topFunction('setDialogSaving(level, busy) {')}
+			${topFunction('renderDialogButtons(shell, buttons) {')}
+			${topFunction('cancelDialogLevel(level) {')}
+			${topFunction('onSaved(msg) {')}
+			return { send, onSaved, cancel: () => cancelDialogLevel(level), closed: () => closed };`;
+		const api = new Function('level', 'posted', code)(level, posted) as {
+			send(type: string, fields: { text: string }): boolean;
+			onSaved(msg: { ok: false; error: string }): void;
+			cancel(): void;
+			closed(): boolean;
+		};
+		assert.ok(api.send('dcs/apply-query', { text: GOOD }));
+		assert.ok(body.inert && buttonEls.query.disabled && buttonEls.ok.disabled && buttonEls.cancel.disabled);
+		api.cancel();
+		assert.equal(api.closed(), false);
+		assert.equal(api.send('dcs/apply-query', { text: BROKEN }), false);
+		api.onSaved({ ok: false, error: 'Ошибка записи' });
+		assert.deepEqual(errors, ['Ошибка записи']);
+		assert.ok(!body.inert && !buttonEls.query.disabled && !buttonEls.ok.disabled && !buttonEls.cancel.disabled);
+		assert.ok(api.send('dcs/apply-query', { text: GOOD }));
+		assert.deepEqual(posted, [GOOD, GOOD]);
+	});
+
 	test('конец правки: изменённый текст — setQuery и фоновая запись; неизменённый, пустой и тот же в полёте — ничего', () => {
 		const h = harness([{ name: 'Продажи', type: 'query', query: 'ВЫБРАТЬ 1 КАК А', autoFillFields: true }]);
 		h.api.commitQueryDraft('Продажи');

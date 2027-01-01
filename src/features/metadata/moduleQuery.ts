@@ -109,7 +109,7 @@ export async function editModuleQuery(context: vscode.ExtensionContext): Promise
 			void vscode.window.showWarningMessage(reason);
 			return;
 		}
-		const result = await editFormList(context, runtime, document, 'Список', 'query', query.text, [], '', path.basename(file), query.caret);
+		const result = await editFormList(context, runtime, document, { mode: 'module', query: query.text, caret: query.caret });
 		if (!result || !('query' in result) || result.query.replace(/\r\n/g, '\n') === query.text) {
 			return;
 		}

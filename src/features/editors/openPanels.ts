@@ -15,7 +15,7 @@ import * as vscode from 'vscode';
 import { onDidMoveMetadataFile } from '../metadata/metadataFileChanges';
 
 /** Вид вкладки: у одного файла бывают и свойства, и форма. */
-export type OpenPanelKind = 'objectProperties' | 'sourceProperties' | 'form' | 'dcsEditor' | 'spreadsheet' | 'jobSchedule';
+export type OpenPanelKind = 'objectProperties' | 'sourceProperties' | 'form' | 'formList' | 'dcsEditor' | 'spreadsheet' | 'jobSchedule';
 
 /** Открытые вкладки по ключу «вид + путь». */
 const panels = new Map<string, vscode.WebviewPanel>();
