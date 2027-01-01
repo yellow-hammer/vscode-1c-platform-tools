@@ -1200,7 +1200,11 @@ function renderInspector() {
 			fieldEdited();
 		}, 'textarea'));
 		host.appendChild(environmentField(node, true));
-
+		host.appendChild(liveField('Ограничение времени, с', node.timeout === undefined ? '' : String(node.timeout), (value) => {
+			const parsed = Number(value);
+			if (Number.isFinite(parsed) && parsed > 0) { node.timeout = parsed; } else { delete node.timeout; }
+			fieldEdited();
+		}, 'number'));
 	} else if (node.type === 'confirm') {
 		host.appendChild(liveField('Вопрос', node.message, (value) => {
 			node.message = value.trim() || 'Продолжить выполнение пайплайна?';
@@ -1218,11 +1222,6 @@ function renderInspector() {
 		host.appendChild(environmentField(node, true));
 	}
 
-	host.appendChild(liveField('Ограничение времени, с', node.timeout === undefined ? '' : String(node.timeout), (value) => {
-		const parsed = Number(value);
-		if (Number.isFinite(parsed) && parsed > 0) { node.timeout = parsed; } else { delete node.timeout; }
-		fieldEdited();
-	}, 'number'));
 	host.appendChild(liveField('Повтор при ошибке, раз', node.retry === undefined ? '' : String(node.retry), (value) => {
 		const parsed = Number(value);
 		if (Number.isFinite(parsed) && parsed > 0) { node.retry = Math.floor(parsed); } else { delete node.retry; }
