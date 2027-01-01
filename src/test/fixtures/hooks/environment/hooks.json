@@ -1,0 +1,9 @@
+{
+	"hooks": {
+		"*": {
+			"pre": "node record.cjs",
+			"post": "node record.cjs",
+			"onError": "node record.cjs"
+		}
+	}
+}

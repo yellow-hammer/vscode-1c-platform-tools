@@ -4,7 +4,9 @@ import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { StructuredCommandResult } from './commandExecutionTypes';
 import { logger } from './logger';
-import { projectRootKey } from './workspaceProjects';
+import { envName } from './ovmPaths';
+import { VRunnerManager } from './vrunnerManager';
+import { projectRootKey, runWithProject } from './workspaceProjects';
 import { untrustedWorkspaceBlocks, WORKSPACE_TRUST_REQUIRED } from './workspaceTrust';
 
 const execAsync = promisify(exec);
@@ -135,8 +137,8 @@ async function runPhase(
 	if (steps.length === 0) {
 		return;
 	}
-	const { commandId, cwd, args } = opts;
-	const env = buildEnv(commandId, cwd, args, phaseName, commandExitCode);
+	const { cwd } = opts;
+	const env = buildEnv(opts, phaseName, commandExitCode);
 	for (const step of steps) {
 		// Шаг могли добавить в редакторе и не заполнить: выполнять нечего
 		if (step.command.trim() === '') {
@@ -160,21 +162,20 @@ async function runPhase(
 	}
 }
 
-function buildEnv(
-	commandId: string,
-	cwd: string,
-	args: string[],
-	phase: string,
-	exitCode?: number
-): NodeJS.ProcessEnv {
-	return {
-		...process.env,
-		VRUNNER_COMMAND_ID: commandId,
-		VRUNNER_CWD: cwd,
-		VRUNNER_ARGS: args.join(' '),
+function buildEnv(opts: HookContext, phase: keyof HookEntry, exitCode?: number): NodeJS.ProcessEnv {
+	// Файлы окружения принадлежат проекту, даже если команда работает в подкаталоге.
+	const env = runWithProject(opts.workspaceRoot, () => VRunnerManager.getInstance().launchEnv());
+	const hook = {
+		VRUNNER_COMMAND_ID: opts.commandId,
+		VRUNNER_CWD: opts.cwd,
+		VRUNNER_ARGS: opts.args.join(' '),
 		VRUNNER_PHASE: phase,
-		...(exitCode !== undefined ? { VRUNNER_EXIT_CODE: String(exitCode) } : {}),
+		VRUNNER_EXIT_CODE: exitCode?.toString(),
 	};
+	for (const [name, value] of Object.entries(hook)) {
+		env[envName(env, name)] = value;
+	}
+	return env;
 }
 
 interface HookContext {
@@ -316,7 +317,7 @@ export async function runHookPhaseDry(
 	const lines: string[] = [];
 	// Команда не запускалась, поэтому код её завершения подставляем сами
 	const commandExitCode = { pre: undefined, post: 0, onError: 1 }[phase];
-	const env = buildEnv(commandId, workspaceRoot, [], phase, commandExitCode);
+	const env = buildEnv({ commandId, workspaceRoot, cwd: workspaceRoot, args: [] }, phase, commandExitCode);
 	for (const step of steps) {
 		if (step.command.trim() === '') {
 			continue;
