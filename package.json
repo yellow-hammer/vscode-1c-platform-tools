@@ -68,7 +68,7 @@
   },
   "engines": {
     "vscode": "^1.125.0",
-    "node": ">=20.0.0"
+    "node": ">=24.5.0"
   },
   "categories": [
     "Debuggers",
