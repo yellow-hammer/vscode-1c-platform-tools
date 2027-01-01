@@ -52,7 +52,6 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 - **результат** — жди ответ и читай его;
 - **без исхода** — ответ только подтверждает запуск, stdout операции нет;
 - **отказ** означает, что операция не выполнена. Для ручного выбора в окне смена `wait` не даёт агенту недостающих параметров.
-- **пустой** — обработчик ничего не возвращает. При `wait: true` канал отвечает, что wait не поддерживается, хотя действие уже могло выполниться. Вызывай с `wait: false` и не повторяй вызов из-за этой фразы.
 
 При ошибке запуска не используй старый отчёт. Для тестов сверь `tests` (`total`, `passed`, `failed`, `errors`, `skipped`, `reportPath`, `failedTests`) со свежим отчётом и ожидаемыми именами. Успех вызова без подтверждения нужного теста не доказывает его прохождение. Для `syntaxCheck_run` проверь целевую ИБ. В `errors` приходят `filepath`, `metadataPath`, `severity` и `message` из отчёта этой проверки. Неуспех без `errors` не означает, что ошибок нет. Исправляй исходники только по поручению.
 
@@ -77,7 +76,7 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `cf_load` | `1c-platform-tools.cf.load` | результат | `updateDb` |
 | `cf_loadInc` | `1c-platform-tools.cf.loadIncrement` | результат | `sha`, `updateDb` |
 | `cf_loadFile` | `1c-platform-tools.cf.loadFile` | результат | `updateDb` |
-| `cf_loadByList` | `1c-platform-tools.cf.loadByList` | отказ | «Загрузка по objlist.txt требует подготовки списка в UI; wait: true недоступен» |
+| `cf_loadByList` | `1c-platform-tools.cf.loadByList` | результат | Только файлы конфигурации из `.1cpt/objlist.txt` |
 | `cf_dump` | `1c-platform-tools.cf.dump` | результат | |
 | `cf_dumpInc` | `1c-platform-tools.cf.dumpIncrement` | результат | |
 | `cf_unload` | `1c-platform-tools.cf.unload` | результат | `outputDirectory`, `outputName` |
@@ -102,7 +101,7 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `cfe_load` | `1c-platform-tools.cfe.load` | результат | `extensions`, `updateDb` |
 | `cfe_loadInc` | `1c-platform-tools.cfe.loadIncrement` | результат | `extensions`, `updateDb` |
 | `cfe_loadFile` | `1c-platform-tools.cfe.loadFile` | результат | `extensions` |
-| `cfe_loadByList` | `1c-platform-tools.cfe.loadByList` | отказ | «Частичная загрузка расширений по objlist — несколько шагов; wait: true недоступен» |
+| `cfe_loadByList` | `1c-platform-tools.cfe.loadByList` | результат | Только файлы выбранных расширений из `.1cpt/objlist.txt` |
 | `cfe_dump` | `1c-platform-tools.cfe.dump` | результат | `extensions` |
 | `cfe_dumpInc` | `1c-platform-tools.cfe.dumpIncrement` | результат | `extensions` |
 | `cfe_unload` | `1c-platform-tools.cfe.unload` | результат | `extensions`, `outputDirectory`, `outputName` |
@@ -110,7 +109,6 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `cfe_decompile` | `1c-platform-tools.cfe.decompile` | результат | `extensions` |
 | `cfe_convert` | `1c-platform-tools.cfe.convert` | результат | `extensions` |
 | `cfe_updateDb` | `1c-platform-tools.cfe.updateDb` | результат | `extensions` |
-| `cfe_borrowObject` | `1c-platform-tools.cfe.borrowObject` | пустой | нужен выделенный узел основной конфигурации, при нескольких подходящих расширениях выбор в окне. Через MCP не вызывай |
 
 Тестовые расширения (каталог задаёт настройка `1c-platform-tools.test.directoryName`, отбор — `1c-platform-tools.test.cfe.selected`):
 
@@ -137,7 +135,7 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `infobase_runUpdateHandlers` | `1c-platform-tools.infobase.runUpdateHandlers` | результат |
 | `infobase_init` | `1c-platform-tools.infobase.initialize` | результат |
 | `infobase_dumpDt` | `1c-platform-tools.infobase.dumpDt` | результат |
-| `infobase_restoreDt` | `1c-platform-tools.infobase.restoreDt` | отказ при обоих значениях `wait`. Восстановление заменяет содержимое ИБ, файл выбирает пользователь в окне |
+| `infobase_restoreDt` | `1c-platform-tools.infobase.restoreDt` | результат. Обязательны `dtFile`, `ibConnection` и `confirmRestore: true` после согласия пользователя на замену содержимого базы |
 | `infobase_blockExtRes` | `1c-platform-tools.infobase.blockExternalResources` | результат |
 
 ## Внешние обработки и отчёты
@@ -148,9 +146,9 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `epf_decompileProc` | `1c-platform-tools.epf.decompileProcessor` | результат | |
 | `epf_compileReport` | `1c-platform-tools.epf.compileReport` | результат | `outputDirectory`, `outputName` |
 | `epf_decompileReport` | `1c-platform-tools.epf.decompileReport` | результат | |
-| `epf_clearCache` | `1c-platform-tools.epf.clearCache` | отказ | С `wait: false` удаляет файл кэша, собранные файлы оставляет |
+| `epf_clearCache` | `1c-platform-tools.epf.clearCache` | результат | После согласования удаляет `build/cache.json`, собранные файлы оставляет |
 | `epf_run` | `1c-platform-tools.epf.run` | результат | `execute`, `command`; нужен хотя бы один |
-| `epf_addBspRegistration` | `1c-platform-tools.epf.addBspRegistration` | пустой | спрашивает представление и пишет в выделенный объект; для агента не вызывай |
+| `epf_addBspRegistration` | `1c-platform-tools.epf.addBspRegistration` | результат | `objectPath` к XML или MDO внешнего объекта, необязательное представление `presentation` |
 
 ## Запуск, сервер, отладка
 
@@ -160,7 +158,7 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 |---|---|---|
 | `run_designer` | `1c-platform-tools.run.designer` | результат |
 | `run_enterprise` | `1c-platform-tools.run.enterprise` | результат |
-| `run_edt` | `1c-platform-tools.run.edt` | пустой |
+| `run_edt` | `1c-platform-tools.run.edt` | без исхода |
 | `server_start` | `1c-platform-tools.server.start` | без исхода |
 | `server_stop` | `1c-platform-tools.server.stop` | без исхода |
 | `server_restart` | `1c-platform-tools.server.restart` | без исхода |
@@ -211,12 +209,12 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `env_selectEnvironment` | `1c-platform-tools.env.selectEnvironment` | результат |
 | `env_clearOverrides` | `1c-platform-tools.env.clearOverrides` | результат |
 | `env_refreshVersion` | `1c-platform-tools.env.refreshVersion` | результат |
-| `env_editSettingsFile` | `1c-platform-tools.env.editSettingsFile` | пустой |
-| `env_openProfileEditor` | `1c-platform-tools.env.openProfileEditor` | пустой |
+| `env_editSettingsFile` | `1c-platform-tools.env.editSettingsFile` | без исхода |
+| `env_openProfileEditor` | `1c-platform-tools.env.openProfileEditor` | без исхода |
 | `serviceFiles_createRecommendedSet` | `1c-platform-tools.serviceFiles.createRecommendedSet` | список созданных файлов |
-| `serviceFiles_createGitignore` | `1c-platform-tools.serviceFiles.createGitignore` | пустой |
-| `serviceFiles_createGitattributes` | `1c-platform-tools.serviceFiles.createGitattributes` | пустой |
-| `serviceFiles_createEnvJson` | `1c-platform-tools.serviceFiles.createEnvJson` | пустой |
+| `serviceFiles_createGitignore` | `1c-platform-tools.serviceFiles.createGitignore` | список созданных файлов |
+| `serviceFiles_createGitattributes` | `1c-platform-tools.serviceFiles.createGitattributes` | список созданных файлов |
+| `serviceFiles_createEnvJson` | `1c-platform-tools.serviceFiles.createEnvJson` | список созданных файлов |
 
 Для смены активного профиля вызови `env_selectProfile` с `profile` (id, имя файла или подпись). Без параметра получишь ошибку со списком доступных профилей. Для одного запуска найди файл в `profiles` и передай `settingsFile` рабочей команде либо `profile` в `pipelines_run`. Проверь переопределения шагов.
 
@@ -239,7 +237,7 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `syntaxCheck_run` | `1c-platform-tools.syntaxCheck.run` | результат |
 | `syntaxCheck_refresh` | `1c-platform-tools.syntaxCheck.refresh` | без исхода |
 | `syntaxCheck_clear` | `1c-platform-tools.syntaxCheck.clear` | без исхода |
-| `test_allure` | `1c-platform-tools.test.allure` | отказ |
+| `test_allure` | `1c-platform-tools.test.allure` | результат |
 | `test_configure` | `1c-platform-tools.test.configure` | результат |
 | `test_compileEpf` | `1c-platform-tools.test.compileEpf` | результат |
 | `test_decompileEpf` | `1c-platform-tools.test.decompileEpf` | результат |
@@ -253,7 +251,7 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 
 При отладке VA запускай сценарий с wait: false и сохрани runId. Если после долгого останова VA не нашла окно, сверь шаг через `test_vanessaSessionStatus` с этим runId и проверь ВыполнениеСценариев.МаксимальноеВремяВыполненияДействия в параметрах VA. По умолчанию клиенту даётся 600 секунд на действие. Без просьбы пользователя лимит не меняй.
 
-`test_allure` при `wait: true` отвечает «Allure-отчёт открывается в браузере; wait: true недоступен» и отчёт не строит. Вызов с `wait: false` строит отчёт и открывает его в браузере.
+`test_allure` строит отчёт и возвращает путь к нему. Если пользователь попросил открыть отчёт в браузере, передай `wait: false`.
 
 `test_configure`: `frameworks` — `vanessa`, `xunit`, `yaxunit`, `onescript`, `onebdd`. Перечисленные включаются, остальные выключаются. Без `frameworks` агентный вызов возвращает ошибку.
 
@@ -261,16 +259,16 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 
 ## EDT
 
-Импорт принимает выгрузку конфигуратора, остальные команды работают с проектом EDT. Для проверки с результатом используй `test_validateEdt`.
+Импорт принимает выгрузку 1C:Конфигуратор, остальные команды работают с проектом 1C:EDT. Для проверки через vanessa-runner 3 используй `test_validateEdt`.
 
 | Инструмент | Command ID | wait: true |
 |---|---|---|
 | `edt_import` | `1c-platform-tools.edt.import` | итог импорта, имя проекта в `projectName` |
-| `edt_export` | `1c-platform-tools.edt.export` | пустой |
-| `edt_validate` | `1c-platform-tools.edt.validate` | пустой |
-| `edt_formatModules` | `1c-platform-tools.edt.formatModules` | пустой |
-| `edt_sortProj` | `1c-platform-tools.edt.sortProject` | пустой |
-| `edt_projectInfo` | `1c-platform-tools.edt.projectInfo` | пустой |
+| `edt_export` | `1c-platform-tools.edt.export` | результат |
+| `edt_validate` | `1c-platform-tools.edt.validate` | результат |
+| `edt_formatModules` | `1c-platform-tools.edt.formatModules` | результат |
+| `edt_sortProj` | `1c-platform-tools.edt.sortProject` | результат |
+| `edt_projectInfo` | `1c-platform-tools.edt.projectInfo` | результат |
 
 ## Сеансы
 
@@ -295,7 +293,7 @@ description: Инструменты MCP сервера mcp-1c-platform-tools. И
 | `pipelines_run` | `1c-platform-tools.pipelines.run` | результат |
 | `tasks_edit` | `1c-platform-tools.tasks.edit` | без исхода |
 | `tasks_view` | `1c-platform-tools.tasks.view` | без исхода |
-| `properties_show` | `1c-platform-tools.properties.show` | пустой |
+| `properties_show` | `1c-platform-tools.properties.show` | без исхода |
 
 `pipelines_run`: параметр `pipeline` обязателен (id или название из `env_status`, поле pipelines). Без него команда не выбирает цепочку сама. `profile` и `environment` задают профиль и окружение на этот прогон вместо выбранных в редакторе; свои у цепочки и шагов в файле остаются.
 

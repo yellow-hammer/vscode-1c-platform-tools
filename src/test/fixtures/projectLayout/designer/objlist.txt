@@ -1,0 +1,2 @@
+src/cf/Configuration.xml
+src/cfe/МоёРасширение/Configuration.xml

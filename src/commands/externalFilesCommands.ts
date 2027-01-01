@@ -268,32 +268,34 @@ export class ExternalFilesCommands extends BaseCommand {
 	}
 
 	async clearCache(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const reject = this.rejectIfWait(opts, 'Очистка кэша выполняется без запуска vrunner');
-		if (reject) {
-			return reject;
-		}
-
-		const workspaceRoot = this.ensureWorkspace();
+		const workspaceRoot = this.getExecutionCwd(opts);
 		if (!workspaceRoot) {
-			return;
+			return this.missingWorkspace(opts);
 		}
 
 		// vrunner 2 хранит кэш в проекте независимо от каталога результатов.
 		const cacheFilePath = path.join(workspaceRoot, 'build', 'cache.json');
 
+		let removed = true;
 		try {
 			await fs.unlink(cacheFilePath);
-			log.info(`Кэш успешно очищен: ${cacheFilePath}`);
-			notifyQuiet('Кэш успешно очищен');
 		} catch (error) {
 			const err = error as NodeJS.ErrnoException;
-			if (err.code === 'ENOENT') {
-				log.info(`Файл кэша не найден: ${cacheFilePath}`);
-				vscode.window.showInformationMessage('Файл кэша не найден');
-			} else {
+			if (err.code !== 'ENOENT') {
 				log.error(`Ошибка при удалении кэша: ${err.message}. Путь: ${cacheFilePath}`);
-				vscode.window.showErrorMessage(`Ошибка при удалении кэша: ${err.message}`);
+				return this.reportUnavailable(`Ошибка при удалении кэша: ${err.message}`, opts);
 			}
+			removed = false;
+		}
+		const message = removed ? 'Кэш успешно очищен' : 'Файл кэша не найден';
+		log.info(`${message}: ${cacheFilePath}`);
+		if (opts?.wait) {
+			return { success: true, exitCode: 0, stdout: message, stderr: '' };
+		}
+		if (removed) {
+			notifyQuiet(message);
+		} else {
+			void vscode.window.showInformationMessage(message);
 		}
 	}
 }

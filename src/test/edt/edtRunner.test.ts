@@ -30,7 +30,7 @@ import {
 	type EdtCommand,
 	type EdtSettings,
 } from '../../features/edt/edtRunner';
-import { importToEdt, registerEdtExtension, unregisterEdtExtension } from '../../features/edt/edtCommands';
+import { exportFromEdt, formatEdtModules, importToEdt, registerEdtExtension, showEdtProjectInfo, sortEdtProject, unregisterEdtExtension, validateEdtProject } from '../../features/edt/edtCommands';
 import { TaskOutputChain } from '../../features/tasks/vrunnerTask';
 import { decodeProcessOutput } from '../../shared/processOutput';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
@@ -454,6 +454,25 @@ suite('команда EDT, которую ждёт вызывающий', () => 
 			assert.strictEqual(await runWithProject(installDir, () => commands.decompileFromTree()), false);
 			assert.ok(errors.some((message) => message.includes('занята')));
 		});
+	});
+
+	test('агент получает ошибку запуска каждой команды проекта без диалогов', async () => {
+		fs.cpSync(fixturePath('projectLayout', 'edt-workspace', 'учёт'), path.join(installDir, 'учёт'), { recursive: true });
+		const input = mock.method(vscode.window, 'showInputBox', async () => undefined);
+		try {
+			await runWithProject(installDir, async () => {
+				for (const command of [exportFromEdt, validateEdtProject, formatEdtModules, sortEdtProject, showEdtProjectInfo]) {
+					const result = await command({ wait: true });
+					assert.strictEqual(result?.success, false, command.name);
+					assert.strictEqual(result?.stderr, EDT_NOT_FOUND_MESSAGE, command.name);
+				}
+			});
+			assert.deepStrictEqual(errors, []);
+			assert.strictEqual(input.mock.callCount(), 0);
+		} finally {
+			input.mock.restore();
+			invalidateProjectLayout(installDir);
+		}
 	});
 
 	test('агент указывает projectName без окна, вручную имя по-прежнему можно выбрать', async () => {

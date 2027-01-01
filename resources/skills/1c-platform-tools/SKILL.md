@@ -11,7 +11,7 @@ description: "Операции с платформой 1С в этом прое�
 
 Команду с заполненной колонкой MCP выполняй сам, кроме тех, что ниже помечены «не вызывай»: у них окно, отказ при `wait: true` или нет параметра, без которого команда бессмысленна. `projectPath` передавай, только если пользователь назвал проект: без него вызов идёт в текущий и текущий не меняет. Исходники конфигурации и расширений расширение находит само.
 
-Действия с ручным выбором оставь пользователю. `cf_loadByList` и `cfe_loadByList` требуют подготовки списка, `cfe_borrowObject` и `epf_addBspRegistration` требуют выделенного узла, `server_selectServices` открывает выбор сервисов, `infobase_restoreDt` требует выбора файла и отказывает при обоих значениях `wait`. Задачи по имени пользователь запускает через `1c-platform-tools.tasks.run` или `1c-platform-tools.tasks.runOscript` в палитре.
+Для `cf_loadByList` и `cfe_loadByList` проверь проект и содержимое `.1cpt/objlist.txt`. Восстановление заменяет содержимое ИБ. Покажи пользователю файл `dtFile` и целевую базу `ibConnection`, получи согласие на замену. Только после этого вызови `infobase_restoreDt` с `confirmRestore: true` и `wait: true`. Заимствование объекта и выбор сервисов публикации оставь пользователю. Задачи по имени пользователь запускает через `1c-platform-tools.tasks.run` или `1c-platform-tools.tasks.runOscript` в палитре.
 
 Колонка «нет» — инструмента нет. Такую команду через канал агента не вызывай и имя инструмента не собирай. Подробности по доменам — в навыках `1c-platform-tools-*`. Полный список имён MCP и колонка `wait: true` — в навыке `1c-platform-tools-mcp`.
 
@@ -59,7 +59,7 @@ description: "Операции с платформой 1С в этом прое�
 | Выполнить обработчики обновления | `1c-platform-tools.infobase.runUpdateHandlers` | `infobase_runUpdateHandlers` |
 | Инициализировать данные | `1c-platform-tools.infobase.initialize` | `infobase_init` |
 | Выгрузить в dt | `1c-platform-tools.infobase.dumpDt` | `infobase_dumpDt` |
-| Восстановить из DT вручную | `1c-platform-tools.infobase.restoreDt` | `infobase_restoreDt` (отказ) |
+| Восстановить из DT | `1c-platform-tools.infobase.restoreDt` | `infobase_restoreDt` |
 | Запретить внешние ресурсы | `1c-platform-tools.infobase.blockExternalResources` | `infobase_blockExtRes` |
 
 ## Конфигурация
@@ -98,7 +98,7 @@ description: "Операции с платформой 1С в этом прое�
 | Разобрать *.cfe | `1c-platform-tools.cfe.decompile` | `cfe_decompile` |
 | Конвертировать исходный код | `1c-platform-tools.cfe.convert` | `cfe_convert` |
 | Обновить расширения в базе | `1c-platform-tools.cfe.updateDb` | `cfe_updateDb` |
-| Добавить объект в расширение | `1c-platform-tools.cfe.borrowObject` | `cfe_borrowObject` |
+| Добавить объект в расширение | `1c-platform-tools.cfe.borrowObject` | нет |
 | Загрузить тестовые расширения | `1c-platform-tools.test.loadExtensions` | `test_loadExts` |
 | Выгрузить тестовые расширения | `1c-platform-tools.test.dumpExtensions` | `test_dumpExts` |
 | Собрать тестовые расширения | `1c-platform-tools.test.compileExtensions` | `test_compileExts` |

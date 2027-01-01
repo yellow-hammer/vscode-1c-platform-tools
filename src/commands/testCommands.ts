@@ -35,6 +35,7 @@ import { locateSyntaxCheckFiles, parseSyntaxCheckFindings, toSyntaxCheckErrors, 
 import { resolveMetadataInRoots } from '../features/tools/terminalLinks';
 import { resolveProjectLayout, type SourceRoot } from '../shared/projectLayout';
 import { readRunSummary, formatRunSummary, RunReportFormat } from '../features/testing/runReportSummary';
+import { runCancellableCommand } from '../shared/cancellableProcess';
 import { allureJavaHome, ensureAllure } from '../shared/allureComponent';
 import { formatLaunchPreface } from '../features/testing/launchPreface';
 import { openMutationReport, runMutationTesting } from '../features/testing/mutatos/mutatosCommand';
@@ -1006,32 +1007,26 @@ export class TestCommands extends BaseCommand {
 	/**
 	 * Формирует Allure отчет из результатов тестирования
 	 *
-	 * Выполняет `allure generate` по каталогам из профиля и открывает отчёт в браузере.
+	 * Выполняет `allure generate` по каталогам из профиля. При ожидании возвращает путь к отчёту без запуска браузера.
 	 *
 	 * @returns Промис, который разрешается после запуска команд
 	 */
 	async generateAllureReport(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const reject = this.rejectIfWait(
-			opts,
-			'Allure-отчёт открывается в браузере; wait: true недоступен'
-		);
-		if (reject) {
-			return reject;
-		}
-
-		const workspaceRoot = this.ensureWorkspace();
+		const workspaceRoot = this.getExecutionCwd(opts);
 		if (!workspaceRoot) {
-			return;
+			return this.missingWorkspace(opts);
 		}
 
 		const outPath = this.vrunner.getOutPath();
 		const commandName = getAllureReportCommandName();
 		const allureResultPaths = await this.getAllureResultPaths(workspaceRoot, outPath);
 		if (allureResultPaths.length === 0) {
-			void vscode.window.showWarningMessage(
-				`Результаты тестов не найдены в «${outPath}». ` +
-				'Сначала выполните прогон тестов (Vanessa, xUnit, YAxUnit или синтаксический контроль).'
-			);
+			const message = `Результаты тестов не найдены в «${outPath}». ` +
+				'Сначала выполните прогон тестов (Vanessa, xUnit, YAxUnit или синтаксический контроль).';
+			if (opts?.wait) {
+				return this.executionError(message);
+			}
+			void vscode.window.showWarningMessage(message);
 			return;
 		}
 		const outputPath = path.join(outPath, 'allure-report');
@@ -1042,13 +1037,20 @@ export class TestCommands extends BaseCommand {
 				: this.vrunner.getAllurePath();
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
+			if (opts?.wait) {
+				return this.executionError(`Не удалось подготовить Allure: ${message}`);
+			}
 			void showComponentError(`Не удалось подготовить Allure: ${message}`);
 			return;
 		}
 		const javaHome = this.context ? await allureJavaHome(this.context, workspaceRoot) : undefined;
 		const env = javaHome ? { JAVA_HOME: javaHome } : undefined;
+		const generateArgs = ['generate', ...allureResultPaths, '-c', '-o', outputPath];
+		if (opts?.wait) {
+			const result = await runCancellableCommand(buildProcessCommand(allurePath, generateArgs), { cwd: workspaceRoot, env });
+			return result.success ? { ...result, artifact: outputPath } : result;
+		}
 		if (this.vrunner.shouldUseTasks()) {
-			const generateArgs = ['generate', ...allureResultPaths, '-c', '-o', outputPath];
 			// В удалённом окружении браузера рядом с allure нет: фиксируем порт,
 			// чтобы открыть отчёт у пользователя через проброс
 			const port = isRemoteEnvironment() ? await findFreePort(DEFAULT_ALLURE_PORT) : undefined;

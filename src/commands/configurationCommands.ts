@@ -349,22 +349,13 @@ export class ConfigurationCommands extends BaseCommand {
 	}
 
 	async loadFromFilesByList(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const reject = this.rejectIfWait(
-			opts,
-			'Загрузка по objlist.txt требует подготовки списка в UI; wait: true недоступен'
-		);
-		if (reject) {
-			return reject;
+		const workspaceRoot = this.getExecutionCwd(opts);
+		if (!workspaceRoot) {
+			return this.missingWorkspace(opts);
 		}
-
-		const workspaceRoot = this.ensureWorkspace();
-		if (!workspaceRoot || !(await this.ensureOscriptAvailable())) {
-			return;
-		}
-
-		const lines = await this.readObjlist(workspaceRoot);
-		if (!lines) {
-			return;
+		const lines = await this.readObjlist(workspaceRoot, opts);
+		if (!Array.isArray(lines)) {
+			return lines;
 		}
 
 		const srcPath = await this.requireCfPath(opts);
@@ -389,22 +380,23 @@ export class ConfigurationCommands extends BaseCommand {
 
 		if (configRelativePaths.length === 0) {
 			log.info(`В objlist.txt нет путей в каталоге конфигурации ${srcPath}`);
-			vscode.window.showInformationMessage(
-				`В objlist.txt нет путей из каталога конфигурации ${srcPath}. Для расширений используйте команду «Загрузить из objlist.txt» в разделе «Расширения».`
-			);
+			const message = `В objlist.txt нет путей из каталога конфигурации ${srcPath}. Для расширений используйте команду «Загрузить из objlist.txt» в разделе «Расширения».`;
+			if (opts?.wait) {
+				return this.executionError(message);
+			}
+			void vscode.window.showInformationMessage(message);
 			return;
 		}
 
 		const buildPath = this.vrunner.getOutPath();
-		const buildFullPath = path.resolve(workspaceRoot, buildPath);
-		if (!(await this.ensureDirectoryExists(buildFullPath, `Ошибка при создании каталога ${buildPath}`))) {
-			return;
-		}
-
 		const listFile = path.join(buildPath, 'objlist-config.txt');
 		const listFilePath = path.resolve(workspaceRoot, listFile);
-		if (!(await this.writeListFile(listFilePath, configRelativePaths, `Список конфигурации ${listFilePath}`))) {
-			return;
+		try {
+			await fs.mkdir(path.dirname(listFilePath), { recursive: true });
+			await fs.writeFile(listFilePath, configRelativePaths.join('\n'), 'utf8');
+		} catch (error) {
+			log.error(`Список конфигурации ${listFilePath}: ${(error as Error).message}`);
+			return this.reportUnavailable('Не удалось записать список файлов конфигурации.', opts);
 		}
 
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();

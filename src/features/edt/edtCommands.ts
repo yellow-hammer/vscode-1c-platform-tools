@@ -33,6 +33,7 @@ import {
 	readEdtSettings,
 	resolveEdt,
 	runEdtCommand,
+	type EdtCommand,
 	type EdtRunResult,
 } from './edtRunner';
 import { registerProjects } from './edtBridgeRunner';
@@ -109,18 +110,17 @@ async function edtTarget(options: { allowDesigner?: boolean; silent?: boolean } 
 export async function importToEdt(arg?: unknown): Promise<StructuredCommandResult | void> {
 	const opts = isAgentOptions(arg) ? arg as CommandExecutionOptions : undefined;
 	const name = opts?.projectName?.trim();
-	const failure = (stderr: string, exitCode = 1) => ({ success: false, exitCode, stdout: '', stderr });
 	if (opts && !name) {
-		return failure('Передайте имя проекта 1C:EDT в параметре projectName.');
+		return edtFailure('Передайте имя проекта 1C:EDT в параметре projectName.');
 	}
 	const target = await edtTarget({ allowDesigner: true, silent: opts !== undefined });
 	if (!target) {
-		return opts ? failure(NO_CONFIGURATION_SOURCES) : undefined;
+		return opts ? edtFailure(NO_CONFIGURATION_SOURCES) : undefined;
 	}
 	if (target.format === 'edt') {
 		const message = 'Активная конфигурация уже в формате 1C:EDT.';
 		if (opts) {
-			return failure(message);
+			return edtFailure(message);
 		}
 		void vscode.window.showErrorMessage(message);
 		return;
@@ -142,9 +142,7 @@ export async function importToEdt(arg?: unknown): Promise<StructuredCommandResul
 	}
 	const result = await importing;
 	if (opts) {
-		return result.exitCode === 0
-			? { success: true, exitCode: 0, stdout: '', stderr: '' }
-			: failure(result.error ?? edtExitMessage(result.exitCode), result.exitCode);
+		return edtResult(result);
 	}
 }
 
@@ -319,38 +317,86 @@ async function extensionSources(workspaceRoot: string): Promise<{ name: string; 
 	}));
 }
 
-/**
- * Выгружает проект EDT в формат конфигуратора.
- */
-export async function exportFromEdt(): Promise<void> {
-	const target = await edtTarget();
-	if (!target) {
+function edtFailure(stderr: string, exitCode = 1): StructuredCommandResult {
+	return { success: false, exitCode, stdout: '', stderr };
+}
+
+function edtResult(result: EdtRunResult): StructuredCommandResult {
+	return result.exitCode === 0
+		? { success: true, exitCode: 0, stdout: result.stdout ?? '', stderr: '' }
+		: edtFailure(result.error ?? edtExitMessage(result.exitCode), result.exitCode);
+}
+
+type ProjectCommand = Pick<EdtCommand, 'command' | 'args' | 'title'> & { artifact?: string };
+
+/** При проверке расширения из дерева сначала подключаем его конфигурацию. */
+async function runProjectCommand(
+	arg: unknown,
+	prepare: (target: EdtTarget, agent: boolean) => ProjectCommand | Promise<ProjectCommand | undefined>
+): Promise<StructuredCommandResult | void> {
+	const opts = isAgentOptions(arg) ? arg as CommandExecutionOptions : undefined;
+	const base = await edtTarget({ silent: !!opts });
+	if (!base) {
+		return opts ? edtFailure('Не найдена активная конфигурация в формате 1C:EDT.') : undefined;
+	}
+	const target = typeof arg === 'string' ? projectTarget(base, arg) : base;
+	const request = await prepare(target, !!opts);
+	if (!request) {
 		return;
 	}
-
-	const vrunner = VRunnerManager.getInstance();
-	const defaultOut = path.resolve(target.workspaceRoot, vrunner.getOutPath(), 'cf-designer');
-	const out = await vscode.window.showInputBox({
-		title: 'Выгрузка проекта EDT',
-		prompt: 'Каталог для выгрузки в формате конфигуратора',
-		value: defaultOut,
-	});
-	if (!out) {
+	const { command, args, title, artifact } = request;
+	const { workspaceDir, workspaceRoot } = target;
+	const output = new TaskOutputChain(opts?.wait === true);
+	const run = async (): Promise<EdtRunResult> => {
+		const projects = target.projectPath === base.projectPath ? [target] : [base, target];
+		for (const project of projects) {
+			const registration = await ensureProjectRegistered(project.projectPath, workspaceDir, workspaceRoot, output);
+			if (registration.exitCode !== 0) {
+				return registration;
+			}
+		}
+		// После сбоя проверки в Problems не должны попасть замечания из старого отчёта.
+		if (command === 'validate' && artifact) {
+			await fs.rm(artifact, { force: true });
+		}
+		const result = await runEdtCommand({ command, args, title, workspaceDir, cwd: workspaceRoot, output });
+		if (command === 'validate' && artifact) {
+			await showValidationFindings(artifact, target.projectPath);
+		}
+		return result;
+	};
+	if (opts?.wait === false) {
+		void run().catch((error) => log.error(`${title}: ${error}`));
 		return;
 	}
-
-	const output = new TaskOutputChain();
-	if ((await ensureProjectRegistered(target.projectPath, target.workspaceDir, target.workspaceRoot, output)).exitCode !== 0) {
-		return;
+	const result = await run();
+	if (opts) {
+		const outcome = edtResult(result);
+		if (outcome.success && artifact && await exists(artifact)) {
+			outcome.artifact = artifact;
+		}
+		return outcome;
 	}
+}
 
-	await runEdtCommand({
-		command: 'export',
-		args: ['--project-name', target.projectName, '--configuration-files', out],
-		title: `EDT: выгрузка ${target.projectName}`,
-		workspaceDir: target.workspaceDir,
-		cwd: target.workspaceRoot,
-		output,
+/** Выгружает проект 1C:EDT в XML. */
+export function exportFromEdt(arg?: unknown) {
+	return runProjectCommand(arg, async (target, agent) => {
+		const defaultOut = path.resolve(target.workspaceRoot, VRunnerManager.getInstance().getOutPath(), 'cf-designer');
+		const out = agent ? defaultOut : await vscode.window.showInputBox({
+			title: 'Выгрузка проекта EDT',
+			prompt: 'Каталог для выгрузки в формате конфигуратора',
+			value: defaultOut,
+		});
+		if (!out) {
+			return;
+		}
+		return {
+			command: 'export',
+			args: ['--project-name', target.projectName, '--configuration-files', out],
+			title: `EDT: выгрузка ${target.projectName}`,
+			artifact: out,
+		};
 	});
 }
 
@@ -389,47 +435,17 @@ export function unregisterEdtExtension(workspaceRoot: string, projectDir: string
 	return detachProject(projectDir, workspace, workspaceRoot, new TaskOutputChain(true));
 }
 
-/**
- * Проверяет проект средствами EDT.
- *
- * Результат пишется в TSV: файл открывается по завершении, чтобы ошибки было
- * видно сразу.
- */
-export async function validateEdtProject(projectDir?: unknown): Promise<void> {
-	const base = await edtTarget();
-	if (!base) {
-		return;
-	}
-	const target = typeof projectDir === 'string' ? projectTarget(base, projectDir) : base;
-
-	const vrunner = VRunnerManager.getInstance();
-	const report = path.resolve(target.workspaceRoot, vrunner.getOutPath(), 'edt-validate.tsv');
-
-	// Расширение проверяется вместе с расширяемой конфигурацией: без неё EDT его не разберёт
-	const output = new TaskOutputChain();
-	if (target.projectPath !== base.projectPath
-		&& (await ensureProjectRegistered(base.projectPath, base.workspaceDir, base.workspaceRoot, output)).exitCode !== 0) {
-		return;
-	}
-	if ((await ensureProjectRegistered(target.projectPath, target.workspaceDir, target.workspaceRoot, output)).exitCode !== 0) {
-		return;
-	}
-
-	// Старый отчёт убираем: иначе после неудачной проверки в Problems осталась
-	// бы прошлая картина, неотличимая от свежей
-	await fs.rm(report, { force: true });
-
-	await runEdtCommand({
-		command: 'validate',
-		args: ['--file', report, '--project-name-list', target.projectName],
-		title: `EDT: проверка ${target.projectName}`,
-		workspaceDir: target.workspaceDir,
-		cwd: target.workspaceRoot,
-		output,
+/** Проверяет активную конфигурацию или расширение из дерева и показывает замечания в Problems. */
+export function validateEdtProject(projectDir?: unknown) {
+	return runProjectCommand(projectDir, (target) => {
+		const report = path.resolve(target.workspaceRoot, VRunnerManager.getInstance().getOutPath(), 'edt-validate.tsv');
+		return {
+			command: 'validate',
+			args: ['--file', report, '--project-name-list', target.projectName],
+			title: `EDT: проверка ${target.projectName}`,
+			artifact: report,
+		};
 	});
-
-	// Замечания показываем в Problems: отчёт из проверки приходит таблицей
-	await showValidationFindings(report, target.projectPath);
 }
 
 /** Тот же проект рабочей области, но другой каталог: расширение или соседняя конфигурация. */
@@ -445,67 +461,30 @@ function projectTarget(base: EdtTarget, projectPath: string): EdtTarget {
 /**
  * Форматирует модули проекта по правилам EDT.
  */
-export async function formatEdtModules(): Promise<void> {
-	const target = await edtTarget();
-	if (!target) {
-		return;
-	}
-
-	if ((await ensureProjectRegistered(target.projectPath, target.workspaceDir, target.workspaceRoot)).exitCode !== 0) {
-		return;
-	}
-
-	await runEdtCommand({
+export function formatEdtModules(arg?: unknown) {
+	return runProjectCommand(arg, ({ projectName }) => ({
 		command: 'format-modules',
-		args: ['--project-name', target.projectName],
-		title: `EDT: форматирование модулей ${target.projectName}`,
-		workspaceDir: target.workspaceDir,
-		cwd: target.workspaceRoot,
-	});
+		args: ['--project-name', projectName],
+		title: `EDT: форматирование модулей ${projectName}`,
+	}));
 }
 
-/**
- * Сортирует объекты конфигурации по настройкам автоматической сортировки.
- */
-export async function sortEdtProject(): Promise<void> {
-	const target = await edtTarget();
-	if (!target) {
-		return;
-	}
-
-	if ((await ensureProjectRegistered(target.projectPath, target.workspaceDir, target.workspaceRoot)).exitCode !== 0) {
-		return;
-	}
-
-	await runEdtCommand({
+/** Сортирует объекты конфигурации по настройкам автоматической сортировки. */
+export function sortEdtProject(arg?: unknown) {
+	return runProjectCommand(arg, ({ projectName }) => ({
 		command: 'sort-project',
-		args: ['--project-name-list', target.projectName],
-		title: `EDT: сортировка объектов ${target.projectName}`,
-		workspaceDir: target.workspaceDir,
-		cwd: target.workspaceRoot,
-	});
+		args: ['--project-name-list', projectName],
+		title: `EDT: сортировка объектов ${projectName}`,
+	}));
 }
 
-/**
- * Показывает сведения о проекте: версия платформы, состав, зависимости.
- */
-export async function showEdtProjectInfo(): Promise<void> {
-	const target = await edtTarget();
-	if (!target) {
-		return;
-	}
-
-	if ((await ensureProjectRegistered(target.projectPath, target.workspaceDir, target.workspaceRoot)).exitCode !== 0) {
-		return;
-	}
-
-	await runEdtCommand({
+/** Показывает сведения о проекте. */
+export function showEdtProjectInfo(arg?: unknown) {
+	return runProjectCommand(arg, ({ projectName }) => ({
 		command: 'project-info',
-		args: [target.projectName],
-		title: `EDT: сведения о проекте ${target.projectName}`,
-		workspaceDir: target.workspaceDir,
-		cwd: target.workspaceRoot,
-	});
+		args: [projectName],
+		title: `EDT: сведения о проекте ${projectName}`,
+	}));
 }
 
 /**

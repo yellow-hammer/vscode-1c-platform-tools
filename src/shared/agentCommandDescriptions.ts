@@ -103,7 +103,7 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		category: TESTING,
 	},
 	'1c-platform-tools.test.allure': {
-		title: 'Построить отчёт Allure по результатам прогона',
+		title: 'Построить отчёт Allure по результатам прогона. При ожидании возвращается путь к отчёту без открытия браузера',
 		category: TESTING,
 	},
 	'1c-platform-tools.test.loadExtensions': {
@@ -142,6 +142,10 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		title: 'Импортировать выгрузку конфигуратора вместе с расширениями в проект 1C:EDT. Имя проекта передайте в projectName',
 		category: EDT,
 	},
+	'1c-platform-tools.edt.export': {
+		title: 'Выгрузить проект 1C:EDT в XML в подкаталог cf-designer каталога сборки',
+		category: EDT,
+	},
 	'1c-platform-tools.edt.validate': {
 		title: 'Проверить проект EDT и показать замечания в Problems; таблица в ответ не входит',
 		category: EDT,
@@ -169,7 +173,7 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		category: INFOBASE,
 	},
 	'1c-platform-tools.infobase.restoreDt': {
-		title: 'Загрузить информационную базу из файла .dt',
+		title: 'Восстановить базу ibConnection из файла dtFile. Перед заменой содержимого получите согласие пользователя',
 		category: INFOBASE,
 	},
 	'1c-platform-tools.infobase.blockExternalResources': {
@@ -314,6 +318,10 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 	},
 	'1c-platform-tools.epf.decompileReport': {
 		title: 'Разобрать внешние отчёты в исходный код',
+		category: EXTERNAL,
+	},
+	'1c-platform-tools.epf.addBspRegistration': {
+		title: 'Добавить регистрацию БСП в модуль внешней обработки или отчёта по пути objectPath к описанию объекта',
 		category: EXTERNAL,
 	},
 	'1c-platform-tools.epf.clearCache': {

@@ -7,6 +7,24 @@ import {
 } from '../../shared/mcpCommandPolicy';
 
 suite('mcpCommandPolicy: проекты окна', () => {
+	test('агент может восстановить базу и добавить регистрацию БСП, заимствование остаётся в дереве', () => {
+		assert.strictEqual(isCommandExposedToMcp('1c-platform-tools.cfe.borrowObject'), false);
+		for (const id of ['1c-platform-tools.infobase.restoreDt', '1c-platform-tools.epf.addBspRegistration']) {
+			assert.strictEqual(isCommandExposedToMcp(id), true, id);
+			assert.strictEqual(commandSupportsWait(id), true, id);
+		}
+	});
+
+	test('открытие окон не обещает исход', () => {
+		for (const command of [
+			'env.editSettingsFile', 'env.openProfileEditor', 'properties.show', 'run.edt',
+		]) {
+			const id = `1c-platform-tools.${command}`;
+			assert.strictEqual(isCommandExposedToMcp(id), true, id);
+			assert.strictEqual(commandSupportsWait(id), false, id);
+		}
+	});
+
 	test('команда установки стандартов 1С недоступна через MCP', () => {
 		assert.strictEqual(isCommandExposedToMcp('1c-platform-tools.skills.addDevRules'), false);
 	});

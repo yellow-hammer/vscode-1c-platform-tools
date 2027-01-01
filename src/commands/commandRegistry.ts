@@ -220,14 +220,14 @@ export function registerCommands(
 			}
 			return commands.serviceFiles.pickAndCreate();
 		}),
-		registerProjectCommand('1c-platform-tools.serviceFiles.createGitignore', () =>
-			commands.serviceFiles.createGitignore()
+		registerProjectCommand('1c-platform-tools.serviceFiles.createGitignore', (target?: unknown) =>
+			commands.serviceFiles.createFile('gitignore', agentOptionsOf(target))
 		),
-		registerProjectCommand('1c-platform-tools.serviceFiles.createGitattributes', () =>
-			commands.serviceFiles.createGitattributes()
+		registerProjectCommand('1c-platform-tools.serviceFiles.createGitattributes', (target?: unknown) =>
+			commands.serviceFiles.createFile('gitattributes', agentOptionsOf(target))
 		),
-		registerProjectCommand('1c-platform-tools.serviceFiles.createEnvJson', () =>
-			commands.serviceFiles.createEnvJson()
+		registerProjectCommand('1c-platform-tools.serviceFiles.createEnvJson', (target?: unknown) =>
+			commands.serviceFiles.createFile('env', agentOptionsOf(target))
 		),
 		registerProjectCommand('1c-platform-tools.serviceFiles.createRecommendedSet', (target?: unknown) =>
 			commands.serviceFiles.createRecommendedSet(agentOptionsOf(target))

@@ -3,9 +3,66 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { addBspRegistration } from '../../features/metadata/bspRegistration';
+import { addBspRegistration, registerBspForAgent } from '../../features/metadata/bspRegistration';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 suite('регистрация БСП в объектном модуле', () => {
+	test('агент указывает обработку или отчёт по описанию, повтор сохраняет готовую регистрацию', async () => {
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bsp-agent-'));
+		try {
+			const processor = 'src/epf/ПечатьСчёта';
+			const report = 'dp/src/ExternalReports/ТестовыйВнешнийОтчет';
+			await fs.cp(fixturePath('projectLayout', 'designer', processor), path.join(root, processor), { recursive: true });
+			await fs.cp(fixturePath('projectLayout', 'edt-workspace', 'dp'), path.join(root, 'dp'), { recursive: true });
+			for (const [objectPath, module, kind] of [
+				[`${processor}/ПечатьСчёта.xml`, `${processor}/ПечатьСчёта/Ext/ObjectModule.bsl`, 'ДополнительнаяОбработка'],
+				[`${report}/ТестовыйВнешнийОтчет.mdo`, `${report}/ObjectModule.bsl`, 'ДополнительныйОтчет'],
+			]) {
+				const opts = { objectPath, wait: true, presentation: 'Проверка БСП' };
+				const result = await registerBspForAgent(root, opts);
+				assert.ok(result.success, result.stderr);
+				assert.deepEqual(result.data, { added: true });
+				const file = path.join(root, module);
+				assert.equal(result.artifact, file);
+				const written = await fs.readFile(file, 'utf8');
+				assert.ok(written.includes(`ВидОбработки${kind}()`));
+				assert.ok(written.includes(opts.presentation));
+				const repeated = await registerBspForAgent(root, { objectPath, wait: true });
+				assert.deepEqual(repeated.data, { added: false });
+				assert.equal(await fs.readFile(file, 'utf8'), written);
+			}
+			const other = await registerBspForAgent(root, { objectPath: 'src/cf/Configuration.xml', wait: true });
+			assert.equal(other.success, false);
+		} finally {
+			await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
+		}
+	});
+
+	test('агент не дописывает регистрацию поверх несохранённых изменений', async () => {
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bsp-agent-'));
+		try {
+			const objectPath = 'src/epf/Печать/Печать.xml';
+			await fs.cp(fixturePath('projectLayout', 'mixed-externals', 'src', 'epf', 'Печать'),
+				path.join(root, 'src/epf/Печать'), { recursive: true });
+			const file = path.join(root, 'src/epf/Печать/Печать/Ext/ObjectModule.bsl');
+			const saved = await fs.readFile(file, 'utf8');
+			const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+			const edit = new vscode.WorkspaceEdit();
+			edit.insert(doc.uri, doc.positionAt(0), ' ');
+			assert.ok(await vscode.workspace.applyEdit(edit));
+			assert.ok(doc.isDirty);
+			const before = doc.getText();
+			const result = await registerBspForAgent(root, { objectPath, wait: true });
+			assert.equal(result.success, false);
+			assert.match(result.stderr, /несохранённые/);
+			assert.equal(doc.getText(), before);
+			assert.equal(await fs.readFile(file, 'utf8'), saved);
+			await doc.save();
+		} finally {
+			await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
+		}
+	});
+
 	const cases = [
 		{ title: 'создаёт модуль и открывает регистрацию', source: undefined, added: true },
 		{ title: 'дописывает код и открывает его объявление', source: '// Функция СведенияОВнешнейОбработке()\n', added: true },

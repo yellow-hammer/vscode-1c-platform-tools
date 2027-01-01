@@ -57,7 +57,7 @@ class TestCommand extends BaseCommand {
 		return this.ensureOscriptAvailable();
 	}
 
-	public override readObjlist(root: string): Promise<string[] | undefined> {
+	public override readObjlist(root: string) {
 		return super.readObjlist(root);
 	}
 }

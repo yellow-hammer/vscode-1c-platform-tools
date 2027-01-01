@@ -54,6 +54,8 @@ const OUTPUT_TAIL_LIMIT = 64_000;
 
 /** Итог команды EDT. */
 export interface EdtRunResult {
+	/** Вывод запроса сведений о проекте для агента. */
+	stdout?: string;
 	/** Код возврата процесса. */
 	exitCode: number;
 	/** Причина неудачи для пользователя; у успешной и остановленной команды её нет. */
@@ -698,7 +700,11 @@ export async function runEdtCommand(request: EdtCommand): Promise<EdtRunResult> 
 			const line = edtErrorLine(output);
 			log.warn(`EDT ${request.command}: код возврата ${exitCode}${line === undefined ? '' : `: ${line}`}`);
 		}
-		return edtRunResult(exitCode, output, cancelled);
+		const result = edtRunResult(exitCode, output, cancelled);
+		if (background && request.command === 'project-info' && exitCode === 0) {
+			result.stdout = output.trim();
+		}
+		return result;
 	} finally {
 		running = undefined;
 	}
