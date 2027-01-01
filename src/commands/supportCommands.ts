@@ -18,11 +18,13 @@ import { logger } from '../shared/logger';
 import { notifyQuiet } from '../shared/notify';
 import { configurationScope, NO_CONFIGURATION_SOURCES } from '../shared/activeConfiguration';
 import { configurationDescriptorFile } from '../shared/objectPaths';
+import { compare1cVersions } from '../shared/platformBinary';
 
 const log = logger.scope('commands');
 
 /** Имя файла поставки (канонический регистр для путей в команде) */
 const DISTRIBUTION_CF_FILENAME = '1Cv8.cf';
+const DISTRIBUTION_VERSION = /^\d+(?:\.\d+)+$/;
 /** Символы, недопустимые в пути к каталогу версии (Windows/Unix). Заменяются на подчёркивание. */
 const INVALID_VERSION_PATH_CHARS = /[\\/:*?"<>|]/g;
 /** Регулярное выражение для извлечения Описание.Имя("...") из packagedef */
@@ -450,7 +452,7 @@ export class SupportCommands extends BaseCommand {
 		}
 
 		const distFull = path.resolve(workspaceRoot, distPath);
-		const previousVersions = await this.getPreviousVersionCfPaths(workspaceRoot, distFull, distPath, versionTrimmed);
+		const previousVersions = await this.getPreviousVersionCfPaths(distFull, distPath, versionTrimmed);
 		const cfuRelative = path.join(versionDir, '1Cv8.cfu');
 		const cfRelative = path.join(versionDir, DISTRIBUTION_CF_FILENAME);
 		const { additionalParam, noPreviousVersionsWarning, requirePreviousVersions } = this.buildCreateDistributionFilesParam(
@@ -538,22 +540,22 @@ export class SupportCommands extends BaseCommand {
 	}
 
 	/**
-	 * Возвращает пути к 1Cv8.cf в подкаталогах каталога поставки, кроме текущей версии (для -f при создании cfu).
-	 * Поиск файла поставки — регистронезависимый; в результате всегда используется каноническое имя 1Cv8.cf.
-	 * Подкаталоги сортируются по имени (версии), чтобы старые версии шли первыми.
+	 * Возвращает пути к 1Cv8.cf предыдущих версий, начиная с самой ранней.
 	 */
 	private async getPreviousVersionCfPaths(
-		workspaceRoot: string,
 		distFull: string,
 		distPath: string,
 		currentVersion: string
 	): Promise<string[]> {
+		if (!DISTRIBUTION_VERSION.test(currentVersion)) {
+			return [];
+		}
 		try {
 			const entries = await fs.readdir(distFull, { withFileTypes: true });
 			const subdirs = entries
-				.filter(e => e.isDirectory() && e.name !== currentVersion)
+				.filter(e => e.isDirectory() && DISTRIBUTION_VERSION.test(e.name) && compare1cVersions(e.name, currentVersion) < 0)
 				.map(e => e.name)
-				.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+				.sort(compare1cVersions);
 
 			const result: string[] = [];
 			for (const subdir of subdirs) {
