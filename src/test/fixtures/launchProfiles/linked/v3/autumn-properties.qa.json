@@ -1,0 +1,6 @@
+{
+	"vrunner": {
+		"ibconnection": "/F./qa",
+		"serviceFile": "tools/vrunner.qa.json"
+	}
+}

@@ -1,0 +1,7 @@
+{
+	"vrunner": {
+		"ibconnection": "/F./build/ib",
+		"v8version": "8.3.25",
+		"serviceFile": "tools/vrunner.json"
+	}
+}

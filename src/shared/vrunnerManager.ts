@@ -70,6 +70,7 @@ import {
 	DEFAULT_PROFILE_ID,
 	EnvProfile,
 	EnvOverrides,
+	OVERRIDE_FIELD_BY_OPTION,
 	buildOverrideArgs,
 	hasOverrides,
 	mergeEnvOverrides,
@@ -96,7 +97,7 @@ import {
 import { VRunnerIntent } from './vrunnerCli';
 import { planIntents, type PlanResult } from './vrunnerCli/planner';
 import { isJsonObject, overlaySettings, parseSettingsJson, readSettingsJson, readSettingsJsonSync } from './settingsJson';
-import { applyLinkedCommands, readVrunnerLink } from '../features/serviceFiles/vrunnerLink';
+import { applyLinkedCommands, linkedIbConnection, readVrunnerLink } from '../features/serviceFiles/vrunnerLink';
 import { serviceFileLabel } from '../features/serviceFiles/registry';
 import { translateArgsToV3 } from './vrunnerCommandMap';
 import { createVRunnerTask, createVRunnerTaskTerminal, type TaskCommandRun, type TaskOutputChain, type VRunnerTaskParams } from '../features/tasks/vrunnerTask';
@@ -1142,16 +1143,21 @@ export class VRunnerManager {
 	 * @returns Значение опции или undefined
 	 */
 	private profileOptionValue(settings: SettingsDocument, schema: SettingsSchema, option: string): string | undefined {
-		const variable = SETTINGS_ENV_VARIABLES[schema][option];
-		if (variable !== undefined) {
-			const env = this.launchEnv();
-			const fromEnv = env[envName(env, variable)]?.trim();
-			if (fromEnv) {
-				return fromEnv;
-			}
+		const fromEnv = this.environmentOptionValue(schema, option);
+		if (fromEnv) {
+			return fromEnv;
 		}
 		const value = schema === 'v3' ? settings.vrunner?.[option] : settings.default?.[`--${option}`];
 		return typeof value === 'string' && value.trim() ? this.substituteLaunchValue(value.trim()) : undefined;
+	}
+
+	private environmentOptionValue(schema: SettingsSchema, option: string): string | undefined {
+		const variable = SETTINGS_ENV_VARIABLES[schema][option];
+		if (variable === undefined) {
+			return undefined;
+		}
+		const env = this.launchEnv();
+		return env[envName(env, variable)]?.trim() || undefined;
 	}
 
 	/**
@@ -1199,17 +1205,19 @@ export class VRunnerManager {
 		}
 	}
 
-	private readSettingsLayersSync(root: string, settingsFile: string, schema: SettingsSchema): SettingsDocument {
-		const settings = overlaySettings(
-			this.settingsLayerFiles(settingsFile, schema).map((file) => {
-				try {
-					return readSettingsJsonSync(path.resolve(root, file));
-				} catch {
-					return undefined;
-				}
-			})
-		) as SettingsDocument;
-		return this.withVrunnerLink(root, settingsFile, schema, settings);
+	private readOptionalSettings(root: string, file: string): Record<string, unknown> | undefined {
+		try {
+			const settings = readSettingsJsonSync(path.resolve(root, file));
+			return isJsonObject(settings) ? settings : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+
+	private readSettingsLayersSync(root: string, settingsFile: string, schema: SettingsSchema): Record<string, unknown> {
+		const files = this.settingsLayerFiles(settingsFile, schema);
+		const layers = files.map((file) => this.readOptionalSettings(root, file));
+		return this.withVrunnerLink(root, layers[files.indexOf(settingsFile)], schema, overlaySettings(layers));
 	}
 
 	/**
@@ -1235,71 +1243,50 @@ export class VRunnerManager {
 		const layers = await Promise.all(
 			this.settingsLayerFiles(settingsFile, fileSchema).map((file) => (file === settingsFile ? own : read(file)))
 		);
-		return { settings: this.withVrunnerLink(root, settingsFile, fileSchema, overlaySettings(layers) as SettingsDocument), schema: fileSchema };
+		return { settings: this.withVrunnerLink(root, own, fileSchema, overlaySettings(layers)), schema: fileSchema };
 	}
 
-	/** Ссылка активного профиля на файл vrunner. */
-	public linkedVrunnerFile(): string | undefined {
+	/**
+	 * У каждого профиля своя ссылка на файл vrunner.
+	 *
+	 * @param settingsFile - Файл настроек вызова, по умолчанию активный профиль
+	 * @returns Путь от корня проекта или undefined, если ссылки нет
+	 */
+	public linkedVrunnerFile(settingsFile?: string): string | undefined {
 		const root = this.getEffectiveRoot();
 		if (!root) {
 			return undefined;
 		}
-		try {
-			const doc = readSettingsJsonSync(path.join(root, this.getActiveEnvFile()));
-			return readVrunnerLink(doc, this.activeSettingsSchema());
-		} catch {
-			return undefined;
-		}
+		const doc = this.readOptionalSettings(root, settingsFile || this.getActiveEnvFile());
+		return readVrunnerLink(doc, this.activeSettingsSchema());
 	}
 
 	private withVrunnerLink(
 		root: string,
-		settingsFile: string,
+		source: unknown,
 		schema: SettingsSchema,
-		settings: SettingsDocument
-	): SettingsDocument {
-		let source: unknown;
-		try {
-			source = readSettingsJsonSync(path.resolve(root, settingsFile));
-		} catch {
-			return settings;
-		}
+		settings: Record<string, unknown>
+	): Record<string, unknown> {
 		const link = readVrunnerLink(source, schema);
-		if (!link) {
-			return settings;
-		}
-		try {
-			const linked = readSettingsJsonSync(path.resolve(root, link)) as Record<string, unknown>;
-			return applyLinkedCommands(settings as Record<string, unknown>, linked, schema) as SettingsDocument;
-		} catch {
-			return settings;
-		}
+		const linked = link && this.readOptionalSettings(root, link);
+		return linked ? applyLinkedCommands(settings, linked, schema) : settings;
 	}
 
-	/** Строка базы из файла, на который ссылается активный профиль, если она задана. */
-	public linkedInfobaseConnection(): string | undefined {
+	/**
+	 * Сам vrunner не читает ссылку. Флаг не должен перекрывать базу из окружения запуска.
+	 *
+	 * @param settingsFile - Файл настроек вызова, по умолчанию активный профиль
+	 * @returns Строка подключения из связанного файла для передачи в команду или undefined
+	 */
+	public linkedInfobaseConnection(settingsFile?: string): string | undefined {
 		const root = this.getEffectiveRoot();
-		const link = this.linkedVrunnerFile();
-		if (!root || !link) {
+		const link = this.linkedVrunnerFile(settingsFile);
+		if (!root || !link || this.environmentOptionValue(this.activeSettingsSchema(), 'ibconnection')) {
 			return undefined;
 		}
-		try {
-			const linked = readSettingsJsonSync(path.resolve(root, link)) as {
-				vrunner?: { ibconnection?: unknown };
-				default?: Record<string, unknown>;
-			};
-			const v3 = linked.vrunner?.ibconnection;
-			if (typeof v3 === 'string' && v3.trim().length > 0) {
-				return v3.trim();
-			}
-			const v2 = linked.default?.['--ibconnection'];
-			if (typeof v2 === 'string' && v2.trim().length > 0) {
-				return v2.trim();
-			}
-		} catch {
-			return undefined;
-		}
-		return undefined;
+		const linked = this.readOptionalSettings(root, link);
+		const connection = linked && linkedIbConnection(linked);
+		return connection && this.substituteLaunchValue(connection);
 	}
 
 	/**
@@ -1338,7 +1325,8 @@ export class VRunnerManager {
 			overrideArgs: this.getActiveEnvOverrideArgs(),
 			activeSettingsFile: this.getActiveSettingsParamIfExists()[1],
 			settingsFile,
-			explicitIbConnection: explicitIbConnection ?? this.linkedInfobaseConnection(),
+			explicitIbConnection,
+			linkedIbConnection: explicitIbConnection ? undefined : this.linkedInfobaseConnection(settingsFile),
 		});
 
 		for (const notice of plan.notices) {
@@ -3162,12 +3150,15 @@ export class VRunnerManager {
 		if (!root) {
 			return {};
 		}
-		const settings = snapshot ?? this.readSettingsLayersSync(root, this.getActiveEnvFile(), this.activeSettingsSchema());
+		const schema = this.activeSettingsSchema();
+		const settings = snapshot ?? this.readSettingsLayersSync(root, this.getActiveEnvFile(), schema);
 		// секции default (2.x) / vrunner (3.x) разбирает parseLocalOverrides
 		const { overrides } = parseLocalOverrides(settings);
 		const withVariables: EnvOverrides = {};
-		for (const [field, value] of Object.entries(overrides) as [keyof EnvOverrides, string][]) {
-			if (containsGitBranchVariable(value)) {
+		for (const [option, field] of Object.entries(OVERRIDE_FIELD_BY_OPTION)) {
+			const value = overrides[field];
+			// Флаг с подставленной веткой не должен вернуть значение профиля поверх окружения.
+			if (value && containsGitBranchVariable(value) && !this.environmentOptionValue(schema, option)) {
 				withVariables[field] = value;
 			}
 		}

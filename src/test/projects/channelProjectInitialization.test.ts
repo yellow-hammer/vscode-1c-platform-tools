@@ -1,4 +1,5 @@
 import * as assert from 'node:assert';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { initializeProjectCommand } from '../../features/projects/workspaceProjectCommands';
 import { handleExecuteCommand, type ChannelWindow } from '../../shared/channelServer';
@@ -7,7 +8,7 @@ import { normalizeProjectRoot } from '../../shared/workspaceProjects';
 import { copyFixtures, detectedProjects, resetLayout, type ProjectsFixture } from './workspaceProjectsFixture';
 
 interface ExecuteResult {
-	result?: { commandResult?: { success?: boolean; data?: { root?: string } }; projectRoot?: string };
+	result?: { commandResult?: { success?: boolean; stdout: string; data?: { root?: string; current?: string } }; projectRoot?: string };
 	error?: { code?: string; message: string };
 }
 
@@ -25,6 +26,35 @@ function fixtureWindow(fixture: ProjectsFixture, calls: unknown[][]): ChannelWin
 suite('канал: инициализация проекта по projectPath', () => {
 	setup(() => {
 		resetLayout();
+	});
+
+	test('обе команды называют родительский проект вложенного каталога, даже если выбран другой проект', async function () {
+		this.timeout(60_000);
+		const copy = copyFixtures('проект', 'две-конфигурации');
+		const [owner, current] = copy.roots;
+		const fixture = await detectedProjects(copy.roots);
+		try {
+			await fixture.source.selectProject(current);
+			const window = fixtureWindow(fixture, []);
+			for (const [commandId, wait] of [
+				['1c-platform-tools.project.initialize', true],
+				['1c-platform-tools.dependencies.initializePackagedef', false],
+			] as const) {
+				const projectPath = path.join(owner, commandId);
+				fs.mkdirSync(projectPath);
+				const response = await handleExecuteCommand(
+					{ id: 'init', method: 'executeCommand' }, { commandId, projectPath, args: [{ wait }] }, window
+				) as ExecuteResult;
+				const result = response.result?.commandResult;
+				assert.strictEqual(result?.success, true);
+				assert.strictEqual(hasProjectFile(projectPath), true);
+				assert.strictEqual(result?.data?.current, current);
+				assert.ok(result?.stdout.includes(owner), result?.stdout);
+			}
+		} finally {
+			fixture.instance.dispose();
+			copy.dispose();
+		}
 	});
 
 	test('конфигурация внутри проекта становится проектом, без projectPath отказ с вариантами', async function () {
@@ -53,6 +83,7 @@ suite('канал: инициализация проекта по projectPath', 
 			)) as ExecuteResult;
 			assert.strictEqual(byPath.result?.commandResult?.success, true, JSON.stringify(byPath));
 			assert.strictEqual(byPath.result?.commandResult?.data?.root, delivery);
+			assert.strictEqual(byPath.result?.commandResult?.stdout, '');
 			assert.strictEqual(byPath.result?.projectRoot, delivery);
 			assert.strictEqual(hasProjectFile(delivery), true);
 

@@ -253,7 +253,7 @@ export function activeProfileLabel(activeId: string | undefined, profiles: EnvPr
  * и флаги команд (см. {@link buildOverrideArgs}), и разбор env.local.json
  * (см. {@link parseLocalOverrides}). Порядок ключей — порядок флагов.
  */
-const OVERRIDE_FIELD_BY_OPTION: Record<string, keyof EnvOverrides> = {
+export const OVERRIDE_FIELD_BY_OPTION: Readonly<Record<string, keyof EnvOverrides>> = {
 	ibconnection: 'ibConnection',
 	'db-user': 'dbUser',
 	'db-pwd': 'dbPwd',

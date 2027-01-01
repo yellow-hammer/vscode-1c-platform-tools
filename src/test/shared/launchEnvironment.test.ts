@@ -6,6 +6,7 @@ import { VRunnerManager } from '../../shared/vrunnerManager';
 import { DEFAULT_PROFILE_ID } from '../../shared/envProfiles';
 import { runWithLaunchSelection } from '../../shared/launchSelection';
 import { outsideProject } from '../../shared/workspaceProjects';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { writeLocalRunner } from '../fixtures/helpers/vrunnerStub';
 
 const INHERITED = 'ONECPT_ENVIRONMENT_TEST_INHERITED';
@@ -29,16 +30,16 @@ suite('окружение запуска', () => {
 		fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 	});
 
-	function write(file: string, text: string): void {
-		fs.writeFileSync(path.join(root, file), text, 'utf8');
+	function copy(source: string, target = source): void {
+		fs.cpSync(fixturePath('launchProfiles', 'environment', source), path.join(root, target), { recursive: true });
 	}
 
 	test('файлы окружения поверх общих, личный поверх общего, переменная окружения сильнее унаследованной', async () => {
-		write('autumn-properties.json', '{"vrunner": {}}');
-		write('.env', `SHARED=база\n${INHERITED}=из-окружения\n`);
-		write('.env.local', 'SHARED=лично\n');
-		write('.env.dev', 'RUN_INTEGRATION=true\nRUN_SLOW=false\nURL=${SHARED}/db\n');
-		write('.env.dev.local', 'RUN_SLOW=true\n');
+		copy('autumn-properties.json');
+		copy('base.env', '.env');
+		copy('local.env', '.env.local');
+		copy('dev.env', '.env.dev');
+		copy('dev.local.env', '.env.dev.local');
 		await vrunner.runWithProjectRoot(root, async () => {
 			await vrunner.setActiveEnvironmentId('dev');
 			const environment = vrunner.activeEnvironment();
@@ -58,9 +59,9 @@ suite('окружение запуска', () => {
 	});
 
 	test('окружение выбирается отдельно от профиля: .env.<имя> профилем не становится', async () => {
-		write('autumn-properties.json', '{"vrunner": {}}');
-		write('autumn-properties.dev.json', '{"vrunner": {}}');
-		write('.env.ci', 'VRUNNER_IBCMD=true\n');
+		copy('autumn-properties.json');
+		copy('autumn-properties.json', 'autumn-properties.dev.json');
+		copy('ibcmd.env', '.env.ci');
 		await vrunner.runWithProjectRoot(root, async () => {
 			await vrunner.getVRunnerVersion();
 			assert.deepStrictEqual(vrunner.discoverEnvProfiles().map((profile) => profile.id), [DEFAULT_PROFILE_ID, 'dev']);
@@ -74,7 +75,7 @@ suite('окружение запуска', () => {
 	});
 
 	test('выбранного окружения нет в проекте: команды и прогоны не начинаются, и с явным файлом настроек тоже', async () => {
-		write('autumn-properties.json', '{"vrunner": {}}');
+		copy('autumn-properties.json');
 		await vrunner.runWithProjectRoot(root, async () => {
 			await vrunner.getVRunnerVersion();
 			await vrunner.setActiveEnvironmentId('stage');
@@ -95,7 +96,7 @@ suite('окружение запуска', () => {
 	});
 
 	test('выбранного профиля нет в проекте: команды не начинаются, явный файл настроек вызова его заменяет', async () => {
-		write('autumn-properties.json', '{"vrunner": {}}');
+		copy('autumn-properties.json');
 		await vrunner.runWithProjectRoot(root, async () => {
 			await vrunner.getVRunnerVersion();
 			await vrunner.setActiveEnvProfileId('dev');
@@ -108,8 +109,7 @@ suite('окружение запуска', () => {
 	});
 
 	test('личный файл vanessa-runner 3 из ключа settings не профиль, но его значения видны', async () => {
-		write('autumn-properties.json', '{"vrunner": {"settings": "autumn-properties.local.json", "ibconnection": "/F./build/ib"}}');
-		write('autumn-properties.local.json', '{"vrunner": {"ibconnection": "/F./build/личная"}}');
+		copy('personal', '.');
 		await vrunner.runWithProjectRoot(root, async () => {
 			await vrunner.getVRunnerVersion();
 			assert.deepStrictEqual(vrunner.discoverEnvProfiles().map((profile) => profile.id), [DEFAULT_PROFILE_ID]);
@@ -119,16 +119,11 @@ suite('окружение запуска', () => {
 	});
 
 	test('файл vrunner с идентификатором в имени выбирается профилем', async () => {
-		fs.mkdirSync(path.join(root, 'tools'));
-		write('autumn-properties.json', '{"vrunner": {}}');
-		const body = '{"vrunner": {"ibconnection": "/F./build/ci"}}';
-		write('tools/vrunner.json', body);
-		write('tools/vrunner.ci.json', body);
-		write('tools/vrunner.dev.json', body);
-		write('tools/vrunner_ssl.json', body);
-		write('tools/vrunner.init.json', body);
-		write('tools/vrunner.local.json', body);
-		write('tools/vrunner.old.json', '{"default": {"--ibconnection": "/F./build/old"}}');
+		copy('autumn-properties.json');
+		for (const suffix of ['', '.ci', '.dev', '_ssl', '.init', '.local']) {
+			copy('vrunner.json', `tools/vrunner${suffix}.json`);
+		}
+		fs.copyFileSync(fixturePath('launchProfiles', 'env.bom.json'), path.join(root, 'tools/vrunner.old.json'));
 		await vrunner.runWithProjectRoot(root, async () => {
 			await vrunner.getVRunnerVersion();
 			assert.deepStrictEqual(
@@ -150,10 +145,9 @@ suite('окружение запуска', () => {
 	});
 
 	test('VRUNNER_SETTINGS из окружения выбирает накладку вместо ключа settings', async () => {
-		fs.mkdirSync(path.join(root, 'tools'));
-		write('autumn-properties.json', '{"vrunner": {"settings": "autumn-properties.local.json"}}');
-		write('tools/vrunner.json', '{"vrunner": {"ibconnection": "/F./build/ci"}}');
-		write('.env.ci', 'VRUNNER_SETTINGS=tools/vrunner.json\n');
+		copy('personal', '.');
+		copy('vrunner.json', 'tools/vrunner.json');
+		copy('settings.env', '.env.ci');
 		await vrunner.runWithProjectRoot(root, async () => {
 			await vrunner.getVRunnerVersion();
 			await vrunner.setActiveEnvironmentId('ci');
@@ -162,36 +156,40 @@ suite('окружение запуска', () => {
 		});
 	});
 
-	test('база и платформа из окружения у vanessa-runner 3 сильнее файла настроек', async () => {
-		write('autumn-properties.json', '{"vrunner": {"ibconnection": "/F./build/ib", "v8version": "8.3.25"}}');
-		write('.env.ci', 'VRUNNER_IBCONNECTION=/F./build/ci\nVRUNNER_V8VERSION=8.3.27\nRUNNER_DBUSER=из-2.x\n');
-		await vrunner.runWithProjectRoot(root, async () => {
-			await vrunner.getVRunnerVersion();
-			await vrunner.setActiveEnvironmentId('ci');
-			assert.strictEqual(vrunner.readActiveProfileSettingSync('ibconnection'), '/F./build/ci');
-			assert.strictEqual(await vrunner.getActiveV8Version(), '8.3.27');
-			assert.deepStrictEqual(await vrunner.getIbCredentials(), { user: '', password: '' });
+	for (const schema of ['v2', 'v3']) {
+		test(`окружение vrunner ${schema} важнее базы из ссылки, в том числе с переменной ветки`, async () => {
+			if (schema === 'v2') {
+				writeLocalRunner(root, '2.6.1');
+			}
+			fs.cpSync(fixturePath('launchProfiles', 'linked', schema), root, { recursive: true });
+			fs.cpSync(fixturePath('launchProfiles', 'linked', 'HEAD'), path.join(root, '.git', 'HEAD'));
+			copy(`${schema}.env`, '.env.ci');
+			await vrunner.runWithProjectRoot(root, async () => {
+				await vrunner.getVRunnerVersion();
+				await vrunner.setActiveEnvironmentId('ci');
+				assert.deepStrictEqual(await vrunner.getIbCredentials(), { user: schema === 'v2' ? 'Админ' : '', password: '' });
+				if (schema === 'v3') {
+					assert.strictEqual(await vrunner.getActiveV8Version(), '8.3.27');
+				}
+				for (const profile of [DEFAULT_PROFILE_ID, 'qa']) {
+					await vrunner.setActiveEnvProfileId(profile);
+					assert.strictEqual(vrunner.readActiveProfileSettingSync('ibconnection'), '/F./build/ci');
+					assert.strictEqual(await vrunner.getActiveIbConnectionValue(), '/F./build/ci');
+					const [args] = await vrunner.planIntent({ kind: 'cf.loadFromSrc', src: 'src/cf', updateDb: false });
+					assert.ok(!args.includes('--ibconnection'), args.join(' '));
+				}
+				await vrunner.setActiveEnvironmentId(undefined);
+				assert.strictEqual(await vrunner.getActiveIbConnectionValue(), '/F./qa-feature-ib');
+			});
 		});
-	});
-
-	test('база из окружения у vanessa-runner 2 сильнее env.json', async () => {
-		writeLocalRunner(root, '2.6.1');
-		write('env.json', '{"default": {"--ibconnection": "/F./build/ib", "--db-user": "Админ"}}');
-		write('.env.ci', 'RUNNER_IBCONNECTION=/F./build/ci\nVRUNNER_DBUSER=из-3.x\n');
-		await vrunner.runWithProjectRoot(root, async () => {
-			await vrunner.getVRunnerVersion();
-			await vrunner.setActiveEnvironmentId('ci');
-			assert.strictEqual(await vrunner.getActiveIbConnectionValue(), '/F./build/ci');
-			assert.deepStrictEqual(await vrunner.getIbCredentials(), { user: 'Админ', password: '' });
-		});
-	});
+	}
 
 	test('шаг со своими профилем и окружением не меняет выбор редактора, явный профиль — без временных параметров', async () => {
-		write('autumn-properties.json', '{"vrunner": {}}');
-		write('autumn-properties.ci.json', '{"vrunner": {}}');
-		write('.env.dev', 'DB=dev\n');
-		write('.env.test', 'DB=test\n');
-		write('env.local.json', '{"--db-user": "локальный"}');
+		copy('autumn-properties.json');
+		copy('autumn-properties.json', 'autumn-properties.ci.json');
+		copy('step.dev.env', '.env.dev');
+		copy('step.test.env', '.env.test');
+		copy('env.local.json');
 		await vrunner.runWithProjectRoot(root, async () => {
 			await vrunner.getVRunnerVersion();
 			await vrunner.setActiveEnvironmentId('dev');
