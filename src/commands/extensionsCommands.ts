@@ -210,9 +210,8 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const selected = await this.selectExtensions(extensions, opts, scope);
-		if (selected === undefined) {
-			// Отмена quickpick — команда не выполняется
-			return;
+		if (!Array.isArray(selected)) {
+			return selected;
 		}
 		if (selected.length === 0) {
 			return this.reportEmptySelection(
@@ -288,13 +287,22 @@ export class ExtensionsCommands extends BaseCommand {
 	 *
 	 * @param extensions - Все доступные расширения
 	 * @param opts - Параметры выполнения (режим wait)
-	 * @returns Выбранное подмножество, либо undefined при отмене quickpick
+	 * @returns Выбранные расширения, ошибка явного списка или undefined при отмене
 	 */
 	private async selectExtensions<T extends ExtensionNames>(
 		extensions: readonly T[],
 		opts?: CommandExecutionOptions,
 		scope: ExtensionScope = 'solution'
-	): Promise<T[] | undefined> {
+	): Promise<T[] | StructuredCommandResult | undefined> {
+		// В явном запросе каждое имя обязательно. Сохранённый выбор может устареть при смене ветки.
+		const requested = normalizeConfiguredExtensions(opts?.extensions);
+		const missing = requested.filter((name) => !findExtension(extensions, name));
+		if (missing.length > 0) {
+			const available = extensions.map((extension) => selectionKey(extension, extensions));
+			return this.reportExportPrepareFailure(
+				`Не найдены расширения: ${missing.join(', ')}. Доступны: ${available.join(', ')}.`, opts, 'error'
+			);
+		}
 		return pickExtensions(extensions, projectMemento(), opts, scope);
 	}
 
@@ -307,17 +315,17 @@ export class ExtensionsCommands extends BaseCommand {
 	 * @param cfeFiles - Все доступные файлы *.cfe
 	 * @param opts - Параметры выполнения (режим wait)
 	 * @param scope - Область расширений: решение или тестовые
-	 * @returns Отфильтрованный список файлов, либо undefined при отмене quickpick
+	 * @returns Выбранные файлы, ошибка явного списка или undefined при отмене
 	 */
 	private async selectCfeFiles(
 		cfeFiles: string[],
 		opts?: CommandExecutionOptions,
 		scope: ExtensionScope = 'solution'
-	): Promise<string[] | undefined> {
+	): Promise<string[] | StructuredCommandResult | undefined> {
 		const entries = cfeFileEntries(cfeFiles, await this.layoutExtensions(scope));
 		const selected = await this.selectExtensions(entries, opts, scope);
-		if (selected === undefined) {
-			return undefined;
+		if (!Array.isArray(selected)) {
+			return selected;
 		}
 		return filterCfeFilesBySelection(cfeFiles, selected.map((entry) => entry.folder));
 	}
@@ -517,7 +525,7 @@ export class ExtensionsCommands extends BaseCommand {
 			listed.names.map((name) => ({ folder: name, name })),
 			opts
 		);
-		return selected?.map((extension) => extension.name);
+		return Array.isArray(selected) ? selected.map((extension) => extension.name) : selected;
 	}
 
 	/**
@@ -567,7 +575,7 @@ export class ExtensionsCommands extends BaseCommand {
 			selected = explicit;
 		} else if (known.length > 0) {
 			// Ключ выбора, а не имя каталога: одноимённые каталоги различаются путём
-			selected = (await this.selectExtensions(known, opts))?.map((extension) => selectionKey(extension, known));
+			selected = (await pickExtensions(known, projectMemento(), opts))?.map((extension) => selectionKey(extension, known));
 		} else {
 			selected = await this.namesWhenSourcesEmpty(workspaceRoot, opts);
 		}
@@ -660,9 +668,8 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const selected = await this.selectExtensions(extensions, opts);
-		if (selected === undefined) {
-			// Отмена quickpick — команда не выполняется
-			return;
+		if (!Array.isArray(selected)) {
+			return selected;
 		}
 		if (selected.length === 0) {
 			return this.reportEmptySelection(
@@ -932,9 +939,8 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const selectedCfeFiles = await this.selectCfeFiles(cfeFiles, opts);
-		if (selectedCfeFiles === undefined) {
-			// Отмена quickpick — команда не выполняется
-			return;
+		if (!Array.isArray(selectedCfeFiles)) {
+			return selectedCfeFiles;
 		}
 		if (selectedCfeFiles.length === 0) {
 			return this.reportEmptySelection(
@@ -1080,7 +1086,8 @@ export class ExtensionsCommands extends BaseCommand {
 		if (ib.length === 0) {
 			return this.reportExportPrepareFailure('В информационной базе нет расширений', opts, 'info');
 		}
-		const selected = await this.selectExtensions(ib, opts);
+		// При создании каталогов имена, которых нет в базе, перечисляет catalogsFromNames.
+		const selected = await pickExtensions(ib, projectMemento(), opts);
 		if (selected === undefined) {
 			return;
 		}
@@ -1418,9 +1425,8 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const selectedCfeFiles = await this.selectCfeFiles(cfeFiles, opts, 'tests');
-		if (selectedCfeFiles === undefined) {
-			// Отмена quickpick — команда не выполняется
-			return;
+		if (!Array.isArray(selectedCfeFiles)) {
+			return selectedCfeFiles;
 		}
 		if (selectedCfeFiles.length === 0) {
 			return this.reportEmptySelection(
@@ -1643,9 +1649,8 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const selectedCfeFiles = await this.selectCfeFiles(cfeFiles, opts);
-		if (selectedCfeFiles === undefined) {
-			// Отмена quickpick — команда не выполняется
-			return;
+		if (!Array.isArray(selectedCfeFiles)) {
+			return selectedCfeFiles;
 		}
 		if (selectedCfeFiles.length === 0) {
 			return this.reportEmptySelection(
