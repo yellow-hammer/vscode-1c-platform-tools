@@ -9,6 +9,7 @@ import { metadataEntitySets } from './odataComposition';
 import {
 	basicAuthorization,
 	buildODataUrl,
+	elementPath,
 	entitySetOf,
 	limitPayload,
 	metadataHasEntitySet,
@@ -346,6 +347,7 @@ function readCount(data: unknown): number | undefined {
  * PUT заменяет элемент целиком: поля, которых нет в теле, сбрасываются (на
  * автономном сервере 8.3.27 справочник получил новый код). Поэтому элемент
  * читается, на него накладываются переданные поля, и записывается он целиком.
+ * Параметры выборки исходного вызова к чтению и записи не применяются.
  *
  * @param call - Исходный вызов PATCH
  * @param fetchImpl - HTTP-вызов
@@ -362,6 +364,12 @@ async function patchViaPut(call: ODataCall, fetchImpl: FetchLike, patchSummary: 
 		error: `Сервер не принимает PATCH (405), а заменить элемент целиком через PUT не удалось: ${reason}`,
 	});
 
+	// Без ключа чтение вернуло бы набор целиком: параметры выборки ниже отбрасываются
+	const resource = elementPath(call.resource);
+	if (!resource) {
+		return failed("в ресурсе нет ключа элемента, укажите ключ, например Catalog_Товары(guid'…')");
+	}
+
 	let changes: unknown;
 	try {
 		changes = JSON.parse(serializeRequestBody(call.body));
@@ -372,7 +380,9 @@ async function patchViaPut(call: ODataCall, fetchImpl: FetchLike, patchSummary: 
 		return failed('тело запроса должно быть объектом с полями');
 	}
 
-	const read = await callOData({ ...call, method: 'GET', body: undefined, fullBody: true }, fetchImpl);
+	// С $select пришла бы часть полей, и PUT сбросил бы остальные; $expand добавил бы в тело вложенные объекты
+	const element: ODataCall = { ...call, resource, options: undefined };
+	const read = await callOData({ ...element, method: 'GET', body: undefined, fullBody: true }, fetchImpl);
 	if (!read.success) {
 		return failed(`элемент не прочитан: ${read.error ?? read.summary}`);
 	}
@@ -383,8 +393,11 @@ async function patchViaPut(call: ODataCall, fetchImpl: FetchLike, patchSummary: 
 	const current = Object.fromEntries(
 		Object.entries(read.data).filter(([key]) => !key.startsWith('odata.') && !key.includes('@'))
 	);
+	if (Object.keys(current).length === 1 && readCount(current) !== undefined) {
+		return failed('вместо одного элемента сервер вернул набор записей');
+	}
 
-	const put = await callOData({ ...call, method: 'PUT', body: { ...current, ...changes } }, fetchImpl);
+	const put = await callOData({ ...element, method: 'PUT', body: { ...current, ...changes } }, fetchImpl);
 	return {
 		...put,
 		summary: `${patchSummary}\n${read.summary}\n${put.summary}`,

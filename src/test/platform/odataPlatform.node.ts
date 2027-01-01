@@ -127,14 +127,23 @@ describe('OData на платформе', { skip: publication ? false : 'нет 
 
 		const element = `${CATALOG}(guid'${key}')`;
 		const code = (created.data as { Code?: string }).Code;
+		assert.ok(code, 'в ответе на POST нет кода товара');
 
-		// PATCH меняет только переданное поле: сервер 8.3.27 его не принимает,
-		// и клиент записывает элемент целиком через PUT
-		const patched = await odata('PATCH', element, { body: { Description: 'Стул' } });
-		assert.equal(patched.success, true, patched.error ?? '');
-		const afterPatch = (await odata('GET', element)).data as { Description?: string; Code?: string };
-		assert.equal(afterPatch.Description, 'Стул');
-		assert.equal(afterPatch.Code, code, 'PATCH сбросил код элемента');
+		// После 405 клиент заменяет элемент через PUT. Даже если Code не входит
+		// в выборку PATCH, при следующем чтении код должен остаться прежним.
+		for (const { resource, options, description } of [
+			{ resource: element, description: 'Стул' },
+			{ resource: element, options: { select: 'Ref_Key,Description' }, description: 'Табурет' },
+			{ resource: `${element}/?$select=Ref_Key,Description`, description: 'Диван' },
+		]) {
+			const patched = await odata('PATCH', resource, { options, body: { Description: description } });
+			assert.equal(patched.success, true, patched.error ?? '');
+			const read = await odata('GET', element);
+			assert.equal(read.success, true, read.error ?? '');
+			const afterPatch = read.data as { Description?: string; Code?: string };
+			assert.equal(afterPatch.Description, description);
+			assert.equal(afterPatch.Code, code, 'PATCH сбросил код элемента');
+		}
 
 		// PUT заменяет элемент целиком: поля, которых нет в теле, сбрасываются
 		const put = await odata('PUT', element, { body: { Description: 'Кресло' } });
