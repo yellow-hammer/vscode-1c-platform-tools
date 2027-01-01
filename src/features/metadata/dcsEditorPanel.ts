@@ -450,7 +450,14 @@ export interface DcsSettingsInfoDto {
 }
 
 export interface DcsEditorInput {
-	formList?: { mode: 'query' | 'settings'; formFile: string; query: string; caret?: number; finish: (result?: string) => void };
+	formList?: {
+		mode: 'query' | 'settings';
+		formFile: string;
+		query: string;
+		caret?: number;
+		accept: (text: string) => Promise<void>;
+		finish: () => void;
+	};
 	/** Файл содержимого схемы: `Templates/<Имя>/Ext/Template.xml`. */
 	templateXmlFsPath: string;
 	title: string;
@@ -706,6 +713,23 @@ async function showDcsEditor(
 		}
 	}
 
+	// При отказе редактора формы показываем ошибку в том же окне и оставляем черновик открытым.
+	let accepting = false;
+	async function acceptList(text: string): Promise<void> {
+		if (!input.formList || accepting) { return; }
+		accepting = true;
+		try {
+			await input.formList.accept(text);
+			panel.dispose();
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			log.error(`Динамический список: ${message}`);
+			post({ type: 'saved', ok: false, error: message.slice(0, 400) });
+		} finally {
+			accepting = false;
+		}
+	}
+
 	panel.webview.onDidReceiveMessage(
 		(msg: DcsPanelMessage) => {
 			if (!msg || typeof msg !== 'object') {
@@ -716,8 +740,7 @@ async function showDcsEditor(
 				return;
 			}
 			if (input.formList?.mode === 'settings' && msg.type === 'formList/accept') {
-				input.formList.finish('accept');
-				panel.dispose();
+				void acceptList('');
 				return;
 			}
 			if (msg.type === 'setQuery' && typeof msg.text === 'string') {
@@ -782,8 +805,7 @@ async function showDcsEditor(
 					return;
 				}
 				if (input.formList?.mode === 'query') {
-					input.formList.finish(request.text);
-					panel.dispose();
+					void acceptList(request.text);
 					return;
 				}
 				void applyQueryAndReport(request);
