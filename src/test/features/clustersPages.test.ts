@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vm from 'node:vm';
 import { chromeScript } from '../../features/editors/webviewChrome';
+import { adminSections, toAdminForm } from '../../features/clusters/adminProperties';
 
 type Listener = (event?: unknown) => void;
 
@@ -67,10 +68,10 @@ interface PageHarness {
 	posted: PostedMessage[];
 }
 
-/** Исполняет страницу формы подключений с минимальной заглушкой DOM. */
-function loadPage(): PageHarness {
+/** Исполняет страницу кластера с минимальной заглушкой DOM. */
+function loadPage(name: 'cluster-connections' | 'cluster-properties'): PageHarness {
 	const root = path.resolve(__dirname, '../../..');
-	const html = fs.readFileSync(path.join(root, 'resources', 'webview', 'cluster-connections.html'), 'utf8');
+	const html = fs.readFileSync(path.join(root, 'resources', 'webview', name + '.html'), 'utf8');
 	const scriptStart = html.indexOf('>', html.indexOf('<script nonce=')) + 1;
 	const scriptEnd = html.indexOf('</script>', scriptStart);
 	const script = html
@@ -130,9 +131,75 @@ function loadPage(): PageHarness {
 	};
 }
 
+suite('повторное открытие карточки кластера', () => {
+	test('обновление ждёт отмены правок, в том числе ввода в активном поле', () => {
+		const page = loadPage('cluster-properties');
+		page.send({ type: 'model', values: toAdminForm(), sections: adminSections(false) });
+		const input = page.created.find(item => item.tagName === 'input');
+		assert.ok(input);
+		input.value = 'rac';
+		input.listeners.get('input')?.[0]?.();
+		page.send({ type: 'reloadIfClean' });
+		input.listeners.get('change')?.[0]?.();
+		page.send({ type: 'reloadIfClean' });
+		assert.strictEqual(page.posted.length, 0);
+		page.byId.get('cancelButton')?.listeners.get('click')?.[0]?.();
+		page.send({ type: 'reloadIfClean' });
+		assert.deepStrictEqual(page.posted.map(message => message.type), ['reload']);
+	});
+
+	test('новые учётные данные базы защищены и до первого успешного чтения', () => {
+		const page = loadPage('cluster-properties');
+		page.send({ type: 'failed', access: { sets: [] } });
+		const password = page.created.find(item => item.type === 'password');
+		assert.ok(password);
+		password.value = 'test';
+		password.listeners.get('input')?.[0]?.();
+		page.send({ type: 'reloadIfClean' });
+		assert.strictEqual(page.posted.length, 0);
+		password.value = '';
+		password.listeners.get('input')?.[0]?.();
+		page.send({ type: 'reloadIfClean' });
+		assert.deepStrictEqual(page.posted.map(message => message.type), ['reload']);
+	});
+
+	test('после записи администратора без перечитывания правками остаются только новые значения', () => {
+		const page = loadPage('cluster-properties');
+		page.send({ type: 'model', values: toAdminForm(), sections: adminSections(false) });
+		const input = page.created.find(item => item.tagName === 'input');
+		assert.ok(input);
+		input.value = 'rac';
+		input.listeners.get('change')?.[0]?.();
+		page.byId.get('saveButton')?.listeners.get('click')?.[0]?.();
+		input.value = 'rac2';
+		input.listeners.get('change')?.[0]?.();
+		page.send({ type: 'saved', acceptSubmitted: true });
+		page.send({ type: 'reloadIfClean' });
+		assert.deepStrictEqual(page.posted.map(message => message.type), ['save']);
+		input.value = 'rac';
+		input.listeners.get('change')?.[0]?.();
+		page.send({ type: 'reloadIfClean' });
+		assert.deepStrictEqual(page.posted.map(message => message.type), ['save', 'reload']);
+	});
+
+	test('ответ на повторное чтение не сбрасывает начатый за это время ввод', () => {
+		const page = loadPage('cluster-properties');
+		const failed = { type: 'failed', access: { sets: [] } };
+		page.send(failed);
+		page.send({ type: 'reloadIfClean' });
+		const user = page.created.find(item => item.tagName === 'input');
+		assert.ok(user);
+		user.value = 'rac';
+		user.listeners.get('input')?.[0]?.();
+		page.send(failed);
+		page.send({ type: 'reloadIfClean' });
+		assert.deepStrictEqual(page.posted.map(message => message.type), ['reload']);
+	});
+});
+
 suite('форма подключений: внешние привязки при несохранённых правках', () => {
 	test('сохранение формы не снимает привязку, назначенную извне во время правки', () => {
-		const page = loadPage();
+		const page = loadPage('cluster-connections');
 		const connection = (id: string, name: string, agentSetId = '') => ({
 			id,
 			name,

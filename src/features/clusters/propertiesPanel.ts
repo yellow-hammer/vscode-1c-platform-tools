@@ -1,10 +1,8 @@
 /**
  * Карточка свойств объекта кластера.
  *
- * Карточек в консоли две — у информационной базы и у самого кластера, — и ведут
- * они себя одинаково: читают объект, показывают разделы с полями, сохраняют
- * только изменённые значения. Поэтому панель здесь одна, а что показывать и
- * куда отправлять, ей сообщает описание объекта.
+ * У каждого объекта своя вкладка. Разделы, чтение и запись задаёт описание
+ * объекта, а несохранённые значения остаются в форме.
  */
 
 import * as vscode from 'vscode';
@@ -158,7 +156,10 @@ export class PropertiesPanel {
 			existing.descriptor = descriptor;
 			existing.panel.title = descriptor.title;
 			existing.panel.reveal(existing.panel.viewColumn);
-			await this.load(descriptor.key);
+			// Только форма знает о вводе в активном поле и в блоке учётных данных.
+			if (existing.panel.webview.html) {
+				await existing.panel.webview.postMessage({ type: 'reloadIfClean' });
+			}
 			return;
 		}
 
@@ -168,15 +169,24 @@ export class PropertiesPanel {
 			vscode.ViewColumn.Active,
 			{ enableScripts: true, retainContextWhenHidden: true }
 		);
-		panel.webview.html = await buildHtml(this.extensionUri);
+		// Регистрируем вкладку до чтения шаблона, иначе быстрый второй вызов создаст ещё одну.
+		const card: OpenCard = { panel, descriptor, baseline: {}, loaded: false };
+		this.cards.set(descriptor.key, card);
+		panel.onDidDispose(() => {
+			this.cards.delete(descriptor.key);
+		});
+		const html = await buildHtml(this.extensionUri).catch((error: unknown) => {
+			panel.dispose();
+			throw error;
+		});
+		if (this.cards.get(descriptor.key) !== card) {
+			return;
+		}
 		registerFormPanel(panel);
 		panel.webview.onDidReceiveMessage((message: PanelMessage) =>
 			this.handleMessage(descriptor.key, message)
 		);
-		panel.onDidDispose(() => {
-			this.cards.delete(descriptor.key);
-		});
-		this.cards.set(descriptor.key, { panel, descriptor, baseline: {}, loaded: false });
+		panel.webview.html = html;
 		await this.load(descriptor.key);
 	}
 
@@ -307,6 +317,8 @@ export class PropertiesPanel {
 			: [];
 		void card.panel.webview.postMessage({
 			type: 'saved',
+			// У администратора нет перечитывания. Исходными становятся принятые значения формы.
+			acceptSubmitted: !result.changed,
 			message:
 				ignored.length > 0 ? `Сохранено; платформа не приняла: ${ignored.join(', ')}` : undefined,
 		});
