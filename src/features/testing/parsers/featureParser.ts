@@ -17,6 +17,9 @@ const FEATURE_KEYWORDS = [
 	'Feature'
 ];
 
+/** Секция примеров из словаря Vanessa Automation (lib/Keywords/keywords.json). */
+const EXAMPLES_KEYWORDS = ['Примеры', 'Examples', 'Scenarios'];
+
 /** Ключевые слова сценария */
 const SCENARIO_KEYWORDS = [
 	'Структура сценария',
@@ -66,6 +69,7 @@ export function parseFeatureFile(content: string): DiscoveredFile | undefined {
 	let label: string | undefined;
 	let labelLine: number | undefined;
 	const cases: DiscoveredCase[] = [];
+	let docStringDelimiter: string | undefined;
 	let pendingTags: string[] = [];
 	let featureTags: string[] = [];
 
@@ -76,9 +80,22 @@ export function parseFeatureFile(content: string): DiscoveredFile | undefined {
 			continue;
 		}
 
+		// Параметр может начинаться с указания языка, например """bsl.
+		// Закрывает его только тот же разделитель, которым он открыт.
+		if (docStringDelimiter) {
+			if (trimmed.startsWith(docStringDelimiter)) {
+				docStringDelimiter = undefined;
+			}
+			continue;
+		}
+		if (trimmed.startsWith('"""') || trimmed.startsWith('```')) {
+			docStringDelimiter = trimmed.slice(0, 3);
+			continue;
+		}
+
 		// Строка тегов: @smoke @tree. Копим для следующего сценария или функционала
 		if (trimmed.startsWith('@')) {
-			const tags = trimmed
+			const tags = trimmed.split(/\s#/, 1)[0]
 				.split(/\s+/)
 				.filter((part) => part.startsWith('@'))
 				.map((part) => part.slice(1))
@@ -102,6 +119,12 @@ export function parseFeatureFile(content: string): DiscoveredFile | undefined {
 					tags: tags.length > 0 ? tags : undefined
 				});
 			}
+			pendingTags = [];
+			continue;
+		}
+
+		// В Vanessa Automation теги блока примеров не участвуют в отборе сценариев.
+		if (pendingTags.length > 0 && matchKeyword(trimmed, EXAMPLES_KEYWORDS) !== undefined) {
 			pendingTags = [];
 			continue;
 		}

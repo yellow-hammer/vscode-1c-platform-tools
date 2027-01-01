@@ -1,5 +1,7 @@
 import * as assert from 'node:assert';
+import * as fs from 'node:fs/promises';
 import { parseFeatureFile } from '../../features/testing/parsers/featureParser';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 suite('featureParser', () => {
 	test('разбирает русский feature-файл с функционалом и сценариями', () => {
@@ -50,6 +52,34 @@ suite('featureParser', () => {
 		assert.strictEqual(result.cases.length, 2);
 		assert.strictEqual(result.cases[1].name, 'Parameterized check');
 		assert.strictEqual(result.cases[1].line, 5);
+	});
+
+	const parseFixture = async (name: string) => {
+		const text = await fs.readFile(fixturePath('gherkin', name), 'utf8');
+		return parseFeatureFile(text)?.cases;
+	};
+
+	test('теги таблицы примеров и комментария не попадают к сценариям', async () => {
+		assert.deepStrictEqual(await parseFixture('examples-ru.feature'), [
+			{ name: 'Ввод', line: 5, tags: ['smoke', 'sales'] },
+			{ name: 'Проверка', line: 13, tags: ['sales'] },
+		]);
+	});
+
+	test('Examples и Scenarios забирают свои теги, решётка внутри тега сохраняется', async () => {
+		assert.deepStrictEqual(await parseFixture('examples-en.feature'), [
+			{ name: 'First', line: 2, tags: undefined },
+			{ name: 'Second', line: 10, tags: undefined },
+			{ name: 'Last', line: 19, tags: ['issue#42'] },
+		]);
+	});
+
+	test('в многострочных параметрах заголовки и теги остаются текстом до парного разделителя', async () => {
+		assert.deepStrictEqual(await parseFixture('docstrings.feature'), [
+			{ name: 'Первый', line: 3, tags: undefined },
+			{ name: 'Второй', line: 11, tags: undefined },
+			{ name: 'Третий', line: 19, tags: undefined },
+		]);
 	});
 
 	test('учитывает BOM и CRLF', () => {
