@@ -67,7 +67,7 @@
 <div class="chrome ui-controls">
 	<div class="toolbar ui-bar">
 		<div class="ui-heading"><svg class="ui-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v7H3zM3 14h18v7H3zM6 6.5h2M6 17.5h2M16 6.5h2M16 17.5h2"/></svg><h1><span id="subtitle">Свойства объекта кластера</span></h1></div>
-		<button id="reload">Обновить</button>
+		<button id="reload" disabled>Обновить</button>
 	</div>
 	<div class="chrome-body">
 		<div class="main" id="main"><div class="state" role="status">Загрузка…</div></div>
@@ -539,25 +539,35 @@ function cancelAccess() {
 
 const reload = document.getElementById('reload');
 let reloading;
+function hasAccessDraft() {
+	return accessChoice !== accessInitial || Object.values(accessDraft).some(Boolean);
+}
 function reloadCard() {
-	reloading = JSON.parse(JSON.stringify(draft));
+	reloading = { values: { ...draft }, discardAccess: hasAccessDraft() };
 	reload.disabled = true;
 	post({ type: 'reload' });
 }
-reload.addEventListener('click', () => {
-	if (saving || accessBusy) { return; }
-	if (isDirty() || pendingEdit || accessChoice !== accessInitial || Object.values(accessDraft).some(Boolean)) {
-		webviewUi.confirmAction('Обновить свойства и сбросить несохранённые изменения?', 'Обновить', reloadCard);
-	} else {
+function requestReload(ask) {
+	if (reload.disabled || saving || accessBusy) { return; }
+	if (!isDirty() && !pendingEdit && !hasAccessDraft()) {
 		reloadCard();
+	} else if (ask) {
+		webviewUi.confirmAction('Обновить свойства и сбросить несохранённые изменения?', 'Обновить', reloadCard);
 	}
-});
+}
+reload.addEventListener('click', () => requestReload(true));
 
 window.addEventListener('message', (event) => {
 	const data = event.data;
+	if (data.type === 'reloadIfClean') {
+		requestReload(false);
+		return;
+	}
+	// За время чтения пользователь мог начать заполнять новый набор.
+	const keepAccess = reloading && !reloading.discardAccess && (accessBusy || hasAccessDraft());
 	if (data.type === 'model') {
 		reload.disabled = false;
-		const sent = reloading || (saving ? submitted : baseline);
+		const sent = reloading?.values || (saving ? submitted : baseline);
 		reloading = undefined;
 		const changed = Object.keys(draft).filter((key) => draft[key] !== sent[key]);
 		// Новые правки во время чтения сохраняются поверх полученных значений.
@@ -571,7 +581,9 @@ window.addEventListener('message', (event) => {
 		}
 		loadError = '';
 		accessNotice = '';
-		resetAccess(data.access || null, (data.access && data.access.boundId) || '');
+		if (!keepAccess) {
+			resetAccess(data.access || null, (data.access && data.access.boundId) || '');
+		}
 		sections = data.sections;
 		draft = JSON.parse(JSON.stringify(data.values));
 		baseline = JSON.parse(JSON.stringify(data.values));
@@ -592,6 +604,7 @@ window.addEventListener('message', (event) => {
 		return;
 	}
 	if (data.type === 'saved') {
+		if (data.acceptSubmitted) { baseline = submitted; }
 		saveStatus = data.message || {{SAVED_LABEL}};
 		saveStatusKind = 'ok';
 		renderSaveBar();
@@ -606,7 +619,7 @@ window.addEventListener('message', (event) => {
 	if (data.type === 'failed') {
 		reload.disabled = false;
 		reloading = undefined;
-		if (isDirty() || pendingEdit) {
+		if (isDirty() || pendingEdit || keepAccess) {
 			saveStatus = data.message;
 			saveStatusKind = 'error';
 			renderSaveBar();
