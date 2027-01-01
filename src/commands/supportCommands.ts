@@ -282,7 +282,6 @@ export class SupportCommands extends BaseCommand {
 		const vendorEscaped = (props.vendor ?? '1C').replaceAll('"', '""');
 		const presentationEscaped = (props.synonym ?? props.name ?? 'Конфигурация').replaceAll('"', '""');
 		const nameInternal = props.name?.trim() || 'Конфигурация';
-		const versionValue = props.version?.trim() || versionTrimmed;
 		const guidConfigFile = generateDeliveryItemGuid('Файл конфигурации');
 		const guidDumpFile = generateDeliveryItemGuid('Файл выгрузки информационной базы');
 
@@ -290,13 +289,26 @@ export class SupportCommands extends BaseCommand {
 			.replaceAll('%Vendor%', vendorEscaped)
 			.replaceAll('%NamePresentation%', presentationEscaped)
 			.replaceAll('%NameInternal%', nameInternal)
-			.replaceAll('%Version%', versionValue)
+			.replaceAll('%Version%', versionTrimmed)
 			.replaceAll('%GuidConfigFile%', guidConfigFile)
 			.replaceAll('%GuidDumpFile%', guidDumpFile);
 
 		const edfFileName = 'Комплект.edf';
 		const edfPath = path.join(versionDirFull, edfFileName);
-		await fs.writeFile(edfPath, content, { encoding: 'utf-8' });
+		try {
+			await fs.writeFile(edfPath, content, { flag: 'wx' });
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+				throw error;
+			}
+			const replace = await vscode.window.showWarningMessage(
+				`Заменить «${edfFileName}» для версии ${versionTrimmed}?`, { modal: true }, 'Заменить'
+			);
+			if (!replace) {
+				return;
+			}
+			await fs.writeFile(edfPath, content);
+		}
 
 		const commandName = getCreateDeliveryDescriptionFileCommandName();
 		notifyQuiet(
