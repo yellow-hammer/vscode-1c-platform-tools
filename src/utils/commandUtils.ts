@@ -303,6 +303,12 @@ export function joinCommands(commands: string[], shellType?: ShellType): string 
 	return joinShellCommands(commands, shellType || detectShellType());
 }
 
+/** --load сохраняет результат в локальном Docker и при сборке отдельным BuildKit. */
+export function dockerBuildArgs(image: string, versions: Record<string, string>): string[] {
+	const args = Object.entries(versions).flatMap(([name, value]) => ['--build-arg', `${name}=${value}`]);
+	return ['build', '--load', '--tag', image, ...args, '.'];
+}
+
 /** Параметры запуска контейнера сверх образа и аргументов vrunner. */
 export interface DockerRunOptions {
 	/** Программа вместо стандартной точки входа vrunner. */

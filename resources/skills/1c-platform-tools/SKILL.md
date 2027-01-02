@@ -152,6 +152,7 @@ description: "Операции с платформой 1С в этом прое�
 | Диагностика зависимостей | `1c-platform-tools.dependencies.doctor` | `deps_doctor` |
 | Обновить версии | `1c-platform-tools.dependencies.upgrade` | `deps_upgrade` |
 | Удалить зависимости | `1c-platform-tools.dependencies.remove` | `deps_remove` |
+| Собрать образ Docker | `1c-platform-tools.dependencies.buildDockerImage` | нет |
 | Настроить Git | `1c-platform-tools.dependencies.setupGit` | нет |
 | Собрать пакет OneScript | `1c-platform-tools.package.build` | `package_build` |
 | Установить собранный пакет | `1c-platform-tools.package.install` | `package_install` |

@@ -32,6 +32,7 @@ import {
 	type DockerMount,
 } from './dockerPaths';
 import { edtDockerMounts } from './edtStaging';
+import { localDockerImage } from './dockerBuild';
 import { logger } from './logger';
 import { setTerminalOscriptBinDir } from './terminalEnv';
 import { dockerCommandRun, dockerContainerName } from './dockerRun';
@@ -1561,11 +1562,13 @@ export class VRunnerManager {
 		return this.getDockerImage() !== undefined;
 	}
 
-	/** undefined при локальном запуске, пустая строка при включённом Docker без образа. */
+	/** Явный образ имеет приоритет над локальной сборкой проекта. */
 	public getDockerImage(root = this.getEffectiveRoot()): string | undefined {
 		const config = projectConfiguration(root);
-		return onThisMachine.getStore() !== true && config.get<boolean>('docker.enabled', false)
-			? config.get<string>('docker.image', '').trim() : undefined;
+		if (onThisMachine.getStore() === true || !config.get<boolean>('docker.enabled', false)) {
+			return undefined;
+		}
+		return config.get<string>('docker.image', '').trim() || (root ? localDockerImage(root) : '');
 	}
 
 	/**
@@ -1732,8 +1735,14 @@ export class VRunnerManager {
 	 * @param root - Каталог проекта
 	 */
 	private dockerRunArgsSetting(root: string): string[] {
-		const value = projectConfiguration(root).get<unknown>('docker.runArgs', []);
-		return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [];
+		const config = projectConfiguration(root);
+		const value = config.get<unknown>('docker.runArgs', []);
+		const args = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [];
+		// Пока проект не собран, Docker не должен искать его локальный тег в реестре.
+		if (!config.get<string>('docker.image', '').trim()) {
+			args.push('--pull=never');
+		}
+		return args;
 	}
 
 	/**
