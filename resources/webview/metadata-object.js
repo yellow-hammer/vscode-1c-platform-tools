@@ -4675,8 +4675,7 @@
 			}
 		}
 		const found = candidates.find(({ field }) => field.path === point.fieldPath)
-			|| candidates.find(({ field }) => field.path.split('.').pop() === point.key)
-			|| (candidates.length === 1 ? candidates[0] : undefined);
+			|| candidates.find(({ field }) => field.path.split('.').pop() === point.key);
 		if (found) {
 			show(found.tab.id);
 			return () => {

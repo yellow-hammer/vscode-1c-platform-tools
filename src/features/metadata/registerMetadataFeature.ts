@@ -82,7 +82,7 @@ import {
 	type SourcePropertyDictionaries,
 	type SourceSupportState,
 } from './metadataSourcePropertiesPanel';
-import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
+import { createReferenceSchemaLookup, mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
 import { pickDumpFormat, pickEdtPlatform } from './dumpFormatPick';
 import { externalArtifactTarget } from './externalArtifactTarget';
 import { sourceFormatPicks } from './sourceFormatPick';
@@ -1559,29 +1559,24 @@ export function registerMetadataFeature(
 			const target = item ?? metadataTreeView.selection[0];
 			const root = currentRoot();
 			if (root && (target instanceof MetadataLeafTreeItem || target instanceof MetadataObjectNodeTreeItem)) {
-				const runtime = await ensureMdSparrowRuntime(context);
-				if (!runtime) {
-					return;
-				}
-				const schemas = new Map<string, string>();
-				await metadataSearchProvider.findReferences(root, referenceTarget(target), {
-					tree: metadataTreeProvider,
-					palette: propertyPaletteProvider,
-					read: async (leaf, params) => {
-						const cfg = leaf.configurationXmlAbs;
-						let schema = schemas.get(cfg ?? '');
-						if (schema === undefined) {
-							schema = cfg ? await mdSparrowSchemaFlagFromConfigurationXml(cfg) : await mainSchemaFlag();
-							if (schema !== undefined) {
-								schemas.set(cfg ?? '', schema);
+				await metadataSearchProvider.findReferences(root, referenceTarget(target), async () => {
+					const runtime = await ensureMdSparrowRuntime(context);
+					if (!runtime) {
+						return;
+					}
+					const schemaFor = createReferenceSchemaLookup(mainSchemaFlag);
+					return {
+						tree: metadataTreeProvider,
+						palette: propertyPaletteProvider,
+						read: async (leaf, params) => {
+							const schema = await schemaFor(leaf.configurationXmlAbs);
+							const result = await runMdSparrowJson<unknown>(runtime, { ...params, schemaVersion: schema }, leaf.metadataRootAbs ?? root);
+							if (!result.ok) {
+								throw new Error(result.error);
 							}
-						}
-						const result = await runMdSparrowJson<unknown>(runtime, { ...params, schemaVersion: schema }, leaf.metadataRootAbs ?? root);
-						if (!result.ok) {
-							throw new Error(result.error);
-						}
-						return result.value;
-					},
+							return result.value;
+						},
+					};
 				});
 			}
 		}),

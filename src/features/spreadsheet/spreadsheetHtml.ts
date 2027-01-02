@@ -204,7 +204,8 @@ function spanBorders(
 	row: number,
 	column: number,
 	rowSpan: number,
-	colSpan: number
+	colSpan: number,
+	color = '#222'
 ): string {
 	const at = (r: number, c: number, side: 'left' | 'top' | 'right' | 'bottom'): LineEdge | undefined =>
 		formatEdge(sheet, formatAt(sheet, formats.get(`${r}:${c}`)), side);
@@ -221,7 +222,7 @@ function spanBorders(
 		bottom = stronger(bottom, at(row + rowSpan - 1, c, 'bottom') ?? at(row + rowSpan, c, 'top'));
 	}
 	const css = (side: string, edge: LineEdge | undefined): string =>
-		edge ? `border-${side}:${edge.width}px ${edge.style} #222;` : '';
+		edge ? `border-${side}:${edge.width}px ${edge.style} ${color};` : '';
 	return `${css('left', left)}${css('top', top)}${css('right', right)}${css('bottom', bottom)}`;
 }
 
@@ -345,7 +346,8 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 			const raw = cell?.text ?? '';
 			const shown = cell?.parameter && raw.length > 0 ? `<${raw}>` : raw.length > 0 ? raw : (drawing ?? '');
 			const spanSize = span ?? { rowSpan: 1, colSpan: 1 };
-			let css = `${cellCss(sheet, cell)}${spanBorders(sheet, formats, index, column, spanSize.rowSpan, spanSize.colSpan)}`;
+			let css = cellCss(sheet, cell);
+			let borderColor: string | undefined;
 			if (embedded) {
 				const format = formatAt(sheet, cell?.formatIndex);
 				const color = (value?: string) => value && /^#[\da-f]{6}$/i.test(value) ? value : undefined;
@@ -356,9 +358,10 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 					css += `color:${format?.textColor};`;
 				}
 				if (format?.border !== undefined) {
-					css += `border:1px solid ${color(format.borderColor) ?? '#333'};`;
+					borderColor = color(format.borderColor) ?? '#333';
 				}
 			}
+			css += spanBorders(sheet, formats, index, column, spanSize.rowSpan, spanSize.colSpan, borderColor);
 			const title = cell?.detail ? ` title="${escapeHtml(cell.detail)}"` : '';
 			const spanAttr = span ? ` rowspan="${span.rowSpan}" colspan="${span.colSpan}"` : '';
 			const mark = cell?.parameter ? ' class="param"' : !raw && drawing ? ' class="drawing"' : '';

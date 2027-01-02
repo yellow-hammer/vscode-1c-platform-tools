@@ -226,8 +226,11 @@ function typedVariables(code: string, target: ReferenceTarget): Map<string, numb
 	for (const assignment of code.matchAll(/(?:^|;)[ \t]*([\p{L}_][\p{L}\p{N}_]*)\s*=\s*([^;\r\n]*)/gmu)) {
 		const name = assignment[1].toLowerCase();
 		const source = assignment[2].match(/^([\p{L}\p{N}_]+)\.([\p{L}\p{N}_]+)\.(?:СоздатьЭлемент|СоздатьГруппу|СоздатьДокумент|НайтиПоКоду|НайтиПоНаименованию|НайтиПоРеквизиту|НайтиПоНомеру|ПолучитьСсылку|ПустаяСсылка|СоздатьНаборЗаписей|СоздатьМенеджерЗаписи)\([^()]*\)\s*$/iu);
-		values.set(name, !values.has(name) && source && ownerMatches(source.slice(1), target)
-			? assignment.index + assignment[0].length : Infinity);
+		if (!source || !ownerMatches(source.slice(1), target)) {
+			values.set(name, Infinity);
+		} else if (!values.has(name)) {
+			values.set(name, assignment.index + assignment[0].length);
+		}
 	}
 	return values;
 }

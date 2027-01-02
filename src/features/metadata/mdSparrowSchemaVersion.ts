@@ -64,3 +64,22 @@ export async function mdSparrowSchemaFlagFromConfigurationXml(
 	const ver = await readConfigurationXmlMetaDataVersion(configurationXmlPath);
 	return designerXmlVersionToMdSparrowFlag(ver);
 }
+
+/**
+ * Создаёт источник флагов схемы с кешем на один поиск ссылок.
+ * @param mainSchemaFlag Читает схему для объектов без файла конфигурации.
+ * @returns Функция чтения флага по пути конфигурации.
+ */
+export function createReferenceSchemaLookup(
+	mainSchemaFlag: () => Promise<string | undefined>
+): (configurationXmlPath?: string) => Promise<string | undefined> {
+	const schemas = new Map<string, string | undefined>();
+	return async (configurationXmlPath?: string): Promise<string | undefined> => {
+		const key = configurationXmlPath ?? '';
+		if (!schemas.has(key)) {
+			const flag = key ? await mdSparrowSchemaFlagFromConfigurationXml(key) : await mainSchemaFlag();
+			schemas.set(key, flag);
+		}
+		return schemas.get(key);
+	};
+}

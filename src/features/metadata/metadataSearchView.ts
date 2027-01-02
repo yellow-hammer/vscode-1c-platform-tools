@@ -17,7 +17,7 @@ const PAGE_SIZE = 100;
 const log = logger.scope('metadataSearch');
 
 interface ReferenceSearch {
-	context: ReferenceContext;
+	context?: ReferenceContext;
 	label: string;
 	root: string;
 	name: string;
@@ -72,7 +72,7 @@ export class MetadataSearchViewProvider implements vscode.WebviewViewProvider {
 					this.renderReferences();
 				} else if (action === 'open' && revision === this.revision && typeof index === 'number' && Number.isInteger(index)) {
 					const hit = this.page[index];
-					if (hit) {
+					if (hit && search.context) {
 						void openReference(search.context, search.root, hit, search.name.length).catch((error: unknown) => {
 							log.error(String(error));
 							void vscode.window.showErrorMessage('Не удалось открыть найденную ссылку.');
@@ -90,15 +90,24 @@ export class MetadataSearchViewProvider implements vscode.WebviewViewProvider {
 		});
 	}
 
-	/** Запускает поиск для выбранного узла и открывает список совпадений. */
-	async findReferences(root: string, target: ReferenceTarget, context: ReferenceContext): Promise<void> {
+	/** Регистрирует поиск до подготовки контекста, чтобы смена проекта могла его отменить. */
+	async findReferences(root: string, target: ReferenceTarget, prepare: () => Promise<ReferenceContext | undefined>): Promise<void> {
 		this.closeReferences();
 		const search: ReferenceSearch = {
-			root, context, name: target.member ?? target.owner, label: targetLabel(target),
+			root, name: target.member ?? target.owner, label: targetLabel(target),
 			source: new vscode.CancellationTokenSource(), hits: [], page: 0, filter: '', running: true, skipped: 0,
 		};
 		this.references = search;
 		try {
+			const context = await prepare();
+			if (this.references !== search) {
+				return;
+			}
+			if (!context) {
+				this.closeReferences();
+				return;
+			}
+			search.context = context;
 			await vscode.commands.executeCommand(METADATA_SEARCH_VIEW_ID + '.focus');
 			if (this.references !== search) {
 				return;

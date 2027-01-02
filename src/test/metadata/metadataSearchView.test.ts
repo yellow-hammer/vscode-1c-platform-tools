@@ -1,10 +1,12 @@
 import * as assert from 'node:assert';
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { mock } from 'node:test';
 import * as vscode from 'vscode';
 import { MetadataSearchViewProvider } from '../../features/metadata/metadataSearchView';
-import { moduleReferences } from '../../features/metadata/metadataReferences';
-import { formReferences, propertyReferences } from '../../features/metadata/referenceMatcher';
+import { moduleReferences, type ReferenceContext } from '../../features/metadata/metadataReferences';
+import { bslOffsets, formReferences, propertyReferences } from '../../features/metadata/referenceMatcher';
+import { PropertyPaletteViewProvider } from '../../features/properties/propertyPaletteView';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 /** Панель-заглушка: запоминает разметку, отправленные сообщения и обработчик входящих. */
@@ -28,6 +30,30 @@ function fakeView(): { view: vscode.WebviewView; posted: unknown[]; receive: (me
 }
 
 const EXTENSION_ROOT = vscode.Uri.file(path.resolve(__dirname, '../../..'));
+
+suite('Отмена поиска ссылок', () => {
+	test('смена проекта во время подготовки отменяет запуск поиска', async () => {
+		const file = fixturePath('metadata', 'catalog-without-file-children.json');
+		const { props } = JSON.parse(await readFile(file, 'utf8')) as { props: { internalName: string } };
+		const provider = new MetadataSearchViewProvider(EXTENSION_ROOT, () => undefined);
+		let finishPreparation!: (context: ReferenceContext | undefined) => void;
+		const preparation = new Promise<ReferenceContext | undefined>(resolve => { finishPreparation = resolve; });
+		const focus = mock.method(vscode.commands, 'executeCommand', async () => undefined);
+		try {
+			const search = provider.findReferences(path.dirname(file), { kind: 'Catalog', owner: props.internalName }, () => preparation);
+			provider.closeReferences();
+			finishPreparation({
+				tree: { fileOwners: () => new Map() } as unknown as ReferenceContext['tree'],
+				palette: new PropertyPaletteViewProvider(EXTENSION_ROOT),
+				read: async () => undefined,
+			});
+			await search;
+			assert.strictEqual(focus.mock.callCount(), 0);
+		} finally {
+			focus.mock.restore();
+		}
+	});
+});
 
 suite('Поиск ссылок на объект', () => {
 	test('объявления процедур и строковые значения не дают ссылок', async () => {
@@ -63,6 +89,21 @@ suite('Поиск ссылок на объект', () => {
 		const code = ['Процедура А()', 'Т = Справочники.Товары.СоздатьЭлемент();', 'Т.Имя = Имя;',
 			'КонецПроцедуры', 'Процедура Б(Т)', 'Т.Имя = Имя;', 'КонецПроцедуры'].join('\n');
 		assert.deepStrictEqual(moduleReferences(code, attr, 'Module.bsl', false, false).map((hit) => hit.line), [2]);
+	});
+
+	test('повторное присваивание объекта того же справочника сохраняет ссылки на реквизит', () => {
+		const code = [
+			'Процедура А(Имя)',
+			'Т = Справочники.Товары.СоздатьЭлемент();',
+			'Т.Имя = Имя;',
+			'Т = Справочники.Товары.СоздатьЭлемент();',
+			'Т.Имя = Имя;',
+			'КонецПроцедуры',
+		].join('\n');
+		assert.deepStrictEqual(bslOffsets(code, attr, false), [
+			code.indexOf('Т.Имя') + 'Т.'.length,
+			code.lastIndexOf('Т.Имя') + 'Т.'.length,
+		]);
 	});
 
 	test('в запросе реквизит принадлежит таблице с указанным псевдонимом', () => {
