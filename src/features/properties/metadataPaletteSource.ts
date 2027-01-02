@@ -10,6 +10,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import * as vscode from 'vscode';
 import { pickCommonPicture, picturePreview } from '../metadata/metadataPicture';
 import {
@@ -262,6 +263,8 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 	let timer: NodeJS.Timeout | undefined;
 	/** Номер последнего запроса: ответ на устаревшее выделение показывать нельзя. */
 	let generation = 0;
+	let shownItem: vscode.TreeItem | undefined;
+	const hasDraft = () => propertyPaletteProvider.owner === PALETTE_OWNER && propertyPaletteProvider.hasDraft;
 
 	const schedule = (byUser: boolean): void => {
 		if (timer) {
@@ -295,10 +298,38 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 		}
 		const mine = ++generation;
 		const target = selected ? targetFor(selected) : undefined;
-		if (!target) {
-			propertyPaletteProvider.clear(PALETTE_OWNER);
-			return;
+		const dirty = hasDraft();
+		if (dirty) {
+			const previous = shownItem && targetFor(shownItem);
+			// После обновления дерева тот же узел может быть другим экземпляром TreeItem.
+			if (target && previous?.filePath === target.filePath && isDeepStrictEqual(previous.child, target.child)) {
+				if (previous.locked !== target.locked) {
+					propertyPaletteProvider.refreshAccess(PALETTE_OWNER, !target.locked, () => undefined);
+				}
+				shownItem = selected;
+				return;
+			}
+			const discard: vscode.MessageItem = { title: 'Отменить правки' };
+			const choice = await vscode.window.showWarningMessage(
+				previous ? `Отменить несохранённые правки в свойствах «${previous.title}»?` : 'Отменить несохранённые правки в свойствах?',
+				{ modal: true }, discard, { title: 'Остаться', isCloseAffordance: true }
+			);
+			if (mine !== generation || !hasDraft()) { return; }
+			if (choice !== discard) {
+				if (shownItem) {
+					try {
+						await metadataTreeView.reveal(shownItem, { select: true, focus: false });
+					} catch (error) {
+						log.debug('Не удалось вернуть выделение в дереве: ' + String(error));
+					}
+				}
+				return;
+			}
 		}
+		if (!target || dirty) {
+			propertyPaletteProvider.clear(PALETTE_OWNER);
+		}
+		if (!target) { return; }
 		try {
 			const model = await readProperties(context, target);
 			if (mine !== generation) {
@@ -306,6 +337,9 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 			}
 			const shown = await state(target, model);
 			if (mine !== generation) { return; }
+			// Пока md-sparrow читал следующий объект, могли начать правку предыдущего.
+			if (hasDraft()) { schedule(true); return; }
+			shownItem = selected;
 			// Панель сохранения незачем показывать там, где править нечего: форма, команда, макет.
 			const editable =
 				!target.locked && shown.groups.some((group) => group.rows.some((row) => row.readonly !== true));
@@ -357,7 +391,7 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 				} : undefined
 			);
 		} catch (e) {
-			if (mine !== generation) {
+			if (mine !== generation || hasDraft()) {
 				return;
 			}
 			log.warn(`палитра: свойства не прочитаны: ${e instanceof Error ? e.message : String(e)}`);
@@ -375,6 +409,7 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 				timer = undefined;
 			}
 			generation++;
+			shownItem = undefined;
 			propertyPaletteProvider.reset();
 		}),
 		new vscode.Disposable(() => {
