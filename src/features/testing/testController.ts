@@ -18,8 +18,8 @@ import {
 } from './treeLayout';
 import { buildCaseDescriptors } from './caseResolver';
 import { mapResults, KnownCase } from './testResultMapper';
-import { parseJUnitXml, JUnitCase } from './parsers/junitParser';
-import { parseCucumberJson } from './parsers/cucumberParser';
+import type { JUnitCase } from './parsers/junitParser';
+import { readRunReport, snapshotReports, type ReportSnapshot } from './runReportSummary';
 import { ReportTarget } from './projectTestConfig';
 import { YaxunitSessions } from './yaxunitSession';
 import { selectYaxunitModule } from './yaxunitModule';
@@ -1342,6 +1342,8 @@ export class TestingController implements vscode.Disposable {
 		}
 
 		let plan: AdapterRunPlan | undefined;
+		let target: ReportTarget;
+		let before: ReportSnapshot;
 		let result: CancellableProcessResult;
 		try {
 			const discovered = this.discoveredFilesOf(adapter);
@@ -1353,7 +1355,6 @@ export class TestingController implements vscode.Disposable {
 
 			if (plan.reportTarget) {
 				await this.ensureConfiguredReportDir(plan.reportTarget, adapter.id);
-				await this.clearReportTarget(plan.reportTarget);
 			}
 
 			// Вывод общий (один процесс на все файлы) — привязываем к прогону, не к узлу
@@ -1388,6 +1389,8 @@ export class TestingController implements vscode.Disposable {
 				}
 			}
 
+			target = plan.reportTarget ?? { format: 'junit', path: reportDir };
+			before = await snapshotReports(target);
 			result = await this.executeStep(plan.tool, plan.args, plan.env, token, onOutput, root);
 		} catch (error) {
 			this.markErrored(run, allLeaves, `Ошибка запуска: ${(error as Error).message}`);
@@ -1400,8 +1403,7 @@ export class TestingController implements vscode.Disposable {
 			return 'failed';
 		}
 
-		const target: ReportTarget = plan.reportTarget ?? { format: 'junit', path: reportDir };
-		let junitCases = await this.readReports(target);
+		let junitCases = (await readRunReport(target.path, before, target.format))?.cases;
 		if (junitCases && adapter.transformReportCases) {
 			junitCases = adapter.transformReportCases(junitCases);
 		}
@@ -1789,9 +1791,8 @@ export class TestingController implements vscode.Disposable {
 				if (token.isCancellationRequested) {
 					return 'failed';
 				}
-				if (plan.reportTarget) {
-					await this.clearReportTarget(plan.reportTarget);
-				}
+				// Каждый сценарий открытого сеанса может перезаписать тот же файл.
+				const before = await snapshotReports(target);
 				const result = session
 					? await runPanelSession(() => startVanessaRun(session.manager, runUnit.fileUri.fsPath, scenario),
 						vanessaRunControl(session.manager), token, () => onecDebugPaused(root))
@@ -1806,7 +1807,7 @@ export class TestingController implements vscode.Disposable {
 					}
 					return 'failed';
 				}
-				let report = await this.readReports(target);
+				let report = (await readRunReport(target.path, before, target.format))?.cases;
 				if (report && adapter.transformReportCases) {
 					report = adapter.transformReportCases(report);
 				}
@@ -2000,51 +2001,6 @@ export class TestingController implements vscode.Disposable {
 	}
 
 	/**
-	 * Читает результаты прогона из цели отчёта (файл или каталог)
-	 *
-	 * Формат junit — *.xml, cucumber — *.json (Vanessa Automation).
-	 *
-	 * @returns Список testcase; undefined — файлов отчёта нет
-	 */
-	private async readReports(target: ReportTarget): Promise<JUnitCase[] | undefined> {
-		const extension = target.format === 'cucumber' ? '.json' : '.xml';
-		const files: string[] = [];
-
-		try {
-			const stat = await fs.stat(target.path);
-			if (stat.isDirectory()) {
-				const names = await fs.readdir(target.path);
-				for (const name of names) {
-					if (name.toLowerCase().endsWith(extension)) {
-						files.push(path.join(target.path, name));
-					}
-				}
-			} else {
-				files.push(target.path);
-			}
-		} catch {
-			return undefined;
-		}
-
-		if (files.length === 0) {
-			return undefined;
-		}
-
-		const cases: JUnitCase[] = [];
-		for (const file of files) {
-			try {
-				const content = await fs.readFile(file, 'utf8');
-				cases.push(
-					...(target.format === 'cucumber' ? parseCucumberJson(content) : parseJUnitXml(content))
-				);
-			} catch (error) {
-				log.warn(`Не удалось разобрать отчёт ${file}: ${(error as Error).message}`);
-			}
-		}
-		return cases;
-	}
-
-	/**
 	 * Создаёт каталог отчёта из профиля: Vanessa и генераторы jUnit сами его не создают.
 	 *
 	 * @param target - Цель отчёта
@@ -2056,30 +2012,6 @@ export class TestingController implements vscode.Disposable {
 			await fs.mkdir(dir, { recursive: true });
 		} catch (error) {
 			log.warn(`Каталог отчёта ${dir} не создан: ${(error as Error).message}`);
-		}
-	}
-
-	/**
-	 * Удаляет прошлые файлы отчётов в цели перед прогоном
-	 *
-	 * Устаревший отчёт по тому же пути был бы прочитан как актуальный.
-	 */
-	private async clearReportTarget(target: ReportTarget): Promise<void> {
-		const extension = target.format === 'cucumber' ? '.json' : '.xml';
-		try {
-			const stat = await fs.stat(target.path);
-			if (stat.isDirectory()) {
-				const names = await fs.readdir(target.path);
-				await Promise.all(
-					names
-						.filter((name) => name.toLowerCase().endsWith(extension))
-						.map((name) => fs.rm(path.join(target.path, name), { force: true }))
-				);
-			} else {
-				await fs.rm(target.path, { force: true });
-			}
-		} catch {
-			// Цели ещё нет — нечего чистить
 		}
 	}
 

@@ -16,7 +16,7 @@ import { fixturePath } from '../fixtures/helpers/fixturePath';
 const PROJECT = fixturePath('yaxunit', 'project');
 const REPORTS = fixturePath('yaxunit', 'reports');
 
-/** YAxUnit, у которого прогон в 1С заменён копированием готового отчёта. */
+/** Вместо запуска 1С записываем готовый отчёт заново, как при повторном прогоне YAxUnit. */
 class ReplayedYaxunitAdapter extends YaxunitAdapter {
 	public readonly usesReportDir = false;
 	public report = '';
@@ -36,7 +36,7 @@ class ReplayedYaxunitAdapter extends YaxunitAdapter {
 	}
 
 	private replay(): AdapterRunPlan {
-		const script = `require('fs').copyFileSync(${JSON.stringify(this.report)}, ${JSON.stringify(this.target)})`;
+		const script = `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(this.target)}, fs.readFileSync(${JSON.stringify(this.report)}))`;
 		return {
 			tool: 'shell',
 			args: [buildProcessCommand('node', ['-e', script])],

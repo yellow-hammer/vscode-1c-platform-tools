@@ -2,7 +2,8 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { readRunSummary, formatRunSummary } from '../../features/testing/runReportSummary';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
+import { readRunSummary, formatRunSummary, readRunReport, snapshotReports } from '../../features/testing/runReportSummary';
 
 const JUNIT_MIXED = `<?xml version="1.0" encoding="UTF-8"?>
 <testsuites>
@@ -27,6 +28,28 @@ suite('runReportSummary', () => {
 	teardown(() => {
 		fs.rmSync(dir, { recursive: true, force: true });
 	});
+
+	for (const format of ['cucumber', 'junit'] as const) {
+		test(`панель читает только новый или перезаписанный отчёт ${format}`, async () => {
+			const name = format === 'junit' ? 'junit.xml' : 'CucumberJson.json';
+			const source = fixturePath('vanessa-pending', name);
+			const file = path.join(dir, name);
+			const old = path.join(dir, 'old-' + name);
+			fs.copyFileSync(source, old);
+			const future = new Date(Date.now() + 60_000);
+			fs.utimesSync(old, future, future);
+			const before = await snapshotReports({ path: dir, format });
+			assert.strictEqual(await readRunReport(dir, before, format), undefined);
+			fs.copyFileSync(source, file);
+			assert.strictEqual((await readRunReport(dir, before, format))?.stats.skipped, 1);
+
+			fs.utimesSync(file, future, future);
+			const single = await snapshotReports({ path: file, format });
+			assert.strictEqual(await readRunReport(file, single, format), undefined);
+			fs.writeFileSync(file, fs.readFileSync(source));
+			assert.strictEqual((await readRunReport(file, single, format))?.stats.skipped, 1);
+		});
+	}
 
 	test('файл отчёта: сводка со счётчиками и упавшими', async () => {
 		const file = path.join(dir, 'junit.xml');
