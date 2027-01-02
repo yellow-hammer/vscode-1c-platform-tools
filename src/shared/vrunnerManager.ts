@@ -982,10 +982,14 @@ export class VRunnerManager {
 	 * @returns Disposable наблюдателя
 	 */
 	public watchVRunnerInstallation(): vscode.Disposable {
-		const watcher = vscode.workspace.createFileSystemWatcher('**/oscript_modules/vanessa-runner/opm-metadata.xml');
+		// При удалении или возврате каталога событий по файлам внутри может не быть.
+		const modules = 'oscript_modules';
+		const runner = modules + '/vanessa-runner';
+		const watcher = vscode.workspace.createFileSystemWatcher(`**/{${modules},${runner},${runner}/opm-metadata.xml}`);
 		const timers = new Map<string, NodeJS.Timeout>();
 		const redetect = (uri: vscode.Uri): void => {
-			const root = path.resolve(uri.fsPath, '..', '..', '..');
+			const name = path.basename(uri.fsPath).toLowerCase();
+			const root = path.resolve(uri.fsPath, name === modules ? '..' : name === 'vanessa-runner' ? '../..' : '../../..');
 			const key = projectRootKey(root);
 			// установка идёт пакетно — детектим после паузы, одним вызовом
 			clearTimeout(timers.get(key));
@@ -1000,7 +1004,11 @@ export class VRunnerManager {
 		return vscode.Disposable.from(
 			watcher,
 			watcher.onDidCreate(redetect),
-			watcher.onDidChange(redetect),
+			watcher.onDidChange(uri => {
+				if (path.basename(uri.fsPath).toLowerCase() === 'opm-metadata.xml') {
+					redetect(uri);
+				}
+			}),
 			watcher.onDidDelete(redetect),
 			vscode.workspace.onDidChangeConfiguration((event) => {
 				if (event.affectsConfiguration('1c-platform-tools.docker')) {
