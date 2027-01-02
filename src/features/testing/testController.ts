@@ -203,6 +203,8 @@ interface FileEntry {
 	 * парсятся лениво в resolveFile — при разворачивании, запуске или изменении.
 	 */
 	resolved: boolean;
+	/** Перечитать кейсы при следующей пересборке, если файл останется в дереве. */
+	reload?: 'changed' | 'manual';
 }
 
 /** Файл запроса: целиком или подмножество кейсов, с отбором по тегам OneUnit. */
@@ -309,7 +311,14 @@ export class TestingController implements vscode.Disposable {
 		this.scanRootOf = options.scanRootOf ?? projectScanRootOf;
 		this.controller = vscode.tests.createTestController(options.id ?? '1c-platform-tools-tests', '1С: Тесты');
 		// Ручной Refresh выполняет пересборку и ждёт её (спиннер в панели)
-		this.controller.refreshHandler = () => this.enqueueRebuild();
+		this.controller.refreshHandler = () => {
+			for (const entry of this.files.values()) {
+				if (entry.resolved) {
+					entry.reload ??= 'manual';
+				}
+			}
+			return this.enqueueRebuild();
+		};
 		// Ленивое раскрытие: при разворачивании узла-файла парсим его кейсы;
 		// item === undefined — запрос корней (например, после перезагрузки окна)
 		this.controller.resolveHandler = (item) => {
@@ -669,25 +678,6 @@ export class TestingController implements vscode.Disposable {
 	}
 
 	/**
-	 * Ставит мутацию дерева (upsert/remove одного файла) в общую цепочку
-	 *
-	 * Использует ту же цепочку, что и rebuild: события watcher и пересборка
-	 * выполняются строго последовательно, без гонок на this.files/controller.
-	 *
-	 * Во время прогона структура дерева заморожена: мутацию не применяем,
-	 * а лишь помечаем необходимость пересбора после завершения прогона.
-	 */
-	private enqueueMutation(mutation: () => Promise<void>): void {
-		if (this.activeRuns > 0) {
-			this.rebuildPending = true;
-			return;
-		}
-		this.rebuildChain = this.rebuildChain.then(mutation).catch((error) => {
-			log.warn(`Мутация дерева тестов не удалась: ${(error as Error).message}`);
-		});
-	}
-
-	/**
 	 * Полный пересбор дерева: повторное обнаружение файлов и пересоздание watcher'ов
 	 *
 	 * Не вызывать напрямую из обработчиков событий — используйте scheduleRebuild
@@ -751,6 +741,12 @@ export class TestingController implements vscode.Disposable {
 			return;
 		}
 
+		if (this.activeRuns > 0) {
+			// Прогон мог начаться во время поиска файлов.
+			this.rebuildPending = true;
+			return;
+		}
+
 		// Диф-апдейт: новые/изменившиеся узлы upsert'ятся, исчезнувшие удаляются.
 		// addFileNode идемпотентен — для существующей записи обновит лишь label/sort,
 		// но сохранит и сам узел, и уже загруженные дети (resolved=true).
@@ -793,9 +789,9 @@ export class TestingController implements vscode.Disposable {
 			);
 			// Мутации дерева сериализуем через ту же цепочку, что и rebuild,
 			// чтобы события watcher и пересборка не переплетались на this.files
-			watcher.onDidCreate((uri) => this.enqueueFileMutation(root, () => this.registerFile(adapter, uri, scanRoot)));
-			watcher.onDidChange((uri) => this.enqueueFileMutation(root, () => this.onFileChanged(adapter, uri, scanRoot)));
-			watcher.onDidDelete((uri) => this.enqueueFileMutation(root, async () => this.removeFile(adapter, uri)));
+			watcher.onDidCreate((uri) => this.enqueueFileMutation(root, adapter, uri, () => this.registerFile(adapter, uri, scanRoot)));
+			watcher.onDidChange((uri) => this.enqueueFileMutation(root, adapter, uri, () => this.onFileChanged(adapter, uri, scanRoot)));
+			watcher.onDidDelete((uri) => this.enqueueFileMutation(root, adapter, uri, async () => this.removeFile(adapter, uri)));
 			this.watchers.push(watcher);
 		}
 
@@ -804,6 +800,17 @@ export class TestingController implements vscode.Disposable {
 		for (const entry of [...this.files.values()]) {
 			if (!nextFileIds.has(entry.item.id) && entry.item.uri) {
 				this.removeFile(entry.adapter, entry.item.uri);
+			}
+		}
+
+		// После отбора и удаления файлов перечитываем только оставшиеся раскрытые узлы.
+		for (const entry of this.files.values()) {
+			if (entry.reload) {
+				if (entry.reload === 'changed') {
+					this.controller.invalidateTestResults(entry.item);
+				}
+				entry.reload = undefined;
+				await this.resolveFile(entry, true);
 			}
 		}
 
@@ -822,18 +829,25 @@ export class TestingController implements vscode.Disposable {
 		setOneScriptRunnerContext(undefined);
 	}
 
-	/**
-	 * Мутация по событию watcher проекта: выполняется с корнем этого проекта,
-	 * пока в дереве его файлы
-	 *
-	 * @param root - Корень проекта watcher'а
-	 * @param mutation - Изменение дерева
-	 */
-	private enqueueFileMutation(root: string, mutation: () => Promise<void>): void {
-		this.enqueueMutation(async () => {
+	/** События файлов и пересборки меняют дерево по очереди. */
+	private enqueueFileMutation(
+		root: string, adapter: TestFrameworkAdapter, uri: vscode.Uri, mutation: () => Promise<void>
+	): void {
+		if (this.activeRuns > 0) {
+			// Пересборка сама найдёт новые и удалённые файлы, но сохранит детей известных.
+			const entry = this.files.get(fileItemId(adapter.id, uri.toString()));
+			if (entry && (entry.resolved || entry.item.busy)) {
+				entry.reload = 'changed';
+			}
+			this.rebuildPending = true;
+			return;
+		}
+		this.rebuildChain = this.rebuildChain.then(async () => {
 			if (sameRoot(root, this.treeRoot)) {
 				await runWithProject(root, mutation);
 			}
+		}).catch((error) => {
+			log.warn(`Мутация дерева тестов не удалась: ${(error as Error).message}`);
 		});
 	}
 

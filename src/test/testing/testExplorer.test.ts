@@ -202,6 +202,56 @@ suite('тестирование: панель тестов', () => {
 		}
 	});
 
+	test('после прогона и при ручном обновлении перечитываются раскрытые тесты', async function () {
+		this.timeout(60_000);
+		const workspace = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(__filename))?.uri.fsPath;
+		assert.ok(workspace);
+		const root = await fs.mkdtemp(path.join(workspace, 'tests-during-run-'));
+		const source = await fs.readFile(fixturePath('mutatos', 'panel', 'tests', '1Проверка.калькулятора.os'), 'utf8');
+		const first = source.slice(0, source.indexOf('&ПараметризованныйТест'));
+		const file = path.join(root, 'tests', 'Проверка.os');
+		const runner = testingVRunner({ getWorkspaceRoot: () => root });
+		const testing = runWithProject(root, () => new TestingController([new OneScriptAdapter(runner)], runner, { current: true }, {
+			id: '1c-platform-tools-tests-during-run', scanRootOf,
+		}));
+		const state = testing as unknown as ControllerInternals & {
+			activeRuns: number;
+			rebuildPending: boolean;
+			flushPendingRebuild(): void;
+			disposeWatchers(): void;
+		};
+		const token = new vscode.CancellationTokenSource();
+		try {
+			await fs.mkdir(path.dirname(file));
+			await fs.writeFile(file, first);
+			await testing.enqueueRebuild();
+			const branch = state.controller.items.get('framework:onescript')!;
+			const item = [...branch.children][0][1];
+			await state.controller.resolveHandler?.(item);
+			assert.strictEqual(item.children.size, 1);
+
+			// VS Code подключает файловый наблюдатель асинхронно.
+			await new Promise(resolve => setTimeout(resolve, 1000));
+			state.activeRuns = 1;
+			await fs.writeFile(file, source);
+			assert.ok(await waitFor(() => state.rebuildPending, 10_000), 'нет события об изменении');
+			assert.strictEqual(item.children.size, 1);
+			state.activeRuns = 0;
+			state.flushPendingRebuild();
+			assert.ok(await waitFor(() => item.children.size === 3, 10_000), 'новые тесты не появились');
+
+			// Если событие пропущено, кнопка обновления всё равно должна перечитать файл.
+			state.disposeWatchers();
+			await fs.writeFile(file, first);
+			await state.controller.refreshHandler?.(token.token);
+			assert.strictEqual(item.children.size, 1);
+		} finally {
+			token.dispose();
+			testing.dispose();
+			await fs.rm(root, { recursive: true, force: true });
+		}
+	});
+
 	test('смена 1testrunner и OneUnit обновляет профили раскрытого метода без &Тег', async function () {
 		this.timeout(60_000);
 		const root = fixturePath('mutatos', 'panel');
