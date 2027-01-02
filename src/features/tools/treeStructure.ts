@@ -59,6 +59,8 @@ import {
 	getDecompileExternalReportCommandName,
 	getClearCacheCommandName,
 	getRunEnterpriseCommandName,
+	getUpdateChangedCommandName,
+	getToggleAutoUpdateCommandName,
 	getRunDesignerCommandName,
 	getXUnitTestsCommandName,
 	getSyntaxCheckCommandName,
@@ -303,6 +305,8 @@ export const TREE_GROUPS: TreeGroup[] = [
 		defaultCollapsibleState: 'collapsed',
 		projects: ONEC,
 		commands: [
+			{ command: '1c-platform-tools.tools.updateChanged', title: getUpdateChangedCommandName().title, treeLabel: 'Обновить изменённое' },
+			{ command: '1c-platform-tools.tools.toggleAutoUpdate', title: getToggleAutoUpdateCommandName().title, treeLabel: 'Переключить автообновление' },
 			{ command: '1c-platform-tools.run.enterprise', title: getRunEnterpriseCommandName().title, treeLabel: '▶️ Запустить Предприятие' },
 			{ command: '1c-platform-tools.run.designer', title: getRunDesignerCommandName().title, treeLabel: '▶️ Запустить Конфигуратор' },
 			{ command: '1c-platform-tools.test.vanessaSessionStart', title: 'Запустить сеанс VA', treeLabel: '▶️ Запустить сеанс VA' },

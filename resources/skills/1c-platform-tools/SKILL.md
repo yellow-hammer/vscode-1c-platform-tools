@@ -171,6 +171,8 @@ description: "Операции с платформой 1С в этом прое�
 
 | Задача | Command ID | MCP |
 |---|---|---|
+| Обновить изменённое | `1c-platform-tools.tools.updateChanged` | только в VS Code, без MCP |
+| Переключить автообновление | `1c-platform-tools.tools.toggleAutoUpdate` | только в VS Code, без MCP |
 | Предприятие | `1c-platform-tools.run.enterprise` | `run_enterprise` |
 | Конфигуратор | `1c-platform-tools.run.designer` | `run_designer` |
 | EDT | `1c-platform-tools.run.edt` | `run_edt` |

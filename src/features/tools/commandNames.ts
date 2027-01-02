@@ -377,9 +377,15 @@ export function getDecompileExtensionCommandName(): CommandNameAndTitle {
 	};
 }
 
-/**
- * Получить название и заголовок для команды запуска Предприятия
- */
+export function getUpdateChangedCommandName(): CommandNameAndTitle {
+	return { id: '1c-platform-tools.tools.updateChanged', name: 'Обновить изменённое', title: 'Обновить изменённое' };
+}
+
+export function getToggleAutoUpdateCommandName(): CommandNameAndTitle {
+	return { id: '1c-platform-tools.tools.toggleAutoUpdate', name: 'Автообновление', title: 'Переключить автообновление' };
+}
+
+/** Получить название и заголовок для команды запуска Предприятия. */
 export function getRunEnterpriseCommandName(): CommandNameAndTitle {
 	return {
 		id: '1c-platform-tools.run.enterprise',

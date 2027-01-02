@@ -7,6 +7,7 @@ import { ExtensionsCommands } from './extensionsCommands';
 import { ExternalFilesCommands } from './externalFilesCommands';
 import { SupportCommands } from './supportCommands';
 import { DependenciesCommands } from './dependenciesCommands';
+import type { SourceUpdates } from '../features/tools/sourceUpdates';
 import { RunCommands } from './runCommands';
 import { TestCommands } from './testCommands';
 import { SessionCommands } from './sessionCommands';
@@ -75,6 +76,7 @@ interface Commands {
 	support: SupportCommands;
 	dependencies: DependenciesCommands;
 	run: RunCommands;
+	updates: SourceUpdates;
 	test: TestCommands;
 	setVersion: SetVersionCommands;
 	workspaceTasks: WorkspaceTasksCommands;
@@ -501,6 +503,12 @@ export function registerCommands(
 
 	// Команды запуска
 	const runCommands = [
+		registerRunningCommand('1c-platform-tools.tools.toggleAutoUpdate', uiOnlyHandler(
+			'Автообновление переключает пользователь.', () => commands.updates.toggle()
+		)),
+		registerRunningCommand('1c-platform-tools.tools.updateChanged', uiOnlyHandler(
+			'Обновление изменённых исходников запускает пользователь.', () => commands.updates.update()
+		)),
 		registerVRunnerCommand('1c-platform-tools.run.enterprise', (opts) =>
 			commands.run.runEnterprise(opts)
 		),

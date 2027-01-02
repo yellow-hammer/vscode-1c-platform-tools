@@ -1,7 +1,11 @@
-import { CONVENTIONAL_PATHS } from '../shared/projectPaths';
+import { CONVENTIONAL_PATHS, runnerPath } from '../shared/projectPaths';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
+import type { SourceUpdates } from '../features/tools/sourceUpdates';
+import type { UpdateSource } from '../features/tools/sourceChanges';
+import type { VRunnerIntent } from '../shared/vrunnerCli';
+import { BUILD_SUBDIRS } from '../shared/pathDefaults';
 import { BaseCommand, type OutputTarget } from './baseCommand';
 import {
 	getLoadConfigurationFromSrcCommandName,
@@ -41,8 +45,34 @@ const INFOBASE_PROPERTIES_UNKNOWN = 'имя и версию конфигурац
  * Команды для работы с конфигурацией
  */
 export class ConfigurationCommands extends BaseCommand {
-	constructor(private readonly context: vscode.ExtensionContext) {
-		super();
+	constructor(private readonly context: vscode.ExtensionContext, updates?: SourceUpdates) {
+		super(updates);
+	}
+
+	/** Одна очередь и одно освобождение ИБ для всех изменённых компонентов. */
+	async loadChanged(sources: UpdateSource[]): Promise<StructuredCommandResult | void> {
+		const opts = { wait: true };
+		const root = this.getExecutionCwd(opts);
+		if (!root) { return this.missingWorkspace(opts); }
+		const common = await this.vrunner.getIbConnectionParam();
+		const v3 = await this.vrunner.supportsVRunnerFeature('cli3');
+		const intents: VRunnerIntent[] = [];
+		for (const source of sources) {
+			const src = runnerPath(root, source.dir);
+			// Инкремент 2.x зависит от Git. Для EDT исходники сначала выгружает мост.
+			const increment = v3 && source.format === 'designer' && source.increment === true;
+			if (source.kind === 'cf') {
+				intents.push({ kind: 'cf.loadFromSrc', src, increment, updateDb: true, common });
+			} else if (source.kind === 'cfe') {
+				intents.push({ kind: 'cfe.loadFromSrc', src, extensionName: source.name, increment, updateDb: true, common });
+			} else {
+				const folder = source.kind === 'processor' ? BUILD_SUBDIRS.epf : BUILD_SUBDIRS.erf;
+				const out = path.join(this.vrunner.getOutPath(), folder);
+				await fs.mkdir(path.resolve(root, out), { recursive: true });
+				intents.push({ kind: 'epf.build', src, out, externalObject: source.name, common });
+			}
+		}
+		return this.runExtensionBatch(intents, opts, 'Обновить изменённое');
 	}
 
 	/**

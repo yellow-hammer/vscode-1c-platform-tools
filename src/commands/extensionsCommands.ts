@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { SourceUpdates } from '../features/tools/sourceUpdates';
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
@@ -140,8 +141,8 @@ function catalogCreatedLine(dir: string): string {
  * Предоставляет методы для загрузки, выгрузки, сборки и разбора расширений конфигурации 1С
  */
 export class ExtensionsCommands extends BaseCommand {
-	constructor(private readonly context: vscode.ExtensionContext) {
-		super();
+	constructor(private readonly context: vscode.ExtensionContext, updates?: SourceUpdates) {
+		super(updates);
 	}
 
 	/**
