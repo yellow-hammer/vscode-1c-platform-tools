@@ -4395,8 +4395,10 @@ const TAB_LAYOUT: ReadonlyArray<{ id: string; title: string; groups: readonly st
 	{
 		id: 'edit_main',
 		title: 'Основные',
-		groups: ['Основные', 'Модули', 'Контекст исполнения', 'Представление', 'Прочее'],
+		groups: ['Основные', 'Контекст исполнения', 'Представление'],
 	},
+	{ id: 'edit_hierarchy', title: 'Иерархия', groups: ['Иерархия'] },
+	{ id: 'edit_owners', title: 'Владельцы', groups: ['Владельцы'] },
 	{
 		id: 'edit_data',
 		title: 'Данные',
@@ -4404,13 +4406,8 @@ const TAB_LAYOUT: ReadonlyArray<{ id: string; title: string; groups: readonly st
 			'Код и наименование',
 			'Номер и наименование',
 			'Представление значения',
-			'Иерархия',
-			'Владельцы',
-			'Нумерация',
 			'Данные',
 			'Итоги',
-			'Поле ввода',
-			'Блокировка и история',
 			// Разделы состава: единая форма видов без спеки кладёт их сюда же,
 			// куда их кладут спеки - реквизиты и табличные части живут на «Данных»
 			'Реквизиты',
@@ -4429,6 +4426,7 @@ const TAB_LAYOUT: ReadonlyArray<{ id: string; title: string; groups: readonly st
 			'Функции',
 		],
 	},
+	{ id: 'edit_numbering', title: 'Нумерация', groups: ['Нумерация'] },
 	{ id: 'edit_addressing', title: 'Адресация', groups: ['Адресация', 'Реквизиты адресации'] },
 	{ id: 'edit_composition', title: 'Компоновка', groups: ['Компоновка'] },
 	{ id: 'edit_subconto', title: 'Субконто', groups: ['Субконто'] },
@@ -4437,9 +4435,11 @@ const TAB_LAYOUT: ReadonlyArray<{ id: string; title: string; groups: readonly st
 	{ id: 'edit_registered', title: 'Регистрируемые документы', groups: ['Регистрируемые документы'] },
 	{ id: 'edit_exchange', title: 'Обмен данными', groups: ['Обмен данными'] },
 	{ id: 'edit_forms', title: 'Формы', groups: ['Основные формы', 'Вспомогательные формы', 'Формы'] },
+	{ id: 'edit_input', title: 'Поле ввода', groups: ['Поле ввода'] },
 	{ id: 'edit_commands', title: 'Команды', groups: ['Команды'] },
 	{ id: 'edit_templates', title: 'Макеты', groups: ['Макеты'] },
 	{ id: 'edit_basedon', title: 'Ввод на основании', groups: ['Ввод на основании'] },
+	{ id: 'edit_other', title: 'Прочее', groups: ['Модули', 'Прочее', 'Блокировка и история'] },
 ];
 
 /** Заголовки групп, которые знает канон раскладки: по ним группы расходятся по вкладкам. */
@@ -4803,7 +4803,8 @@ export function buildScalarGroups(
 	meta: Readonly<Record<string, ScalarPropertyMeta>>,
 	labelForName: (key: string) => string,
 	labelForValue: (property: string, value: string) => string,
-	refOptions: Readonly<Record<string, readonly MetadataEditOption[]>> = {}
+	refOptions: Readonly<Record<string, readonly MetadataEditOption[]>> = {},
+	defaultGroup = 'Прочее'
 ): MetadataEditGroup[] {
 	const byGroup = new Map<string, MetadataEditField[]>();
 	const order = new Map(Object.keys(PROPERTY_GROUP).map((key, index) => [key, index]));
@@ -4835,7 +4836,7 @@ export function buildScalarGroups(
 		} else {
 			field = { path, label, control: 'text', ...(key === 'password' ? { secret: true } : {}) };
 		}
-		const group = PROPERTY_GROUP[key] ?? 'Прочее';
+		const group = PROPERTY_GROUP[key] ?? defaultGroup;
 		const fields = byGroup.get(group) ?? [];
 		// Смена вида требует преобразования файла содержимого.
 		fields.push(name === 'FormType' || name === 'TemplateType' ? { ...field, readonly: true } : field);

@@ -4720,4 +4720,29 @@
 	}
 	renderTabs();
 	renderContent();
+	webviewUi.referenceNavigation(vscode, point => {
+		activeTabId = ({ parameters: 'parameters', calculatedFields: 'calculated' })[point.section] ?? 'dataSets';
+		renderTabs();
+		if (activeTabId !== 'dataSets') {
+			renderContent();
+			return () => [...document.querySelectorAll('tr')].find(row =>
+				row.cells[0]?.textContent === point.names.at(-1))?.querySelector('.dcs-cell-type');
+		}
+		if (!schemaTabs.revealDataSet(point.names)) { return; }
+		if (point.queryOffset !== undefined) {
+			return () => {
+				const input = document.querySelector('[data-reference-query]');
+				if (!input) { return; }
+				const start = point.queryOffset;
+				const end = start + point.value.length;
+				if (input.value.slice(start, end).toLowerCase() !== point.value.toLowerCase()) { return; }
+				input.focus();
+				input.setSelectionRange(start, end);
+				const line = input.value.slice(0, start).split('\n').length - 1;
+				input.scrollTop = line * (parseFloat(getComputedStyle(input).lineHeight) || 18) - input.clientHeight / 2;
+				return input;
+			};
+		}
+		return () => [...document.querySelectorAll('[data-dcs-row]')].find(row => row.dataset.dcsRow === point.names.at(-1))?.querySelector('.dcs-cell-type');
+	});
 })();

@@ -77,7 +77,7 @@ export type PropertyApplyHandler = (edits: PropertyEdits, saveDocument?: boolean
 export type PropertyPreviewHandler = (edits: PropertyEdits) => Promise<PropertyPaletteState | undefined>;
 
 export type PropertyListEditor = (key: string, value: string, edits: PropertyEdits, choose: ChoosePicture) => Promise<{ value: string; summary: string; preview?: string } | undefined>;
-export type PropertyActionHandler = (key: string, action: string) => Promise<PropertyPaletteState | undefined>;
+export type PropertyActionHandler = (key: string, action: string, value?: string) => Promise<PropertyPaletteState | undefined>;
 
 /** Группа свойств: заголовок и строки в порядке источника. */
 export interface PropertyGroup {
@@ -103,6 +103,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	private _state: PropertyPaletteState | undefined;
 	/** Кто последним показал свойства: чужой источник не гасит чужое выделение. */
 	private _focusKey: string | undefined;
+	private _focusRange?: { start: number; length: number };
 	private _ownerId: string | undefined;
 	private _onApply: PropertyApplyHandler | undefined;
 	private _onPreview: PropertyPreviewHandler | undefined;
@@ -134,9 +135,10 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		return this._hasDraft;
 	}
 
-	focusProperty(ownerId: string, key: string): void {
+	focusProperty(ownerId: string, key: string, range?: { start: number; length: number }): void {
 		if (this._ownerId === ownerId) {
 			this._focusKey = key;
+			this._focusRange = range;
 			this.push();
 		}
 	}
@@ -177,7 +179,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 			} else if (msg?.type === 'editList' && typeof msg.key === 'string' && typeof msg.value === 'string') {
 				void this.editList(msg.key, msg.value, msg.edits ?? {});
 			} else if (msg?.type === 'rowAction' && typeof msg.key === 'string' && typeof msg.action === 'string') {
-				void this.rowAction(msg.key, msg.action);
+				void this.rowAction(msg.key, msg.action, typeof msg.value === 'string' ? msg.value : undefined);
 			} else if (msg?.type === 'focus') {
 				this.setInputFocused(true);
 			} else if (msg?.type === 'blur') {
@@ -318,7 +320,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		}
 	}
 
-	private async rowAction(key: string, actionId: string): Promise<void> {
+	private async rowAction(key: string, actionId: string, value?: string): Promise<void> {
 		const handler = this._onAction;
 		const row = this._state?.groups.flatMap((group) => group.rows).find((item) => item.key === key);
 		const action = row?.actions?.find(({ id }) => id === actionId);
@@ -327,7 +329,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		}
 		this._previewRevision++;
 		try {
-			const state = await handler(key, actionId);
+			const state = await handler(key, actionId, value ?? row?.value);
 			if (state && handler === this._onAction) {
 				this._state = state;
 				void this._view?.webview.postMessage({ type: 'rebuilt', state });
@@ -382,6 +384,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		void this._view?.webview.postMessage({
 			type: 'state',
 			focusKey: this._focusKey,
+			focusRange: this._focusKey ? this._focusRange : undefined,
 			state: this._state,
 			editable: this._onApply !== undefined,
 		}).then((delivered) => {

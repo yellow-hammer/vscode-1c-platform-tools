@@ -62,7 +62,7 @@ export type FormSelection =
 export type FormRequest = { version?: number } & (
 	| { type: 'preview'; mode: 'beside' | 'window' | 'inline' }
 	| { type: 'drag'; value?: { kind: 'item'; id: string } | { kind: 'command'; name: string } | { kind: 'attribute'; path: string } }
-	| { type: 'select' | 'showProperties'; selection?: FormSelection }
+	| { type: 'select' | 'showProperties'; selection?: FormSelection; focusKey?: string; focusRange?: { start: number; length: number } }
 	| { type: 'contextEvents'; selection: Extract<FormSelection, {kind: 'item' | 'form'}>; seq: number }
 	| { type: 'addItem'; target?: FormSelection }
 	| { type: 'borrowAttribute'; name: string }
@@ -74,7 +74,7 @@ export type FormRequest = { version?: number } & (
 	| { type: 'openHandler'; handler: string }
 	| { type: 'editEvent'; selection: FormSelection; eventKey?: string; action?: 'create' | 'assign' }
 	| { type: 'editCommandInterface'; edit: FormInterfaceAction }
-	| { type: 'openModule' | 'openSource' | 'save' | 'saveRequested' | 'globalCommands' | 'ready' }
+	| { type: 'openModule' | 'discard' | 'openSource' | 'save' | 'saveRequested' | 'globalCommands' | 'ready' }
 );
 
 export function canContain(item: FormItemDto | undefined, catalog?: readonly FormItemKindOption[]): boolean {

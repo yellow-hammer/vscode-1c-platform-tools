@@ -42,6 +42,13 @@ interface CompanionDraft {
 
 const formCompanions = new WeakMap<vscode.TextDocument, Map<string, CompanionDraft>>();
 const companionDocuments = new WeakMap<vscode.TextDocument, CompanionDraft>();
+// Автосохранение меняет файл на диске, но не завершает серию правок в редакторе формы.
+interface FormCheckpoint {
+	saved: string;
+	disk: string;
+}
+const checkpoints = new WeakMap<vscode.TextDocument, FormCheckpoint>();
+const discardingForms = new WeakSet<vscode.TextDocument>();
 const savingForms = new WeakSet<vscode.TextDocument>();
 
 interface BorrowedResources {
@@ -140,12 +147,76 @@ function dirtyCompanions(form: vscode.TextDocument): vscode.TextDocument[] {
 		document.isDirty && linked.has(document.uri.toString())) : [];
 }
 
+/** Один снимок на документ, общий для всех его панелей. */
+export async function beginFormEditing(form: vscode.TextDocument): Promise<void> {
+	if (checkpoints.has(form)) { return; }
+	const bytes = form.isDirty ? await readOptional(form.uri.fsPath) : undefined;
+	const saved = bytes ? documentText(bytes, form) : form.getText();
+	if (!checkpoints.has(form)) {
+		checkpoints.set(form, { saved, disk: saved });
+	}
+}
+
+function recordFormSave(form: vscode.TextDocument, explicit: boolean): void {
+	const checkpoint = checkpoints.get(form);
+	if (!checkpoint) { return; }
+	checkpoint.disk = form.getText();
+	if (explicit && !discardingForms.has(form)) {
+		checkpoint.saved = checkpoint.disk;
+	}
+}
+
+export function canDiscardFormChanges(form: vscode.TextDocument): boolean {
+	const checkpoint = checkpoints.get(form);
+	return checkpoint ? form.getText() !== checkpoint.saved : form.isDirty;
+}
+
 export function isFormDocumentDirty(form: vscode.TextDocument): boolean {
-	return form.isDirty || dirtyCompanions(form).length > 0;
+	return canDiscardFormChanges(form) || dirtyCompanions(form).length > 0;
+}
+
+/** Отмена касается только документа текущей формы, даже если правка затрагивала и модуль. */
+export async function discardFormChanges(
+	form: vscode.TextDocument, isOpen: () => boolean, confirm: (file: string) => Promise<boolean>
+): Promise<boolean> {
+	await beginFormEditing(form);
+	const checkpoint = checkpoints.get(form);
+	if (!checkpoint || !canDiscardFormChanges(form) || discardingForms.has(form)) {
+		return false;
+	}
+	const file = form.uri.fsPath;
+	const draft = form.getText();
+	const saved = checkpoint.saved;
+	discardingForms.add(form);
+	try {
+		if (!isOpen() || form.isClosed || !await confirm(file)) { return false; }
+		const current = await readOptional(file);
+		if (!isOpen() || form.isClosed || form.uri.fsPath !== file) { return false; }
+		if (form.getText() !== draft) {
+			throw new Error('Форма изменилась во время подтверждения. Проверьте правки и повторите отмену.');
+		}
+		const disk = current && documentText(current, form);
+		if (disk === undefined || (disk !== checkpoint.disk && (disk !== draft || form.isDirty))) {
+			throw new Error('Файл формы изменён на диске. Проверьте его перед отменой.');
+		}
+		const edit = new vscode.WorkspaceEdit();
+		addTextChange(edit, form, draft, saved);
+		if (!await vscode.workspace.applyEdit(edit) || form.getText() !== saved) {
+			throw new Error('Не удалось отменить изменения формы.');
+		}
+		// Восстанавливаем также автосохранённый XML, не вызывая сохранение связанных документов.
+		if (form.isDirty && !await form.save()) {
+			throw new Error('Не удалось восстановить файл формы на диске.');
+		}
+		checkpoint.disk = saved;
+		return true;
+	} finally {
+		discardingForms.delete(form);
+	}
 }
 
 /** Сохраняет форму и только те связанные буферы, которые менял её редактор. */
-export async function saveFormDocument(form: vscode.TextDocument): Promise<void> {
+export async function saveFormDocument(form: vscode.TextDocument, explicit = true): Promise<void> {
 	if (savingForms.has(form)) {
 		return;
 	}
@@ -159,6 +230,7 @@ export async function saveFormDocument(form: vscode.TextDocument): Promise<void>
 		if (form.isDirty && !await form.save()) {
 			throw new Error('Не удалось сохранить форму.');
 		}
+		if (!form.isDirty) { recordFormSave(form, explicit); }
 		for (const snapshot of snapshots) {
 			const { document } = snapshot;
 			const disk = await readOptional(document.uri.fsPath);
@@ -190,7 +262,16 @@ export function registerFormCompanionSaves(): vscode.Disposable {
 			}
 		}
 	});
-	const save = vscode.workspace.onDidSaveTextDocument((document) => {
+	const manual = new WeakSet<vscode.TextDocument>();
+	const before = vscode.workspace.onWillSaveTextDocument(({ document, reason }) => {
+		if (reason === vscode.TextDocumentSaveReason.Manual) {
+			manual.add(document);
+		} else {
+			manual.delete(document);
+		}
+	});
+	const after = vscode.workspace.onDidSaveTextDocument((document) => {
+		recordFormSave(document, manual.delete(document) && !savingForms.has(document));
 		const draft = companionDocuments.get(document);
 		if (draft) {
 			const text = document.getText();
@@ -200,13 +281,13 @@ export function registerFormCompanionSaves(): vscode.Disposable {
 				}
 			}).catch(() => undefined);
 		}
-		if (formCompanions.has(document) && !savingForms.has(document)) {
-			void saveFormDocument(document).catch((error: unknown) => {
+		if (formCompanions.has(document) && !savingForms.has(document) && !discardingForms.has(document)) {
+			void saveFormDocument(document, false).catch((error: unknown) => {
 				void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
 			});
 		}
 	});
-	return vscode.Disposable.from(undo, save);
+	return vscode.Disposable.from(undo, before, after);
 }
 
 /** Сохранённая копия BaseForm закрыта для записи независимо от правил поставщика. */

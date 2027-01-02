@@ -5,20 +5,164 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{UI_NONCE}}'; script-src 'nonce-{{UI_NONCE}}';">
 <style nonce="{{UI_NONCE}}">
 {{UI_STYLES}}
-	body { margin: 0; padding: var(--ui-space-2) 0; }
-	.ui-search { max-width: 46em; }
-	.ui-search .clear { color: var(--ui-fg); }
+	body {
+		margin: 0;
+		padding: 2px 8px 3px 8px;
+		font-family: var(--vscode-font-family);
+		font-size: var(--vscode-font-size);
+		overflow: auto;
+	}
+	.wrap {
+		position: relative;
+		display: block;
+	}
+	input {
+		width: 100%;
+		box-sizing: border-box;
+		padding: 3px 22px 3px 6px;
+		border-radius: 2px;
+		border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+		background: var(--vscode-input-background);
+		color: var(--vscode-input-foreground);
+		font-family: inherit;
+		font-size: inherit;
+	}
+	input:focus {
+		outline: 1px solid var(--vscode-focusBorder);
+		outline-offset: -1px;
+	}
+	input::placeholder {
+		color: var(--vscode-input-placeholderForeground);
+	}
+	.clear {
+		position: absolute;
+		top: 50%;
+		right: 4px;
+		transform: translateY(-50%);
+		border: none;
+		background: transparent;
+		color: var(--vscode-descriptionForeground);
+		cursor: pointer;
+		padding: 0 2px;
+		font-size: 13px;
+		line-height: 1;
+	}
+	.clear:hover {
+		color: var(--vscode-foreground);
+	}
+	.clear.hidden {
+		display: none;
+	}
+	#refs header, #pages:not([hidden]) {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin: 4px 0;
+	}
+	#refs strong { flex: 1; overflow-wrap: anywhere; }
+	#refs button {
+		background: transparent;
+		color: inherit;
+		border: 1px solid transparent;
+		padding: 3px 5px;
+		font: inherit;
+		cursor: pointer;
+	}
+	#refs button:hover { background: var(--vscode-list-hoverBackground); }
+	#refs button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+	#refs button:disabled { opacity: .5; cursor: default; }
+	#status { display: block; padding: 4px 0; color: var(--vscode-descriptionForeground); }
+	#hits button { display: block; width: 100%; text-align: left; }
+	#hits button[aria-current] {
+		background: var(--vscode-list-activeSelectionBackground);
+		color: var(--vscode-list-activeSelectionForeground);
+		border-color: var(--vscode-contrastActiveBorder, transparent);
+	}
+	#hits span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	#hits span:first-child { font-weight: 600; }
+	#hits span:first-child, #hits .reference-field { white-space: normal; overflow-wrap: anywhere; }
+	#hits mark {
+		color: inherit;
+		background: var(--vscode-editor-findMatchHighlightBackground);
+		text-decoration: underline;
+	}
 </style>
 </head>
-<body class="ui-root">
-	<div class="ui-search">
-		<input id="q" class="ui-input" aria-label="Поиск по метаданным" type="text" placeholder="Поиск по метаданным…" autocomplete="off" />
-		<button id="clear" class="clear hidden" type="button" title="Очистить" aria-label="Очистить поиск">×</button>
-	</div>
+<body>
+	<label class="wrap">
+		<input id="q" type="text" placeholder="Поиск по метаданным…" autocomplete="off" />
+		<button id="clear" class="clear hidden" type="button" title="Очистить">×</button>
+	</label>
+	<section id="refs" hidden>
+		<header><strong id="target"></strong><button id="close" title="Закрыть результаты" aria-label="Закрыть результаты">×</button></header>
+		<input id="filter" type="search" placeholder="Отбор по объекту и тексту…" aria-label="Отбор по объекту и тексту" />
+		<output id="status"></output>
+		<nav id="pages" hidden>
+			<button id="previous" aria-label="Предыдущая страница">←</button>
+			<span id="number"></span>
+			<button id="next" aria-label="Следующая страница">→</button>
+		</nav>
+		<div id="hits"></div>
+	</section>
 	<script nonce="{{UI_NONCE}}">
 		const vscodeApi = acquireVsCodeApi();
 		const input = document.getElementById('q');
 		const clearBtn = document.getElementById('clear');
+		const byId = id => document.getElementById(id);
+		const refs = byId('refs');
+		const filter = byId('filter');
+		const hits = byId('hits');
+		const request = (action, data = {}) => vscodeApi.postMessage({ type: 'references', action, ...data });
+		for (const action of ['previous', 'next', 'close']) {
+			byId(action).onclick = () => request(action);
+		}
+		filter.oninput = () => request('filter', { filter: filter.value });
+		let revision;
+		function renderReferences(data) {
+			if (!data.name) {
+				refs.hidden = true;
+				hits.replaceChildren();
+				return;
+			}
+			if (refs.hidden) {
+				filter.value = data.filter;
+				window.scrollTo(0, 0);
+			}
+			refs.hidden = false;
+			revision = data.revision;
+			byId('target').textContent = 'Ссылки на «' + data.label + '»';
+			byId('status').textContent = data.error || (data.running ? 'Поиск… ' + data.total :
+				data.total ? 'Найдено ' + data.total : 'Совпадений нет') +
+				(data.skipped ? ' · Не прочитано файлов ' + data.skipped : '');
+			byId('pages').hidden = data.pages < 2;
+			byId('number').textContent = (data.page + 1) + ' / ' + data.pages;
+			byId('previous').disabled = data.page === 0;
+			byId('next').disabled = data.page + 1 >= data.pages;
+			data.rows.forEach((hit, index) => {
+				const location = hit.location;
+				const title = location + '\n' + hit.text + (hit.line !== undefined ? '\nСтолбец ' + (hit.column + 1) : '');
+				const old = hits.children[index];
+				if (old?.title === title) { return; }
+				const button = document.createElement('button');
+				button.title = title;
+				const path = document.createElement('span');
+				path.textContent = location;
+				const excerpt = document.createElement('span');
+				if (hit.line === undefined) { excerpt.className = 'reference-field'; }
+				const match = document.createElement('mark');
+				match.textContent = hit.text.slice(hit.offset, hit.offset + data.name.length);
+				const prefix = hit.text.slice(0, hit.offset);
+				excerpt.append(hit.line !== undefined && prefix.length > 18 ? '…' + prefix.slice(-18) : prefix, match, hit.text.slice(hit.offset + data.name.length));
+				button.append(path, excerpt);
+				button.onclick = () => {
+					hits.querySelector('[aria-current]')?.removeAttribute('aria-current');
+					button.setAttribute('aria-current', 'true');
+					request('open', { index, revision });
+				};
+				if (old) { old.replaceWith(button); } else { hits.append(button); }
+			});
+			while (hits.children.length > data.rows.length) { hits.lastChild.remove(); }
+		}
 		let timer;
 		function send() {
 			clearBtn.classList.toggle('hidden', input.value.length === 0);
@@ -42,6 +186,9 @@
 		window.addEventListener('message', function (event) {
 			if (!event.data) {
 				return;
+			}
+			if (event.data.type === 'references') {
+				renderReferences(event.data);
 			}
 			if (event.data.type === 'clear') {
 				input.value = '';

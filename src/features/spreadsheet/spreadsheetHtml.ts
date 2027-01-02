@@ -50,6 +50,9 @@ interface SpreadsheetColumnSet {
 }
 
 interface SpreadsheetFormat {
+	backColor?: string;
+	textColor?: string;
+	borderColor?: string;
 	/** Рамка всех сторон, у которых нет своей рамки. */
 	border?: number;
 	leftBorder?: number;
@@ -201,7 +204,8 @@ function spanBorders(
 	row: number,
 	column: number,
 	rowSpan: number,
-	colSpan: number
+	colSpan: number,
+	color = '#222'
 ): string {
 	const at = (r: number, c: number, side: 'left' | 'top' | 'right' | 'bottom'): LineEdge | undefined =>
 		formatEdge(sheet, formatAt(sheet, formats.get(`${r}:${c}`)), side);
@@ -218,7 +222,7 @@ function spanBorders(
 		bottom = stronger(bottom, at(row + rowSpan - 1, c, 'bottom') ?? at(row + rowSpan, c, 'top'));
 	}
 	const css = (side: string, edge: LineEdge | undefined): string =>
-		edge ? `border-${side}:${edge.width}px ${edge.style} #222;` : '';
+		edge ? `border-${side}:${edge.width}px ${edge.style} ${color};` : '';
 	return `${css('left', left)}${css('top', top)}${css('right', right)}${css('bottom', bottom)}`;
 }
 
@@ -242,7 +246,7 @@ function sectionsOf(rows: Map<number, SpreadsheetRow>, rowCount: number): Sectio
 	return sections;
 }
 
-function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number, SpreadsheetRow>, readonly: boolean): string {
+function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number, SpreadsheetRow>, readonly: boolean, embedded = false): string {
 	const set = sheet.columnSets?.find((item) => item.id === section.columnsId) ?? sheet.columnSets?.[0];
 	const formats = new Map<string, number>();
 	let columns = set?.size ?? 0;
@@ -313,11 +317,15 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 			widths[column.column] = widthPx(formatAt(sheet, column.formatIndex)?.width) ?? defaultWidth;
 		}
 	}
-	const width = widths.reduce((sum, value) => sum + value, ROW_NUMBER_WIDTH);
+	if (embedded) {
+		widths.forEach((value, index) => { widths[index] = Math.round(value * 7 / 8); });
+	}
+	const width = widths.reduce((sum, value) => sum + value, embedded ? 0 : ROW_NUMBER_WIDTH);
 	const cols = widths.map((value) => `<col style="width:${value}px">`).join('');
-	const table = `<table style="width:${width}px"><colgroup><col style="width:${ROW_NUMBER_WIDTH}px">${cols}</colgroup>`;
+	const gutter = embedded ? '' : `<col style="width:${ROW_NUMBER_WIDTH}px">`;
+	const table = `<table style="width:${width}px"><colgroup>${gutter}${cols}</colgroup>`;
 	let header = '';
-	if (section.from === 0) {
+	if (!embedded && section.from === 0) {
 		const head = widths.map((_, column) => `<th class="col">${column + 1}</th>`).join('');
 		header = `${table}<thead><tr><th class="corner"></th>${head}</tr></thead></table>`;
 	}
@@ -326,7 +334,7 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 		const row = rows.get(index);
 		const cells = new Map((row?.cells ?? []).map((cell) => [cell.column, cell]));
 		const height = heightPx(formatAt(sheet, row?.formatIndex)?.height);
-		const tds = [`<td class="rn">${index + 1}</td>`];
+		const tds = embedded ? [] : [`<td class="rn">${index + 1}</td>`];
 		for (let column = 0; column < columns; column += 1) {
 			const key = `${index}:${column}`;
 			if (covered.has(key)) {
@@ -338,7 +346,22 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 			const raw = cell?.text ?? '';
 			const shown = cell?.parameter && raw.length > 0 ? `<${raw}>` : raw.length > 0 ? raw : (drawing ?? '');
 			const spanSize = span ?? { rowSpan: 1, colSpan: 1 };
-			const css = `${cellCss(sheet, cell)}${spanBorders(sheet, formats, index, column, spanSize.rowSpan, spanSize.colSpan)}`;
+			let css = cellCss(sheet, cell);
+			let borderColor: string | undefined;
+			if (embedded) {
+				const format = formatAt(sheet, cell?.formatIndex);
+				const color = (value?: string) => value && /^#[\da-f]{6}$/i.test(value) ? value : undefined;
+				if (color(format?.backColor)) {
+					css += `background-color:${format?.backColor};`;
+				}
+				if (color(format?.textColor)) {
+					css += `color:${format?.textColor};`;
+				}
+				if (format?.border !== undefined) {
+					borderColor = color(format.borderColor) ?? '#333';
+				}
+			}
+			css += spanBorders(sheet, formats, index, column, spanSize.rowSpan, spanSize.colSpan, borderColor);
 			const title = cell?.detail ? ` title="${escapeHtml(cell.detail)}"` : '';
 			const spanAttr = span ? ` rowspan="${span.rowSpan}" colspan="${span.colSpan}"` : '';
 			const mark = cell?.parameter ? ' class="param"' : !raw && drawing ? ' class="drawing"' : '';
@@ -346,11 +369,24 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 			const editAttr = !readonly && cell?.editable
 				? ` data-edit="1" data-src-row="${index}" data-src-col="${column}" data-text="${escapeHtml(raw)}"${cell.parameter ? ' data-parameter="1"' : ''}`
 				: '';
-			tds.push(`<td data-col="${column}" style="${css}"${spanAttr}${title}${mark}${block}${editAttr}>${escapeHtml(shown)}</td>`);
+			tds.push(`<td data-col="${column}" style="${escapeHtml(css)}"${spanAttr}${title}${mark}${block}${editAttr}>${escapeHtml(shown)}</td>`);
 		}
 		body.push(`<tr data-row="${index}"${height ? ` style="height:${height}px"` : ''}>${tds.join('')}</tr>`);
 	}
 	return `${header}${table}<tbody>${body.join('')}</tbody></table>`;
+}
+
+/** Возвращает сетку только для чтения внутри поля управляемой формы. */
+export function renderEmbeddedSpreadsheet(sheet: SpreadsheetDto): string {
+	const rows = new Map<number, SpreadsheetRow>();
+	for (const row of sheet.rows ?? []) {
+		if (row.index !== undefined && row.index < MAX_ROWS) {
+			rows.set(row.index, row);
+		}
+	}
+	const count = Math.min(MAX_ROWS, Math.max(sheet.rowCount ?? 0, Math.max(-1, ...rows.keys()) + 1));
+	return sectionsOf(rows, count).map((section) => renderSection(sheet, section, rows, true, true)).join('')
+		.replaceAll(' style="', ' data-sheet-style="');
 }
 
 /** Область на весь лист не показываем: это сам документ, а не секция макета. */

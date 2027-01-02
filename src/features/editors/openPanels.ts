@@ -19,6 +19,38 @@ export type OpenPanelKind = 'objectProperties' | 'sourceProperties' | 'form' | '
 
 /** Открытые вкладки по ключу «вид + путь». */
 const panels = new Map<string, vscode.WebviewPanel>();
+const ready = new WeakSet<vscode.WebviewPanel>();
+const queued = new WeakMap<vscode.WebviewPanel, unknown>();
+
+/** Первое сообщение ждёт, пока страница построит содержимое и подключит обработчики. */
+function watchNavigation(panel: vscode.WebviewPanel, kind: OpenPanelKind): void {
+	panel.webview?.onDidReceiveMessage?.((message: unknown) => {
+		if ((message as { type?: string } | null)?.type === (kind === 'form' ? 'ready' : 'referenceReady')) {
+			ready.add(panel);
+			// Форма сначала отправляет начальную модель из своего обработчика ready.
+			queueMicrotask(() => {
+				if (queued.has(panel)) {
+					void panel.webview.postMessage(queued.get(panel));
+					queued.delete(panel);
+				}
+			});
+		}
+	});
+}
+
+/** Передаёт адрес ссылки в открытую или только что созданную вкладку. */
+export function revealReference(kind: OpenPanelKind, file: string, point: unknown): void {
+	const panel = panels.get(keyOf(kind, file));
+	if (!panel) {
+		throw new Error('Вкладка ссылки не открыта.');
+	}
+	const message = { type: 'revealReference', point };
+	if (ready.has(panel)) {
+		void panel.webview.postMessage(message);
+	} else {
+		queued.set(panel, message);
+	}
+}
 
 /**
  * Вкладки, которые ещё открываются: чтение свойств занимает секунды, и без
@@ -75,6 +107,7 @@ export function revealOpenPanel(kind: OpenPanelKind, target: string): boolean {
 export function trackOpenPanel(kind: OpenPanelKind, target: string, panel: vscode.WebviewPanel): void {
 	const key = keyOf(kind, target);
 	panels.set(key, panel);
+	watchNavigation(panel, kind);
 	panel.onDidDispose(() => {
 		if (panels.get(key) === panel) {
 			panels.delete(key);
@@ -103,6 +136,7 @@ export function trackOpenContentPanel(
 	let file = target;
 	let open = true;
 	panels.set(keyOf(kind, file), panel);
+	watchNavigation(panel, kind);
 	const changes = onDidMoveMetadataFile((move) => {
 		if (!move.directory) {
 			return;

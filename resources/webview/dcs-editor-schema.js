@@ -1359,6 +1359,7 @@ window.DcsEditorSchema = function (core) {
 		const draft = readOnly ? null : queryDrafts.get(key) || null;
 		const editor = codeEditor(draft ? draft.text : dataSet.query, 'dcs-query');
 		editor.input.readOnly = readOnly;
+		editor.input.dataset.referenceQuery = 'true';
 		editor.input.setAttribute('aria-label', 'Текст запроса набора ' + setName);
 		host.appendChild(editor.box);
 		// Под полем сначала ошибки текста и записи, затем предупреждения проверки имён
@@ -4177,6 +4178,17 @@ window.DcsEditorSchema = function (core) {
 	}
 
 	return Object.freeze({
+		revealDataSet(names) {
+			const path = [];
+			for (const name of names) {
+				if (!dataSetAt([...path, name])) { break; }
+				path.push(name);
+				collapsedSets.delete(setKey(path));
+			}
+			if (!path.length) { return false; }
+			selectDataSet(path, false);
+			return true;
+		},
 		fieldPathDrafts, flushQueryEdits, linkListFlagWarningLine, onBackgroundSaved, pruneFieldPathDrafts,
 		reconcileQueryDrafts, renderCalculated, renderDataSets, renderLinks, renderNested, renderParameters, renderResources,
 		resourceRefusalText, resourceReplyNotice, resourceUi, retryQueryDrafts, scheduleNameCheck,

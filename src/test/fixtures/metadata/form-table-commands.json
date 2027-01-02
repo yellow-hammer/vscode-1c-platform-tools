@@ -1,0 +1,29 @@
+{
+  "table": {
+    "type": "Table",
+    "id": "104",
+    "name": "ИтогиПоВыплатамАванс",
+    "dataPath": "Объект.ИтогиПоВыплатамАванс",
+    "items": [
+      {
+        "type": "AutoCommandBar",
+        "id": "106",
+        "name": "ИтогиПоВыплатамАвансКоманднаяПанель",
+        "attached": true
+      }
+    ]
+  },
+  "tableCommandBar": {
+    "ObjectTablePart": [
+      {
+        "command": "Add"
+      },
+      {
+        "representation": "Picture"
+      },
+      {
+        "representation": "Picture"
+      }
+    ]
+  }
+}

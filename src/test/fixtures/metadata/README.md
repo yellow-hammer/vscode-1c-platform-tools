@@ -238,3 +238,9 @@ cp <prometheus>/packagedef prometheus.packagedef
 Загрузите в ИБ и выгрузите конфигурацию. Выполните `md-sparrow cf-md-object-get -v=V2_20 <файл>`
 для `Subsystems/_ДемоАнкетирование.xml` и исходного `CommonAttributes/КомментарийЯзык1.xml`.
 Сохраните имя, вид, язык, картинку, пояснения и три настройки выбора.
+
+### form-table-commands.json
+
+Из ответа `md-sparrow cf-form-content-get -v=V2_22 EXAMPLES/Form3/Ext/Form.xml`
+взяты таблица «ИтогиПоВыплатамАванс» и её автоматическая панель.
+Набор `tableCommandBar.ObjectTablePart` получен командой `md-sparrow cf-form-standard-commands` версии 0.9.0.

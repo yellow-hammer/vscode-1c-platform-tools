@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { cellEdit, cellProperties } from '../../features/spreadsheet/spreadsheetCellProperties';
-import { renderSpreadsheetHtml, renderSpreadsheetMessageHtml, spreadsheetWebviewDir, type SpreadsheetDto } from '../../features/spreadsheet/spreadsheetHtml';
+import { renderEmbeddedSpreadsheet, renderSpreadsheetHtml, renderSpreadsheetMessageHtml, spreadsheetWebviewDir, type SpreadsheetDto } from '../../features/spreadsheet/spreadsheetHtml';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 const webviewDir = spreadsheetWebviewDir(path.resolve(fixturePath(), '../../..'));
@@ -97,6 +97,17 @@ describe('табличный документ', () => {
 				assert.ok(cell.includes('border-' + side + ':' + width + 'px solid'));
 			}
 		}
+	});
+
+	test('встроенный лист сохраняет толщину общей рамки из формата ячейки', () => {
+		const borders = JSON.parse(fs.readFileSync(fixturePath('spreadsheet', 'border.json'), 'utf8')) as SpreadsheetDto;
+		const page = renderEmbeddedSpreadsheet(borders);
+		const style = page.match(/<td [^>]*data-sheet-style="([^"]*)"[^>]*>&#60;ИмяРаздела&#62;<\/td>/)?.[1];
+		assert.ok(style);
+		for (const side of ['left', 'top', 'right', 'bottom']) {
+			assert.match(style, new RegExp(`(?:^|;)border-${side}:2px solid `));
+		}
+		assert.doesNotMatch(style, /(?:^|;)border:/);
 	});
 
 	test('позволяет повторно заполнить очищенную ячейку', () => {

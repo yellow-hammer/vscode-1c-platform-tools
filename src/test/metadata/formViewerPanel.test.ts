@@ -196,15 +196,19 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		}
 	});
 
-	function openForm(previewOnly = false) {
+	function openForm(previewOnly = false, content: { items: FormItemDto[] } = currencyListForm()) {
 		class Element extends EventTarget {
 			className = '';
 			id = '';
 			ariaPressed?: string;
 			ariaExpanded?: string;
 			ariaDisabled?: string;
-			classList = { contains: (name: string) => this.className.split(' ').includes(name), add() {}, remove() {}, toggle() {} };
-			style = {};
+			classList = { contains: (name: string) => this.className.split(' ').includes(name), add: (name: string) => { this.className += " " + name; }, remove() {}, toggle() {} };
+			style = {
+				width: '',
+				values: new Map<string, string>(),
+				setProperty(name: string, value: string) { this.values.set(name, value); },
+			};
 			dataset: Record<string, string> = {};
 			draggable = false;
 			children: Element[] = [];
@@ -217,8 +221,12 @@ suite('Просмотр формы: разметка и скрипт', () => {
 			parentElement?: Element;
 			closest(): Element { return this.dataset.dropItem ? this : this.parentElement!.closest(); }
 			getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 20 }; }
-			append(...nodes: Element[]) {
+			append(...nodes: (Element | string)[]) {
 				for (const node of nodes) {
+					// Как в DOM, children содержит только элементы, без текстовых узлов.
+					if (typeof node === 'string') {
+						continue;
+					}
 					node.parentElement = this;
 					this.children.push(node);
 				}
@@ -236,7 +244,9 @@ suite('Просмотр формы: разметка и скрипт', () => {
 			}
 			querySelectorAll() { return []; }
 			querySelector() { return new Element(); }
-			scrollIntoView() {}
+			scrollRequests = 0;
+			scrollIntoView() { this.scrollRequests++; }
+			toggleAttribute(key: string, force: boolean) { if (force) { this.setAttribute(key, ""); } else { this.removeAttribute(key); } }
 			private attributes = new Map<string, string>();
 			setAttribute(name: string, value: string) { this.attributes.set(name, value); }
 			getAttribute(name: string) { return this.attributes.get(name) ?? ''; }
@@ -257,7 +267,6 @@ suite('Просмотр формы: разметка и скрипт', () => {
 			}
 		}
 
-		const content = currencyListForm();
 		const hosts = Object.fromEntries([...read('form-viewer.html').matchAll(/id="(\w+)"/g)].map(([, id]) => [id, new Element()]));
 		const commandTab = new Element();
 		commandTab.dataset.tab = 'commands';
@@ -279,6 +288,119 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		const receive = (data: unknown) => window.dispatchEvent(Object.assign(new Event('message'), { data }));
 		return { hosts, content, messages, receive, commandTab, window, body: document.body };
 	}
+
+	test('переход к ссылке выбирает элемент формы и запрашивает нужное поле палитры', () => {
+		const { content, receive, messages } = openForm();
+		const item = content.items.find(entry => entry.dataPath)!;
+		for (const key of ['DataPath', 'FooterDataPath']) {
+			receive({ type: 'revealReference', point: { section: 'items', itemId: item.id, key } });
+			assert.deepStrictEqual(messages.at(-1), {
+				type: 'showProperties', selection: { kind: 'item', id: item.id }, focusKey: key, version: 1,
+			});
+		}
+	});
+
+	test('выбор колонки из дерева прокручивает предпросмотр, обновление формы сохраняет позицию', () => {
+		const { hosts, content, receive } = openForm();
+		const column = content.items[2].items!.filter(canChangeStructure).at(-1)!;
+		const row = hosts.formElementItems.find(column)!;
+		row.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Enter' }));
+		assert.strictEqual(hosts.preview.find(column)?.scrollRequests, 1);
+		receive({ type: 'content', model: { content, version: 2 }, selection: { kind: 'item', id: column.id } });
+		assert.strictEqual(hosts.preview.find(column)?.scrollRequests, 0);
+	});
+
+	test('ограничения таблицы действуют и при автозаполнении, и при восстановлении команд из набора', () => {
+		const { hosts, receive } = openForm();
+		const { table, tableCommandBar }: { table: FormItemDto; tableCommandBar: Record<string, unknown[]> } =
+			JSON.parse(fs.readFileSync(fixturePath('metadata', 'form-table-commands.json'), 'utf8'));
+		const content = { items: [table] };
+		const bar = table.items!.find(item => item.type === 'AutoCommandBar')!;
+		const commands = ['Add', 'MoveUp', 'MoveDown'];
+		const tableKinds = { [table.dataPath!]: 'ObjectTablePart' };
+		const standard = formStandardChoices(content, {}, tableKinds);
+		assert.ok(standard['Form.Item.' + table.name + '.StandardCommand.Add']);
+		let version = 1;
+		function check(expected: string[]) {
+			for (const source of [standard, {}]) {
+				receive({ type: 'content', model: { content, standard: source, tableKinds, tableCommandBar, version: ++version } });
+				const panel = hosts.preview.find(bar)!;
+				const shown = commands.filter(name => panel.countText(name) || panel.findAttribute('aria-label', name));
+				assert.deepStrictEqual(shown, expected);
+			}
+		}
+		check(commands);
+		table.readOnly = true;
+		check([]);
+		table.readOnly = false;
+		table.properties = { ChangeRowOrder: 'false' };
+		check(['Add']);
+		table.properties = { ChangeRowSet: 'false' };
+		check(['MoveUp', 'MoveDown']);
+		table.properties = {};
+		table.excludedCommands = commands;
+		check([]);
+	});
+
+	function renderForm(content: { items: FormItemDto[] }) { return openForm(false, content); }
+
+	test('явная группировка из палитры определяет раскладку вложенной группы', () => {
+		for (const [mode, expected] of [
+			['Vertical', 'is-vertical'], ['Horizontal', 'is-horizontal'],
+			['HorizontalIfPossible', 'is-horizontal is-nowrap is-if-possible'], ['AlwaysHorizontal', 'is-horizontal is-nowrap'],
+		]) {
+			const group: FormItemDto = {
+				id: '23', type: 'UsualGroup', name: 'Группа', group: 'Vertical', properties: { Group: mode },
+				items: [{ id: '24', type: 'Button', title: 'Открыть' }, { id: '25', type: 'Button', title: 'Закрыть' }],
+			};
+			const { hosts } = renderForm({ items: [group] });
+			assert.equal(hosts.preview.find(group)?.className, 'pv-group ' + expected);
+		}
+	});
+
+	test('растяжение проходит через одиночную группу без оформления, но не через соседние колонки', () => {
+		const content: FormItemDto = { type: 'UsualGroup', id: '3', horizontalStretch: 'true', items: [{ type: 'Button', id: '4' }] };
+		const inner: FormItemDto = {
+			type: 'UsualGroup', id: '2', width: '77', horizontalStretch: 'false', representation: 'None',
+			items: [content, { type: 'UsualGroup', id: '5' }, { type: 'Button', id: '6', visible: false }],
+		};
+		const outer: FormItemDto = { type: 'UsualGroup', id: '1', group: 'AlwaysHorizontal', width: '100', items: [inner] };
+		const fills = () => renderForm({ items: [outer] }).hosts.preview.find(inner)?.classList.contains('is-fill-slot');
+		assert.equal(fills(), true);
+		content.horizontalStretch = 'false';
+		assert.equal(fills(), false);
+		content.horizontalStretch = 'true';
+		outer.items!.push({ type: 'Button', id: '7' });
+		assert.equal(fills(), false);
+	});
+
+	test('растягиваемая группа сохраняет исходную ширину, а поле передаёт ширину для проверки переноса', () => {
+		const field: FormItemDto = {
+			type: 'InputField', id: '3', width: '80', horizontalStretch: 'auto', properties: { MultiLine: 'true' },
+		};
+		const group: FormItemDto = {
+			type: 'UsualGroup', id: '2', group: 'HorizontalIfPossible', width: '81', horizontalStretch: 'true',
+			items: [field, { type: 'Button', id: '4', title: 'Отправить' }],
+		};
+		const { hosts } = renderForm({ items: [group] });
+		const box = hosts.preview.find(group);
+		assert.equal(box?.style.width, '648px');
+		assert.equal(box?.classList.contains('is-fixed-width'), false);
+		assert.equal(hosts.preview.find(field)?.style.values.get('--pv-multiline-width'), '640px');
+	});
+
+	test('ширина панели страниц учитывает растяжение видимого содержимого', () => {
+		const child: FormItemDto = { type: 'InputField', id: '4', horizontalStretch: 'true' };
+		const pages: FormItemDto = {
+			type: 'Pages', id: '2', width: '75', horizontalStretch: 'false',
+			items: [{ type: 'Page', id: '3', items: [child] }],
+		};
+		const group: FormItemDto = { type: 'UsualGroup', group: 'Vertical', id: '1', items: [pages] };
+		const flexible = () => renderForm({ items: [group] }).hosts.preview.find(pages)?.classList.contains('has-flexible-page');
+		assert.equal(flexible(), true);
+		child.visible = false;
+		assert.equal(flexible(), false);
+	});
 
 	test('проверяем заполнение по данным, явная отметка поля важнее, у таблицы одна отметка', () => {
 		const { hosts, receive, messages } = openForm();
@@ -749,6 +871,18 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		assert.ok(/'none'/.test(title.slice(0, title.indexOf('\n\t}'))), 'служебная колонка отступа идёт без подписи');
 	});
 
+	test('ширина колонки берётся из файла, а не делится на всю таблицу', () => {
+		const script = read('form-viewer.js');
+		const css = read('form-viewer.css');
+		const width = script.slice(script.indexOf('function columnWidth'), script.indexOf('function tableHeadCell'));
+
+		assert.ok(width.includes('item.width'), 'без записанной ширины колонки встали бы поровну');
+		assert.ok(width.includes("flex = 'none'"), 'колонка с шириной не сжимается под ширину таблицы');
+		const table = /\.pv-table-grid(?![\w-])[^{]*\{([^}]*)\}/.exec(css);
+		assert.ok(table, 'оформление таблицы не разобрано');
+		assert.ok(/overflow-x:\s*auto/.test(table[1]), 'колонки шире таблицы уходят под горизонтальную прокрутку');
+	});
+
 	test('после сворачивания и разворачивания формы у каждой колонки открываются её свойства', () => {
 		const { hosts, content, messages } = openForm();
 		const columns = content.items[2].items!.filter(canChangeStructure);
@@ -800,10 +934,9 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		assert.ok(down.includes("value === 'true'"), 'умолчание вида до раздачи высоты не доходит');
 		// Со значением «авто» высоту набирает содержимое: контейнер тянется вслед за вложенным.
 		assert.ok(down.includes('CONTAINER_TYPES'), 'группа над таблицей высоту не передаёт');
-		assert.ok(
-			/\.pv-form[^{]*\{[^}]*min-height:\s*100%/.test(css),
-			'без высоты формы растянутой таблице нечего занимать'
-		);
+		assert.ok(script.includes("root.style.flex = '1 1 auto'"), 'корень передаёт свободную высоту элементам');
+		assert.doesNotMatch(css, /\.pv-form[^{]*\{[^}]*min-height:\s*100%/, 'форма не должна растягиваться до высоты окна');
+		assert.ok(script.includes("form.style.transform = 'scale('"), 'обе оси формы масштабируются вместе');
 	});
 
 	test('сторону заголовка в колонке задаёт имя значения выравнивания', () => {
@@ -841,12 +974,11 @@ suite('Просмотр формы: разметка и скрипт', () => {
 /**
  * Имена свойств, которые скрипт превью читает у элемента формы.
  *
- * Скрипт берёт их либо прямым обращением к записанному свойству, либо через таблицу кнопок поля
- * и таблицу положений служебных частей.
+ * Умолчания читают effective и setting. Функция written намеренно читает только явные значения XML.
  */
 function previewProperties(script: string): string[] {
 	const direct = [
-		...script.matchAll(/(?:written|effective)\(\w+(?:\.\w+)*, '(\w+)'/g),
+		...script.matchAll(/(?:setting|effective)\(\w+(?:\.\w+)*, '(\w+)'(?=[,)])/g),
 		// Свойства самой формы приходят умолчаниями того же словаря, только видом Form.
 		...script.matchAll(/formProperty\('(\w+)'/g),
 	].map((match) => match[1]);
@@ -1249,6 +1381,17 @@ suite('Умолчания раскладки для превью формы', ()
 
 		assert.strictEqual(defaults.Form?.CommandBarLocation, 'Auto');
 		assert.strictEqual(defaults.Form?.AutoTitle, undefined, 'на раскладку автозаголовок не влияет');
+	});
+
+	test('палитра передаёт в предпросмотр выравнивание элемента и содержимого группы раздельно', () => {
+		const props = {
+			Group: 'HorizontalIfPossible', GroupHorizontalAlign: 'Right', GroupVerticalAlign: 'Bottom',
+			HorizontalAlign: 'Center', VerticalAlign: 'Top', ChildItemsWidth: 'LeftWide', VerticalSpacing: 'Half',
+		};
+		const defaults = layoutDefaults({
+			UsualGroup: Object.entries(props).map(([name, defaultValue]) => ({ name, kind: 'enum', defaultValue })),
+		});
+		assert.deepStrictEqual(defaults.UsualGroup, props);
 	});
 
 	test('умолчания собираются по видам элементов отдельно', () => {

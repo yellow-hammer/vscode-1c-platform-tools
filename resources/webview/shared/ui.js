@@ -156,5 +156,39 @@ const webviewUi = (() => {
 		if (split >= 0) { host.append(reason.slice(split + 1)); }
 	}
 
-	return { labelFor, activateByKey, tabs, overflowTabs, removeIcon, removeButton, confirmRemoval, confirmAction, supportNotice };
+	/** Переход из поиска ссылок. Часть редакторов загружает состав вкладки асинхронно. */
+	function referenceNavigation(api, locate) {
+		let observer;
+		let timeout;
+		window.addEventListener('message', ({ data }) => {
+			if (data?.type !== 'revealReference' || !data.point) { return; }
+			observer?.disconnect();
+			clearTimeout(timeout);
+			document.querySelector('.ui-reference-target')?.classList.remove('ui-reference-target');
+			const find = locate(data.point);
+			if (typeof find !== 'function') { return; }
+			function reveal() {
+				const element = find();
+				if (!element) { return false; }
+				observer?.disconnect();
+				clearTimeout(timeout);
+				for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+					if (parent.tagName === 'DETAILS') { parent.open = true; }
+				}
+				element.classList.add('ui-reference-target');
+				element.scrollIntoView({ block: 'center', inline: 'nearest' });
+				if (element.tabIndex < 0) { element.tabIndex = -1; }
+				element.focus({ preventScroll: true });
+				return true;
+			}
+			if (!reveal()) {
+				observer = new MutationObserver(reveal);
+				observer.observe(document.body, { childList: true, subtree: true });
+				timeout = setTimeout(() => observer.disconnect(), 8000);
+			}
+		});
+		api?.postMessage({ type: 'referenceReady' });
+	}
+
+	return { referenceNavigation, labelFor, activateByKey, tabs, overflowTabs, removeIcon, removeButton, confirmRemoval, confirmAction, supportNotice };
 })();

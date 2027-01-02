@@ -47,6 +47,7 @@ import { isMetadataFileDirty, metadataFileVersion } from './metadataFileChanges'
 import { stopMdSparrowResidents } from './mdSparrowRunner';
 import type { MetadataFilterViewProvider } from './metadataFilterView';
 import { MetadataSearchViewProvider } from './metadataSearchView';
+import { referenceTarget } from './metadataReferences';
 import {
 	mdObjectKindLabels,
 	readRefTypes,
@@ -81,7 +82,7 @@ import {
 	type SourcePropertyDictionaries,
 	type SourceSupportState,
 } from './metadataSourcePropertiesPanel';
-import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
+import { createReferenceSchemaLookup, mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
 import { pickDumpFormat, pickEdtPlatform } from './dumpFormatPick';
 import { externalArtifactTarget } from './externalArtifactTarget';
 import { sourceFormatPicks } from './sourceFormatPick';
@@ -248,7 +249,7 @@ export function registerMetadataFeature(
 	 * Показывает в дереве объект, которому принадлежит файл: сам XML, модуль, форму или макет.
 	 * Дерево читается один раз за сеанс, поэтому пустое сперва обновляем.
 	 */
-	async function revealMetadataObjectInTree(uri: vscode.Uri | undefined): Promise<void> {
+	async function revealMetadataObjectInTree(uri: vscode.Uri | undefined, fields?: string[]): Promise<void> {
 		if (!uri || uri.scheme !== 'file') {
 			void vscode.window.showInformationMessage('Нет открытого файла, для которого искать объект метаданных.');
 			return;
@@ -285,7 +286,22 @@ export function registerMetadataFeature(
 			metadataFilterProvider.gitFilter.fire(false);
 		}
 		await vscode.commands.executeCommand('1c-platform-tools-metadata-tree.focus');
-		await metadataTreeView.reveal(leaf, { select: true, focus: true, expand: false });
+		let target = leaf;
+		if (fields?.length && leaf instanceof MetadataLeafTreeItem) {
+			const sections = (await metadataTreeProvider.getChildren(leaf)).filter((item) =>
+				item instanceof MetadataObjectSectionTreeItem &&
+				['attributes', 'tabularSections', 'dimensions', 'resources'].includes(item.sectionKind));
+			const children = (await Promise.all(sections.map((section) => metadataTreeProvider.getChildren(section)))).flat();
+			const matches = children.filter((item) => item instanceof MetadataObjectNodeTreeItem && item.name === fields[0]);
+			if (matches.length === 1) {
+				target = matches[0];
+				if (fields.length > 1 && target instanceof MetadataObjectNodeTreeItem && target.nodeKind === 'tabularSection') {
+					const columns = await metadataTreeProvider.getChildren(target);
+					target = columns.find((item) => item instanceof MetadataObjectNodeTreeItem && item.name === fields[1]) ?? target;
+				}
+			}
+		}
+		await metadataTreeView.reveal(target, { select: true, focus: true, expand: false });
 	}
 
 
@@ -1539,8 +1555,33 @@ export function registerMetadataFeature(
 			return vscode.commands.executeCommand('1c-platform-tools.tasks.runOscript', item.label);
 		}),
 		registerMetadataCommand('1c-platform-tools.metadata.editModuleQuery', () => editModuleQuery(context)),
-		registerMetadataCommand('1c-platform-tools.metadata.revealInTree', async (uri?: vscode.Uri) => {
-			await revealMetadataObjectInTree(uri ?? vscode.window.activeTextEditor?.document.uri);
+		registerMetadataCommand('1c-platform-tools.metadata.findReferences', async (item?: vscode.TreeItem) => {
+			const target = item ?? metadataTreeView.selection[0];
+			const root = currentRoot();
+			if (root && (target instanceof MetadataLeafTreeItem || target instanceof MetadataObjectNodeTreeItem)) {
+				await metadataSearchProvider.findReferences(root, referenceTarget(target), async () => {
+					const runtime = await ensureMdSparrowRuntime(context);
+					if (!runtime) {
+						return;
+					}
+					const schemaFor = createReferenceSchemaLookup(mainSchemaFlag);
+					return {
+						tree: metadataTreeProvider,
+						palette: propertyPaletteProvider,
+						read: async (leaf, params) => {
+							const schema = await schemaFor(leaf.configurationXmlAbs);
+							const result = await runMdSparrowJson<unknown>(runtime, { ...params, schemaVersion: schema }, leaf.metadataRootAbs ?? root);
+							if (!result.ok) {
+								throw new Error(result.error);
+							}
+							return result.value;
+						},
+					};
+				});
+			}
+		}),
+		registerMetadataCommand('1c-platform-tools.metadata.revealInTree', async (uri?: vscode.Uri, fields?: string[]) => {
+			await revealMetadataObjectInTree(uri ?? vscode.window.activeTextEditor?.document.uri, fields);
 		}),
 		registerMetadataCommand('1c-platform-tools.metadata.filters.reset', () => {
 			metadataFilterProvider.clear();
@@ -3124,6 +3165,7 @@ export function registerMetadataFeature(
 		}),
 		// Дерево показывает состав текущего проекта
 		onDidChangeCurrentProject(() => {
+			metadataSearchProvider.closeReferences();
 			const refreshing = metadataTreeProvider.refreshForCurrentProject();
 			metadataFilterProvider.resetForProject();
 			void vscode.window.withProgress({ location: { viewId: METADATA_TREE_VIEW_ID } }, () => refreshing);

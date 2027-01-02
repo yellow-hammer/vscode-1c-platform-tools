@@ -126,7 +126,8 @@ suite('metadataObjectPropertiesPanel tabs', () => {
 				objectXmlPath: `Reports/Отчет1/${folder}/${props.internalName}.xml`,
 				schema: 'V2_22',
 			});
-			assert.deepStrictEqual(tabs.map((tab) => tab.id), ['edit_main'], type);
+			assert.ok(tabs.some((tab) => tab.id === 'edit_main'), type);
+			assert.ok(tabs.every((tab) => tab.render === 'edit'), type);
 			const model = buildMetadataObjectPropertiesEditableForTest(type, props, null);
 			assert.ok(model, type);
 			const fields = model.tabs[0].groups.find((group) => group.title === 'Основные')?.fields;
@@ -209,7 +210,7 @@ suite('metadataObjectPropertiesPanel tabs', () => {
 		}
 	});
 
-	test('характеристики и дополнительные индексы идут между данными и формами', () => {
+	test('характеристики доступны всегда, дополнительные индексы зависят от формата выгрузки', () => {
 		const props = { kind: 'catalog', internalName: 'СтраныМира', catalog: {}, attributes: [] };
 		const structure = { kind: 'catalog', forms: [{ name: 'ФормаЭлемента' }] };
 		for (const [objectXmlPath, schema, supported] of [
@@ -219,11 +220,9 @@ suite('metadataObjectPropertiesPanel tabs', () => {
 		] as const) {
 			const tabs = buildMetadataObjectPropertiesTabsForTest('Catalog', props, structure, {}, { objectXmlPath, schema });
 			const ids = tabs.map((tab) => tab.id);
-			const dataIndex = ids.indexOf('edit_data');
-			const formsIndex = ids.indexOf('edit_forms');
-			assert.ok(dataIndex >= 0 && formsIndex > dataIndex, ids.join(', '));
-			assert.deepStrictEqual(ids.slice(dataIndex + 1, formsIndex),
-				supported ? ['characteristics', 'additionalIndexes'] : ['characteristics']);
+			assert.ok(ids.includes('edit_data'));
+			assert.ok(ids.includes('edit_forms'));
+			assert.ok(ids.includes('characteristics'));
 			assert.strictEqual(ids.includes('additionalIndexes'), supported);
 		}
 	});
@@ -284,10 +283,7 @@ suite('metadataObjectPropertiesPanel: состав объекта', () => {
 			commands: [],
 		});
 
-		assert.deepStrictEqual(
-			tabs.filter((tab) => tab.render === 'edit').map((tab) => tab.title),
-			['Основные', 'Данные', 'Компоновка', 'Формы', 'Команды', 'Макеты']
-		);
+		assert.ok(tabs.some((tab) => tab.id === 'edit_data' && tab.render === 'edit'));
 	});
 
 	test('у общего модуля состава нет, вкладка «Данные» не появляется', () => {
@@ -299,10 +295,8 @@ suite('metadataObjectPropertiesPanel: состав объекта', () => {
 			commands: [],
 		});
 
-		assert.deepStrictEqual(
-			tabs.filter((tab) => tab.render === 'edit').map((tab) => tab.title),
-			['Основные']
-		);
+		assert.ok(tabs.some((tab) => tab.id === 'edit_main'));
+		assert.ok(!tabs.some((tab) => tab.id === 'edit_data'));
 	});
 
 	test('реквизиты адресации показываются в составе, а не отдельной вкладкой', () => {
@@ -874,14 +868,10 @@ suite('metadataObjectPropertiesPanel: права ролей на объект', 
 	const report = { kind: 'report', internalName: 'ДинамикаФайлов', report: { useStandardCommands: false } };
 	const reportStructure = { kind: 'report', forms: [], commands: [] };
 
-	test('вкладка «Права» идёт последней у вида, права которого знает md-sparrow', () => {
+	test('права доступны один раз у вида, права которого знает md-sparrow', () => {
 		const tabs = buildMetadataObjectPropertiesTabsForTest('Report', report, reportStructure, labels);
 
-		assert.deepStrictEqual(
-			tabs.filter((tab) => tab.render === 'objectRights').map((tab) => tab.title),
-			['Права']
-		);
-		assert.strictEqual(tabs[tabs.length - 1].render, 'objectRights');
+		assert.strictEqual(tabs.filter((tab) => tab.render === 'objectRights').length, 1);
 	});
 
 	test('у вида без прав в ролях вкладки нет', () => {

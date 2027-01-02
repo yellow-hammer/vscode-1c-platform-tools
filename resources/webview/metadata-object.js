@@ -716,6 +716,12 @@
 			.join('');
 	}
 
+	const parentTabs = new Map([
+		['characteristics', 'edit_data'],
+		['additionalIndexes', 'edit_data'],
+		['predefined', 'edit_other'],
+		['commandInterface', 'edit_main'],
+	]);
 	function recordersUnavailable() {
 		return model.objectType === 'InformationRegister' &&
 			(editedProps?.register?.writeMode !== 'RECORDER_SUBORDINATE' || fieldChanged('register.writeMode'));
@@ -726,30 +732,47 @@
 		if (!tabsRoot) {
 			return;
 		}
+		const subtabs = document.getElementById('subtabs');
+		const parents = new Map([...parentTabs].filter(([, parent]) => tabs.some((tab) => tab.id === parent)));
+		const section = parents.get(activeTabId) || activeTabId;
+		const children = tabs.filter((tab) => parents.get(tab.id) === section);
+		const scrollTop = tabsRoot.scrollTop;
 		const restoreFocus = tabsRoot.contains(document.activeElement);
 		tabsRoot.innerHTML = '';
-		for (const tab of tabs) {
+		subtabs.replaceChildren();
+		subtabs.classList.toggle('hidden', !children.length);
+		function addButton(root, tab, selected, title = tab.title) {
 			const button = document.createElement('button');
 			button.type = 'button';
-			button.className = 'tab' + (tab.id === activeTabId ? ' active' : '');
-			button.toggleAttribute('data-pinned', tab.id === 'functionalOptions');
-			if (tab.id === 'recorders' && recordersUnavailable()) {
-				button.disabled = true;
-				button.setAttribute('role', 'tab');
-				button.setAttribute('aria-selected', 'false');
+			button.className = 'tab' + (selected ? ' active' : '');
+			button.disabled = tab.id === 'recorders' && recordersUnavailable();
+			if (selected) {
+				button.setAttribute('aria-current', 'page');
 			}
 			const countText = typeof tab.count === 'number' ? ` (${tab.count})` : '';
-			button.textContent = `${tab.title}${countText}`;
+			button.textContent = title + countText;
 			button.addEventListener('click', function () {
 				activeTabId = tab.id;
 				renderTabs();
 				renderContent();
+				contentRoot.scrollTop = 0;
+				root.querySelector('.active')?.focus({ preventScroll: true });
 			});
-			tabsRoot.appendChild(button);
+			root.appendChild(button);
 		}
-		const active = tabsRoot.querySelector('.active');
-		webviewUi.overflowTabs(tabsRoot.parentElement, active, tabsRoot.querySelector('[data-pinned]'));
-		if (restoreFocus) { active?.focus({ preventScroll: true }); }
+		for (const tab of tabs) {
+			if (!parents.has(tab.id)) {
+				addButton(tabsRoot, tab, tab.id === section);
+			}
+			if (children.length && tab.id === section) {
+				addButton(subtabs, tab, tab.id === activeTabId, section === 'edit_data' ? 'Свойства и состав' : 'Свойства');
+			}
+		}
+		for (const child of children) {
+			addButton(subtabs, child, child.id === activeTabId);
+		}
+		tabsRoot.scrollTop = scrollTop;
+		if (restoreFocus) { tabsRoot.querySelector('.active')?.focus({ preventScroll: true }); }
 	}
 
 	function renderContent() {
@@ -2621,6 +2644,8 @@
 						renderSaveBar();
 					},
 				});
+				row.dataset.reference = ref;
+				row.dataset.referenceSection = section.key;
 				rowByRef.set(ref, row);
 				return row;
 			}
@@ -4596,4 +4621,79 @@
 	initSaveBar();
 	initExternalChange();
 	renderSaveBar();
+
+	webviewUi.referenceNavigation(vscodeApi, point => {
+		const match = value => String(value).replace(/^\w+:/, '').toLowerCase() === point.value.toLowerCase();
+		function show(id) {
+			activeTabId = id;
+			editFilter = '';
+			renderTabs();
+			renderContent();
+		}
+		if (/^type/i.test(point.key) && point.names.length) {
+			const list = structLists().find(item => item.key === point.section);
+			const table = point.section === 'tabularSections'
+				? editedStructure?.tabularSections?.find(item => item.name === point.names[0]) : undefined;
+			if (list || table) {
+				if (table) { sectionExpansion.set(table, true); }
+				const tab = list?.tab || 'edit_data';
+				show(tab);
+				return () => {
+					const group = table ? document.getElementById('sectionRows' + editedStructure.tabularSections.indexOf(table))
+						: contentRoot.querySelectorAll('.edit-data-structure > .struct-list')[structListsForTab(tab).indexOf(list)];
+					const row = [...(group?.querySelectorAll('.struct-item') || [])].find(item =>
+						(item.querySelector('[data-sfield="name"]')?.value ?? item.querySelector('.struct-item-name')?.textContent)
+							=== point.names.at(-1));
+					return row?.querySelector('.struct-type') || row;
+				};
+			}
+		}
+		if (point.key === 'rightsRefs') {
+			Object.assign(rightsFilter, { query: '', tag: '', showAll: false });
+			show('roleRights');
+			return () => [...contentRoot.querySelectorAll('td.rights-object-col')].find(cell => match(cell.title));
+		}
+		const section = model.refContent?.sections?.find(entry => entry.key === point.key && entry.refs?.some(match));
+		if (section) {
+			show('refContent');
+			return () => {
+				const row = [...contentRoot.querySelectorAll('[data-reference]')].find(item => item.dataset.referenceSection === section.key && match(item.dataset.reference));
+				if (!row) { return; }
+				revealTreeNode(row);
+				return row.querySelector('.subsys-row') || row;
+			};
+		}
+		const contains = value => Array.isArray(value) ? value.some(contains)
+			: value && typeof value === 'object' ? Object.values(value).some(contains) : match(value);
+		const candidates = [];
+		for (const tab of editable?.tabs || []) {
+			for (const group of tab.groups || []) {
+				for (const field of group.fields || []) {
+					if (!field.path || !contains(getPath(editedProps, field.path))) { continue; }
+					candidates.push({ tab, field });
+				}
+			}
+		}
+		const found = candidates.find(({ field }) => field.path === point.fieldPath)
+			|| candidates.find(({ field }) => field.path.split('.').pop() === point.key);
+		if (found) {
+			show(found.tab.id);
+			return () => {
+				const label = [...contentRoot.querySelectorAll('.edit-label')].find(item => item.title === found.field.path);
+				const row = label?.closest('.edit-row');
+				const index = Array.isArray(getPath(editedProps, found.field.path))
+					? getPath(editedProps, found.field.path).findIndex(match) : -1;
+				if (index >= 0) {
+					const chip = row?.querySelector('[data-ref-index="' + index + '"]')?.closest('.edit-ref-item');
+					if (chip) { return chip; }
+				}
+				return row;
+			};
+		}
+		const tab = tabs.find(item => item.render === 'subsystemContent');
+		if (tab) {
+			show(tab.id);
+			return () => [...contentRoot.querySelectorAll('#subsystemContentList > *')].find(item => match(item.textContent.trim()));
+		}
+	});
 })();

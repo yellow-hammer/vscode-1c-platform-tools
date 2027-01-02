@@ -1,8 +1,7 @@
 /**
  * Просмотр управляемой формы: дерево элементов, данные формы и схематичное превью.
  *
- * Содержимое `Ext/Form.xml` читает md-sparrow (`cf-form-content-get`), расширение разбором XML
- * не занимается.
+ * Модель формы читает md-sparrow. Оформление команд дополняем из того же снимка формы.
  *
  * @module formViewerPanel
  */
@@ -10,6 +9,9 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
+import { XMLParser } from 'fast-xml-parser';
+import { formSheetPreviews } from '../spreadsheet/formSpreadsheet';
+import { readSpreadsheet } from '../spreadsheet/readSpreadsheet';
 import { resolveProjectLayout } from '../../shared/projectLayout';
 import { baseFormSource, canDeleteFormItem, inheritedFormContent, type FormDataOrigin } from './formInheritance';
 import { metadataHeaderIcon } from './metadataIcons';
@@ -33,7 +35,7 @@ import { registerFormPanel } from '../editors/formPanels';
 import { edtRootOf, findConfigurationXmlAbove } from './dcsTargets';
 import { pickDumpFormat } from './dumpFormatPick';
 import {
-	affectsFormDocument, applyFormChanges, createBlankFormPrototype, formReadonlyReason, formReadonlyState,
+	affectsFormDocument, applyFormChanges, beginFormEditing, canDiscardFormChanges, createBlankFormPrototype, discardFormChanges, formReadonlyReason, formReadonlyState,
 	isFormDocumentDirty, registerFormCompanionSaves, saveFormDocument, withFormSnapshot, type FormCompanionChange,
 } from './formEditingDocument';
 import { ensureMdObjectKindLabels, mdObjectKindLabels, readRefTypes } from './metadataObjectPropertiesPanel';
@@ -152,6 +154,8 @@ export interface FormAttributeDto extends FormDataOrigin {
 
 /** Содержимое формы, как его отдаёт md-sparrow. */
 export interface FormContentDto {
+	sheetPreviews?: Record<string, string>;
+	commandAppearance?: Record<string, { representation?: string; picture?: FormStructuredProperty }>;
 	adopted?: boolean;
 	title?: string;
 	/** Пути с проверкой заполнения с учётом типов реквизитов текущей формы. */
@@ -408,7 +412,33 @@ async function resolveFormEditor(
 	}
 	const ownerFile = params.ownerFile ?? formOwnerFileOf(file);
 	const ownerVersion = ownerFile && await metadataFileVersion(ownerFile);
-	const readLocal = (snapshot: string) => readFormContent(runtime, snapshot, schema, params);
+	const pictureRoot = params.cfgPath && formatOfFile(file) !== 'edt'
+		? vscode.Uri.file(path.join(path.dirname(params.cfgPath), 'CommonPictures')) : undefined;
+	const pictures = new Map<string, string | undefined>();
+	const readLocal = async (snapshot: string) => {
+		const model = await readFormContent(runtime, snapshot, schema, params);
+		const sheets = (model.attributes ?? []).flatMap(a => a.name && a.type?.types?.includes('mxl:SpreadsheetDocument') ? [a.name] : []);
+		if ((model.commands?.length || sheets.length) && formatOfFile(file) !== 'edt') {
+			try {
+				const xml = await fs.readFile(snapshot, 'utf8');
+				if (model.commands?.length) {
+					model.commandAppearance = formCommandAppearance(xml);
+				}
+				if (sheets.length) {
+					model.sheetPreviews = await formSheetPreviews(xml, sheets,
+						template => readSpreadsheet(runtime, template, schema, params.cwd),
+						(name, error) => log.warn(`Не удалось прочитать лист ${name}: ${errorText(error)}`));
+				}
+			} catch (error) {
+				log.warn(`Не удалось прочитать оформление формы: ${errorText(error)}`);
+			}
+		}
+		if (pictureRoot) {
+			await resolveFormPictures(panel.webview, pictureRoot, model, pictures);
+		}
+		return model;
+	};
+	await beginFormEditing(document);
 	const initialRead = document.isDirty ? withFormSnapshot(document, document.getText(), readLocal) : readLocal(file);
 	const baseRead = initialRead.then(async (initial) => {
 		if (!initial.adopted) { return; }
@@ -438,7 +468,7 @@ async function resolveFormEditor(
 		params.cfgPath ? runMdSparrowParamsRead(runtime, {
 			op, configurationXml: params.cfgPath, schemaVersion: schema,
 		}, { cwd: params.cwd }) : undefined;
-	const [initial, dictionary, { getTitles, previewFields, isSection, loadGlobals, loadPreviewSources, commonPictures, journals }, readonlyState, catalog, configuration] = await Promise.all([
+	const [initial, dictionary, { getTitles, previewFields, isSection, loadGlobals, loadPreviewSources, commonPictures, journals, structure, objectXml }, readonlyState, catalog, configuration] = await Promise.all([
 		Promise.all([initialRead, baseRead]).then(([local, source]) =>
 			source ? inheritedFormContent(local, source.base) : local),
 		loadItemPropertyDictionary(runtime, schema, params.cwd, file),
@@ -458,7 +488,7 @@ async function resolveFormEditor(
 	const palette = params.propertyPalette;
 	const kinds = mdObjectKindLabels();
 	const webviewRoot = vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview');
-	panel.webview.options = { enableScripts: true, localResourceRoots: [webviewRoot] };
+	panel.webview.options = { enableScripts: true, localResourceRoots: pictureRoot ? [webviewRoot, pictureRoot] : [webviewRoot] };
 	panel.title = params.title;
 	const isOpen = trackOpenContentPanel('form', file, panel, (newFile, name) => {
 		const column = panel.viewColumn;
@@ -500,9 +530,10 @@ async function resolveFormEditor(
 			attributeTree,
 			...titles, ...previewFields(content, titles.dataPathTypes),
 			readonlyReason, readonlySource,
+			pictureUris: Object.fromEntries(pictures),
 			containerKinds: catalog && [...new Set(catalog.flatMap((kind) => kind.parents ?? []))],
 			itemKindLabels: catalog && Object.fromEntries(catalog.map(({ type, label }) => [type, label])),
-			dirty: isFormDocumentDirty(document), version: contentVersion,
+			dirty: isFormDocumentDirty(document), canDiscard: canDiscardFormChanges(document), version: contentVersion,
 			typeLabels: Object.fromEntries(allDataTypes(content, titles).map((value) => [value, formTypeLabel(value, kinds)])),
 			interfaceGroupLabels: FORM_INTERFACE_GROUP_LABELS,
 			events: formEventChoices(content.events, eventContextFor()),
@@ -548,7 +579,11 @@ async function resolveFormEditor(
 		await loadPreviewSources(content);
 		return result.answers;
 	};
-	const saveDocument = () => saveFormDocument(document);
+	const saveDocument = async () => {
+		await saveFormDocument(document);
+		// После автосохранения буфер уже чистый, повторного события сохранения не будет.
+		publish();
+	};
 	const applyRootProperties = (
 		edits: Readonly<Record<string, string>>, save: boolean | undefined, targetVersion: number, onApplied: () => void
 	) => runMdSparrowMutation(async () => {
@@ -689,7 +724,30 @@ async function resolveFormEditor(
 
 	const paletteEventAction = (
 		target: FormEventTarget, version: () => number, setVersion: () => void, properties: () => PropertyPaletteState
-	) => (key: string, action: string) => runMdSparrowMutation(async () => {
+	) => (key: string, action: string, value?: string) => runMdSparrowMutation(async () => {
+		if (action === 'revealData' && value) {
+			if (version() !== document.version || selection !== target) {
+				throw new Error('Форма изменилась. Выберите свойство снова.');
+			}
+			const [root, ...fields] = value.split('.');
+			const attribute = content.attributes?.find((entry) => entry.name === root);
+			if (fields.length && attribute?.main && objectXml && readsOwner(attribute, structure)
+				&& !attribute.dynamicList?.customQuery && !findFormAttribute(content, value)) {
+				await vscode.commands.executeCommand('1c-platform-tools.metadata.revealInTree', vscode.Uri.file(objectXml), fields);
+			} else {
+				let nodes = formData().attributeTree;
+				for (const part of value.split('.')) {
+					const node = nodes.find((entry) => entry.name === part);
+					if (!node) {
+						throw new Error('Реквизит формы не найден.');
+					}
+					nodes = node.children;
+				}
+				panel.reveal(panel.viewColumn);
+				await panel.webview.postMessage({ type: 'revealData', name: value, keepDraft: palette?.hasDraft });
+			}
+			return undefined;
+		}
 		if (!key.startsWith('event.') || (action !== 'open' && action !== 'create' && action !== 'assign')) {
 			return undefined;
 		}
@@ -1055,6 +1113,8 @@ async function resolveFormEditor(
 	const changes = vscode.workspace.onDidChangeTextDocument((event) => {
 		if (event.document === document && event.contentChanges.length > 0) {
 			refresh();
+		} else if (affectsFormDocument(document, event.document)) {
+			publish();
 		}
 	});
 	if (!params.prototype) {
@@ -1107,7 +1167,7 @@ async function resolveFormEditor(
 			return;
 		}
 		const target = vscode.window.createWebviewPanel('1cFormPreview', 'Предпросмотр: ' + params.title,
-			vscode.ViewColumn.Beside, { enableScripts: true, localResourceRoots: [webviewRoot], retainContextWhenHidden: true });
+			vscode.ViewColumn.Beside, { enableScripts: true, localResourceRoots: pictureRoot ? [webviewRoot, pictureRoot] : [webviewRoot], retainContextWhenHidden: true });
 		registerFormPanel(target);
 		preview = target;
 		target.onDidDispose(() => {
@@ -1226,6 +1286,9 @@ async function resolveFormEditor(
 				void other.webview.postMessage({ type: 'selection', selection, version: contentVersion });
 			}
 			if (message.type === 'showProperties') {
+				if (typeof message.focusKey === 'string') {
+					palette?.focusProperty(file, message.focusKey, message.focusRange);
+				}
 				void vscode.commands.executeCommand(`${PROPERTY_PALETTE_VIEW_ID}.focus`);
 			}
 			return;
@@ -1253,6 +1316,26 @@ async function resolveFormEditor(
 				return mutate(operations, version);
 			};
 			switch (message?.type) {
+				case 'discard': {
+					if (readonlyReason || !canDiscardFormChanges(document)) {
+						publish();
+						return;
+					}
+					const discarded = await discardFormChanges(document, isOpen, async (filePath) => {
+						const action = 'Отменить изменения';
+						const answer = await vscode.window.showWarningMessage(
+							'Вернуть форму к последнему сохранению?',
+							{ modal: true, detail: 'Отменятся только несохранённые правки этого файла, включая правки в текстовом редакторе.\n\n' + filePath },
+							action,
+						);
+						return answer === action;
+					});
+					if (discarded) {
+						await refreshDocument();
+						updateSelection({ kind: 'form' });
+					}
+					return;
+				}
 				case 'editCommandInterface': {
 					if (!content.commandInterface || readonlyReason) {
 						return;
@@ -2335,7 +2418,7 @@ async function loadTitleSource(
 			autoCommandBarKnown: knowsAutoCommandBar(content, standardCommands),
 		};
 	};
-	return { getTitles, previewFields, isSection, loadGlobals, loadPreviewSources, commonPictures, journals };
+	return { getTitles, previewFields, isSection, loadGlobals, loadPreviewSources, commonPictures, journals, structure, objectXml };
 }
 
 function allDataTypes(content: FormContentDto, titles: FormTitles): string[] {
@@ -2560,6 +2643,28 @@ async function readFormItemKinds(
 	return JSON.parse(result.stdout) as FormItemKindOption[];
 }
 
+/** В cf-form-content-get нет представления и картинки самой команды. */
+function formCommandAppearance(xml: string): NonNullable<FormContentDto['commandAppearance']> {
+	const parser = new XMLParser({
+		ignoreAttributes: false, attributeNamePrefix: '@', removeNSPrefix: true,
+		parseTagValue: false, processEntities: false, isArray: (_, path) => path === 'Form.Commands.Command',
+		stopNodes: ['Form.ChildItems', 'Form.AutoCommandBar', 'Form.Attributes'],
+	});
+	const parsed: { Form?: { Commands?: { Command?: { '@name'?: string; Representation?: string; Picture?: { Ref?: string } }[] } } } = parser.parse(xml);
+	const result: NonNullable<FormContentDto['commandAppearance']> = {};
+	for (const command of parsed.Form?.Commands?.Command ?? []) {
+		const reference = command.Picture?.Ref;
+		const match = reference?.match(/^(CommonPicture|StdPicture)\.(.+)$/);
+		if (command['@name'] && (command.Representation || match)) {
+			result['Form.Command.' + command['@name']] = {
+				representation: command.Representation,
+				picture: match ? { variant: match[1] === 'CommonPicture' ? 'common' : 'standard', reference: match[2] } : undefined,
+			};
+		}
+	}
+	return result;
+}
+
 async function readFormContent(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	formXmlFsPath: string,
@@ -2727,6 +2832,7 @@ export function formItemProperties(
 		const value = spec.name === 'name' ? item.name : spec.name === 'id' ? item.id
 			: (Object.hasOwn(written, spec.name) ? written[spec.name] : undefined) ?? spec.defaultValue;
 		const binding = spec.name === 'DataPath' && Boolean(item.id);
+		const navigation = spec.name === 'DataPath' || spec.name === 'FooterDataPath';
 		const dataPath = binding || spec.name.endsWith('DataPath') && editableSpec(spec);
 		const fields = nestedFields(item.nestedProperties, spec.name);
 		const commands = spec.name === 'CommandSet' && canSetCommands(item);
@@ -2756,6 +2862,7 @@ export function formItemProperties(
 			key: spec.name,
 			label: propertyLabel(spec.name),
 			kind: dataPath ? 'list' : controlKind(spec.kind),
+			actions: navigation ? [{ id: 'revealData', label: '↗', title: 'Перейти к объекту' }] : undefined,
 			value: binding ? item.dataPath || value : appearance ? structured && JSON.stringify(structured) : value || undefined,
 			picture: appearance === 'picture',
 			preview: appearance === 'picture' && structured?.variant === 'common' && structured.reference
@@ -2857,10 +2964,63 @@ async function openFormModuleAt(
 	editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
 }
 
+
+/** Ссылки на общие картинки берём из модели md-sparrow, файлы загружаются самим WebView. */
+async function resolveFormPictures(
+	webview: vscode.Webview, root: vscode.Uri, model: FormContentDto, cache: Map<string, string | undefined>
+): Promise<void> {
+	const names = new Set<string>();
+	const add = (picture?: FormStructuredProperty) => {
+		if (picture?.variant === 'common' && picture.reference && /^[\p{L}_][\p{L}\p{N}_]*$/u.test(picture.reference)) {
+			names.add(picture.reference);
+		}
+	};
+	for (const command of Object.values(model.commandAppearance ?? {})) {
+		add(command.picture);
+	}
+	const collect = (nodes: FormItemDto[]) => {
+		for (const item of nodes) {
+			for (const name of ['Picture', 'ChoiceButtonPicture', 'HeaderPicture', 'FooterPicture']) {
+				add(item.structuredProperties?.[name]);
+			}
+			if (item.items) {
+				collect(item.items);
+			}
+		}
+	};
+	collect(model.items ?? []);
+	for (const name of names) {
+		if (cache.has(name)) {
+			continue;
+		}
+		const ext = vscode.Uri.joinPath(root, name, 'Ext');
+		const files: vscode.Uri[] = [];
+		for (const folder of [ext, vscode.Uri.joinPath(ext, 'Picture')]) {
+			try {
+				for (const entry of await fs.readdir(folder.fsPath, { withFileTypes: true })) {
+					if (entry.isFile() && /^Picture\.(png|svg|gif|jpe?g|bmp|ico)$/i.test(entry.name)) {
+						files.push(vscode.Uri.joinPath(folder, entry.name));
+					}
+				}
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+					log.debug(`Не удалось прочитать каталог картинок ${folder.fsPath}: ${errorText(error)}`);
+				}
+			}
+		}
+		if (files.length > 1) {
+			log.warn(`Для общей картинки ${name} найдено несколько файлов в ${ext.fsPath}`);
+		}
+		cache.set(name, files.length === 1 ? webview.asWebviewUri(files[0]).toString() : undefined);
+	}
+}
+
 interface FormViewerViewModel {
+	pictureUris?: Record<string, string | undefined>;
 	containerKinds?: string[];
 	itemKindLabels?: Record<string, string>;
 	dirty?: boolean;
+	canDiscard?: boolean;
 	version?: number;
 	typeLabels?: Record<string, string>;
 	events?: FormEventChoice[];
@@ -3092,11 +3252,24 @@ const LAYOUT_PROPERTIES = [
 	'CommandSource',
 	'CommandBarLocation',
 	// Выравнивание кнопок: у автоматической панели своё свойство, у обычной своё.
-	'HorizontalAlign',
+	'HorizontalAlign', 'VerticalAlign', 'GroupHorizontalAlign', 'GroupVerticalAlign',
+	'Shape', 'Check', 'OnlyInAllActions', 'ScrollOnCompress',
+	'ToolTipRepresentation', 'ShowMonthsPanel', 'WidthInMonths', 'HeightInMonths',
+	'ShowHeaders', 'ShowGrid', 'ViewScalingMode', 'ShowRowAndColumnNames',
+	'FixingInTable', 'AutoCellHeight', 'AutoMaxRowsCount', 'MaxRowsCount',
+	'ChildItemsWidth', 'HorizontalSpacing', 'VerticalSpacing', 'ShowLeftMargin',
+	'Behavior', 'Collapsed', 'ControlRepresentation', 'AutoMaxWidth', 'AutoMaxHeight',
+	'HeaderHorizontalAlign', 'FooterHorizontalAlign', 'ShowInHeader', 'ShowInFooter',
+	'PictureSize', 'Orientation', 'ShowPercent', 'Wrap', 'ChoiceButtonRepresentation',
+	'RadioButtonType', 'CheckBoxType', 'EqualItemsWidth', 'Hiperlink',
 	'HorizontalLocation',
 	// Служебные части таблицы: строка поиска, состояние просмотра и управление поиском.
 	'SearchStringLocation',
 	'ViewStatusLocation',
+	'Header', 'HeaderHeight', 'Footer', 'FooterHeight',
+	'HorizontalLines', 'VerticalLines', 'UseAlternationRowColor',
+	'HorizontalScrollBar', 'VerticalScrollBar', 'HeightControlVariant',
+	'ChangeRowSet', 'ChangeRowOrder', 'ReadOnly', 'Enabled',
 	'SearchControlLocation',
 	// Кнопки поля ввода: платформа рисует их справа от поля.
 	'ChoiceButton',

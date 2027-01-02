@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { revealOpenPanel, trackOpenContentPanel, trackOpenPanel } from '../../features/editors/openPanels';
+import { revealReference, revealOpenPanel, trackOpenContentPanel, trackOpenPanel } from '../../features/editors/openPanels';
 import { openDcsEditorPanel } from '../../features/metadata/dcsEditorPanel';
 import { openFormListPanel } from '../../features/metadata/formListEditor';
 import { createMdSparrowMutationRunner } from '../../features/metadata/mdSparrowMutationQueue';
@@ -27,6 +27,32 @@ function fakePanel(): { panel: vscode.WebviewPanel; revealed: () => number; disp
 }
 
 suite('реестр открытых вкладок', () => {
+	test('первый переход ждёт страницу, повторный доставляется в ту же вкладку', async () => {
+		const messages: unknown[] = [];
+		const incoming = new vscode.EventEmitter<unknown>();
+		const { panel, dispose } = fakePanel();
+		Object.assign(panel, { webview: {
+			onDidReceiveMessage: incoming.event,
+			postMessage: (message: unknown) => messages.push(message),
+		} });
+		const file = 'C:/ws/src/cf/Subsystems/Продажи.xml';
+		try {
+			trackOpenPanel('objectProperties', file, panel);
+			revealReference('objectProperties', file, { key: 'contentRefs' });
+			assert.deepStrictEqual(messages, []);
+			incoming.fire({ type: 'referenceReady' });
+			await Promise.resolve();
+			revealReference('objectProperties', file, { key: 'owners' });
+			assert.deepStrictEqual(messages, [
+				{ type: 'revealReference', point: { key: 'contentRefs' } },
+				{ type: 'revealReference', point: { key: 'owners' } },
+			]);
+		} finally {
+			dispose();
+			incoming.dispose();
+		}
+	});
+
 	test('второе открытие того же объекта показывает уже открытую вкладку', () => {
 		const path = 'C:/ws/src/cf/Catalogs/Справочник1.xml';
 		assert.strictEqual(revealOpenPanel('objectProperties', path), false);
