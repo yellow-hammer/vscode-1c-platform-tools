@@ -10,7 +10,8 @@ import {
 	type CredentialSet,
 } from '../../features/clusters/credentials';
 import { missingCredentialsMessage } from '../../features/clusters/credentialsNotify';
-import { passwordChange, toCredentialSetDraft } from '../../features/clusters/connectionsEditor';
+import { ConnectionStore } from '../../features/clusters/connectionStore';
+import { ClusterConnectionsEditor, passwordChange, toConnectionDraft, toCredentialSetDraft } from '../../features/clusters/connectionsEditor';
 
 /** Набор для проверок с заполненными полями. */
 function set(overrides: Partial<CredentialSet> = {}): CredentialSet {
@@ -167,6 +168,41 @@ function storeOn(state = new FakeMemento(), secrets = new FakeSecrets()): Cluste
 }
 
 suite('наборы учётных данных: хранилище', () => {
+	test('после синхронизации новый набор не получает локальный пароль удалённого', async () => {
+		const state = new FakeMemento();
+		const a = storeOn(state);
+		const b = storeOn(state);
+		const first = await a.add(set(), 'old');
+		await b.remove(first.id);
+		const next = await b.add(set({ user: 'Другой' }), 'other');
+		assert.notStrictEqual(first.id, next.id);
+		assert.strictEqual(await a.password(next.id), undefined);
+		assert.deepStrictEqual(a.list(), [next]);
+	});
+
+	test('форма не удаляет добавленное другим окном и не затирает изменённую запись', async () => {
+		const state = new FakeMemento();
+		const connections = () => new ConnectionStore(state as unknown as ConstructorParameters<typeof ConnectionStore>[0]);
+		const editor = new ClusterConnectionsEditor(
+			connections(), storeOn(state),
+			{} as ConstructorParameters<typeof ClusterConnectionsEditor>[2],
+			{ refresh: () => undefined } as unknown as ConstructorParameters<typeof ClusterConnectionsEditor>[3],
+			{} as ConstructorParameters<typeof ClusterConnectionsEditor>[4]
+		);
+		const save = (editor as unknown as { save(model: unknown, baseline: unknown): Promise<void> }).save.bind(editor);
+		const original = await connections().add({ name: 'Первая', host: 'one', port: 1545 });
+		const form = { connections: [toConnectionDraft(original)], sets: [], selected: { kind: '', id: '' } };
+		await connections().add({ name: 'Вторая', host: 'two', port: 1545 });
+		await storeOn(state).add(set(), '');
+		await save({ ...form, sets: [toCredentialSetDraft(set({ id: 'new-1', name: 'Новый' }), false)] }, form);
+		assert.deepStrictEqual(connections().list().map(item => item.host), ['one', 'two']);
+		assert.deepStrictEqual(storeOn(state).list().map(item => item.name), ['Тест', 'Новый']);
+
+		await connections().update(original.id, { ...original, host: 'changed' });
+		await save({ ...form, connections: [] }, form);
+		assert.strictEqual(connections().get(original.id)?.host, 'changed');
+	});
+
 	test('обновление сохраняет, заменяет и явно убирает пароль без потери привязки', async () => {
 		const state = new FakeMemento();
 		const secrets = new FakeSecrets();

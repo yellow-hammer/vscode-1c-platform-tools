@@ -10,6 +10,7 @@
  * Имена и привязки — в глобальном состоянии, как список подключений.
  */
 
+import { randomUUID } from 'node:crypto';
 import type { RacCredentials } from './racArgs';
 import type * as vscode from 'vscode';
 import {
@@ -199,43 +200,45 @@ export function normalizeStoredBinding(raw: Partial<InfobaseBinding>): InfobaseB
 
 /** Хранилище наборов учётных данных. */
 export class ClusterCredentialStore {
-	private sets: CredentialSet[] = [];
-	private bindings: InfobaseBinding[] = [];
-	private connectionBindings: ConnectionBinding[] = [];
-	private clusterAdminBindings: ClusterBinding[] = [];
-
 	constructor(
 		private readonly state: vscode.Memento,
 		private readonly secrets: vscode.SecretStorage
-	) {
-		this.load();
-	}
+	) {}
 
-	/** Перечитывает списки из состояния. */
-	load(): void {
+	// В другом окне списки могли измениться после открытия формы.
+	private get sets(): CredentialSet[] {
 		const rawSets = this.state.get<Array<Partial<CredentialSet>>>(CREDENTIAL_SETS_STATE_KEY, []);
-		this.sets = (Array.isArray(rawSets) ? rawSets : [])
+		return (Array.isArray(rawSets) ? rawSets : [])
 			.map((item, index) => normalizeStoredSet(item ?? {}, index))
 			.filter((item): item is CredentialSet => item !== undefined);
+	}
+
+	private get bindings(): InfobaseBinding[] {
 		const rawBindings = this.state.get<Array<Partial<InfobaseBinding>>>(
 			INFOBASE_BINDINGS_STATE_KEY,
 			[]
 		);
-		this.bindings = (Array.isArray(rawBindings) ? rawBindings : [])
+		return (Array.isArray(rawBindings) ? rawBindings : [])
 			.map((item) => normalizeStoredBinding(item ?? {}))
 			.filter((item): item is InfobaseBinding => item !== undefined);
+	}
+
+	private get connectionBindings(): ConnectionBinding[] {
 		const rawConnectionBindings = this.state.get<Array<Partial<ConnectionBinding>>>(
 			CONNECTION_BINDINGS_STATE_KEY,
 			[]
 		);
-		this.connectionBindings = (Array.isArray(rawConnectionBindings) ? rawConnectionBindings : [])
+		return (Array.isArray(rawConnectionBindings) ? rawConnectionBindings : [])
 			.map((item) => normalizeStoredConnectionBinding(item ?? {}))
 			.filter((item): item is ConnectionBinding => item !== undefined);
+	}
+
+	private get clusterAdminBindings(): ClusterBinding[] {
 		const rawClusterBindings = this.state.get<Array<Partial<ClusterBinding>>>(
 			CLUSTER_BINDINGS_STATE_KEY,
 			[]
 		);
-		this.clusterAdminBindings = (Array.isArray(rawClusterBindings) ? rawClusterBindings : [])
+		return (Array.isArray(rawClusterBindings) ? rawClusterBindings : [])
 			.map((item) => normalizeStoredClusterBinding(item ?? {}))
 			.filter((item): item is ClusterBinding => item !== undefined);
 	}
@@ -262,14 +265,13 @@ export class ClusterCredentialStore {
 	 */
 	async add(input: CredentialSetInput, password: string): Promise<CredentialSet> {
 		const set: CredentialSet = {
-			id: this.nextId(),
+			id: randomUUID(),
 			name: input.name.trim(),
 			user: input.user.trim(),
 			kind: input.kind,
 		};
-		this.sets.push(set);
 		await this.setPassword(set.id, password);
-		await this.saveSets();
+		await this.state.update(CREDENTIAL_SETS_STATE_KEY, [...this.sets, set]);
 		return { ...set };
 	}
 
@@ -286,7 +288,8 @@ export class ClusterCredentialStore {
 		input: CredentialSetInput,
 		password?: string
 	): Promise<CredentialSet | undefined> {
-		const set = this.sets.find((item) => item.id === id);
+		const sets = this.sets;
+		const set = sets.find((item) => item.id === id);
 		if (!set) {
 			return undefined;
 		}
@@ -296,7 +299,7 @@ export class ClusterCredentialStore {
 		if (password !== undefined) {
 			await this.setPassword(id, password);
 		}
-		await this.saveSets();
+		await this.state.update(CREDENTIAL_SETS_STATE_KEY, sets);
 		return this.get(id);
 	}
 
@@ -306,15 +309,11 @@ export class ClusterCredentialStore {
 	 * @param id - Идентификатор
 	 */
 	async remove(id: string): Promise<void> {
-		this.sets = this.sets.filter((set) => set.id !== id);
-		this.bindings = this.bindings.filter((binding) => binding.setId !== id);
-		this.connectionBindings = this.connectionBindings.filter((binding) => binding.setId !== id);
-		this.clusterAdminBindings = this.clusterAdminBindings.filter((binding) => binding.setId !== id);
 		await this.secrets.delete(passwordKey(id));
-		await this.saveSets();
-		await this.saveBindings();
-		await this.saveConnectionBindings();
-		await this.saveClusterBindings();
+		await this.state.update(CREDENTIAL_SETS_STATE_KEY, this.sets.filter((set) => set.id !== id));
+		await this.state.update(INFOBASE_BINDINGS_STATE_KEY, this.bindings.filter((item) => item.setId !== id));
+		await this.state.update(CONNECTION_BINDINGS_STATE_KEY, this.connectionBindings.filter((item) => item.setId !== id));
+		await this.state.update(CLUSTER_BINDINGS_STATE_KEY, this.clusterAdminBindings.filter((item) => item.setId !== id));
 	}
 
 	/**
@@ -389,13 +388,13 @@ export class ClusterCredentialStore {
 		role: ConnectionRole,
 		setId?: string
 	): Promise<void> {
-		this.connectionBindings = this.connectionBindings.filter(
+		const bindings = this.connectionBindings.filter(
 			(item) => !(item.connectionId === connectionId && item.role === role)
 		);
 		if (setId !== undefined && setId !== '' && this.get(setId)) {
-			this.connectionBindings.push({ connectionId, role, setId });
+			bindings.push({ connectionId, role, setId });
 		}
-		await this.saveConnectionBindings();
+		await this.state.update(CONNECTION_BINDINGS_STATE_KEY, bindings);
 	}
 
 	/** Привязки всех кластеров. */
@@ -424,11 +423,11 @@ export class ClusterCredentialStore {
 	 * @param binding - Привязка
 	 */
 	async bindCluster(binding: ClusterBinding): Promise<void> {
-		this.clusterAdminBindings = this.clusterAdminBindings.filter(
+		const bindings = this.clusterAdminBindings.filter(
 			(item) => !(item.connectionId === binding.connectionId && item.clusterId === binding.clusterId)
 		);
-		this.clusterAdminBindings.push({ ...binding });
-		await this.saveClusterBindings();
+		bindings.push({ ...binding });
+		await this.state.update(CLUSTER_BINDINGS_STATE_KEY, bindings);
 	}
 
 	/**
@@ -438,10 +437,10 @@ export class ClusterCredentialStore {
 	 * @param clusterId - Идентификатор кластера
 	 */
 	async unbindCluster(connectionId: string, clusterId: string): Promise<void> {
-		this.clusterAdminBindings = this.clusterAdminBindings.filter(
+		const bindings = this.clusterAdminBindings.filter(
 			(item) => !(item.connectionId === connectionId && item.clusterId === clusterId)
 		);
-		await this.saveClusterBindings();
+		await this.state.update(CLUSTER_BINDINGS_STATE_KEY, bindings);
 	}
 
 	/**
@@ -506,11 +505,11 @@ export class ClusterCredentialStore {
 	 */
 	async bindInfobase(binding: InfobaseBinding): Promise<void> {
 		const key = bindingKey(binding.connectionId, binding.infobaseId);
-		this.bindings = this.bindings.filter(
+		const bindings = this.bindings.filter(
 			(item) => bindingKey(item.connectionId, item.infobaseId) !== key
 		);
-		this.bindings.push({ ...binding });
-		await this.saveBindings();
+		bindings.push({ ...binding });
+		await this.state.update(INFOBASE_BINDINGS_STATE_KEY, bindings);
 	}
 
 	/**
@@ -521,10 +520,10 @@ export class ClusterCredentialStore {
 	 */
 	async unbindInfobase(connectionId: string, infobaseId: string): Promise<void> {
 		const key = bindingKey(connectionId, infobaseId);
-		this.bindings = this.bindings.filter(
+		const bindings = this.bindings.filter(
 			(item) => bindingKey(item.connectionId, item.infobaseId) !== key
 		);
-		await this.saveBindings();
+		await this.state.update(INFOBASE_BINDINGS_STATE_KEY, bindings);
 	}
 
 	/**
@@ -533,44 +532,12 @@ export class ClusterCredentialStore {
 	 * @param connectionId - Идентификатор подключения
 	 */
 	async forgetConnection(connectionId: string): Promise<void> {
-		this.bindings = this.bindings.filter((item) => item.connectionId !== connectionId);
-		this.connectionBindings = this.connectionBindings.filter(
-			(item) => item.connectionId !== connectionId
-		);
-		this.clusterAdminBindings = this.clusterAdminBindings.filter(
-			(item) => item.connectionId !== connectionId
-		);
-		await this.saveBindings();
-		await this.saveConnectionBindings();
-		await this.saveClusterBindings();
+		await this.state.update(INFOBASE_BINDINGS_STATE_KEY, this.bindings.filter((item) => item.connectionId !== connectionId));
+		await this.state.update(CONNECTION_BINDINGS_STATE_KEY, this.connectionBindings.filter((item) => item.connectionId !== connectionId));
+		await this.state.update(CLUSTER_BINDINGS_STATE_KEY, this.clusterAdminBindings.filter((item) => item.connectionId !== connectionId));
 	}
 
 	private async toCredentials(set: CredentialSet): Promise<RacCredentials> {
 		return { user: set.user, password: (await this.password(set.id)) ?? '' };
-	}
-
-	private async saveSets(): Promise<void> {
-		await this.state.update(CREDENTIAL_SETS_STATE_KEY, this.sets);
-	}
-
-	private async saveBindings(): Promise<void> {
-		await this.state.update(INFOBASE_BINDINGS_STATE_KEY, this.bindings);
-	}
-
-	private async saveConnectionBindings(): Promise<void> {
-		await this.state.update(CONNECTION_BINDINGS_STATE_KEY, this.connectionBindings);
-	}
-
-	private async saveClusterBindings(): Promise<void> {
-		await this.state.update(CLUSTER_BINDINGS_STATE_KEY, this.clusterAdminBindings);
-	}
-
-	private nextId(): string {
-		const used = new Set(this.sets.map((set) => set.id));
-		let index = this.sets.length + 1;
-		while (used.has(`set-${index}`)) {
-			index += 1;
-		}
-		return `set-${index}`;
 	}
 }

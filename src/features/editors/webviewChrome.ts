@@ -108,9 +108,10 @@ export function chromeStyles(): string {
  * Скрипт ожидает от страницы функции `renderAll()` и переменные `draft`,
  * `baseline`: что именно редактируется, знает конкретный редактор.
  *
+ * @param includeBaseline - Передать исходные данные для проверки конфликтов при сохранении
  * @returns Текст скрипта для вставки в тег script
  */
-export function chromeScript(): string {
+export function chromeScript(includeBaseline = false): string {
 	return /* js */ `
 const vscodeApi = acquireVsCodeApi();
 let saveStatus = '';
@@ -143,7 +144,7 @@ function save() {
 	saving = true;
 	submitted = JSON.parse(JSON.stringify(draft));
 	renderSaveBar();
-	post({ type: 'save', data: draft });
+	post({ type: 'save', data: draft${includeBaseline ? ', baseline' : ''} });
 }
 
 function cancelChanges() {

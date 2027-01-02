@@ -9,6 +9,7 @@
  * синхронизируются — это и правильно, доступ к серверу не возят через облако.
  */
 
+import { randomUUID } from 'node:crypto';
 import type * as vscode from 'vscode';
 import { CONNECTIONS_STATE_KEY, DEFAULT_RAS_PORT } from './constants';
 import type { ClusterConnection } from './model';
@@ -101,33 +102,24 @@ export function normalizeStoredConnection(
 
 /** Хранилище подключений. */
 export class ConnectionStore {
-	private items: ClusterConnection[] = [];
+	constructor(private readonly state: vscode.Memento) {}
 
-	constructor(private readonly state: vscode.Memento) {
-		this.load();
-	}
-
-	/** Перечитывает список из состояния. */
-	load(): void {
+	/** VS Code синхронизирует состояние окон. Читаем актуальный список перед каждой правкой. */
+	list(): ClusterConnection[] {
 		const raw = this.state.get<Array<Partial<ClusterConnection>>>(CONNECTIONS_STATE_KEY, []);
-		this.items = (Array.isArray(raw) ? raw : [])
+		return (Array.isArray(raw) ? raw : [])
 			.map((item, index) => normalizeStoredConnection(item ?? {}, index))
 			.filter((item): item is ClusterConnection => item !== undefined);
 	}
 
-	/** Список подключений в порядке добавления. */
-	list(): ClusterConnection[] {
-		return [...this.items];
-	}
-
 	/** Подключение по идентификатору. */
 	get(id: string): ClusterConnection | undefined {
-		return this.items.find((item) => item.id === id);
+		return this.list().find((item) => item.id === id);
 	}
 
 	/** Есть ли хотя бы одно подключение. */
 	isEmpty(): boolean {
-		return this.items.length === 0;
+		return this.list().length === 0;
 	}
 
 	/**
@@ -138,14 +130,13 @@ export class ConnectionStore {
 	 */
 	async add(input: ConnectionInput): Promise<ClusterConnection> {
 		const connection: ClusterConnection = {
-			id: this.nextId(),
+			id: randomUUID(),
 			name: input.name,
 			host: input.host,
 			port: input.port,
 			platformVersion: input.platformVersion || undefined,
 		};
-		this.items.push(connection);
-		await this.save();
+		await this.state.update(CONNECTIONS_STATE_KEY, [...this.list(), connection]);
 		return connection;
 	}
 
@@ -157,7 +148,8 @@ export class ConnectionStore {
 	 * @returns Обновлённое подключение или undefined, если его нет
 	 */
 	async update(id: string, input: ConnectionInput): Promise<ClusterConnection | undefined> {
-		const connection = this.get(id);
+		const items = this.list();
+		const connection = items.find((item) => item.id === id);
 		if (!connection) {
 			return undefined;
 		}
@@ -165,7 +157,7 @@ export class ConnectionStore {
 		connection.host = input.host;
 		connection.port = input.port;
 		connection.platformVersion = input.platformVersion || undefined;
-		await this.save();
+		await this.state.update(CONNECTIONS_STATE_KEY, items);
 		return connection;
 	}
 
@@ -176,34 +168,13 @@ export class ConnectionStore {
 	 * @returns Удалённое подключение или undefined
 	 */
 	async remove(id: string): Promise<ClusterConnection | undefined> {
-		const index = this.items.findIndex((item) => item.id === id);
+		const items = this.list();
+		const index = items.findIndex((item) => item.id === id);
 		if (index < 0) {
 			return undefined;
 		}
-		const [removed] = this.items.splice(index, 1);
-		await this.save();
+		const [removed] = items.splice(index, 1);
+		await this.state.update(CONNECTIONS_STATE_KEY, items);
 		return removed;
-	}
-
-	/** Записывает список в состояние. */
-	private async save(): Promise<void> {
-		await this.state.update(CONNECTIONS_STATE_KEY, this.items);
-	}
-
-	/**
-	 * Подбирает свободный идентификатор.
-	 *
-	 * Идентификатор попадает в ключ защищённого хранилища, поэтому он не должен
-	 * повторяться даже после удаления подключений.
-	 *
-	 * @returns Идентификатор, которого нет в списке
-	 */
-	private nextId(): string {
-		const used = new Set(this.items.map((item) => item.id));
-		let index = this.items.length + 1;
-		while (used.has(`connection-${index}`)) {
-			index += 1;
-		}
-		return `connection-${index}`;
 	}
 }
