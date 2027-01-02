@@ -184,7 +184,7 @@ suite('редакторы служебных файлов: общий карка
 	test('формы собраны на общем каркасе', () => {
 		for (const editor of EDITORS) {
 			const text = source(editor.file);
-			for (const marker of ['chromeStyles()', 'chromeScript()', 'saveBarHtml()']) {
+			for (const marker of ['chromeStyles()', 'chromeScript(', 'saveBarHtml()']) {
 				assert.ok(text.includes(marker), `${editor.name}: не использует ${marker}`);
 			}
 		}

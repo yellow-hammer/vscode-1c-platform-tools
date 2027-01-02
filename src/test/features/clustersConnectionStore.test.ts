@@ -119,6 +119,19 @@ suite('подключения к кластерам: хранилище', () => 
 		assert.ok(!raw.toLowerCase().includes('password'));
 	});
 
+	test('два окна сохраняют оба подключения и не используют повторно удалённый номер', async () => {
+		const state = new FakeMemento();
+		const a = storeOn(state);
+		const b = storeOn(state);
+		const first = await a.add({ name: 'Первый', host: 'srv-1', port: 1545 });
+		const second = await b.add({ name: 'Второй', host: 'srv-2', port: 1545 });
+		assert.deepStrictEqual(a.list().map(item => item.id), [first.id, second.id]);
+		await a.remove(second.id);
+		const third = await b.add({ name: 'Третий', host: 'srv-3', port: 1545 });
+		assert.notStrictEqual(third.id, second.id);
+		assert.deepStrictEqual(storeOn(state).list().map(item => item.id), [first.id, third.id]);
+	});
+
 	test('идентификатор не повторяется после удаления', async () => {
 		const store = storeOn(new FakeMemento());
 		const first = await store.add({ name: 'Первый', host: 'srv-1', port: 1545 });

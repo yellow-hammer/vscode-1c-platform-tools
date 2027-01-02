@@ -78,7 +78,7 @@ function loadPage(name: 'cluster-connections' | 'cluster-properties'): PageHarne
 	const script = html
 		.slice(scriptStart, scriptEnd)
 		.replace('{{UI_SCRIPT}}', () => fs.readFileSync(path.join(root, 'resources', 'webview', 'shared', 'ui.js'), 'utf8'))
-		.replace('{{CHROME_SCRIPT}}', chromeScript())
+		.replace('{{CHROME_SCRIPT}}', chromeScript(true))
 		.replace('{{DEFAULT_RAS_PORT}}', '1545')
 		.replace('{{SET_COLORS}}', JSON.stringify({ cluster: '#1', agent: '#2', infobase: '#3' }))
 		.replaceAll('{{SAVED_LABEL}}', JSON.stringify('Сохранено'));

@@ -17,6 +17,7 @@
  * у пайплайнов и хуков.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import * as vscode from 'vscode';
 import { notifyQuiet } from '../../shared/notify';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
@@ -96,7 +97,7 @@ interface EditorModel {
 
 /** Сообщение из формы. */
 type EditorMessage =
-	| { type: 'save'; data: EditorModel }
+	| { type: 'save'; data: EditorModel; baseline: EditorModel }
 	| { type: 'check'; data: ConnectionDraft }
 	| { type: 'checkSet'; data: CredentialSetDraft }
 	| { type: 'bindSet'; setId: string }
@@ -269,6 +270,20 @@ export class ClusterConnectionsEditor {
 		this.panel = undefined;
 	}
 
+	private async readLists() {
+		const connections = this.store.list().map((connection) => ({
+			...toConnectionDraft(connection),
+			clusterSetId: this.credentials.boundConnectionSet(connection.id, 'cluster')?.id ?? '',
+			agentSetId: this.credentials.boundConnectionSet(connection.id, 'agent')?.id ?? '',
+		}));
+		const sets: CredentialSetDraft[] = [];
+		for (const set of this.credentials.list()) {
+			const password = await this.credentials.password(set.id);
+			sets.push(toCredentialSetDraft(set, password !== undefined && password !== ''));
+		}
+		return { connections, sets };
+	}
+
 	/**
 	 * Отправляет в форму текущие списки подключений и наборов.
 	 *
@@ -281,16 +296,7 @@ export class ClusterConnectionsEditor {
 		target?: EditorTarget,
 		options?: { replace?: boolean; keepSelection?: boolean }
 	): Promise<void> {
-		const connections = this.store.list().map((connection) => ({
-			...toConnectionDraft(connection),
-			clusterSetId: this.credentials.boundConnectionSet(connection.id, 'cluster')?.id ?? '',
-			agentSetId: this.credentials.boundConnectionSet(connection.id, 'agent')?.id ?? '',
-		}));
-		const sets: CredentialSetDraft[] = [];
-		for (const set of this.credentials.list()) {
-			const password = await this.credentials.password(set.id);
-			sets.push(toCredentialSetDraft(set, password !== undefined && password !== ''));
-		}
+		const { connections, sets } = await this.readLists();
 		// Просьба открыть группу наборов без записи ведёт к первому набору этой
 		// группы, а в пустой группе — к заготовке того же вида.
 		let effective = target;
@@ -381,7 +387,7 @@ export class ClusterConnectionsEditor {
 			await this.pickServerBinding(message.setId);
 			return;
 		}
-		await this.save(message.data);
+		await this.save(message.data, message.baseline);
 	}
 
 	/**
@@ -577,8 +583,9 @@ export class ClusterConnectionsEditor {
 	 * список хуже отклонённого — администратор увидел бы в дереве часть правок.
 	 *
 	 * @param model - Модель формы
+	 * @param baseline - Исходные подключения и наборы, которые пользователь видел до правки
 	 */
-	private async save(model: EditorModel): Promise<void> {
+	private async save(model: EditorModel, baseline: EditorModel): Promise<void> {
 		// Нетронутые заготовки не сохраняются и не мешают сохранению остального
 		const connections = model.connections.filter((draft) => !isBlankConnectionDraft(draft));
 		const sets = model.sets.filter((draft) => !isBlankSetDraft(draft));
@@ -602,6 +609,19 @@ export class ClusterConnectionsEditor {
 			return;
 		}
 
+		// В другом окне могли изменить запись, пока форма оставалась открытой.
+		const current = await this.readLists();
+		const previousConnections = baseline.connections.filter((item) => !isBlankConnectionDraft(item));
+		const previousSets = baseline.sets.filter((item) => !isBlankSetDraft(item));
+		if (previousConnections.some(old => !isDeepStrictEqual(old, current.connections.find(item => item.id === old.id)))
+			|| previousSets.some(old => !isDeepStrictEqual(old, current.sets.find(item => item.id === old.id)))) {
+			void this.panel?.webview.postMessage({
+				type: 'saveFailed',
+				message: 'Подключения или наборы изменились в другом окне. Скопируйте правки и откройте редактор заново.',
+			});
+			return;
+		}
+
 		// Наборы сохраняются первыми: привязки подключений ссылаются на их
 		// идентификаторы, а у новых записей те появляются только при записи.
 		const savedSets = new Map<string, string>();
@@ -620,7 +640,8 @@ export class ClusterConnectionsEditor {
 			}
 		}
 		const keptSets = new Set(savedSets.values());
-		for (const existing of this.credentials.list()) {
+		// Удаляем только то, что было в форме до правок.
+		for (const existing of previousSets) {
 			if (!keptSets.has(existing.id)) {
 				await this.credentials.remove(existing.id);
 			}
@@ -641,7 +662,7 @@ export class ClusterConnectionsEditor {
 			}
 		}
 		const keptConnections = new Set(savedConnections.values());
-		for (const existing of this.store.list()) {
+		for (const existing of previousConnections) {
 			if (!keptConnections.has(existing.id)) {
 				await this.store.remove(existing.id);
 				await this.credentials.forgetConnection(existing.id);
@@ -825,7 +846,7 @@ async function buildHtml(extensionUri: vscode.Uri): Promise<string> {
 		CHROME_STYLES: chromeStyles(),
 		ADD_LABEL: CHROME_LABELS.add,
 		SAVE_BAR: saveBarHtml(),
-		CHROME_SCRIPT: chromeScript(),
+		CHROME_SCRIPT: chromeScript(true),
 		DEFAULT_RAS_PORT: String(DEFAULT_RAS_PORT),
 		SET_COLORS: JSON.stringify(CREDENTIAL_ROLE_COLORS),
 		SAVED_LABEL: JSON.stringify(CHROME_LABELS.saved),
