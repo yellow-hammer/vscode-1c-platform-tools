@@ -1,7 +1,19 @@
 import * as assert from 'node:assert';
+import * as fs from 'node:fs';
 import { parseCucumberJson } from '../../features/testing/parsers/cucumberParser';
+import { parseJUnitXml } from '../../features/testing/parsers/junitParser';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 suite('cucumberParser', () => {
+	test('нереализованный шаг после успешного даёт тот же пропуск, что и в jUnit Vanessa', () => {
+		const read = (file: string) => fs.readFileSync(fixturePath('vanessa-pending', file), 'utf8');
+		const [expected] = parseJUnitXml(read('junit.xml'));
+		const [actual] = parseCucumberJson(read('CucumberJson.json'));
+		assert.strictEqual(expected.status, 'skipped');
+		assert.strictEqual(actual.name, expected.name);
+		assert.strictEqual(actual.status, expected.status);
+	});
+
 	test('разбирает отчёт VA: passed и failed сценарии', () => {
 		const json = JSON.stringify([
 			{
