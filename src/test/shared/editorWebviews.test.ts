@@ -117,7 +117,7 @@ suite('общие вкладки WebView', () => {
 });
 
 suite('редакторы служебных файлов: общий каркас', () => {
-	test('запись учитывает активное поле, ждёт ответа и допускает повтор после отказа', () => {
+	function createForm() {
 		const messages: unknown[] = [];
 		const events = new EventTarget();
 		const save = new EventTarget();
@@ -138,7 +138,28 @@ suite('редакторы служебных файлов: общий карка
 			pendingEdit = true;
 		`);
 		run(() => ({ postMessage: (message: unknown) => messages.push(structuredClone(message)) }), document, events, draft);
-		const receive = (type: string) => events.dispatchEvent(new MessageEvent('message', { data: { type } }));
+		const receive = (type: string, version?: number) => events.dispatchEvent(new MessageEvent('message', { data: { type, version } }));
+		return { messages, save, cancel, receive };
+	}
+
+	test('обновление файла блокирует Ctrl+S до явного выбора версии', () => {
+		const { messages, save, receive } = createForm();
+		receive('model', 1);
+		receive('model', 1);
+		assert.deepStrictEqual(messages, []);
+		receive('model', 2);
+		receive('model', 3);
+		receive('saveRequested');
+		assert.deepStrictEqual(messages, [{ type: 'conflict' }]);
+		save.dispatchEvent(new Event('click'));
+		assert.deepStrictEqual(messages[1], { type: 'save', version: 3, data: { name: 'после ввода' } });
+		receive('saved', 4);
+		receive('model', 4);
+		assert.strictEqual(messages.length, 2);
+	});
+
+	test('запись учитывает активное поле, ждёт ответа и допускает повтор после отказа', () => {
+		const { messages, save, cancel, receive } = createForm();
 		save.dispatchEvent(new Event('click'));
 		receive('saveRequested');
 		assert.deepStrictEqual(messages, [{ type: 'save', data: { name: 'после ввода' } }]);

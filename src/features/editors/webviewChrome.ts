@@ -122,7 +122,15 @@ let saving = false;
 let submitted;
 const validation = { problem: () => '' };
 
-function post(message) { vscodeApi.postMessage(message); }
+let documentVersion;
+let fileChanged = false;
+
+function post(message) {
+	if (message.type === 'save' && documentVersion !== undefined) {
+		message.version = documentVersion;
+	}
+	vscodeApi.postMessage(message);
+}
 
 /** Правки живут в форме, пока их не сохранили: файл меняется только по кнопке */
 function isDirty() { return Boolean(validation.problem()) || JSON.stringify(draft) !== JSON.stringify(baseline); }
@@ -134,8 +142,8 @@ function commit() {
 	renderAll();
 }
 
-function save() {
-	if (saving || validation.problem()) { return; }
+function save(overwrite = false) {
+	if ((fileChanged && !overwrite) || saving || validation.problem()) { return; }
 	// Значение поля попадает в модель по потере фокуса: перед записью применяем набранное
 	if (pendingEdit && document.activeElement && document.activeElement.blur) {
 		document.activeElement.blur();
@@ -162,9 +170,14 @@ function renderSaveBar() {
 	const cancelButton = document.getElementById('cancelButton');
 	const problem = validation.problem();
 	const dirty = isDirty() || pendingEdit;
+	if (!dirty) { fileChanged = false; }
+	saveButton.textContent = fileChanged ? 'Перезаписать файл' : ${JSON.stringify(CHROME_LABELS.save)};
+	cancelButton.textContent = fileChanged ? 'Загрузить из файла' : ${JSON.stringify(CHROME_LABELS.cancel)};
 	bar.setAttribute('aria-busy', String(saving));
 	bar.classList.toggle('hidden', !saving && !dirty && saveStatus === '');
-	status.textContent = saving ? 'Сохранение…' : problem || (dirty && saveStatusKind === 'ok' ? '' : saveStatus) || (dirty ? ${JSON.stringify(CHROME_LABELS.dirty)} : '');
+	const statusText = dirty && saveStatusKind === 'ok' ? '' : saveStatus;
+	const changes = dirty ? ${JSON.stringify(CHROME_LABELS.dirty)} : '';
+	status.textContent = saving ? 'Сохранение…' : problem || (fileChanged ? 'Файл изменился' : statusText || changes);
 	status.className = 'status' + (problem ? ' error' : saveStatusKind ? ' ' + saveStatusKind : '');
 	saveButton.disabled = saving || !dirty || Boolean(problem);
 	cancelButton.disabled = saving || !dirty;
@@ -286,12 +299,24 @@ function empty(text) {
 }
 
 window.addEventListener('message', (event) => {
-	if (event.data?.type === 'saved' || event.data?.type === 'saveFailed') {
+	const data = event.data;
+	if (data?.type === 'model' && data.version !== undefined) {
+		if (documentVersion !== undefined && documentVersion !== data.version && !fileChanged && (isDirty() || pendingEdit)) {
+			fileChanged = true;
+			post({ type: 'conflict' });
+		}
+		documentVersion = data.version;
+	}
+	if (data?.type === 'saved') {
+		documentVersion = data.version;
+		fileChanged = false;
+	}
+	if (data?.type === 'saved' || data?.type === 'saveFailed') {
 		saving = false;
 		renderSaveBar();
 	}
 	// Ctrl+S приходит командой из расширения: внутри webview его перехватывает VS Code
-	if (event.data && event.data.type === 'saveRequested' && (isDirty() || pendingEdit)) {
+	if (data?.type === 'saveRequested' && (isDirty() || pendingEdit)) {
 		save();
 	}
 });
@@ -300,7 +325,7 @@ window.addEventListener('error', (event) => {
 	post({ type: 'error', message: event.message + ' (' + event.lineno + ':' + event.colno + ')' });
 });
 
-document.getElementById('saveButton').addEventListener('click', save);
+document.getElementById('saveButton').addEventListener('click', () => save(true));
 document.getElementById('cancelButton').addEventListener('click', cancelChanges);
 // Кнопка JSON есть только у редакторов служебных файлов: форме без файла её открывать нечем
 document.getElementById('jsonButton')?.addEventListener('click', () => post({ type: 'openJson' }));

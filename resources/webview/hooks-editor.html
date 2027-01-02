@@ -289,7 +289,7 @@ function renderPhase(phase, hookEntry) {
 	check.textContent = 'Проверить';
 	check.title = 'Выполнить шаги этой фазы, не запуская саму команду';
 	check.addEventListener('click', () => {
-		if (saving) { return; }
+		if (saving || fileChanged) { return; }
 		const request = { type: 'dryRun', commandId: selectedCommand, phase: phase.id };
 		if (isDirty() || pendingEdit) {
 			pendingCheck = request;
