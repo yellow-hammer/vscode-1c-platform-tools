@@ -159,6 +159,11 @@ suite('ibsrvPublication', () => {
 		assert.strictEqual(parseServerConfigParams(yaml.replace('publish: no', 'publish: yes')).odata, true);
 	});
 
+	test('путь базы читается и после комментария в секции database', () => {
+		const yaml = 'database:\n  # База проекта\n  path: "/var/data/База проекта"\n';
+		assert.strictEqual(parseServerConfigParams(yaml).dbPath, '/var/data/База проекта');
+	});
+
 	test('parseServerConfigParams: учитывает ручную правку порта', () => {
 		const yaml = 'server:\n  address: any\n  port: 9000\ninfobase:\n  distribute-licenses: no\nhttp:\n  - base: /\n';
 		const parsed = parseServerConfigParams(yaml);

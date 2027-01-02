@@ -437,7 +437,6 @@ export class PlatformServerManager {
 		this.setState('starting');
 		this.output.show(true);
 		this.output.appendLine(`[${new Date().toLocaleTimeString()}] Запуск ibsrv: ${binary}`);
-		this.output.appendLine(`База: ${describeInfobase(target)}`);
 
 		const configPath = path.join(dataDir, 'publication.yaml');
 		let params: { host: string; port: number; base: string; odata: boolean };
@@ -455,7 +454,7 @@ export class PlatformServerManager {
 					settings.publication
 				);
 			}
-			params = await this.readConfigParams(configPath, settings);
+			params = await this.readConfigParams(configPath, settings, target);
 		} catch (error) {
 			if (launchId === this.launchId) {
 				this.fail(`Не удалось подготовить данные сервера: ${(error as Error).message}`);
@@ -473,6 +472,7 @@ export class PlatformServerManager {
 			return;
 		}
 
+		this.output.appendLine(`База: ${describeInfobase(target)}`);
 		const args = buildServerArgs(dataDir, configPath, settings);
 		this.output.appendLine(`Аргументы: ${args.join(' ')}`);
 
@@ -977,17 +977,27 @@ export class PlatformServerManager {
 	/**
 	 * Читает серверные параметры из конфига (с подстановкой значений настроек).
 	 *
-	 * @returns host/port/base/distributeLicenses/odata — из файла, иначе из настроек
+	 * @param configPath - Путь публикации
+	 * @param settings - Настройки сервера
+	 * @param target - База профиля для проверки перед запуском
+	 * @returns Параметры из файла с подстановкой значений настроек
 	 */
 	private async readConfigParams(
 		configPath: string,
-		settings: ServerSettings
+		settings: ServerSettings,
+		target?: ResolvedInfobase
 	): Promise<{ host: string; port: number; base: string; distributeLicenses: boolean; odata: boolean }> {
 		let parsed: ReturnType<typeof parseServerConfigParams> = {};
 		try {
 			parsed = parseServerConfigParams(await fs.readFile(configPath, 'utf8'));
 		} catch {
-			// файла нет или не прочитался — используем настройки
+			if (target) {
+				throw new Error('Не удалось прочитать publication.yaml.');
+			}
+		}
+		// Ветка или содержимое профиля могут измениться без переключения профиля.
+		if (target && !publishesSameDatabase(parsed, target)) {
+			throw new Error('База в publication.yaml не совпадает с базой профиля. Проверьте раздел database.');
 		}
 		return {
 			host: parsed.host ?? settings.host,
