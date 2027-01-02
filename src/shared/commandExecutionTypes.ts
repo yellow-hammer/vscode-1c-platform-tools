@@ -18,6 +18,14 @@ export interface CommandExecutionOptions {
 	settingsFile?: string;
 	/** Явная строка подключения к ИБ. */
 	ibConnection?: string;
+	/** Файл выгрузки для восстановления базы. */
+	dtFile?: string;
+	/** Пользователь подтвердил замену содержимого указанной базы. */
+	confirmRestore?: boolean;
+	/** Путь к XML или MDO внешней обработки или отчёта. */
+	objectPath?: string;
+	/** Представление команды БСП. */
+	presentation?: string;
 	/** Коммит для --git-increment в vanessa-runner 2.x. Пустая строка запускает полную загрузку. */
 	sha?: string;
 	/**

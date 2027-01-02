@@ -131,33 +131,47 @@ export class InfobaseCommands extends BaseCommand {
 	}
 
 	async loadFromDt(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		// файл .dt выбирается в диалоге; агентный вызов отклоняется до открытия окна
-		if (opts !== undefined) {
-			return this.executionError('Загрузка из .dt требует выбора файла в UI; выполняется пользователем');
+		const workspaceRoot = this.getExecutionCwd(opts);
+		if (!workspaceRoot) {
+			return this.missingWorkspace(opts);
 		}
 
-		const workspaceRoot = this.ensureWorkspace();
-		if (!workspaceRoot || !(await this.ensureOscriptAvailable())) {
-			return;
+		let selectedFilePath: string;
+		if (opts) {
+			const file = opts.dtFile?.trim();
+			if (!file || path.extname(file).toLowerCase() !== '.dt') {
+				return this.executionError('Укажите файл выгрузки .dt в параметре dtFile.');
+			}
+			if (!opts.ibConnection?.trim()) {
+				return this.executionError('Укажите целевую базу в параметре ibConnection.');
+			}
+			if (opts.confirmRestore !== true) {
+				return this.executionError('Получите согласие пользователя на замену содержимого базы и передайте confirmRestore: true.');
+			}
+			selectedFilePath = path.resolve(workspaceRoot, file);
+			const stat = await fs.stat(selectedFilePath).catch(() => undefined);
+			if (!stat?.isFile() || !stat.size) {
+				return this.executionError('Файл выгрузки .dt недоступен или пуст. Проверьте путь и содержимое файла.');
+			}
+		} else {
+			if (!(await this.ensureOscriptAvailable())) {
+				return;
+			}
+			const dtFolder = path.resolve(workspaceRoot, this.vrunner.getOutPath(), 'dt');
+			const files = await vscode.window.showOpenDialog({
+				canSelectFiles: true,
+				canSelectFolders: false,
+				canSelectMany: false,
+				openLabel: 'Загрузить',
+				filters: { 'DT файлы': ['dt'] },
+				defaultUri: vscode.Uri.file(dtFolder)
+			});
+			if (!files?.length) {
+				return;
+			}
+			selectedFilePath = files[0].fsPath;
 		}
 
-		const buildPath = this.vrunner.getOutPath();
-		const dtFolder = path.resolve(workspaceRoot, buildPath, 'dt');
-
-		const fileUri = await vscode.window.showOpenDialog({
-			canSelectFiles: true,
-			canSelectFolders: false,
-			canSelectMany: false,
-			openLabel: 'Загрузить',
-			filters: { 'DT файлы': ['dt'] },
-			defaultUri: vscode.Uri.file(dtFolder)
-		});
-
-		if (!fileUri || fileUri.length === 0) {
-			return;
-		}
-
-		const selectedFilePath = fileUri[0].fsPath;
 		const inputPath = projectRelativePath(workspaceRoot, selectedFilePath);
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
 		const cmd = getLoadInfobaseFromDtCommandName();

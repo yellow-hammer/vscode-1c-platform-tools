@@ -9,9 +9,11 @@ import { logger } from '../../shared/logger';
 import { looksLikeOneScriptPackage } from '../../shared/oneScriptLayout';
 import { hasProjectFile, PROJECT_FILE } from '../../shared/projectLayout';
 import {
+	deepestProject,
 	normalizeProjectRoot,
 	ProjectFileExistsError,
 	projectRootKey,
+	sameProjectRoot,
 	type ProjectCandidate,
 	type WorkspaceFolderRef,
 } from '../../shared/workspaceProjects';
@@ -237,7 +239,11 @@ export async function initializeProjectResult(
 	try {
 		const root = await source.createProjectFile(dir, { oneScript: await wantsOneScript(source, dir) });
 		log.info(`создан ${path.join(normalizeProjectRoot(dir), PROJECT_FILE)}`);
-		return { success: true, exitCode: 0, stdout: '', stderr: '', data: { root, current: source.selectedRoot() } };
+		const owner = deepestProject(source.snapshotNow().projects, root);
+		const stdout = owner && !sameProjectRoot(owner.root, root)
+			? `Создан packagedef. Каталог остался частью проекта ${owner.root}. Команды с этим projectPath выполнятся в нём.`
+			: '';
+		return { success: true, exitCode: 0, stdout, stderr: '', data: { root, current: source.selectedRoot() } };
 	} catch (error) {
 		const message =
 			error instanceof ProjectFileExistsError

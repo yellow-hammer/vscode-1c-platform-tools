@@ -10,6 +10,7 @@ import { LaunchProfileViewProvider } from '../launch/launchProfileViewProvider';
 import * as path from 'node:path';
 import { ServiceFilesTreeProvider, openServiceFile } from '../serviceFiles/serviceFilesTree';
 import { currentRoot } from '../../shared/workspaceProjects';
+import { bindProjectTool } from './projectTool';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { notifyQuiet } from '../../shared/notify';
 import {
@@ -131,6 +132,7 @@ export function registerMainTreeView(context: vscode.ExtensionContext): MainTree
 		treeView,
 		treeDataProvider,
 		bindProjectDescription(treeView),
+		bindProjectTool(vrunner),
 		launchProfileProvider,
 		profileTreeView,
 		helpTreeView,

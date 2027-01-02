@@ -9,7 +9,7 @@
 
 import * as vscode from 'vscode';
 import { withGroupedFinishSignals } from '../features/tasks/taskFinishSignal';
-import { exec } from 'node:child_process';
+import { runShellStep } from '../shared/shellStep';
 import { BaseCommand } from './baseCommand';
 import type { CommandExecutionOptions, StructuredCommandResult } from '../shared/commandExecutionTypes';
 import { logger } from '../shared/logger';
@@ -572,35 +572,17 @@ ${result.stderr ?? ''}`
 		}
 		// Без префикса кодировки вывод oscript и 1С на Windows приходит в OEM
 		const command = `${SHELL_ENCODING_PREFIX}${script}`;
-		return new Promise<NodeExecutionResult>((resolve) => {
-			exec(
-				command,
-				{
-					cwd,
-					env: this.vrunner.launchEnv(),
-					windowsHide: true,
-					maxBuffer: 10 * 1024 * 1024,
-					...(node.timeout !== undefined ? { timeout: node.timeout * 1000 } : {}),
-				},
-				(error, stdout, stderr) => {
-					const output = `${stdout}${stderr}`.trim();
-					this.logStepOutput(nodeLabel(node, commandTitle), output);
-					if (!error) {
-						log.info(`Команда оболочки завершилась: ${script}`);
-						resolve({ success: true, exitCode: 0 });
-						return;
-					}
-					const exitCode = typeof error.code === 'number' ? error.code : 1;
-					const tail = output.slice(-SHELL_OUTPUT_LIMIT);
-					log.warn(`Команда оболочки упала (${exitCode}): ${script}\n${tail}`);
-					resolve({
-						success: false,
-						exitCode,
-						message: stepErrorLine(tail) ?? `код возврата ${exitCode}`,
-					});
-				}
-			);
-		});
+		const { exitCode, stdout, stderr, timeoutMessage } = await runShellStep(command, cwd, this.vrunner.launchEnv(), node.timeout);
+		const output = `${stdout}${stderr}`.trim();
+		this.logStepOutput(nodeLabel(node, commandTitle), output);
+		if (exitCode === 0) {
+			log.info(`Команда оболочки завершилась: ${script}`);
+			return { success: true, exitCode };
+		}
+		const tail = output.slice(-SHELL_OUTPUT_LIMIT);
+		const message = timeoutMessage ?? stepErrorLine(tail) ?? `код возврата ${exitCode}`;
+		log.warn(`Команда оболочки упала (${timeoutMessage ?? exitCode}): ${script}\n${tail}`);
+		return { success: false, exitCode, message };
 	}
 
 	/**

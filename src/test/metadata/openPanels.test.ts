@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { revealReference, revealOpenPanel, trackOpenContentPanel, trackOpenPanel } from '../../features/editors/openPanels';
 import { openDcsEditorPanel } from '../../features/metadata/dcsEditorPanel';
+import { openFormListPanel } from '../../features/metadata/formListEditor';
 import { createMdSparrowMutationRunner } from '../../features/metadata/mdSparrowMutationQueue';
 import { notifyMetadataFileMoved } from '../../features/metadata/metadataFileChanges';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
@@ -118,6 +119,46 @@ suite('реестр открытых вкладок', () => {
 		assert.strictEqual(revealOpenPanel('dcsEditor', renamed), false);
 	});
 
+});
+
+suite('конструкторы динамического списка', () => {
+	const form = 'C:/ws/Catalogs/Валюты/Forms/ФормаСписка/Ext/Form.xml';
+
+	test('два вызова создают одну схему, после закрытия можно открыть новую', async () => {
+		const first = fakePanel();
+		const next = fakePanel();
+		let created = 0;
+		const open = () => openFormListPanel(form, 'Список', 'query', async () => (++created === 1 ? first : next).panel);
+		try {
+			await Promise.all([open(), open()]);
+			await open();
+			assert.strictEqual(created, 1);
+			assert.strictEqual(first.revealed(), 1);
+			first.dispose();
+			assert.strictEqual(await open(), next.panel);
+		} finally {
+			first.dispose();
+			next.dispose();
+		}
+	});
+
+	test('форма, реквизит и режим различают вкладки', async () => {
+		const targets = [
+			[form, 'Список', 'query'],
+			[form, 'Список', 'settings'],
+			[form, 'ДругойСписок', 'query'],
+			[form.replace('Валюты', 'Пользователи'), 'Список', 'query'],
+		] as const;
+		const panels = targets.map(() => fakePanel());
+		try {
+			for (const [index, [file, attribute, mode]] of targets.entries()) {
+				const panel = panels[index].panel;
+				assert.strictEqual(await openFormListPanel(file, attribute, mode, async () => panel), panel);
+			}
+		} finally {
+			for (const panel of panels) { panel.dispose(); }
+		}
+	});
 });
 
 suite('редактор схемы компоновки: повторное открытие', () => {

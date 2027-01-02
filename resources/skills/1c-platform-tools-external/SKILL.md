@@ -5,7 +5,7 @@ description: Сборка и разборка внешних обработок 
 
 # Внешние обработки и отчёты: команды и MCP
 
-Выполняй операции из таблицы сам, кроме `epf_addBspRegistration`. Каталоги исходников в вызов не передаются. `projectPath` передавай, только если пользователь назвал проект.
+Выполняй операции из таблицы сам. Каталоги исходников в вызов не передаются. `projectPath` передавай, только если пользователь назвал проект.
 
 | Задача | Command ID | MCP | wait: true |
 |---|---|---|---|
@@ -13,9 +13,9 @@ description: Сборка и разборка внешних обработок 
 | Разобрать обработки | `1c-platform-tools.epf.decompileProcessor` | `epf_decompileProc` | результат |
 | Собрать отчёты | `1c-platform-tools.epf.compileReport` | `epf_compileReport` | результат |
 | Разобрать отчёты | `1c-platform-tools.epf.decompileReport` | `epf_decompileReport` | результат |
-| Удалить кэш | `1c-platform-tools.epf.clearCache` | `epf_clearCache` | отказ |
+| Удалить кэш | `1c-platform-tools.epf.clearCache` | `epf_clearCache` | результат |
 | Запустить обработку или отчёт в Предприятии | `1c-platform-tools.epf.run` | `epf_run` | результат |
-| Добавить регистрацию БСП | `1c-platform-tools.epf.addBspRegistration` | `epf_addBspRegistration` | пустой |
+| Добавить регистрацию БСП | `1c-platform-tools.epf.addBspRegistration` | `epf_addBspRegistration` | результат |
 
 `epf_compileProc` и `epf_compileReport` принимают `outputDirectory` и `outputName` (имя без расширения; переменные `${name}`, `${folder}`, `${version}`, `${gitBranch}`).
 
@@ -23,7 +23,7 @@ description: Сборка и разборка внешних обработок 
 
 ## Очистка
 
-`epf_clearCache` удаляет только `cache.json` рядом с каталогом вывода. При `wait: true` операция отклоняется, кэш остаётся. Для согласованной очистки используй `wait: false` и проверь журнал. Собранные EPF и ERF остаются на диске.
+`epf_clearCache` удаляет только `build/cache.json` в корне проекта. Запроси согласие на очистку. При отсутствии файла повторять команду не нужно. Собранные EPF и ERF остаются на диске.
 
 В смешанном каталоге сопоставь файл с исходниками и настройками вывода. Если исходники обработки удалены, предложи удалить только EPF этой обработки. Сохрани все соседние ERF и остальные файлы. Если файл нельзя определить однозначно, уточни путь. Перед удалением убедись, что пользователь подтвердил выбор файла.
 
@@ -31,7 +31,7 @@ description: Сборка и разборка внешних обработок 
 
 `epf_run`: `execute` — путь к `.epf` или `.erf`, `command` — строка `/C`. Нужен хотя бы один. Те же параметры есть у `run_enterprise`.
 
-`epf_addBspRegistration` спрашивает представление в окне и пишет в выделенный объект метаданных. Для агента его не вызывай.
+Для `epf_addBspRegistration` укажи в `objectPath` путь к описанию внешней обработки или отчёта в проекте. Для 1C:Конфигуратор это файл `.xml`, для 1C:EDT это `.mdo`. В `presentation` можно передать представление команды. Если регистрация уже есть, команда оставит модуль без изменений.
 
 Для смены версии внешней обработки или отчёта сначала [проверь регистрацию БСП и однозначность выбора](../1c-platform-tools-setversion/SKILL.md). Команды `1c-platform-tools.epf.setVersionProcessor` и `1c-platform-tools.epf.setVersionReport` выполняет пользователь. Инструментов MCP нет.
 

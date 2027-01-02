@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vm from 'node:vm';
-import { closingDcsFlags, createDcsFlagQueue, dcsFlagPayload } from '../../features/metadata/dcsFlagEdits';
+import { closingDcsEdits, createDcsEditQueue, dcsFlagPayload } from '../../features/metadata/dcsEditQueue';
 import { createMdSparrowMutationRunner } from '../../features/metadata/mdSparrowMutationQueue';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { readEditorPart, readEditorScript, withCoreAccessors } from '../fixtures/helpers/dcsEditorScript';
@@ -947,6 +947,50 @@ describe('Текст запроса набора: запись по концу �
 	const GOOD = 'ВЫБРАТЬ\n\tВал.Ссылка КАК Ссылка\nИЗ\n\tСправочник.Валюты КАК Вал';
 	const BROKEN = 'ВЫБРАТЬ\n\tВал.Ссылка КАК Ссылка\nИЗ';
 
+	test('запрос списка: до ответа нельзя начать другую правку или закрыть окно, после отказа можно повторить', () => {
+		const body = Object.assign(el('div'), { inert: false });
+		const buttons = [{ id: 'query' }, { id: 'ok', primary: true }, { id: 'cancel' }];
+		const buttonEls = { query: el('button'), ok: el('button'), cancel: el('button') };
+		const shell = { box: el('div'), actionsEl: el('div'), buttonEls };
+		const level = { body, buttons, shell, isOpen: () => true, setError: (text: string) => errors.push(text) };
+		const errors: string[] = [];
+		const posted: string[] = [];
+		const code = `
+			const formListMode = 'query', background = null, document = {};
+			const dialogStack = { depth: () => 1, top: () => level, indexOf: () => 0 };
+			const vscode = { postMessage: msg => posted.push(msg.text) };
+			const affectedVariant = () => '', resourceRefusalText = (_, error) => error;
+			const setStatus = () => {}, clearReplyFocus = () => {}, retryQueryDrafts = () => {};
+			let saving = false, editOrigin, pendingVariant, pendingSelect, pendingDataSet, pendingRename, resourceReply, pendingPathCommit;
+			let closed = false;
+			function closeDialogLevels() { closed = true; }
+			level.shell.level = level;
+			${topFunction('send(type, fields) {')}
+			${topFunction('editSource() {')}
+			${topFunction('postEdit(type, fields) {')}
+			${topFunction('setDialogSaving(level, busy) {')}
+			${topFunction('renderDialogButtons(shell, buttons) {')}
+			${topFunction('cancelDialogLevel(level) {')}
+			${topFunction('onSaved(msg) {')}
+			return { send, onSaved, cancel: () => cancelDialogLevel(level), closed: () => closed };`;
+		const api = new Function('level', 'posted', code)(level, posted) as {
+			send(type: string, fields: { text: string }): boolean;
+			onSaved(msg: { ok: false; error: string }): void;
+			cancel(): void;
+			closed(): boolean;
+		};
+		assert.ok(api.send('dcs/apply-query', { text: GOOD }));
+		assert.ok(body.inert && buttonEls.query.disabled && buttonEls.ok.disabled && buttonEls.cancel.disabled);
+		api.cancel();
+		assert.equal(api.closed(), false);
+		assert.equal(api.send('dcs/apply-query', { text: BROKEN }), false);
+		api.onSaved({ ok: false, error: 'Ошибка записи' });
+		assert.deepEqual(errors, ['Ошибка записи']);
+		assert.ok(!body.inert && !buttonEls.query.disabled && !buttonEls.ok.disabled && !buttonEls.cancel.disabled);
+		assert.ok(api.send('dcs/apply-query', { text: GOOD }));
+		assert.deepEqual(posted, [GOOD, GOOD]);
+	});
+
 	test('конец правки: изменённый текст — setQuery и фоновая запись; неизменённый, пустой и тот же в полёте — ничего', () => {
 		const h = harness([{ name: 'Продажи', type: 'query', query: 'ВЫБРАТЬ 1 КАК А', autoFillFields: true }]);
 		h.api.commitQueryDraft('Продажи');
@@ -1359,7 +1403,7 @@ describe('Текст запроса набора: запись по концу �
 		const requests: { dataPath?: string; payload: object; count: number }[] = [];
 		let open = true;
 		let reject = false;
-		const queue = createDcsFlagQueue(enqueue, async (edit) => {
+		const queue = createDcsEditQueue(enqueue, async (edit) => {
 			const payload = dcsFlagPayload(edit, { dataSets: sets });
 			assert.ok(payload);
 			requests.push({ dataPath: edit.message.dataPath, payload, count: edit.count });
@@ -1390,7 +1434,7 @@ describe('Текст запроса набора: запись по концу �
 					},
 					reply(ok, flagCount) { onHostMessage({ data: { type: 'saved', ok, flagCount } }); }
 				};`;
-		const api = new Function('el', 'sets', 'receive', code)(el, sets, queue.receive) as {
+		const api = new Function('el', 'sets', 'receive', code)(el, sets, queue.receiveFlag) as {
 			row(field: unknown): Node[];
 			reply(ok: boolean, count: number): void;
 		};
@@ -1399,12 +1443,43 @@ describe('Текст запроса набора: запись по концу �
 			box.fire('change');
 		}
 		return {
-			first, second, requests, toggle, row: api.row,
+			first, second, requests, toggle, row: api.row, run: queue.run,
 			close(file?: string) { open = false; queue.close(file); },
 			reject() { reject = true; },
 			drain: () => enqueue(async () => undefined),
 		};
 	}
+
+	test('повторное открытие ждёт последнюю обычную правку только своего макета', async () => {
+		const edits = flagEditor();
+		const file = fixturePath('dcs', 'Template.xml');
+		const written: number[] = [];
+		void edits.run(async () => { written.push(1); });
+		void edits.run(async () => { written.push(2); });
+		edits.close(file);
+
+		assert.deepEqual(written, []);
+		assert.equal(closingDcsEdits(fixturePath('dcs', 'Template-variants.xml')), undefined);
+		const closing = closingDcsEdits(file);
+		assert.ok(closing);
+		await closing;
+		assert.deepEqual(written, [1, 2]);
+		assert.equal(closingDcsEdits(file), undefined);
+	});
+
+	test('обычная правка между щелчками по одному флажку сохраняет порядок записей', async () => {
+		const edits = flagEditor();
+		const box = edits.row(edits.first)[0];
+		let between: boolean | undefined;
+		edits.toggle(box);
+		void edits.run(async () => { between = edits.first.useRestriction?.field; });
+		edits.toggle(box);
+		const file = fixturePath('dcs', 'Template.xml');
+		edits.close(file);
+		await closingDcsEdits(file);
+		assert.equal(between, true);
+		assert.equal(edits.first.useRestriction.field, false);
+	});
 
 	test('закрытие СКД до первого ответа не теряет флажки двух групп и соседнего поля', async () => {
 		const h = flagEditor();
@@ -1415,10 +1490,10 @@ describe('Текст запроса набора: запись по концу �
 		const template = 'РезультатыПроверкиУчета/Ext/Template.xml';
 		h.close(template);
 		assert.equal(h.requests.length, 0, 'общая очередь ещё не запустила ни одной записи');
-		const closing = closingDcsFlags(template);
+		const closing = closingDcsEdits(template);
 		assert.ok(closing);
 		await closing;
-		assert.equal(closingDcsFlags(template), undefined);
+		assert.equal(closingDcsEdits(template), undefined);
 		assert.deepEqual(h.first.useRestriction, { field: true, condition: true, group: false, order: true });
 		assert.deepEqual(h.first.attributeUseRestriction, { field: true, condition: true, group: true, order: true });
 		assert.deepEqual(h.second.useRestriction, { field: false, condition: false, group: false, order: true });
@@ -1427,8 +1502,11 @@ describe('Текст запроса набора: запись по концу �
 	test('закрытие временной схемы списка без применения отменяет правку в очереди', async () => {
 		const h = flagEditor();
 		h.toggle(h.row(h.first)[0]);
+		let applied = false;
+		void h.run(async () => { applied = true; });
 		h.close();
 		await h.drain();
+		assert.equal(applied, false);
 		assert.equal(h.requests.length, 0);
 		assert.equal(h.first.useRestriction, undefined);
 	});

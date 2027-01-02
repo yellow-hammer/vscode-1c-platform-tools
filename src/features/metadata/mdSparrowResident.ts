@@ -631,7 +631,7 @@ export class MdSparrowResident {
 			const outcome = result.exitCode === 0 ? 'готово' : 'отменено';
 			this.options.log.debug(`${this.describe(job)}: ${outcome} за ${timing}`);
 		} else {
-			const firstLine = result.stderr.trim().split('\n')[0];
+			const firstLine = result.stderr.trim() === 'null' ? '' : result.stderr.trim().split('\n')[0];
 			this.options.log.warn(
 				`${this.describe(job)}: код выхода ${result.exitCode} за ${timing}${firstLine ? `: ${firstLine}` : ''}`
 			);

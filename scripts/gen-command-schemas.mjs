@@ -65,7 +65,7 @@ function buildHooksSchemaText(ids) {
 /** Возвращает текст схемы пайплайнов со строгим enum команд шага */
 function buildPipelinesSchemaText(ids) {
 	const schema = JSON.parse(readFileSync(PIPELINES_SCHEMA, 'utf8'));
-	schema.properties.pipelines.items.properties.nodes.items.properties.command.enum = ids;
+	schema.definitions.command.enum = ids;
 	return `${JSON.stringify(schema, null, 2)}\n`;
 }
 

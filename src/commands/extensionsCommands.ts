@@ -68,7 +68,7 @@ import { showTextTask } from '../features/tasks/vrunnerTask';
 import { CONVERTED_CONFIGURATION_DIR, convertSourcesWithEdt, designerExtensionBase } from '../features/edt/edtConvert';
 import { EDT_NOT_FOUND_MESSAGE, readEdtSettings, resolveEdt } from '../features/edt/edtRunner';
 import { readSourceProperty } from '../features/metadata/sourceProperties';
-import { fetchJson, githubHeaders, resolveGithubToken, showStatus, streamDownload } from '../shared/githubReleaseLoader';
+import { downloadMatchesAsset, fetchJson, githubHeaders, resolveGithubToken, showStatus, streamDownload } from '../shared/githubReleaseLoader';
 import { installExtensionLicenses } from '../features/testing/extensionLicenses';
 import {
 	latestExtensionRelease,
@@ -210,9 +210,8 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const selected = await this.selectExtensions(extensions, opts, scope);
-		if (selected === undefined) {
-			// Отмена quickpick — команда не выполняется
-			return;
+		if (!Array.isArray(selected)) {
+			return selected;
 		}
 		if (selected.length === 0) {
 			return this.reportEmptySelection(
@@ -288,13 +287,22 @@ export class ExtensionsCommands extends BaseCommand {
 	 *
 	 * @param extensions - Все доступные расширения
 	 * @param opts - Параметры выполнения (режим wait)
-	 * @returns Выбранное подмножество, либо undefined при отмене quickpick
+	 * @returns Выбранные расширения, ошибка явного списка или undefined при отмене
 	 */
 	private async selectExtensions<T extends ExtensionNames>(
 		extensions: readonly T[],
 		opts?: CommandExecutionOptions,
 		scope: ExtensionScope = 'solution'
-	): Promise<T[] | undefined> {
+	): Promise<T[] | StructuredCommandResult | undefined> {
+		// В явном запросе каждое имя обязательно. Сохранённый выбор может устареть при смене ветки.
+		const requested = normalizeConfiguredExtensions(opts?.extensions);
+		const missing = requested.filter((name) => !findExtension(extensions, name));
+		if (missing.length > 0) {
+			const available = extensions.map((extension) => selectionKey(extension, extensions));
+			return this.reportExportPrepareFailure(
+				`Не найдены расширения: ${missing.join(', ')}. Доступны: ${available.join(', ')}.`, opts, 'error'
+			);
+		}
 		return pickExtensions(extensions, projectMemento(), opts, scope);
 	}
 
@@ -307,17 +315,17 @@ export class ExtensionsCommands extends BaseCommand {
 	 * @param cfeFiles - Все доступные файлы *.cfe
 	 * @param opts - Параметры выполнения (режим wait)
 	 * @param scope - Область расширений: решение или тестовые
-	 * @returns Отфильтрованный список файлов, либо undefined при отмене quickpick
+	 * @returns Выбранные файлы, ошибка явного списка или undefined при отмене
 	 */
 	private async selectCfeFiles(
 		cfeFiles: string[],
 		opts?: CommandExecutionOptions,
 		scope: ExtensionScope = 'solution'
-	): Promise<string[] | undefined> {
+	): Promise<string[] | StructuredCommandResult | undefined> {
 		const entries = cfeFileEntries(cfeFiles, await this.layoutExtensions(scope));
 		const selected = await this.selectExtensions(entries, opts, scope);
-		if (selected === undefined) {
-			return undefined;
+		if (!Array.isArray(selected)) {
+			return selected;
 		}
 		return filterCfeFilesBySelection(cfeFiles, selected.map((entry) => entry.folder));
 	}
@@ -517,7 +525,7 @@ export class ExtensionsCommands extends BaseCommand {
 			listed.names.map((name) => ({ folder: name, name })),
 			opts
 		);
-		return selected?.map((extension) => extension.name);
+		return Array.isArray(selected) ? selected.map((extension) => extension.name) : selected;
 	}
 
 	/**
@@ -567,7 +575,7 @@ export class ExtensionsCommands extends BaseCommand {
 			selected = explicit;
 		} else if (known.length > 0) {
 			// Ключ выбора, а не имя каталога: одноимённые каталоги различаются путём
-			selected = (await this.selectExtensions(known, opts))?.map((extension) => selectionKey(extension, known));
+			selected = (await pickExtensions(known, projectMemento(), opts))?.map((extension) => selectionKey(extension, known));
 		} else {
 			selected = await this.namesWhenSourcesEmpty(workspaceRoot, opts);
 		}
@@ -623,50 +631,22 @@ export class ExtensionsCommands extends BaseCommand {
 	 * Частичная загрузка расширений из objlist.txt. Временный список удаляется по завершении обработки расширения.
 	 */
 	async loadFromFilesByList(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const reject = this.rejectIfWait(
-			opts,
-			'Частичная загрузка расширений по objlist выполняется в несколько шагов. Параметр wait: true недоступен'
-		);
-		if (reject) {
-			return reject;
+		const workspaceRoot = this.getExecutionCwd(opts);
+		if (!workspaceRoot) {
+			return this.missingWorkspace(opts);
 		}
-
-		const workspaceRoot = this.ensureWorkspace();
-		if (!workspaceRoot || !(await this.ensureOscriptForExecution(opts))) {
-			return;
+		const lines = await this.readObjlist(workspaceRoot, opts);
+		if (!Array.isArray(lines)) {
+			return lines;
 		}
-		if (!(await this.vrunner.ensureProfileSettingsFile(true))) {
-			return;
-		}
-
-		const buildPath = this.vrunner.getOutPath();
-		const buildFullPath = path.resolve(workspaceRoot, buildPath);
-
-		const lines = await this.readObjlist(workspaceRoot);
-		if (!lines) {
-			return;
-		}
-
-		const extensions = await this.requireExtensions('solution', opts);
-		if (!Array.isArray(extensions)) {
-			return;
+		const selected = await this.chooseExtensions(opts, 'solution');
+		if (!Array.isArray(selected)) {
+			return selected;
 		}
 		// Список объектов знает раскладку выгрузки: проекту EDT его не подать
-		if (extensions.some((extension) => extension.format === 'edt')) {
+		if (selected.some((extension) => extension.format === 'edt')) {
 			return this.reportUnavailable(
-				'Загрузка по objlist.txt работает только с выгрузкой конфигуратора, а расширения в формате 1С:EDT.',
-				opts
-			);
-		}
-
-		const selected = await this.selectExtensions(extensions, opts);
-		if (selected === undefined) {
-			// Отмена quickpick — команда не выполняется
-			return;
-		}
-		if (selected.length === 0) {
-			return this.reportEmptySelection(
-				`Расширений ${emptySelectionSource('solution', opts)} в рабочей области нет`,
+				'Загрузка по objlist.txt доступна только для расширений в формате 1C:Конфигуратор.',
 				opts
 			);
 		}
@@ -674,8 +654,7 @@ export class ExtensionsCommands extends BaseCommand {
 		const pathsByExtension = this.pathsByExtensionFromObjlist(workspaceRoot, selected, lines);
 		if (pathsByExtension.size === 0) {
 			log.info('В objlist.txt нет путей в каталогах расширений');
-			vscode.window.showInformationMessage('В objlist.txt нет путей из каталогов расширений.');
-			return;
+			return this.reportEmptySelection('В objlist.txt нет путей из каталогов расширений.', opts);
 		}
 
 		const updateDb = await decideUpdateDb(opts);
@@ -683,8 +662,10 @@ export class ExtensionsCommands extends BaseCommand {
 			return;
 		}
 
-		if (!(await this.ensureDirectoryExists(buildFullPath, `Ошибка при создании каталога ${buildPath}`))) {
-			return;
+		const buildPath = this.vrunner.getOutPath();
+		const buildFullPath = path.resolve(workspaceRoot, buildPath);
+		if (!(await this.ensureDirectoryForExecution(buildFullPath, opts))) {
+			return this.rejectIfWait(opts, 'Не удалось создать каталог списков расширений.');
 		}
 
 		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
@@ -721,18 +702,7 @@ export class ExtensionsCommands extends BaseCommand {
 			});
 		}
 
-		if (intents.length === 0) {
-			return;
-		}
-
-		await this.runPlanned(intents, {
-			cwd: workspaceRoot,
-			name: commandName.title,
-			appendOverrides: false,
-			settingsFile: opts?.settingsFile,
-			ibConnection: opts?.ibConnection,
-			batch,
-		});
+		return this.runExtensionBatch(intents, opts, commandName.title, undefined, { batch });
 	}
 
 	/**
@@ -932,9 +902,8 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const selectedCfeFiles = await this.selectCfeFiles(cfeFiles, opts);
-		if (selectedCfeFiles === undefined) {
-			// Отмена quickpick — команда не выполняется
-			return;
+		if (!Array.isArray(selectedCfeFiles)) {
+			return selectedCfeFiles;
 		}
 		if (selectedCfeFiles.length === 0) {
 			return this.reportEmptySelection(
@@ -1080,7 +1049,8 @@ export class ExtensionsCommands extends BaseCommand {
 		if (ib.length === 0) {
 			return this.reportExportPrepareFailure('В информационной базе нет расширений', opts, 'info');
 		}
-		const selected = await this.selectExtensions(ib, opts);
+		// При создании каталогов имена, которых нет в базе, перечисляет catalogsFromNames.
+		const selected = await pickExtensions(ib, projectMemento(), opts);
 		if (selected === undefined) {
 			return;
 		}
@@ -1418,9 +1388,8 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const selectedCfeFiles = await this.selectCfeFiles(cfeFiles, opts, 'tests');
-		if (selectedCfeFiles === undefined) {
-			// Отмена quickpick — команда не выполняется
-			return;
+		if (!Array.isArray(selectedCfeFiles)) {
+			return selectedCfeFiles;
 		}
 		if (selectedCfeFiles.length === 0) {
 			return this.reportEmptySelection(
@@ -1539,17 +1508,25 @@ export class ExtensionsCommands extends BaseCommand {
 		const buildPath = this.vrunner.getOutPath();
 		const cfePath = path.resolve(cwd, buildPath, BUILD_SUBDIRS.testsCfe, cfeFile);
 		// Файл заменяется только скачанным целиком: оборванная загрузка не портит прежний
-		const partPath = `${cfePath}.part`;
+		const partPath = `${cfePath}.${randomUUID()}.part`;
 		const status = showStatus(`Загрузка ${extension.label} ${release.tag}…`);
 		try {
 			await streamDownload(release.assetUrl, partPath, { ...headers, Accept: 'application/octet-stream' });
+			const matches = await downloadMatchesAsset(partPath, release);
+			if (!matches) {
+				const message = matches === false
+					? `Скачанный файл ${release.assetName} не совпадает с релизом. Проверьте сеть и прокси.`
+					: `Не удалось проверить ${release.assetName}. В релизе нет контрольной суммы и размера файла.`;
+				log.warn(`${extension.label} ${release.tag}: ${message}`);
+				return this.reportExportPrepareFailure(message, opts, 'error');
+			}
 			await fs.rename(partPath, cfePath);
 		} catch (error) {
-			await fs.rm(partPath, { force: true }).catch(() => undefined);
 			log.warn(`${extension.label} ${release.tag} не загружен: ${String(error)}`);
 			return this.reportExportPrepareFailure(offlineHint(extension), opts, 'error');
 		} finally {
 			status.dispose();
+			await fs.rm(partPath, { force: true }).catch(() => undefined);
 		}
 		log.info(`${extension.label} ${release.tag} загружен в ${cfePath}`);
 
@@ -1643,9 +1620,8 @@ export class ExtensionsCommands extends BaseCommand {
 		}
 
 		const selectedCfeFiles = await this.selectCfeFiles(cfeFiles, opts);
-		if (selectedCfeFiles === undefined) {
-			// Отмена quickpick — команда не выполняется
-			return;
+		if (!Array.isArray(selectedCfeFiles)) {
+			return selectedCfeFiles;
 		}
 		if (selectedCfeFiles.length === 0) {
 			return this.reportEmptySelection(

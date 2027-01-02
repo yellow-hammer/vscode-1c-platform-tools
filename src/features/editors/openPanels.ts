@@ -15,7 +15,7 @@ import * as vscode from 'vscode';
 import { onDidMoveMetadataFile } from '../metadata/metadataFileChanges';
 
 /** Вид вкладки: у одного файла бывают и свойства, и форма. */
-export type OpenPanelKind = 'objectProperties' | 'sourceProperties' | 'form' | 'dcsEditor' | 'spreadsheet' | 'jobSchedule';
+export type OpenPanelKind = 'objectProperties' | 'sourceProperties' | 'form' | 'formList' | 'dcsEditor' | 'spreadsheet' | 'jobSchedule';
 
 /** Открытые вкладки по ключу «вид + путь». */
 const panels = new Map<string, vscode.WebviewPanel>();
@@ -123,13 +123,15 @@ export function trackOpenPanel(kind: OpenPanelKind, target: string, panel: vscod
  * @param target Путь к файлу содержимого
  * @param panel Открытая вкладка
  * @param retarget Применяет новый путь и имя в редакторе
+ * @param onDelete Отменяет ожидающие записи перед закрытием удалённого объекта
  * @returns Функция, проверяющая, открыта ли вкладка
  */
 export function trackOpenContentPanel(
 	kind: 'form' | 'dcsEditor' | 'spreadsheet' | 'jobSchedule',
 	target: string,
 	panel: vscode.WebviewPanel,
-	retarget: (file: string, name: string) => void
+	retarget: (file: string, name: string) => void,
+	onDelete?: () => void
 ): () => boolean {
 	let file = target;
 	let open = true;
@@ -144,6 +146,7 @@ export function trackOpenContentPanel(
 			return;
 		}
 		if (!move.to) {
+			onDelete?.();
 			panel.dispose();
 			return;
 		}

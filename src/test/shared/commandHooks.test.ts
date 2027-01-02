@@ -2,8 +2,12 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { runHookPhaseDry, runWithHooks } from '../../shared/commandHooks';
+import { runHookPhaseDry, runHooksAroundTerminalTask, runWithHooks } from '../../shared/commandHooks';
+import { runWithLaunchSelection } from '../../shared/launchSelection';
+import { VRunnerManager } from '../../shared/vrunnerManager';
+import { runWithProject } from '../../shared/workspaceProjects';
 import { buildProcessCommand } from '../../utils/commandUtils';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 suite('хуки команд', () => {
 	let root: string;
@@ -71,6 +75,39 @@ suite('хуки команд', () => {
 			assert.strictEqual(expected[3], phase);
 		});
 	}
+
+	test('команда, терминал и проверка хука читают окружение проекта даже при другом рабочем каталоге', async function () {
+		this.timeout(30_000);
+		const fixture = fixturePath('hooks', 'environment');
+		const cwd = path.join(root, 'work');
+		fs.mkdirSync(cwd);
+		fs.mkdirSync(path.join(root, '.1cpt'));
+		fs.copyFileSync(path.join(fixture, 'base.env'), path.join(root, '.env'));
+		fs.copyFileSync(path.join(fixture, 'dev.env'), path.join(root, '.env.dev'));
+		fs.copyFileSync(path.join(fixture, 'dev.local.env'), path.join(root, '.env.dev.local'));
+		fs.copyFileSync(path.join(fixture, 'hooks.json'), path.join(root, '.1cpt', 'hooks.json'));
+		for (const dir of [root, cwd]) {
+			fs.copyFileSync(path.join(fixture, 'record.cjs'), path.join(dir, 'record.cjs'));
+		}
+		const opts = { commandId: 'test', cwd, workspaceRoot: root, args: [] };
+		await runWithProject(root, () => VRunnerManager.getInstance().setActiveEnvironmentId('dev'));
+		const checked = await runWithProject(cwd, () => runHookPhaseDry(root, opts.commandId, 'pre'));
+		assert.ok(checked.success, checked.output);
+		await runWithProject(cwd, () => runWithLaunchSelection({ environment: null }, async () => {
+			await runWithHooks({
+				...opts,
+				run: async () => ({ success: true, exitCode: 0, stdout: '', stderr: '' }),
+			});
+			await runHooksAroundTerminalTask({
+				...opts,
+				runTracked: async () => 5,
+				runUntracked: () => assert.fail('хуку onError нужен код завершения'),
+			});
+		}));
+		assert.strictEqual(fs.readFileSync(path.join(root, 'steps'), 'utf8'), 'project:local:pre:;');
+		assert.strictEqual(fs.readFileSync(path.join(cwd, 'steps'), 'utf8'),
+			'project:base:pre:;project:base:post:0;project:base:pre:;project:base:onError:5;');
+	});
 
 	test('правка hooks.json мимо редактора хуков действует со следующего вызова', async () => {
 		const file = path.join(root, '.1cpt', 'hooks.json');

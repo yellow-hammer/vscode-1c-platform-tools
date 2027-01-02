@@ -22,6 +22,8 @@ export interface PlanContext {
 	settingsFile?: string;
 	/** Строка подключения к ИБ, заданная в вызове. */
 	explicitIbConnection?: string;
+	/** База из ссылки профиля. Сам vrunner эту ссылку не читает. */
+	linkedIbConnection?: string;
 }
 
 /** Результат планирования. */
@@ -84,13 +86,13 @@ function ibConnectionFromArgs(args: readonly string[]): string | undefined {
 }
 
 /**
- * Дописывает строку подключения из вызова, если команда ещё не несёт свою.
+ * Дописывает строку подключения, если её ещё нет в команде и перекрытиях.
  *
  * @param commonArgs - Сквозные опции намерения
- * @param connection - Строка подключения из вызова
+ * @param connection - Строка подключения из вызова или ссылки профиля
  * @returns Опции с `--ibconnection` либо те же
  */
-function withExplicitIbConnection(commonArgs: readonly string[], connection: string | undefined): string[] {
+function withIbConnection(commonArgs: readonly string[], connection: string | undefined): string[] {
 	if (!connection || hasIbConnectionFlag(commonArgs)) {
 		return [...commonArgs];
 	}
@@ -190,9 +192,9 @@ function withoutIncrementOnCli2(intent: VRunnerIntent, cli3: boolean, notices: s
 /**
  * Строит команды vrunner из намерений.
  *
- * Явный файл настроек вызова отменяет временные параметры профиля; явная
- * строка подключения исключает из них подключение к ИБ и уходит в
- * `--ibconnection`.
+ * Явный файл настроек отменяет перекрытия активного профиля. Явная строка
+ * подключения исключает из перекрытий подключение к ИБ. База из связанного
+ * файла нужна, только если в аргументах ещё нет `--ibconnection`.
  *
  * @param intents - Намерения (каждое может развернуться в несколько команд)
  * @param context - Данные окружения (версия, профиль, параметры вызова)
@@ -241,7 +243,7 @@ export function planIntents(intents: VRunnerIntent[], context: PlanContext): Pla
 			...(settingsParam.length > 0 && !hasAnyFlag(base, ['--settings']) ? settingsParam : []),
 			...overrides,
 		];
-		const commonArgs = withExplicitIbConnection([...base, ...extra], context.explicitIbConnection);
+		const commonArgs = withIbConnection([...base, ...extra], context.explicitIbConnection ?? context.linkedIbConnection);
 		const merged: VRunnerIntent = commonArgs.length > 0
 			? { ...intent, common: commonArgs }
 			: intent;

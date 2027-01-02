@@ -35,6 +35,8 @@ const EDT = '1С: EDT';
 const ONESCRIPT = '1С: OneScript';
 const DCS = '1С: Схема компоновки данных';
 
+const INITIALIZE_PROJECT = 'Создать packagedef в каталоге из обязательного projectPath. Варианты каталогов есть в candidates у project_list. Новый проект станет текущим. Вложенный каталог без своей конфигурации останется частью родительского проекта. Существующий packagedef не перезаписывается.';
+
 /** Описания команд, чей заголовок вне интерфейса непонятен. */
 export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription> = {
 	// Команды, которых нет в палитре: заголовка у них нет вовсе
@@ -101,7 +103,7 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		category: TESTING,
 	},
 	'1c-platform-tools.test.allure': {
-		title: 'Построить отчёт Allure по результатам прогона',
+		title: 'Построить отчёт Allure по результатам прогона. При ожидании возвращается путь к отчёту без открытия браузера',
 		category: TESTING,
 	},
 	'1c-platform-tools.test.loadExtensions': {
@@ -140,6 +142,10 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		title: 'Импортировать выгрузку конфигуратора вместе с расширениями в проект 1C:EDT. Имя проекта передайте в projectName',
 		category: EDT,
 	},
+	'1c-platform-tools.edt.export': {
+		title: 'Выгрузить проект 1C:EDT в XML в подкаталог cf-designer каталога сборки',
+		category: EDT,
+	},
 	'1c-platform-tools.edt.validate': {
 		title: 'Проверить проект EDT и показать замечания в Problems; таблица в ответ не входит',
 		category: EDT,
@@ -167,7 +173,7 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		category: INFOBASE,
 	},
 	'1c-platform-tools.infobase.restoreDt': {
-		title: 'Загрузить информационную базу из файла .dt',
+		title: 'Восстановить базу ibConnection из файла dtFile. Перед заменой содержимого получите согласие пользователя',
 		category: INFOBASE,
 	},
 	'1c-platform-tools.infobase.blockExternalResources': {
@@ -314,6 +320,10 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		title: 'Разобрать внешние отчёты в исходный код',
 		category: EXTERNAL,
 	},
+	'1c-platform-tools.epf.addBspRegistration': {
+		title: 'Добавить регистрацию БСП в модуль внешней обработки или отчёта по пути objectPath к описанию объекта',
+		category: EXTERNAL,
+	},
 	'1c-platform-tools.epf.clearCache': {
 		title: 'Удалить кэш разбора внешних обработок и отчётов',
 		category: EXTERNAL,
@@ -322,7 +332,7 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 
 	// Зависимости и задачи
 	'1c-platform-tools.dependencies.initializePackagedef': {
-		title: 'Создать описание пакета packagedef в каталоге projectPath и сделать проект текущим. projectPath обязателен: папка рабочей области или каталог из candidates списка проектов, в том числе внутри проекта; существующий packagedef не перезаписывается',
+		title: INITIALIZE_PROJECT,
 		category: DEPENDENCIES,
 	},
 	'1c-platform-tools.dependencies.initializeProjectStructure': {
@@ -422,7 +432,7 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		category: ODATA,
 	},
 	'1c-platform-tools.odata.setup': {
-		title: 'Показать или изменить состав стандартного интерфейса OData в информационной базе профиля: без include и exclude возвращает текущий состав, include и exclude точечно включают и исключают объекты (Справочник.Номенклатура или Catalog_Номенклатура), остальной состав не меняется; available: true добавляет список всех объектов, которые можно включить. Выполняется служебной обработкой в Предприятии, пользователю нужны административные права',
+		title: 'Показать состав OData или изменить его через include и exclude (Справочник.Номенклатура или Catalog_Номенклатура). При available: true вернуть и доступные объекты проекта. С settingsFile или ibConnection состав читает служебная обработка в указанной базе. Для неё нужны административные права, сервер этой базы может временно остановиться.',
 		category: ODATA,
 	},
 
@@ -487,7 +497,7 @@ export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription>
 		category: PROJECT,
 	},
 	'1c-platform-tools.project.initialize': {
-		title: 'Создать packagedef в каталоге projectPath и сделать проект текущим. Пустой каталог получает описание проекта 1С, каталог с файлами .os или каталогами классов и модулей получает описание пакета OneScript. Существующий packagedef не перезаписывается. projectPath обязателен: папка рабочей области или каталог из candidates списка проектов, в том числе внутри проекта',
+		title: INITIALIZE_PROJECT + ' Пустой каталог получает описание проекта 1С, каталог с файлами .os или каталогами классов и модулей получает описание пакета OneScript.',
 		category: PROJECT,
 	},
 };

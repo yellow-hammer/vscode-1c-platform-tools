@@ -138,6 +138,10 @@
 		}
 		postEdit(type, fields);
 		editOrigin = origin;
+		// После применения запроса вкладка закроется. Новые правки до ответа пропали бы вместе с ней.
+		if (type === 'dcs/apply-query' && formListMode === 'query' && origin) {
+			setDialogSaving(origin, true);
+		}
 		return true;
 	}
 
@@ -368,8 +372,8 @@
 				registerDialogButton(shell, button.id, node);
 			}
 			node.className = button.primary ? 'primary-btn' : 'ghost-btn';
-			node.textContent = button.label;
-			node.disabled = button.disabled;
+			node.textContent = shell.level.saving && button.primary ? 'Сохраняем…' : button.label;
+			node.disabled = shell.level.saving || button.disabled;
 			// Недоступная, но фокусируемая кнопка: читалка слышит «недоступно», Tab её не теряет
 			if (button.unavailable) {
 				node.setAttribute('aria-disabled', 'true');
@@ -391,6 +395,15 @@
 		if (active && wanted.indexOf(active) >= 0 && document.activeElement !== active) {
 			active.focus();
 		}
+	}
+
+	function setDialogSaving(level, busy) {
+		const shell = level.shell;
+		level.saving = busy;
+		level.body.inert = busy;
+		shell.box.setAttribute('aria-busy', String(busy));
+		renderDialogButtons(shell, level.buttons);
+		(busy ? shell.box : shell.buttonEls.ok).focus();
 	}
 
 	function pressDialogButton(shell, id) {
@@ -456,6 +469,7 @@
 			shell: shell,
 			icon: spec.icon,
 			body: shell.bodyEl,
+			saving: false,
 			buttons: normalized.buttons,
 			onCancel: normalized.onCancel,
 			onClose: normalized.onClose,
@@ -523,6 +537,9 @@
 
 	/** Отмена пользователем (Escape, «Отмена»): onCancel может удержать окно, вернув false. */
 	function cancelDialogLevel(level) {
+		if (level.saving) {
+			return;
+		}
 		if (level.onCancel && !dialogRules.cancelAllowed(level.onCancel(level))) {
 			return;
 		}
@@ -3053,7 +3070,7 @@
 			const applyListBtn = document.getElementById('applyListBtn');
 			applyListBtn.hidden = false;
 			applyListBtn.addEventListener('click', () => {
-				if (!saving && !dialogStack.depth()) { post('formList/accept'); }
+				if (!saving && !dialogStack.depth()) { send('formList/accept'); }
 			});
 		}
 	}
@@ -4213,6 +4230,9 @@
 		clearReplyFocus();
 		// Отказ правки из окна показывается в верхнем окне
 		if (fromDialog) {
+			if (origin.saving) {
+				setDialogSaving(origin, false);
+			}
 			dialogStack.top().setError(String(msg.error || 'Ошибка сохранения'));
 		}
 		const pathCommit = pendingPathCommit;

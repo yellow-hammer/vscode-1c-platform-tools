@@ -11,6 +11,9 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import type { CommandExecutionOptions, StructuredCommandResult } from '../../shared/commandExecutionTypes';
+import { moduleFileOf } from '../../shared/objectPaths';
+import { directoryKey, externalEntry, resolveProjectLayout } from '../../shared/projectLayout';
 import { isPunct, lowerName, tokenize } from '../../shared/oneScriptLexer';
 
 /** Параметры генерации: у отчёта и обработки различаются вид и тип команды. */
@@ -42,10 +45,50 @@ async function showRegistration(
 }
 
 /**
- * Добавляет регистрацию или открывает её объявление, если оно уже есть.
- * @returns Записан ли новый блок на диск, чтобы дерево могло перечитать версию.
+ * Находит обработку или отчёт в проекте вызова, независимо от выделения в дереве.
+ *
+ * @param root - Корень проекта
+ * @param opts - Путь к описанию объекта и представление команды
+ * @returns Промис, который разрешается результатом записи модуля
  */
-export async function addBspRegistration(moduleUri: vscode.Uri, report: boolean, name: string): Promise<boolean> {
+export async function registerBspForAgent(
+	root: string | undefined,
+	opts: CommandExecutionOptions
+): Promise<StructuredCommandResult> {
+	const failure = (stderr: string) => ({ success: false, exitCode: 1, stdout: '', stderr });
+	if (!root || !opts.objectPath?.trim()) {
+		return failure('Укажите в objectPath путь к файлу .xml или .mdo внешней обработки или отчёта в проекте.');
+	}
+	const target = directoryKey(path.resolve(root, opts.objectPath.trim()));
+	const layout = await resolveProjectLayout(root);
+	const objects = [...layout.processors, ...layout.reports, ...layout.testProcessors];
+	const object = objects.find((entry) => directoryKey(externalEntry(entry)) === target);
+	if (!object) {
+		return failure('В проекте не найдена внешняя обработка или отчёт с указанным файлом описания.');
+	}
+	const presentation = opts.presentation?.trim() ?? object.file;
+	if (!presentation || /[\r\n]/.test(presentation)) {
+		return failure('Укажите представление команды БСП в одну строку.');
+	}
+	const artifact = moduleFileOf(externalEntry(object), 'object');
+	try {
+		const added = await addBspRegistration(vscode.Uri.file(artifact), object.kind === 'report', presentation, false);
+		const stdout = added ? 'Регистрация БСП добавлена.' : 'Регистрация БСП уже есть.';
+		return { success: true, exitCode: 0, stdout, stderr: '', artifact, data: { added } };
+	} catch (error) {
+		return failure((error as Error).message);
+	}
+}
+
+/**
+ * Добавляет регистрацию или открывает её объявление, если оно уже есть.
+ * @param moduleUri - Объектный модуль
+ * @param report - Внешний отчёт
+ * @param name - Предлагаемое или переданное агентом представление
+ * @param interactive - Запросить представление и открыть регистрацию в редакторе
+ * @returns Промис, который разрешается признаком записи нового блока на диск
+ */
+export async function addBspRegistration(moduleUri: vscode.Uri, report: boolean, name: string, interactive = true): Promise<boolean> {
 	const exists = await vscode.workspace.fs.stat(moduleUri).then(() => true, (error: unknown) => {
 		if (error instanceof vscode.FileSystemError && error.code === 'FileNotFound') {
 			return false;
@@ -53,17 +96,22 @@ export async function addBspRegistration(moduleUri: vscode.Uri, report: boolean,
 		throw error;
 	});
 	const document = exists ? await vscode.workspace.openTextDocument(moduleUri) : undefined;
+	if (!interactive && document?.isDirty) {
+		throw new Error('В модуле объекта есть несохранённые изменения. Сохраните или отмените их перед регистрацией БСП.');
+	}
 	const existingOffset = document && registrationOffset(document.getText());
 	if (document && existingOffset !== undefined) {
-		await showRegistration(document, existingOffset);
+		if (interactive) {
+			await showRegistration(document, existingOffset);
+		}
 		return false;
 	}
 
-	const presentation = await vscode.window.showInputBox({
+	const presentation = interactive ? await vscode.window.showInputBox({
 		title: 'Представление команды',
 		value: name,
 		validateInput: (value) => (!value.trim() ? 'Введите представление.' : null),
-	});
+	}) : name;
 	if (!presentation) {
 		return false;
 	}
@@ -77,12 +125,14 @@ export async function addBspRegistration(moduleUri: vscode.Uri, report: boolean,
 	if (!document) {
 		await vscode.workspace.fs.createDirectory(vscode.Uri.file(path.dirname(moduleUri.fsPath)));
 		await vscode.workspace.fs.writeFile(moduleUri, new TextEncoder().encode('\uFEFF' + block));
-		await showRegistration(await vscode.workspace.openTextDocument(moduleUri));
+		if (interactive) {
+			await showRegistration(await vscode.workspace.openTextDocument(moduleUri));
+		}
 		return true;
 	}
 
 	const source = document.getText();
-	const addedOffset = registrationOffset(source);
+	const addedOffset = interactive ? registrationOffset(source) : undefined;
 	if (addedOffset !== undefined) {
 		await showRegistration(document, addedOffset);
 		return false;
@@ -96,7 +146,11 @@ export async function addBspRegistration(moduleUri: vscode.Uri, report: boolean,
 		throw new Error('Не удалось добавить регистрацию БСП в объектный модуль.');
 	}
 	const saved = wasClean && await document.save();
-	await showRegistration(document);
+	if (interactive) {
+		await showRegistration(document);
+	} else if (!saved) {
+		throw new Error('Не удалось сохранить модуль объекта с регистрацией БСП.');
+	}
 	return saved;
 }
 

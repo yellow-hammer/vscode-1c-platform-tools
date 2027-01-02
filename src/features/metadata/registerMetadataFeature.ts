@@ -21,7 +21,7 @@ import { createOneScriptPackageMember } from './oneScriptPackageCreate';
 import { newEdtExtensionDir, NO_PLACE_FOR_EDT_EXTENSION } from '../extensions/extensionRoots';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { addBspRegistration } from './bspRegistration';
+import { addBspRegistration, registerBspForAgent } from './bspRegistration';
 import {
 	ensureMdSparrowRuntime,
 	type MdSparrowRuntime,
@@ -121,14 +121,14 @@ import {
 } from './metadataTreeView';
 import { notifyQuiet } from '../../shared/notify';
 import { isGithubRateLimit, offerGithubTokenOnRateLimit } from '../../shared/githubToken';
-import { uiOnlyHandler } from '../../shared/agentGate';
+import { isAgentOptions, uiOnlyHandler } from '../../shared/agentGate';
+import type { CommandExecutionOptions } from '../../shared/commandExecutionTypes';
 import { describeComponentState, readComponentStates, updateComponents } from '../../shared/componentsRegistry';
 import { CfDumpFinding, DumpValidationDiagnostics } from './dumpValidationDiagnostics';
 import { metadataCompileTarget, metadataVersionTarget, sourceDirectoryOf, type MetadataCompileKind } from './metadataCompileTarget';
 import { setSourceVersions } from './sourceVersions';
 import { ArtifactCommands } from '../../commands/artifactCommands';
 import { pickProjectDirectory } from '../../commands/baseCommand';
-import { projectRelativePath } from '../../commands/projectScope';
 
 export interface RegisterMetadataFeatureParams {
 	context: vscode.ExtensionContext;
@@ -2149,9 +2149,8 @@ export function registerMetadataFeature(
 				await vscode.env.clipboard.writeText(item.noticeText);
 			}
 		}),
-		registerMetadataCommand('1c-platform-tools.metadata.showLog', () => {
-			logger.show();
-		}),
+		registerMetadataCommand('1c-platform-tools.metadata.showLog', () => logger.show()),
+		registerMetadataCommand('1c-platform-tools.metadata.showReadErrors', () => logger.show()),
 		registerMetadataCommand(
 			'1c-platform-tools.metadata.openExternalConnectionModule',
 			async (item?: MetadataSourceTreeItem) => {
@@ -2483,7 +2482,14 @@ export function registerMetadataFeature(
 		),
 		registerMetadataCommand(
 			'1c-platform-tools.epf.addBspRegistration',
-			async (item?: MetadataLeafTreeItem) => {
+			async (item?: unknown) => {
+				if (isAgentOptions(item)) {
+					const result = await registerBspForAgent(currentRoot(), item as CommandExecutionOptions);
+					if (result.success && result.artifact) {
+						metadataTreeProvider.refreshExternalModule(result.artifact);
+					}
+					return result;
+				}
 				const node = resolveSelectedMetadataLeaf(item instanceof MetadataLeafTreeItem ? item : undefined);
 				if (!node?.resourceUri) {
 					void vscode.window.showInformationMessage('Выберите внешний отчёт или обработку.');
@@ -3033,16 +3039,22 @@ export function registerMetadataFeature(
 				let occupied = false;
 				try {
 					occupied = (await fs.promises.readdir(cfRoot)).length > 0;
-				} catch {
-					/* каталога ещё нет */
+				} catch (error) {
+					if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+						logger.scope('metadata').error(`Не удалось прочитать каталог выгрузки ${cfRoot}: ${error}`);
+						void vscode.window.showErrorMessage('Не удалось прочитать каталог выгрузки.');
+						return;
+					}
 				}
 				if (occupied) {
+					const recreate = fs.existsSync(configurationXmlPath);
+					const action = recreate ? 'Пересоздать' : 'Очистить';
 					const answer = await vscode.window.showWarningMessage(
-						`Каталог ${projectRelativePath(workspaceRoot, cfRoot)} не пуст. Всё его содержимое будет удалено. Продолжить?`,
+						recreate ? 'Пересоздать конфигурацию?' : 'Очистить каталог?',
 						{ modal: true },
-						'Продолжить'
+						action
 					);
-					if (answer !== 'Продолжить') {
+					if (answer !== action) {
 						return;
 					}
 				}

@@ -19,6 +19,7 @@ import {
 	type ProjectMetadataTreeDto,
 } from './metadataTreeService';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
+import type { MdSparrowRunResult } from './mdSparrowRunner';
 import { runMdSparrowParamsRead, supportEnabled } from './mdSparrowParams';
 import { EDT_SCHEMA_FLAG, designerXmlVersionToMdSparrowFlag, mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
 import { mdSparrowFileReader } from './mdSparrowFileInfo';
@@ -1425,6 +1426,11 @@ function externalSource(
 	};
 }
 
+function compositionError(result: MdSparrowRunResult): Error {
+	const detail = [result.stderr.trim(), result.stdout.trim()].find((text) => text && text !== 'null');
+	return new Error(`md-sparrow, код выхода ${result.exitCode}${detail ? `. ${detail}` : ''}`);
+}
+
 export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
 	private readonly _onDidChange = new vscode.EventEmitter<vscode.TreeItem | undefined | null | void>();
 	readonly onDidChangeTreeData = this._onDidChange.event;
@@ -1434,6 +1440,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	/** Почему дерева нет, когда это не ошибка: например, проект OneScript. */
 	private _notice: string | undefined;
 	private _gitPaths: ReadonlySet<string> | undefined;
+	private _gitOwners?: Map<string, string>;
 	private _workspaceRoot: string | undefined;
 	private edtWatcher?: fs.FSWatcher;
 	/** `packagedef` проекта OneScript и пути, от которых зависит состав его библиотеки. */
@@ -1456,6 +1463,10 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	private readonly _flatLeavesBySource = new Map<string, MetadataLeafTreeItem[]>();
 	/** Узлы о версии выгрузки под расширениями чужого формата. */
 	private readonly _notesBySource = new Map<string, MetadataSourceNoteTreeItem>();
+	/** Последняя причина сбоя по файлу. Сворачивание не означает, что файл уже исправлен. */
+	private readonly _failedReads = new Map<string, string>();
+	private readonly _readErrorsChanged = new vscode.EventEmitter<boolean>();
+	readonly onDidChangeReadErrors = this._readErrorsChanged.event;
 	private readonly _objectChildrenByLeaf = new Map<string, vscode.TreeItem[]>();
 	private readonly _nestedSubsystems = new Map<string, { names: string[]; items?: MetadataSubsystemChildTreeItem[] }>();
 	private readonly _changedForSearch = new Set<vscode.TreeItem>();
@@ -1473,7 +1484,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		private readonly readLibrary = loadOneScriptLibrary
 	) {
 		initAdoptedIcons(path.join(_context.globalStorageUri.fsPath, 'metadata-tree-icons'));
-		_context.subscriptions.push({ dispose: () => this.edtWatcher?.close() });
+		_context.subscriptions.push(this._readErrorsChanged, { dispose: () => this.edtWatcher?.close() });
 	}
 
 	/**
@@ -1741,6 +1752,10 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		this.edtWatcher?.close();
 		this.edtWatcher = undefined;
 		const generation = ++this._refreshGeneration;
+		if (this._failedReads.size > 0) {
+			this._failedReads.clear();
+			this._readErrorsChanged.fire(false);
+		}
 		this._lastError = undefined;
 		this._notice = undefined;
 		this._dto = undefined;
@@ -1750,6 +1765,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		this._leavesByGroup.clear();
 		this._leavesBySubgroup.clear();
 		this._flatLeavesBySource.clear();
+		this._gitOwners = undefined;
 		this._notesBySource.clear();
 		this._objectChildrenByLeaf.clear();
 		this._nestedSubsystems.clear();
@@ -1902,6 +1918,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		this._leavesByGroup.clear();
 		this._leavesBySubgroup.clear();
 		this._flatLeavesBySource.clear();
+		this._gitOwners = undefined;
 		this._notesBySource.clear();
 		this._objectChildrenByLeaf.clear();
 		this._nestedSubsystems.clear();
@@ -2189,6 +2206,52 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		return group.tasks.filter((task) => this.textMatches(String(task.label ?? '')));
 	}
 
+	/** Описание, модуль и формы считаем один раз, даже если изменены сразу несколько файлов. */
+	countChangedObjects(paths: ReadonlySet<string>): number {
+		if (!paths.size) {
+			return 0;
+		}
+		// Индекс строится один раз для загруженного дерева. Дальше обходим только изменения Git.
+		if (!this._gitOwners) {
+			const owners = new Map<string, string>();
+			const add = (file: string, dir: string) => {
+				const owner = directoryKey(file);
+				owners.set(owner, owner);
+				owners.set(directoryKey(dir), owner);
+			};
+			for (const { configurationXmlAbs: file, metadataRootAbs: root } of this._sourceItems) {
+				if (file && root) {
+					add(file, configurationModuleFile(root, formatOfFile(file), ''));
+				}
+			}
+			for (const leaves of this.leafGroups()) {
+				for (const leaf of leaves) {
+					const file = leaf.resourceUri?.fsPath;
+					if (file) {
+						add(file, objectDirectoryOf(file));
+					}
+				}
+			}
+			this._gitOwners = owners;
+		}
+		const changed = new Set<string>();
+		for (const key of paths) {
+			const owner = this._gitOwners.get(key);
+			if (owner) {
+				changed.add(owner);
+			}
+		}
+		return changed.size;
+	}
+
+	private leafGroups(): MetadataLeafTreeItem[][] {
+		return [
+			...this._flatLeavesBySource.values(),
+			...this._leavesByGroup.values(),
+			...this._leavesBySubgroup.values(),
+		];
+	}
+
 	get gitFilterActive(): boolean {
 		return this._gitPaths !== undefined;
 	}
@@ -2326,8 +2389,8 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		}
 		if (element instanceof MetadataLeafTreeItem) {
 			if (normalizeMetadataObjectType(element.objectType) === 'Subsystem') {
-				const children = await this.loadNestedSubsystemChildren(element);
-				return this.filterLeaves(children);
+				const children = await this.readComposition(element, () => this.loadNestedSubsystemChildren(element));
+				return this.filterLeaves(children ?? []);
 			}
 			return this.loadObjectChildren(element);
 		}
@@ -2496,12 +2559,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	 * @param fileAbs Абсолютный путь открытого файла.
 	 */
 	findLeafForFile(fileAbs: string): MetadataLeafTreeItem | undefined {
-		const groups: Iterable<MetadataLeafTreeItem[]> = [
-			...this._flatLeavesBySource.values(),
-			...this._leavesByGroup.values(),
-			...this._leavesBySubgroup.values(),
-		];
-		for (const leaves of groups) {
+		for (const leaves of this.leafGroups()) {
 			for (const leaf of leaves) {
 				const objectXml = leaf.resourceUri?.fsPath;
 				if (objectXml && metadataObjectOwnsFile(objectXml, fileAbs)) {
@@ -2529,8 +2587,8 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			while (current.resourceUri && directoryKey(fileAbs).startsWith(
 				directoryKey(nestedSubsystemsDirectoryOf(current.resourceUri.fsPath)) + path.sep
 			)) {
-				const children = await this.loadNestedSubsystemChildren(current);
-				const child = children.find((item) =>
+				const children = await this.readComposition(current, () => this.loadNestedSubsystemChildren(current));
+				const child = children?.find((item) =>
 					item.resourceUri && metadataObjectOwnsFile(item.resourceUri.fsPath, fileAbs)
 				);
 				if (!child) {
@@ -2628,6 +2686,49 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		return undefined;
 	}
 
+	/** Не сохраняем ошибку как пустой состав. Поздний ответ прежнего дерева игнорируем. */
+	private async readComposition<T>(leaf: MetadataLeafTreeItem, read: () => Promise<T>): Promise<T | undefined> {
+		const file = leaf.resourceUri?.fsPath;
+		if (!file) {
+			return undefined;
+		}
+		const generation = this._refreshGeneration;
+		const key = directoryKey(file);
+		const object = `${leaf.objectType}.${leaf.name} (${file})`;
+		try {
+			const result = await read();
+			if (generation !== this._refreshGeneration) {
+				return undefined;
+			}
+			if (this._failedReads.delete(key)) {
+				log.info(`Состав прочитан: ${object}`);
+				if (this._failedReads.size === 0) {
+					this._readErrorsChanged.fire(false);
+				}
+			}
+			return result;
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			if (generation === this._refreshGeneration && this._failedReads.get(key) !== reason) {
+				log.error(`Не удалось прочитать состав ${object}: ${reason}`);
+				const first = this._failedReads.size === 0;
+				this._failedReads.set(key, reason);
+				if (first) {
+					this._readErrorsChanged.fire(true);
+				}
+			}
+			return undefined;
+		}
+	}
+
+	/** VS Code запоминает пустой список. При сворачивании просим заново запросить детей этого узла. */
+	refreshFailedRead(element: vscode.TreeItem): void {
+		if (element instanceof MetadataLeafTreeItem && element.resourceUri
+			&& this._failedReads.has(directoryKey(element.resourceUri.fsPath))) {
+			this._onDidChange.fire(element);
+		}
+	}
+
 	private async loadObjectChildren(leaf: MetadataLeafTreeItem): Promise<vscode.TreeItem[]> {
 		if (!leaf.resourceUri) {
 			return [];
@@ -2636,6 +2737,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (sectionSpecs.length === 0) {
 			return [];
 		}
+		const generation = this._refreshGeneration;
 		const leafKey = `${leaf.sourceId}|${leaf.groupId}|${leaf.subgroupId ?? ''}|${leaf.objectType}|${leaf.name}`;
 		const cached = this._objectChildrenByLeaf.get(leafKey);
 		if (cached) {
@@ -2651,15 +2753,18 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			templates: [],
 		};
 		if (MD_SPARROW_STRUCTURE_SUPPORTED_OBJECT_TYPES.has(normalizeMetadataObjectType(leaf.objectType))) {
-			try {
-				dto = await this.loadObjectStructure(leaf);
-			} catch (e) {
-				log.warn(`структура: ${e instanceof Error ? e.message : String(e)}`);
+			const structure = await this.readComposition(leaf, () => this.loadObjectStructure(leaf));
+			if (!structure) {
+				return [];
 			}
+			dto = structure;
 		}
 		// Состояния подчинённых субъектов одним чтением: своё правило есть у
 		// формы, макета и каждого элемента объекта
 		const childStates = await this.loadChildSupportStates(leaf);
+		if (generation !== this._refreshGeneration) {
+			return [];
+		}
 		const childSupport = (
 			nodeKind: MetadataNodeKind,
 			name: string,
@@ -2765,8 +2870,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			{ cwd: leaf.metadataRootAbs ?? path.dirname(leaf.resourceUri.fsPath) }
 		);
 		if (res.exitCode !== 0) {
-			const errText = res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`;
-			throw new Error(errText);
+			throw compositionError(res);
 		}
 		return JSON.parse(res.stdout.trim()) as MdObjectStructureDto;
 	}
@@ -2779,26 +2883,26 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (cached) {
 			return cached;
 		}
-		try {
-			const schema = await mdSparrowSchemaFlagFromConfigurationXml(leaf.configurationXmlAbs);
-			const runtime = await ensureMdSparrowRuntime(this._context, this._workspaceRoot);
-			const res = await runMdSparrowParamsRead(
-				runtime,
-				{ op: 'cf-md-object-get', objectXml: leaf.resourceUri.fsPath, schemaVersion: schema },
-				{ cwd: leaf.metadataRootAbs }
-			);
-			if (res.exitCode !== 0) {
-				return [];
-			}
-			const dto = JSON.parse(res.stdout.trim()) as { nestedSubsystems?: unknown[] };
-			const nestedNames = Array.isArray(dto.nestedSubsystems)
-				? dto.nestedSubsystems.filter((x): x is string => typeof x === 'string')
-				: [];
-			this._nestedSubsystems.set(directoryKey(leaf.resourceUri.fsPath), { names: nestedNames });
-			return this.cachedNestedSubsystemChildren(leaf) ?? [];
-		} catch {
+		const generation = this._refreshGeneration;
+		const schema = await mdSparrowSchemaFlagFromConfigurationXml(leaf.configurationXmlAbs);
+		const runtime = await ensureMdSparrowRuntime(this._context, this._workspaceRoot);
+		const res = await runMdSparrowParamsRead(
+			runtime,
+			{ op: 'cf-md-object-get', objectXml: leaf.resourceUri.fsPath, schemaVersion: schema },
+			{ cwd: leaf.metadataRootAbs }
+		);
+		if (res.exitCode !== 0) {
+			throw compositionError(res);
+		}
+		const dto = JSON.parse(res.stdout.trim()) as { nestedSubsystems?: unknown[] };
+		const nestedNames = Array.isArray(dto.nestedSubsystems)
+			? dto.nestedSubsystems.filter((x): x is string => typeof x === 'string')
+			: [];
+		if (generation !== this._refreshGeneration) {
 			return [];
 		}
+		this._nestedSubsystems.set(directoryKey(leaf.resourceUri.fsPath), { names: nestedNames });
+		return this.cachedNestedSubsystemChildren(leaf) ?? [];
 	}
 
 	private cachedNestedSubsystemChildren(leaf: MetadataLeafTreeItem): MetadataSubsystemChildTreeItem[] | undefined {

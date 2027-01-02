@@ -68,7 +68,7 @@
   },
   "engines": {
     "vscode": "^1.125.0",
-    "node": ">=20.0.0"
+    "node": ">=24.5.0"
   },
   "categories": [
     "Debuggers",
@@ -97,6 +97,41 @@
   "main": "./out/extension.js",
   "contributes": {
     "icons": {
+      "platform-tools-onec": {
+        "description": "Проект 1С",
+        "default": {
+          "fontPath": "./resources/test-sessions.woff",
+          "fontCharacter": "\\E005"
+        }
+      },
+      "platform-tools-v2": {
+        "description": "vanessa-runner 2",
+        "default": {
+          "fontPath": "./resources/test-sessions.woff",
+          "fontCharacter": "\\E006"
+        }
+      },
+      "platform-tools-v3": {
+        "description": "vanessa-runner 3",
+        "default": {
+          "fontPath": "./resources/test-sessions.woff",
+          "fontCharacter": "\\E007"
+        }
+      },
+      "platform-tools-edt": {
+        "description": "1C:EDT",
+        "default": {
+          "fontPath": "./resources/test-sessions.woff",
+          "fontCharacter": "\\E008"
+        }
+      },
+      "platform-tools-onescript": {
+        "description": "OneScript",
+        "default": {
+          "fontPath": "./resources/test-sessions.woff",
+          "fontCharacter": "\\E009"
+        }
+      },
       "platform-tools-va-session": {
         "description": "Сеанс Vanessa Automation",
         "default": {
@@ -1418,6 +1453,12 @@
         "icon": "$(copy)"
       },
       {
+        "command": "1c-platform-tools.metadata.showReadErrors",
+        "title": "Показать ошибки чтения в журнале",
+        "category": "1С: Метаданные",
+        "icon": "$(warning)"
+      },
+      {
         "command": "1c-platform-tools.metadata.showLog",
         "title": "Показать журнал",
         "category": "1С: Метаданные",
@@ -1611,6 +1652,36 @@
         "title": "Настройки",
         "icon": "$(gear)",
         "category": "1С: Проекты"
+      },
+      {
+        "command": "1c-platform-tools.tools.projectOneC",
+        "title": "Проект 1С",
+        "category": "1С: Инструменты",
+        "icon": "$(platform-tools-onec)"
+      },
+      {
+        "command": "1c-platform-tools.tools.runnerV2",
+        "title": "vanessa-runner 2",
+        "category": "1С: Инструменты",
+        "icon": "$(platform-tools-v2)"
+      },
+      {
+        "command": "1c-platform-tools.tools.runnerV3",
+        "title": "vanessa-runner 3",
+        "category": "1С: Инструменты",
+        "icon": "$(platform-tools-v3)"
+      },
+      {
+        "command": "1c-platform-tools.tools.projectEdt",
+        "title": "1C:EDT",
+        "category": "1С: Инструменты",
+        "icon": "$(platform-tools-edt)"
+      },
+      {
+        "command": "1c-platform-tools.tools.projectOneScript",
+        "title": "OneScript",
+        "category": "1С: Инструменты",
+        "icon": "$(platform-tools-onescript)"
       },
       {
         "command": "1c-platform-tools.tools.openSettings",
@@ -3049,6 +3120,26 @@
           "when": "1c-platform-tools.is1CProject"
         },
         {
+          "command": "1c-platform-tools.tools.projectOneC",
+          "when": "false"
+        },
+        {
+          "command": "1c-platform-tools.tools.runnerV2",
+          "when": "false"
+        },
+        {
+          "command": "1c-platform-tools.tools.runnerV3",
+          "when": "false"
+        },
+        {
+          "command": "1c-platform-tools.tools.projectEdt",
+          "when": "false"
+        },
+        {
+          "command": "1c-platform-tools.tools.projectOneScript",
+          "when": "false"
+        },
+        {
           "command": "1c-platform-tools.tools.refresh",
           "when": "false"
         },
@@ -3295,6 +3386,10 @@
         {
           "command": "1c-platform-tools.metadata.copyError",
           "when": "false"
+        },
+        {
+          "command": "1c-platform-tools.metadata.showReadErrors",
+          "when": "1c-platform-tools.metadata.hasReadErrors"
         },
         {
           "command": "1c-platform-tools.metadata.showLog",
@@ -3762,6 +3857,31 @@
           "group": "navigation@13"
         },
         {
+          "command": "1c-platform-tools.tools.projectOneC",
+          "when": "view == 1c-platform-tools-tools-commands && 1c-platform-tools.tools.projectTool == onec",
+          "group": "navigation@18"
+        },
+        {
+          "command": "1c-platform-tools.tools.runnerV2",
+          "when": "view == 1c-platform-tools-tools-commands && 1c-platform-tools.tools.projectTool == v2",
+          "group": "navigation@18"
+        },
+        {
+          "command": "1c-platform-tools.tools.runnerV3",
+          "when": "view == 1c-platform-tools-tools-commands && 1c-platform-tools.tools.projectTool == v3",
+          "group": "navigation@18"
+        },
+        {
+          "command": "1c-platform-tools.tools.projectEdt",
+          "when": "view == 1c-platform-tools-tools-commands && 1c-platform-tools.tools.projectTool == edt",
+          "group": "navigation@18"
+        },
+        {
+          "command": "1c-platform-tools.tools.projectOneScript",
+          "when": "view == 1c-platform-tools-tools-commands && 1c-platform-tools.tools.projectTool == onescript",
+          "group": "navigation@18"
+        },
+        {
           "command": "1c-platform-tools.tools.openSettings",
           "when": "view == 1c-platform-tools-tools-commands",
           "group": "navigation@20"
@@ -3940,6 +4060,11 @@
           "command": "1c-platform-tools.metadata.validateDump",
           "when": "view == 1c-platform-tools-metadata-tree && 1c-platform-tools.project.kind != onescript",
           "group": "navigation@1"
+        },
+        {
+          "command": "1c-platform-tools.metadata.showReadErrors",
+          "when": "view == 1c-platform-tools-metadata-tree && 1c-platform-tools.metadata.hasReadErrors",
+          "group": "navigation@2"
         },
         {
           "command": "1c-platform-tools.metadata.refresh",

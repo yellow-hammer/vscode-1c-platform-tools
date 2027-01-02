@@ -83,22 +83,16 @@ export function parseODataMethod(value: unknown): ODataMethod | undefined {
 }
 
 /**
- * Кодирует часть адреса, не трогая уже закодированное.
- *
- * Агент пишет адрес как видит: с кириллицей и пробелами, а иногда копирует
- * уже закодированный. Сначала раскодируем, затем кодируем заново.
+ * Часть адреса может быть скопирована в закодированном виде или введена как есть.
  *
  * @param text - Часть адреса
- * @param encode - Функция кодирования
  */
-function reencode(text: string, encode: (value: string) => string): string {
-	let decoded = text;
+function decodePart(text: string): string {
 	try {
-		decoded = decodeURIComponent(text);
+		return decodeURIComponent(text);
 	} catch {
-		// одиночный «%» в тексте: кодируем как есть
+		return text;
 	}
-	return encode(decoded);
 }
 
 /**
@@ -109,7 +103,7 @@ function reencode(text: string, encode: (value: string) => string): string {
  * @param value - Значение параметра
  */
 function encodeQueryValue(value: string): string {
-	return reencode(value, encodeURIComponent);
+	return encodeURIComponent(decodePart(value));
 }
 
 /**
@@ -119,7 +113,7 @@ function encodeQueryValue(value: string): string {
  * @param resourcePath - Путь ресурса без параметров
  */
 function encodeResourcePath(resourcePath: string): string {
-	return reencode(resourcePath, encodeURI).replace(/#/g, '%23').replace(/\?/g, '%3F');
+	return encodeURI(decodePart(resourcePath)).replace(/#/g, '%23').replace(/\?/g, '%3F');
 }
 
 /**
@@ -134,11 +128,22 @@ export function entitySetOf(resource: string): string | undefined {
 	if (name === '' || name.startsWith('$')) {
 		return undefined;
 	}
-	try {
-		return decodeURIComponent(name);
-	} catch {
-		return name;
-	}
+	return decodePart(name);
+}
+
+/**
+ * Путь отдельной записи для замены через PUT после отказа в PATCH.
+ *
+ * @param resource - Ресурс запроса
+ * @returns Исходный путь без параметров выборки или undefined для набора
+ */
+export function elementPath(resource: string): string | undefined {
+	const path = resource.trim().split('?', 1)[0];
+	// У среза регистра тоже есть скобки, но ключ идёт сразу после имени набора.
+	// Внутри строкового значения и слеш, и скобки могут быть частью ключа.
+	const unquoted = decodePart(path).replace(/'[^']*'/g, '…');
+	const match = /^\/*[^/()'\s]+\(([^/()']+)\)\/?$/.exec(unquoted);
+	return match?.[1].trim() ? path : undefined;
 }
 
 /**

@@ -1,4 +1,5 @@
 import { StringDecoder } from 'node:string_decoder';
+import { stripVTControlCharacters } from 'node:util';
 import * as net from 'node:net';
 import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
@@ -211,8 +212,8 @@ async function handleExecuteCommandSync(
 		const structured: StructuredCommandResultWithTiming = {
 			success: result.success,
 			exitCode: result.exitCode,
-			stdout: result.stdout,
-			stderr: result.stderr,
+			stdout: stripVTControlCharacters(result.stdout ?? ''),
+			stderr: stripVTControlCharacters(result.stderr ?? ''),
 			artifact: result.artifact,
 			artifacts: result.artifacts,
 			tests: result.tests,

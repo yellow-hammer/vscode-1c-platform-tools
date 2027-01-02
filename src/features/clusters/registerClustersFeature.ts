@@ -77,8 +77,7 @@ export function registerClustersFeature(context: vscode.ExtensionContext): vscod
 					: 'cluster',
 		});
 	const activity = new ClusterActivityPanel(service, provider, context.extensionUri);
-	// Одна вкладка на все объекты дерева: карточка администратора отдельна,
-	// потому что открывается и для создания, когда объекта ещё нет.
+	// У администраторов свой тип вкладок. При создании карточка относится к группе.
 	const objectProperties = new PropertiesPanel('1cClusterObjectProperties', context.extensionUri);
 	const adminProperties = new PropertiesPanel('1cClusterAdminProperties', context.extensionUri);
 

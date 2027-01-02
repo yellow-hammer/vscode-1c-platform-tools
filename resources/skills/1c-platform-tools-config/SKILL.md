@@ -33,12 +33,12 @@ description: Профили запуска 1С и служебные файлы 
 | Выбрать окружение | `1c-platform-tools.env.selectEnvironment` | `env_selectEnvironment` | результат |
 | Сбросить временные параметры | `1c-platform-tools.env.clearOverrides` | `env_clearOverrides` | результат |
 | Определить версию vanessa-runner заново | `1c-platform-tools.env.refreshVersion` | `env_refreshVersion` | результат |
-| Открыть env.json | `1c-platform-tools.env.editSettingsFile` | `env_editSettingsFile` | пустой |
-| Открыть редактор профиля | `1c-platform-tools.env.openProfileEditor` | `env_openProfileEditor` | пустой |
+| Открыть env.json | `1c-platform-tools.env.editSettingsFile` | `env_editSettingsFile` | без исхода |
+| Открыть редактор профиля | `1c-platform-tools.env.openProfileEditor` | `env_openProfileEditor` | без исхода |
 | Создать базовый набор служебных файлов | `1c-platform-tools.serviceFiles.createRecommendedSet` | `serviceFiles_createRecommendedSet` | результат |
-| Создать .gitignore | `1c-platform-tools.serviceFiles.createGitignore` | `serviceFiles_createGitignore` | пустой |
-| Создать .gitattributes | `1c-platform-tools.serviceFiles.createGitattributes` | `serviceFiles_createGitattributes` | пустой |
-| Создать env.json | `1c-platform-tools.serviceFiles.createEnvJson` | `serviceFiles_createEnvJson` | пустой |
+| Создать .gitignore | `1c-platform-tools.serviceFiles.createGitignore` | `serviceFiles_createGitignore` | список созданных файлов |
+| Создать .gitattributes | `1c-platform-tools.serviceFiles.createGitattributes` | `serviceFiles_createGitattributes` | список созданных файлов |
+| Создать env.json | `1c-platform-tools.serviceFiles.createEnvJson` | `serviceFiles_createEnvJson` | список созданных файлов |
 | Создать профиль | `1c-platform-tools.env.createProfile` | нет | |
 | Задать временные параметры окном | `1c-platform-tools.env.setOverrides` | нет | |
 | Открыть launch.json | `1c-platform-tools.launch.editConfigurations` | нет | |
@@ -46,9 +46,9 @@ description: Профили запуска 1С и служебные файлы 
 
 `serviceFiles_createRecommendedSet` с обычным ожиданием возвращает список созданных файлов. Для OneScript набор включает .gitignore, .gitattributes и .bsl-language-server.json. Для проекта 1С в набор входит также основной профиль со всеми секциями команд. Если набор уже есть, команда сообщает об этом.
 
-`env_editSettingsFile` и `env_openProfileEditor` открывают файл и исход не возвращают. Для создания отдельного файла используй `wait: false`. Команда открывает существующий файл или создаёт отсутствующий. При создании `serviceFiles_createEnvJson` предлагает выбрать секции `vanessa`, `xunit`, `syntax-check` в редакторе.
+`env_editSettingsFile` и `env_openProfileEditor` открывают редактор. Команды создания файлов возвращают список `created`. Существующие файлы сохраняются. `serviceFiles_createEnvJson` записывает `env.json` со всеми секциями без диалога.
 
-Явный `settingsFile` снимает временные и локальные перекрытия активного профиля. Отдельно проверь ссылку `$vrunnerFile` (v2) или `vrunner.serviceFile` (v3) у активного профиля. Подключение из этого файла может попасть в команду даже при другом `settingsFile`. Сопоставь его с целевой ИБ до запуска. Если адрес известен и схема позволяет, передай `ibConnection` явно. Он имеет приоритет и исключает подключение, пользователя и пароль из перекрытий. Сверь строки `[контекст]` без раскрытия секретов.
+`settingsFile` выбирает профиль на один вызов без временных и локальных перекрытий активного профиля. Учитывается ссылка `$vrunnerFile` (v2) или `vrunner.serviceFile` (v3) выбранного файла. Явный `ibConnection` имеет приоритет и исключает подключение, пользователя и пароль из перекрытий. Сверь строки `[контекст]` без раскрытия секретов.
 
 `1c-platform-tools.env.createProfile` требует окна. При создании профиля файлом сверь `settingsSchema` и регистр имени. Для dev создай свободный `env.dev.json` в v2 или `autumn-properties.dev.json` в v3 по образцу той же схемы. Сохрани остальные профили и проверь, что dev появился в `env_status`.
 
@@ -69,4 +69,4 @@ description: Профили запуска 1С и служебные файлы 
 
 - Какой профиль активен: `env_status`.
 - Переключить на dev: `env_selectProfile` с `profile: "dev"`.
-- Gitignore проекта: `serviceFiles_createGitignore` с `wait: false`.
+- Создать `.gitignore` проекта командой `serviceFiles_createGitignore`.

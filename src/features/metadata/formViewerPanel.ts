@@ -819,9 +819,16 @@ async function resolveFormEditor(
 			}
 			if (entry) {
 				let dataTarget = target;
-				const applyDataEdits = (edits: Readonly<Record<string, string>>, save?: boolean, settings?: ListSettingsChange) =>
+				const selected = () => selection?.kind === dataTarget.kind && selection.name === dataTarget.name;
+				const applyDataEdits = (
+					edits: Readonly<Record<string, string>>, save?: boolean, settings?: ListSettingsChange, listVersion?: number
+				) =>
 					runMdSparrowMutation(async () => {
 						await refreshDocument();
+						if (listVersion !== undefined && listVersion !== contentVersion) {
+							throw new Error(settings ? 'Форма изменилась. Откройте настройки списка заново.'
+								: 'Форма изменилась. Скопируйте запрос и откройте конструктор заново.');
+						}
 						if (targetVersion !== contentVersion || !dataEntry(dataTarget)) {
 							throw new Error('Состав формы изменился.');
 						}
@@ -832,7 +839,7 @@ async function resolveFormEditor(
 							await saveDocument();
 						}
 						const next: typeof target = { ...dataTarget, name };
-						if (selection === dataTarget) {
+						if (selected()) {
 							selection = next;
 						}
 						dataTarget = next;
@@ -865,15 +872,18 @@ async function resolveFormEditor(
 							const attribute = findFormAttribute(content, dataTarget.name);
 							const tree = formData().attributeTree.find((node) => node.path === dataTarget.name);
 							const queryMode = key === 'dynamicList.queryText';
-							const result = await editFormList(context, runtime, document, dataTarget.name, queryMode ? 'query' : 'settings',
-								queryMode ? value : draft['dynamicList.queryText'] ?? attribute?.dynamicList?.queryText ?? '',
-								tree?.children.map((node) => node.name) ?? [], schema);
-							if (result && selection === dataTarget && !readonlyReason) {
-								if ('query' in result) {
-									await applyDataEdits({ ...draft, [key]: result.query });
-								} else {
-									await applyDataEdits(draft, false, result.settings);
-								}
+							// Палитра может сменить выделение или записать другую правку, пока открыт конструктор.
+							const version = targetVersion;
+							const applied = await editFormList(context, runtime, document, {
+								attribute: dataTarget.name, mode: queryMode ? 'query' : 'settings',
+								query: queryMode ? value : draft['dynamicList.queryText'] ?? attribute?.dynamicList?.queryText ?? '',
+								fields: tree?.children.map((node) => node.name) ?? [], schemaFlag: schema,
+								apply: async (result) => {
+									const edits = 'query' in result ? { ...draft, [key]: result.query } : draft;
+									await applyDataEdits(edits, false, 'settings' in result ? result.settings : undefined, version);
+								},
+							});
+							if (applied && isOpen() && palette.owner === file && (selected() || !palette.hasDraft)) {
 								showSelection();
 								await vscode.commands.executeCommand('1c-platform-tools.properties.show');
 							}

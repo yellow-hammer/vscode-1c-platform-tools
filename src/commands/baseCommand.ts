@@ -372,7 +372,7 @@ export abstract class BaseCommand {
 	}
 
 	/** Читает список загрузки и сообщает, где его создать, если файла нет. */
-	protected async readObjlist(root: string): Promise<string[] | undefined> {
+	protected async readObjlist(root: string, opts?: CommandExecutionOptions): Promise<string[] | StructuredCommandResult | undefined> {
 		try {
 			const content = await fs.readFile(path.join(root, OBJLIST_REL_PATH), 'utf8');
 			return content.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0);
@@ -382,8 +382,7 @@ export abstract class BaseCommand {
 				? `Создайте ${OBJLIST_REL_PATH} в группе «Репозиторий» панели «1С: Служебные файлы».`
 				: `Не удалось прочитать ${OBJLIST_REL_PATH}: ${err.message}`;
 			log.warn(message);
-			void vscode.window.showErrorMessage(message);
-			return undefined;
+			return this.reportUnavailable(message, opts) ?? undefined;
 		}
 	}
 
@@ -400,23 +399,6 @@ export abstract class BaseCommand {
 	/** Путь для параметра команды 1С (прямые слэши). */
 	protected pathForCmd(p: string): string {
 		return p.replaceAll('\\', '/');
-	}
-
-	/** Записывает файл списка (строки через \n), UTF-8. При ошибке — лог и сообщение пользователю. Возвращает false при ошибке. */
-	protected async writeListFile(
-		filePath: string,
-		lines: string[],
-		errorContext?: string
-	): Promise<boolean> {
-		try {
-			await fs.writeFile(filePath, lines.join('\n'), 'utf-8');
-			return true;
-		} catch (error) {
-			const errMsg = (error as Error).message;
-			log.error(`${errorContext ?? 'Запись списка'}: ${errMsg}`);
-			vscode.window.showErrorMessage(`Не удалось записать список файлов: ${errMsg}`);
-			return false;
-		}
 	}
 
 	/**
@@ -1075,31 +1057,28 @@ export abstract class BaseCommand {
 			settingsFile?: string;
 			ibConnection?: string;
 			waitForCompletion?: boolean;
-			batch?: readonly CommandGroup[];
 		}
 	): Promise<boolean | undefined> {
 		const bridged = await this.bridgeEdt(intents);
 		if (bridged === 'blocked' || !('intents' in bridged)) {
 			return;
 		}
-		const { ibConnection, settingsFile, waitForCompletion, batch, ...execution } = options;
+		const { ibConnection, settingsFile, waitForCompletion, ...execution } = options;
 		if (!(await this.vrunner.ensureProfileSettingsFile(true, settingsFile))) {
 			return;
 		}
-		const { steps: argsList, intentEnds } = await this.vrunner.planIntentSteps(bridged.intents, settingsFile, ibConnection);
+		const { steps: argsList } = await this.vrunner.planIntentSteps(bridged.intents, settingsFile, ibConnection);
 		if (argsList.length === 0) {
 			return;
 		}
 		const window = await this.openInfobaseWindow(
 			bridged.intents,
-			ibConnection || settingsFile || waitForCompletion ? { ibConnection, settingsFile, wait: waitForCompletion } : undefined,
-			batch !== undefined
+			ibConnection || settingsFile || waitForCompletion ? { ibConnection, settingsFile, wait: waitForCompletion } : undefined
 		);
 		if (window === 'blocked') {
 			return;
 		}
-		const groups = batch?.map((group) => ({ ...group, end: intentEnds[group.end - 1] }));
-		const runOptions = { ...execution, output: bridged.output, groups };
+		const runOptions = { ...execution, output: bridged.output };
 		const finish = withEdtImport(bridged.importProjects);
 		if (!waitForCompletion && !window.restore && !finish) {
 			await this.vrunner.executeVRunnerCommandsInSequence(argsList, runOptions);
@@ -1127,7 +1106,7 @@ export abstract class BaseCommand {
 		opts: CommandExecutionOptions | undefined,
 		terminalName: string,
 		commandId?: string,
-		extras?: RunExtras & { prepare?: (index: number) => Promise<void> }
+		extras?: RunExtras & { prepare?: (index: number) => Promise<void>; batch?: readonly CommandGroup[] }
 	): Promise<StructuredCommandResult | void> {
 		const gate = await this.settingsGate(opts);
 		if (gate) {
@@ -1147,7 +1126,9 @@ export abstract class BaseCommand {
 			return opts?.wait === true ? this.executionError(INFOBASE_BUSY) : undefined;
 		}
 		const prepare = extras?.prepare;
-		const groups = intentEnds.map((end, index): CommandGroup => {
+		// При частичной загрузке список нужен и загрузке, и следующему за ней обновлению БД.
+		const batch = extras?.batch?.map((group) => ({ ...group, end: intentEnds[group.end - 1] }));
+		const groups = batch ?? intentEnds.map((end, index): CommandGroup => {
 			const edt = bridged.stages?.[index];
 			return {
 				end,

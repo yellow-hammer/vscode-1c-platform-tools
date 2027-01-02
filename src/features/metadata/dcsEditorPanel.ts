@@ -43,7 +43,7 @@ import {
 	resolveDcsQueryTablesTarget,
 } from './dcsTargets';
 import { createDcsMetadataTreeCache } from './dcsMetadataTreeCache';
-import { closingDcsFlags, createDcsFlagQueue, dcsFlagPayload } from './dcsFlagEdits';
+import { closingDcsEdits, createDcsEditQueue, dcsFlagPayload } from './dcsEditQueue';
 import { metadataFileVersion, templateWriteConflict, watchMetadataSupport } from './metadataFileChanges';
 import { mdSparrowFileReader } from './mdSparrowFileInfo';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
@@ -450,7 +450,14 @@ export interface DcsSettingsInfoDto {
 }
 
 export interface DcsEditorInput {
-	formList?: { mode: 'query' | 'settings'; formFile: string; query: string; caret?: number; finish: (result?: string) => void };
+	formList?: {
+		mode: 'query' | 'settings';
+		formFile: string;
+		query: string;
+		caret?: number;
+		accept: (text: string) => Promise<void>;
+		finish: () => void;
+	};
 	/** Файл содержимого схемы: `Templates/<Имя>/Ext/Template.xml`. */
 	templateXmlFsPath: string;
 	title: string;
@@ -529,7 +536,7 @@ async function showDcsEditor(
 		}
 	}
 
-	await closingDcsFlags(input.templateXmlFsPath);
+	await closingDcsEdits(input.templateXmlFsPath);
 	let version = await metadataFileVersion(input.templateXmlFsPath);
 	// У динамического списка временная схема, доступность правки определяет сама форма.
 	const readSupport = () => supportReadonlyReason(
@@ -569,12 +576,13 @@ async function showDcsEditor(
 		panel.onDidDispose(() => input.formList?.finish());
 	}
 	registerFormPanel(panel);
+	let deleted = false;
 	const isOpen = trackOpenContentPanel('dcsEditor', input.templateXmlFsPath, panel, (file, name) => {
 		input.templateXmlFsPath = file;
 		input.title = renamedContentTitle(input.title, name);
 		panel.title = `СКД: ${input.title}`;
 		void panel.webview.postMessage({ type: 'metadataTitleChanged', title: input.title });
-	});
+	}, () => { deleted = true; });
 	const initial = { ...info, ...(input.formList ? { formListMode: input.formList.mode, formListQuery: input.formList.query, queryCaret: input.formList.caret } : {}) };
 	panel.webview.html = await loadHtml(
 		panel.webview,
@@ -601,10 +609,9 @@ async function showDcsEditor(
 	}
 
 	// Правки идут по одной в общей очереди; внутри задачи очереди новая задача не ставится — та ждала бы сама себя
-	const runMutation = input.enqueueMutation;
 	let confirmed = info;
 	let reportedFailure = false;
-	const flags = createDcsFlagQueue(runMutation, async (edit) => {
+	const edits = createDcsEditQueue(enqueueEdit, async (edit) => {
 		const { message, count: flagCount } = edit;
 		try {
 			const settings = message.variant && message.type !== 'dcs/set-parameter-value'
@@ -621,10 +628,21 @@ async function showDcsEditor(
 		}
 	});
 
-	panel.onDidDispose(() => flags.close(input.formList ? undefined : input.templateXmlFsPath));
+	panel.onDidDispose(() => edits.close(input.formList || deleted ? undefined : input.templateXmlFsPath));
+
+	// Подготовка пакета (например, чтение схемы для конструктора запроса) тоже может завершиться ошибкой.
+	async function enqueueEdit(job: () => Promise<void>): Promise<void> {
+		try {
+			await input.enqueueMutation(job);
+		} catch (e) {
+			const error = e instanceof Error ? e.message : String(e);
+			log.error(`СКД: ${error}`);
+			post({ type: 'saved', ok: false, error });
+		}
+	}
 
 	/** Ответ webview; вкладка могла закрыться, не дождавшись правки из очереди. */
-	function post(
+	async function post(
 		message:
 			| {
 					type: 'saved';
@@ -679,18 +697,36 @@ async function showDcsEditor(
 					outside?: true;
 					error?: string;
 			  }
-	): void {
-		if (!isOpen()) {
-			if (message.type === 'saved' && message.flagCount && !message.ok && !input.formList && !reportedFailure) {
-				reportedFailure = true;
-				void vscode.window.showErrorMessage(`Не удалось сохранить флажки СКД «${input.title}». ${message.error}`);
+	): Promise<void> {
+		if (isOpen()) {
+			try {
+				if (await panel.webview.postMessage(message)) {
+					return;
+				}
+			} catch {
+				// Вкладка закрылась во время отправки ответа.
 			}
-			return;
 		}
+		if (message.type === 'saved' && !message.ok && !input.formList && !deleted && !reportedFailure) {
+			reportedFailure = true;
+			void vscode.window.showErrorMessage(`Не удалось сохранить изменения СКД «${input.title}». ${message.error}`);
+		}
+	}
+
+	// При отказе редактора формы показываем ошибку в том же окне и оставляем черновик открытым.
+	let accepting = false;
+	async function acceptList(text: string): Promise<void> {
+		if (!input.formList || accepting) { return; }
+		accepting = true;
 		try {
-			void panel.webview.postMessage(message);
-		} catch {
-			// Закрытая вкладка ответ уже не ждёт
+			await input.formList.accept(text);
+			panel.dispose();
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			log.error(`Динамический список: ${message}`);
+			post({ type: 'saved', ok: false, error: message.slice(0, 400) });
+		} finally {
+			accepting = false;
 		}
 	}
 
@@ -704,8 +740,7 @@ async function showDcsEditor(
 				return;
 			}
 			if (input.formList?.mode === 'settings' && msg.type === 'formList/accept') {
-				input.formList.finish('accept');
-				panel.dispose();
+				void acceptList('');
 				return;
 			}
 			if (msg.type === 'setQuery' && typeof msg.text === 'string') {
@@ -770,8 +805,7 @@ async function showDcsEditor(
 					return;
 				}
 				if (input.formList?.mode === 'query') {
-					input.formList.finish(request.text);
-					panel.dispose();
+					void acceptList(request.text);
 					return;
 				}
 				void applyQueryAndReport(request);
@@ -822,7 +856,7 @@ async function showDcsEditor(
 						post({ type: 'saved', ok: false, flagCount: 1, error: 'Не удалось определить флажок. Откройте схему заново.' });
 						return;
 					}
-					flags.receive(msg);
+					edits.receiveFlag(msg);
 					return;
 				}
 				void applyAndReport(
@@ -844,7 +878,7 @@ async function showDcsEditor(
 	 * С settingsVariant перечитывает и настройки варианта (после переименования под новым именем).
 	 */
 	async function applyAndReport(params: () => MdSparrowParams, settingsVariant?: string): Promise<void> {
-		await runMutation(() => applyNow(params(), settingsVariant));
+		await edits.run(() => applyNow(params(), settingsVariant));
 	}
 
 	/**
@@ -856,7 +890,7 @@ async function showDcsEditor(
 		settingsVariant?: string,
 		extra?: { addedParameters?: string[]; flagCount?: number }
 	): Promise<void> {
-		if (!isOpen() && (!extra?.flagCount || input.formList)) {
+		if (deleted || (input.formList && !isOpen())) {
 			return;
 		}
 		if (readonlyReason) {
@@ -911,7 +945,7 @@ async function showDcsEditor(
 	 * читается внутри очереди: правка перед ним могла объявить параметр или переименовать набор.
 	 */
 	async function applyQueryAndReport(request: DcsApplyQueryRequest): Promise<void> {
-		await runMutation(async () => {
+		await edits.run(async () => {
 			const info = await readInfo();
 			if (typeof info === 'string') {
 				log.error(`cf-dcs-info: ${info}`);

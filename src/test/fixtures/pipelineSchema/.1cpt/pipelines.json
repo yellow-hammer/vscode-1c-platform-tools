@@ -1,0 +1,17 @@
+{
+	"version": 2,
+	"pipelines": [
+		{
+			"id": "check",
+			"name": "Сборка конфигурации",
+			"nodes": [
+				{ "id": "build", "type": "command" },
+				{ "id": "checkBuild", "type": "shell" },
+				{ "id": "ask", "type": "confirm" },
+				{ "id": "implicitShell", "script": "echo OK" },
+				{ "id": "implicitCommand" }
+			],
+			"edges": []
+		}
+	]
+}

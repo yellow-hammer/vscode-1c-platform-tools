@@ -62,6 +62,15 @@ function optionalString(value: unknown): string | undefined {
 	return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
 
+/** Сервер проекта не подтверждает состав базы, выбранной для отдельного вызова. */
+function compositionServiceRoot(root: string, opts?: CommandExecutionOptions): string | undefined {
+	if (optionalString(opts?.ibConnection) || optionalString(opts?.settingsFile)) {
+		return undefined;
+	}
+	const endpoint = resolveODataEndpoint(root);
+	return 'serviceRoot' in endpoint ? endpoint.serviceRoot : undefined;
+}
+
 /**
  * Неотрицательное целое из параметра вызова.
  *
@@ -255,11 +264,11 @@ export class ODataCommands extends BaseCommand {
 	}
 
 	/**
-	 * Показывает или меняет состав стандартного интерфейса OData базы профиля.
+	 * Показывает или меняет состав стандартного интерфейса OData выбранной базы.
 	 *
-	 * Без include и exclude возвращается текущий состав: из `$metadata` запущенного
-	 * автономного сервера, иначе служебной обработкой. Перечисленные объекты
-	 * включаются и исключаются точечно, остальной состав не меняется.
+	 * Для активного профиля состав можно прочитать из `$metadata` автономного
+	 * сервера. При явном выборе базы или файла настроек нужна служебная обработка.
+	 * Включение и исключение объектов не меняет остальной состав.
 	 *
 	 * @param opts - Параметры вызова: include, exclude, available, settingsFile, ibConnection
 	 * @returns Состав после вызова; из палитры ничего не возвращает
@@ -271,19 +280,22 @@ export class ODataCommands extends BaseCommand {
 		const include = nameList(opts?.include);
 		const exclude = nameList(opts?.exclude);
 		const root = this.getExecutionCwd(opts);
-		const objects = opts?.available === true && root ? await this.projectObjects(root) : undefined;
+		const changes = include.length > 0 || exclude.length > 0;
+		const serviceRoot = root && compositionServiceRoot(root, opts);
+		const available = opts?.available === true;
+		const known = root && (available || changes || serviceRoot) ? await this.projectObjects(root) : undefined;
+		const objects = available ? known : undefined;
 
-		if (include.length === 0 && exclude.length === 0 && root && !('problem' in resolveODataEndpoint(root))) {
-			const fromServer = await this.compositionFromServer(root, objects ?? (await this.projectObjects(root)));
+		if (!changes && serviceRoot && known) {
+			const fromServer = await this.compositionFromServer(serviceRoot, known);
 			if (fromServer) {
 				return this.readResult(fromServer, objects, 'Состав прочитан из $metadata автономного сервера.');
 			}
 		}
 
 		// Неизвестные имена и изменения, которые уже в силе, видны без запуска Предприятия
-		if ((include.length > 0 || exclude.length > 0) && root) {
-			const known = objects ?? (await this.projectObjects(root));
-			const early = known ? await this.checkWithoutRun(root, include, exclude, known, objects) : undefined;
+		if (changes && known) {
+			const early = await this.checkWithoutRun(serviceRoot, include, exclude, known, objects);
 			if (early) {
 				return early;
 			}
@@ -305,7 +317,6 @@ export class ODataCommands extends BaseCommand {
 				stderr: [outcome.error, vrunnerResult?.stderr].filter(Boolean).join('\n'),
 			};
 		}
-		const changes = include.length > 0 || exclude.length > 0;
 		const notices = changes ? run.notices : ['Состав прочитан служебной обработкой в Предприятии.', ...run.notices];
 		return this.compositionResult(outcome.response, changes, notices, objects);
 	}
@@ -319,7 +330,7 @@ export class ODataCommands extends BaseCommand {
 	 * @returns Готовый ответ либо undefined, если без обработки не обойтись
 	 */
 	private async checkWithoutRun(
-		root: string,
+		serviceRoot: string | undefined,
 		include: readonly string[],
 		exclude: readonly string[],
 		known: readonly CompositionObject[],
@@ -335,10 +346,10 @@ export class ODataCommands extends BaseCommand {
 				data: { notFound: targets.notFound },
 			};
 		}
-		if ('problem' in resolveODataEndpoint(root)) {
+		if (!serviceRoot) {
 			return undefined;
 		}
-		const current = await this.compositionFromServer(root, known);
+		const current = await this.compositionFromServer(serviceRoot, known);
 		if (!current) {
 			return undefined;
 		}
@@ -388,7 +399,8 @@ export class ODataCommands extends BaseCommand {
 			return;
 		}
 
-		const fromServer = await this.compositionFromServer(root, objects);
+		const serviceRoot = compositionServiceRoot(root);
+		const fromServer = serviceRoot ? await this.compositionFromServer(serviceRoot, objects) : undefined;
 		if (fromServer) {
 			await this.pickAndWrite(objects, new Set(fromServer.map((object) => object.name)));
 			return;
@@ -489,23 +501,16 @@ export class ODataCommands extends BaseCommand {
 	 * Наборы OData сопоставляются с объектами проекта: у табличных частей и
 	 * записей регистров свои наборы, по одним именам наборов объект не восстановить.
 	 *
-	 * @param root - Корень проекта
+	 * @param serviceRoot - Адрес стандартного интерфейса OData
 	 * @param objects - Объекты проекта
-	 * @returns Объекты состава или undefined, если сервер не запущен с OData
+	 * @returns Объекты состава или undefined, если прочитать состав не удалось
 	 */
 	private async compositionFromServer(
-		root: string | undefined,
-		objects: readonly CompositionObject[] | undefined
+		serviceRoot: string,
+		objects: readonly CompositionObject[]
 	): Promise<CompositionObject[] | undefined> {
-		if (!objects) {
-			return undefined;
-		}
-		const endpoint = resolveODataEndpoint(root);
-		if ('problem' in endpoint) {
-			return undefined;
-		}
 		const outcome = await callOData(
-			{ serviceRoot: endpoint.serviceRoot, method: 'GET', resource: '$metadata', credentials: await this.vrunner.getIbCredentials(), fullBody: true },
+			{ serviceRoot, method: 'GET', resource: '$metadata', credentials: await this.vrunner.getIbCredentials(), fullBody: true },
 			(url, init) => fetch(url, init)
 		);
 		if (!outcome.success || typeof outcome.data !== 'string') {

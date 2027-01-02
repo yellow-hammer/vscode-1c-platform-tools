@@ -1,0 +1,52 @@
+{
+	"projectRoot": "fixture://odata",
+	"mainSchemaVersion": "2.10",
+	"mainSchemaVersionFlag": "V2_10",
+	"sources": [
+		{
+			"kind": "main",
+			"id": "main",
+			"label": "Основная конфигурация",
+			"configurationXmlRelativePath": "src/cf/Configuration.xml",
+			"metadataRootRelativePath": "src/cf",
+			"schemaVersion": "2.10",
+			"version": "1.0.0",
+			"schemaSupported": true,
+			"supportEditingEnabled": false,
+			"groups": [
+				{
+					"id": "catalogs",
+					"label": "Справочники",
+					"iconHint": "library",
+					"items": [
+						{
+							"objectType": "Catalog",
+							"name": "Товары",
+							"relativePath": "src/cf/Catalogs/Товары.xml",
+							"open": {
+								"action": "properties"
+							}
+						}
+					],
+					"subgroups": []
+				},
+				{
+					"id": "enums",
+					"label": "Перечисления",
+					"iconHint": "bracket",
+					"items": [
+						{
+							"objectType": "Enum",
+							"name": "ВидыТоваров",
+							"relativePath": "src/cf/Enums/ВидыТоваров.xml",
+							"open": {
+								"action": "properties"
+							}
+						}
+					],
+					"subgroups": []
+				}
+			]
+		}
+	]
+}

@@ -85,6 +85,10 @@ const WITHOUT_SYNC_RESULT_PREFIXES = [
 	`${COMMAND_PREFIX}focus`,
 	`${COMMAND_PREFIX}artifacts.open`,
 	`${COMMAND_PREFIX}artifacts.delete`,
+	`${COMMAND_PREFIX}env.editSettingsFile`,
+	`${COMMAND_PREFIX}env.openProfileEditor`,
+	`${COMMAND_PREFIX}properties.show`,
+	`${COMMAND_PREFIX}run.edt`,
 	`${COMMAND_PREFIX}server.`,
 	`${COMMAND_PREFIX}debug.`,
 	// прогон синтаксического контроля исход возвращает, а Problems только правит
@@ -109,6 +113,8 @@ const WITH_SYNC_RESULT_EXACT = [
  * «open», «removeView» или «toggleVisibility».
  */
 const HIDDEN_EXACT = [
+	// Заимствование требует выделения в дереве и выбора целевого расширения.
+	`${COMMAND_PREFIX}cfe.borrowObject`,
 	`${COMMAND_PREFIX}test.enableYaxunitSession`,
 	`${COMMAND_PREFIX}test.disableYaxunitSession`,
 	// Представления кнопки сеанса VA. Агент управляет прогонами отдельными MCP-командами.

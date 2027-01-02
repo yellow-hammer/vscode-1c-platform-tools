@@ -1,0 +1,5 @@
+{
+	"vrunner": {
+		"ibconnection": "/F./build/ci"
+	}
+}
