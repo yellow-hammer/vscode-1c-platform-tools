@@ -166,6 +166,23 @@ suite('остановка автономного сервера', () => {
 		}
 	});
 
+	test('запуск с другой базой в publication.yaml не меняет конфиг и не занимает базу профиля', async function () {
+		this.timeout(20_000);
+		const file = path.join(dataDir, 'publication.yaml');
+		const original = fs.readFileSync(file, 'utf8');
+		const edited = original.replace(path.join(root, 'build', 'ib'), path.join(root, 'build', 'other'));
+		fs.writeFileSync(file, edited);
+		try {
+			await manager.start(root);
+			assert.strictEqual(manager.state, 'error');
+			assert.strictEqual(manager.infobaseHolder().heldInfobase(), undefined);
+			assert.strictEqual(fs.existsSync(path.join(dataDir, DATA_LOCK_FILE)), false);
+			assert.strictEqual(fs.readFileSync(file, 'utf8'), edited);
+		} finally {
+			fs.writeFileSync(file, original);
+		}
+	});
+
 	test('остановка до запуска процесса отменяет подготовку', async () => {
 		const subscription = manager.onDidChangeState((state) => {
 			if (state === 'starting') {

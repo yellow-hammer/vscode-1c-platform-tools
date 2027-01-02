@@ -121,7 +121,6 @@ export interface ParsedServerParams {
 export function parseServerConfigParams(yaml: string): ParsedServerParams {
 	const host = yaml.match(/^\s*address:\s*(\S+)\s*$/m)?.[1];
 	const portStr = yaml.match(/^\s*port:\s*(\d+)\s*$/m)?.[1];
-	const dbPath = yaml.match(/^database:[ \t]*\r?\n[ \t]+path:[ \t]*(.+?)[ \t]*\r?$/m)?.[1];
 	const database = readYamlSection(yaml, 'database');
 	const base = yaml.match(/^\s*-\s*base:\s*(\S+)\s*$/m)?.[1];
 	const lic = yaml.match(/^\s*distribute-licenses:\s*(yes|no)\b/m)?.[1];
@@ -129,7 +128,7 @@ export function parseServerConfigParams(yaml: string): ParsedServerParams {
 	return {
 		host: host || undefined,
 		port: portStr ? Number(portStr) : undefined,
-		dbPath: dbPath || undefined,
+		dbPath: database.path || undefined,
 		dbms: database.dbms || undefined,
 		dbServer: database.server || undefined,
 		dbName: database.name || undefined,
