@@ -3519,7 +3519,7 @@
         },
         {
           "command": "1c-platform-tools.projects.saveProject",
-          "when": "false"
+          "when": "1c-platform-tools.is1CProject == true"
         },
         {
           "command": "1c-platform-tools.projects.editProjects",

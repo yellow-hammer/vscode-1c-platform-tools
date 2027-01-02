@@ -127,13 +127,23 @@ function validatePath(item: ProjectListItem, store: ProjectStorage | undefined):
 	if (!p) {return false;}
 	if (fs.existsSync(p)) {return true;}
 	if (store) {
+		const favorite = store.entries().some((entry) => entry.label === item.label && sameProjectRoot(entry.description, p));
+		if (!favorite) {
+			// Папка из кэша поиска не имеет записи в избранном, даже если совпало имя.
+			void vscode.window.showErrorMessage('Папка проекта не найдена.', 'Обновить список').then((choice) => {
+				if (choice) {
+					void vscode.commands.executeCommand('1c-platform-tools.projects.refresh');
+				}
+			});
+			return false;
+		}
 		void vscode.window
 			.showErrorMessage('Путь проекта не существует. Что сделать?', { title: 'Обновить путь' }, { title: 'Удалить' })
 			.then((ch) => {
 				if (ch?.title === 'Обновить путь') {
 					void vscode.commands.executeCommand('1c-platform-tools.projects.editProjects');
 				} else if (ch?.title === 'Удалить' && item.label && reloadBeforeEdit(store)) {
-					store.remove(item.label);
+					store.removeVisible(item.label, p);
 					store.save();
 				}
 			});
