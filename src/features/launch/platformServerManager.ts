@@ -235,6 +235,8 @@ function publishesSameDatabase(published: ParsedServerParams, target: ResolvedIn
 
 export class PlatformServerManager {
 	private child: ChildProcess | undefined;
+	/** До spawn процесс ещё нельзя отличить от следующего запуска по child. */
+	private launchId = 0;
 	private _state: ServerState = 'stopped';
 	/** База, с которой сервер реально запущен: путь файловой или строка `/S`. */
 	private runningIbPath: string | undefined;
@@ -404,6 +406,7 @@ export class PlatformServerManager {
 		if (!this.vrunner.ensureLaunchReady()) {
 			return;
 		}
+		const launchId = ++this.launchId;
 		const settings = this.readSettings(workspaceRoot);
 
 		// Версия платформы: настройка сервера → --v8version активного профиля → наибольшая.
@@ -421,11 +424,11 @@ export class PlatformServerManager {
 		}
 
 		const target = await this.resolveInfobaseTarget(workspaceRoot);
-		if (!target) {
+		if (!target || launchId !== this.launchId) {
 			return;
 		}
 		const dataDir = this.getDataDir(workspaceRoot);
-		if (!(await this.freeDataDir(dataDir))) {
+		if (!(await this.freeDataDir(dataDir)) || launchId !== this.launchId) {
 			return;
 		}
 		this.runningIbPath = target.hold;
@@ -440,6 +443,9 @@ export class PlatformServerManager {
 		let params: { host: string; port: number; base: string; odata: boolean };
 		try {
 			await fs.mkdir(dataDir, { recursive: true });
+			if (launchId !== this.launchId) {
+				return;
+			}
 			// Конфиг создаётся, только если его ещё нет — ручные правки сохраняются.
 			if (!(await fileExists(configPath))) {
 				await this.writeConfigFile(
@@ -451,12 +457,18 @@ export class PlatformServerManager {
 			}
 			params = await this.readConfigParams(configPath, settings);
 		} catch (error) {
-			this.fail(`Не удалось подготовить данные сервера: ${(error as Error).message}`);
+			if (launchId === this.launchId) {
+				this.fail(`Не удалось подготовить данные сервера: ${(error as Error).message}`);
+			}
+			return;
+		}
+		const portFree = await isPortFree(params.host, params.port);
+		if (launchId !== this.launchId) {
 			return;
 		}
 		this.publicationConfigPath = configPath;
 
-		if (!(await isPortFree(params.host, params.port))) {
+		if (!portFree) {
 			this.fail(`Порт ${params.port} занят. Освободите его или измените порт в publication.yaml.`);
 			return;
 		}
@@ -473,7 +485,9 @@ export class PlatformServerManager {
 		child.stderr?.on('data', (chunk: Buffer) => this.output.append(stderrDecoder.push(chunk)));
 
 		child.on('error', (error) => {
-			this.fail(`Ошибка запуска ibsrv: ${error.message}`);
+			if (this.child === child && !this.stopping) {
+				this.fail(`Ошибка запуска ibsrv: ${error.message}`);
+			}
 		});
 		child.on('exit', (code, signal) => {
 			// Остановленный нами или уже заменённый процесс состояние сервера не меняет
@@ -486,7 +500,11 @@ export class PlatformServerManager {
 				this.output.appendLine(`ibsrv завершился (code=${code}, signal=${signal})`);
 				this.currentUrls = undefined;
 				this.activeConfig = undefined;
-				this.setState(this._state === 'starting' ? 'error' : 'stopped');
+				if (this._state === 'starting' && !this.stopping) {
+					this.fail('ibsrv завершился до готовности. Подробности в журнале сервера.');
+				} else {
+					this.setState('stopped');
+				}
 			}
 		});
 
@@ -496,7 +514,7 @@ export class PlatformServerManager {
 		this.currentUrls = buildServerUrls(params.host, params.port, params.base);
 
 		const ready = await this.waitForReady(child);
-		if (!ready) {
+		if (!ready || this.child !== child || this._state !== 'starting' || this.stopping) {
 			return;
 		}
 
@@ -546,6 +564,7 @@ export class PlatformServerManager {
 	 * @returns true, если процесса сервера больше нет
 	 */
 	private async stopProcess(): Promise<boolean> {
+		this.launchId++;
 		const child = this.child;
 		if (!child || child.pid === undefined) {
 			this.setState('stopped');
@@ -652,6 +671,7 @@ export class PlatformServerManager {
 	 * после него не выйдет, следующий запуск сервера найдёт по `lock.pid`.
 	 */
 	public dispose(): void {
+		this.launchId++;
 		const child = this.child;
 		this.child = undefined;
 		if (child?.pid !== undefined && child.exitCode === null && child.signalCode === null) {
@@ -990,9 +1010,12 @@ export class PlatformServerManager {
 		}
 		const deadline = Date.now() + READINESS_TIMEOUT_MS;
 
-		while (Date.now() < deadline) {
-			if (child.exitCode !== null || this.child !== child) {
-				this.fail('ibsrv завершился до готовности. Подробности в журнале сервера.');
+		// Завершение процесса обрабатывает exit. Ответ HTTP может прийти уже
+		// после остановки или относиться к другому процессу на том же порту.
+		while (this.child === child && this._state === 'starting' && !this.stopping) {
+			if (Date.now() >= deadline) {
+				this.fail(`Сервер не ответил за ${READINESS_TIMEOUT_MS / 1000} с (${urls.root}).`);
+				await this.terminate(child);
 				return false;
 			}
 			if (await this.probe(urls.root)) {
@@ -1001,8 +1024,6 @@ export class PlatformServerManager {
 			await delay(READINESS_POLL_INTERVAL_MS);
 		}
 
-		this.fail(`Сервер не ответил за ${READINESS_TIMEOUT_MS / 1000} с (${urls.root}).`);
-		await this.terminate(child);
 		return false;
 	}
 
