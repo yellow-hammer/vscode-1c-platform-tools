@@ -8,6 +8,7 @@ import { findProjectFiles } from '../../features/artifacts/projectScan';
 import { TestingController } from '../../features/testing/testController';
 import { DEFAULT_PROFILE_ID } from '../../shared/envProfiles';
 import { VRunnerManager } from '../../shared/vrunnerManager';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import { testingVRunner } from '../fixtures/helpers/testingVRunner';
 import { buildProcessCommand } from '../../utils/commandUtils';
 import { currentRoot, sameProjectRoot, type ProjectScanRoot } from '../../shared/workspaceProjects';
@@ -153,6 +154,40 @@ suite('тестирование: дерево текущего проекта', 
 		} finally {
 			cancellation.dispose();
 			testing.dispose();
+		}
+	});
+
+	test('панель сохраняет файлы проекта и прошлые отчёты в общем каталоге', async function () {
+		this.timeout(60_000);
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-report-'));
+		const adapter = new RecordingAdapter();
+		const command = buildProcessCommand('node', ['-e', '']);
+		const testing = new TestingController([adapter], testingVRunner({ oneScriptEnv: async () => process.env }), { current: true }, {
+			id: '1c-platform-tools-tests-shared-report', scanRootOf,
+		});
+		const internals = testing as unknown as ControllerInternals;
+		const cancellation = new vscode.CancellationTokenSource();
+		try {
+			fs.mkdirSync(path.join(root, 'tests'));
+			fs.writeFileSync(path.join(root, 'tests', 'Проверка.os'), '');
+			const names = ['env.json', 'VAParams.json', 'Configuration.xml', 'junit.xml', 'CucumberJson.json'];
+			const content = names.map(name => name === 'junit.xml' || name === 'CucumberJson.json'
+				? fs.readFileSync(fixturePath('vanessa-pending', name), 'utf8') : name);
+			names.forEach((name, i) => fs.writeFileSync(path.join(root, name), content[i]));
+			testing.setProject(root);
+			await testing.enqueueRebuild();
+			const [item] = fileItems(internals.controller);
+			assert.ok(item);
+			for (const format of ['cucumber', 'junit'] as const) {
+				adapter.buildRunPlan = async () => ({ tool: 'shell', args: [command], reportTarget: { format, path: root } });
+				await internals.runHandler(new vscode.TestRunRequest([item]), cancellation.token);
+			}
+			assert.deepStrictEqual(fs.readdirSync(root).sort(), [...names, 'tests'].sort());
+			assert.deepStrictEqual(names.map(name => fs.readFileSync(path.join(root, name), 'utf8')), content);
+		} finally {
+			cancellation.dispose();
+			testing.dispose();
+			fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 		}
 	});
 

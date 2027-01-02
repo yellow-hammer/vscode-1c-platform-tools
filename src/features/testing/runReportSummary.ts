@@ -2,15 +2,16 @@
  * Результаты и сводка прогона тестов по jUnit или Cucumber JSON.
  *
  * Код возврата процесса vrunner не отражает результат тестов: упавшие тесты
- * и несозданный отчёт выглядят как «успех». Модуль читает jUnit-отчёт прогона
- * (файл или каталог), отбрасывает отчёты старше времени старта прогона и
- * строит сводку для структурированного результата.
+ * и несозданный отчёт выглядят как «успех». Учитываем только свежие отчёты
+ * по снимку файлов или времени начала прогона.
  */
 
+import type { Stats } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { parseJUnitXml, JUnitCase } from './parsers/junitParser';
 import { parseCucumberJson } from './parsers/cucumberParser';
+import type { ReportTarget } from './projectTestConfig';
 import type { TestRunStats } from '../../shared/commandExecutionTypes';
 
 /** Максимум упавших тестов в сводке (защита от гигантских ответов). */
@@ -23,15 +24,16 @@ export type RunReportFormat = 'junit' | 'cucumber';
  * Собирает список файлов отчёта по пути.
  *
  * @param reportPath - Файл отчёта или каталог с файлами
- * @param extension - Расширение файлов отчёта ('.xml' | '.json')
+ * @param format - Формат отчёта
  * @returns Абсолютные пути к файлам (пусто, если путь не существует)
  */
-async function collectReportFiles(reportPath: string, extension: string): Promise<string[]> {
+async function collectReportFiles(reportPath: string, format: RunReportFormat): Promise<string[]> {
 	try {
 		const stat = await fs.stat(reportPath);
 		if (stat.isFile()) {
 			return [reportPath];
 		}
+		const extension = format === 'cucumber' ? '.json' : '.xml';
 		const entries = await fs.readdir(reportPath, { withFileTypes: true });
 		return entries
 			.filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(extension))
@@ -39,6 +41,38 @@ async function collectReportFiles(reportPath: string, extension: string): Promis
 	} catch {
 		return [];
 	}
+}
+
+export type ReportSnapshot = ReadonlyMap<string, Stats>;
+
+/**
+ * Запоминает состояние файлов перед запуском. В общем каталоге могут лежать
+ * настройки проекта и отчёты других прогонов, в том числе с датой в будущем.
+ *
+ * @param target - Файл или каталог отчётов
+ * @returns Снимок файлов для сравнения после прогона
+ */
+export async function snapshotReports(target: ReportTarget): Promise<ReportSnapshot> {
+	const before = new Map<string, Stats>();
+	for (const file of await collectReportFiles(target.path, target.format)) {
+		try {
+			before.set(file, await fs.stat(file));
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+				throw error;
+			}
+		}
+	}
+	return before;
+}
+
+function isFresh(file: string, stat: Stats, before: number | ReportSnapshot): boolean {
+	if (typeof before === 'number') {
+		return stat.mtimeMs >= before;
+	}
+	const previous = before.get(file);
+	return !previous || previous.mtimeMs !== stat.mtimeMs || previous.ctimeMs !== stat.ctimeMs
+		|| previous.size !== stat.size || previous.ino !== stat.ino;
 }
 
 /**
@@ -62,16 +96,16 @@ export async function readRunSummary(
 /** Читает свежие результаты один раз для сводки агента и панели тестирования. */
 export async function readRunReport(
 	reportPath: string,
-	notBeforeMs: number,
+	before: number | ReportSnapshot,
 	format: RunReportFormat
 ): Promise<{ cases: JUnitCase[]; stats: TestRunStats } | undefined> {
-	const files = await collectReportFiles(reportPath, format === 'cucumber' ? '.json' : '.xml');
+	const files = await collectReportFiles(reportPath, format);
 	const cases: JUnitCase[] = [];
 	let freshFiles = 0;
 	for (const file of files) {
 		try {
 			const stat = await fs.stat(file);
-			if (stat.mtimeMs < notBeforeMs) {
+			if (!isFresh(file, stat, before)) {
 				continue;
 			}
 			const content = await fs.readFile(file, 'utf8');
