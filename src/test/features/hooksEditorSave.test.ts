@@ -48,7 +48,7 @@ suite('редактор хуков: сохранение', () => {
 	});
 
 	/** Открывает файл в редакторе и отправляет сообщение формы. Возвращает ответы форме. */
-	async function send(text: string, message: unknown, failSave = false): Promise<{ type: string }[]> {
+	async function send(text: string, message: object, failSave = false): Promise<{ type: string }[]> {
 		fs.writeFileSync(file, text, 'utf8');
 		const posted: { type: string }[] = [];
 		const onDispose: (() => void)[] = [];
@@ -75,7 +75,7 @@ suite('редактор хуков: сохранение', () => {
 		const session = failSave ? Object.create(doc, { save: { value: async () => false } }) as vscode.TextDocument : doc;
 		await provider.resolveCustomTextEditor(session, panel);
 		assert.ok(receive, 'редактор не слушает форму');
-		await receive(message);
+		await receive({ version: doc.version, ...message });
 		return posted;
 	}
 
@@ -83,6 +83,13 @@ suite('редактор хуков: сохранение', () => {
 	async function save(text: string): Promise<string[]> {
 		return (await send(text, { type: 'save', data: NEW })).map((message) => message.type);
 	}
+
+	test('запоздавшая запись формы не заменяет новую версию файла', async () => {
+		const original = `{"hooks":{${OWN}}}`;
+		const posted = await send(original, { type: 'save', data: NEW, version: 0 });
+		assert.ok(posted.some(message => message.type === 'saveFailed'));
+		assert.strictEqual(fs.readFileSync(file, 'utf8'), original);
+	});
 
 	test('результат проверки называет свою команду и фазу', async () => {
 		const target = { commandId: '1c-platform-tools.test.configure', phase: 'pre' };

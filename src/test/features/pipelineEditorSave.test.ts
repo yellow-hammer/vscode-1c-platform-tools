@@ -51,7 +51,7 @@ suite('редактор пайплайнов: сохранение', () => {
 	});
 
 	/** Открывает файл в редакторе и сохраняет форму. Возвращает типы ответов форме. */
-	async function save(text: string, failSave = false): Promise<string[]> {
+	async function save(text: string, failSave = false, version?: number): Promise<string[]> {
 		fs.writeFileSync(file, text, 'utf8');
 		const posted: string[] = [];
 		const onDispose: (() => void)[] = [];
@@ -78,9 +78,16 @@ suite('редактор пайплайнов: сохранение', () => {
 		const session = failSave ? Object.create(doc, { save: { value: async () => false } }) as vscode.TextDocument : doc;
 		await provider.resolveCustomTextEditor(session, panel);
 		assert.ok(receive, 'редактор не слушает форму');
-		await receive({ type: 'save', data: [NEW] });
+		await receive({ type: 'save', data: [NEW], version: version ?? doc.version });
 		return posted;
 	}
+
+	test('запоздавшая запись формы не заменяет новую версию файла', async () => {
+		const original = `{"pipelines":[${OWN}]}`;
+		const posted = await save(original, false, 0);
+		assert.ok(posted.includes('saveFailed'));
+		assert.strictEqual(fs.readFileSync(file, 'utf8'), original);
+	});
 
 	test('файл с ошибкой не перезаписывается', async () => {
 		const broken = `{"pipelines":[${OWN},]}`;

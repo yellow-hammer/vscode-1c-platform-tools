@@ -323,7 +323,7 @@ document.getElementById('addPipeline').addEventListener('click', () => {
 document.getElementById('paletteFilter').addEventListener('input', renderPalette);
 document.getElementById('runButton').addEventListener('click', () => {
 	const pipeline = current();
-	if (!pipeline || saving || optionsProblem() || modelError) { return; }
+	if (!pipeline || saving || fileChanged || optionsProblem() || modelError) { return; }
 	// Запускается то, что записано в файле: несохранённые правки сначала уходят на диск
 	if (isDirty() || pendingEdit) {
 		pendingRun = pipeline.id;

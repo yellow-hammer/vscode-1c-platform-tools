@@ -37,7 +37,8 @@ function hooksProjectRoot(uri: vscode.Uri): string {
 
 /** Сообщения из формы в расширение */
 type WebviewMessage =
-	| { type: 'save'; data: HooksModel['hooks'] }
+	| { type: 'conflict' }
+	| { type: 'save'; version: number; data: HooksModel['hooks'] }
 	| { type: 'pickCommand' }
 	| { type: 'dryRun'; commandId: string; phase: 'pre' | 'post' | 'onError' }
 	| { type: 'error'; message: string }
@@ -116,7 +117,7 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 		let writing = false;
 		const post = (): void => {
 			if (writing) { return; }
-			void webviewPanel.webview.postMessage({ type: 'model', model: this.buildModel(document) });
+			void webviewPanel.webview.postMessage({ type: 'model', version: document.version, model: this.buildModel(document) });
 		};
 
 		const subscription = vscode.workspace.onDidChangeTextDocument((event) => {
@@ -132,7 +133,17 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 		});
 
 		webviewPanel.webview.onDidReceiveMessage(async (message: WebviewMessage) => {
+			if (message.type === 'conflict') {
+				void vscode.window.showWarningMessage('Файл изменился. Выберите версию внизу редактора.');
+				return;
+			}
 			if (message.type === 'save') {
+				// Кнопку могли нажать до того, как в форму пришла новая версия.
+				if (message.version !== document.version) {
+					void webviewPanel.webview.postMessage({ type: 'saveFailed', message: 'Файл изменился' });
+					post();
+					return;
+				}
 				if (readDocument(document).error !== undefined) {
 					// Запись идёт целиком и стёрла бы хуки, которых форма не видит
 					void webviewPanel.webview.postMessage({ type: 'saveFailed' });
@@ -150,7 +161,7 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 				}
 				// Правка действует со следующей команды, а не после перезагрузки окна
 				invalidateHooksCache(hooksProjectRoot(document.uri));
-				void webviewPanel.webview.postMessage({ type: 'saved' });
+				void webviewPanel.webview.postMessage({ type: 'saved', version: document.version });
 				post();
 				// Дерево команд показывает сохранённое: обновляем сразу, не дожидаясь наблюдателя за файлами
 				await vscode.commands.executeCommand('1c-platform-tools.tools.refresh', { silent: true });
