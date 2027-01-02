@@ -61,8 +61,14 @@ export interface CredentialSetDraft {
 	/** Роль набора: она же группа в списке. */
 	kind: CredentialRole;
 	hasPassword: boolean;
-	/** Введённый пароль; undefined — не трогали. */
+	/** Пустое поле оставляет сохранённый пароль. */
 	password?: string;
+	clearPassword?: boolean;
+}
+
+/** Одна и та же правка пароля для проверки входа и записи набора. */
+export function passwordChange(draft: CredentialSetDraft): string | undefined {
+	return draft.clearPassword === true ? '' : draft.password || undefined;
 }
 
 /** Что выбрано в форме: подключение или набор. */
@@ -605,9 +611,10 @@ export class ClusterConnectionsEditor {
 				user: draft.user.trim(),
 				kind: draft.kind,
 			};
+			const password = passwordChange(draft);
 			const saved = draft.id && this.credentials.get(draft.id)
-				? await this.credentials.update(draft.id, input, draft.password)
-				: await this.credentials.add(input, draft.password ?? '');
+				? await this.credentials.update(draft.id, input, password)
+				: await this.credentials.add(input, password ?? '');
 			if (saved) {
 				savedSets.set(draft.id, saved.id);
 			}
@@ -738,7 +745,7 @@ export class ClusterConnectionsEditor {
 			return;
 		}
 
-		let password = draft.password;
+		let password = passwordChange(draft);
 		if (password === undefined && draft.id) {
 			password = await this.credentials.password(draft.id);
 		}

@@ -278,7 +278,7 @@ export class ClusterCredentialStore {
 	 *
 	 * @param id - Идентификатор
 	 * @param input - Новые данные
-	 * @param password - Новый пароль; undefined — не менять
+	 * @param password - Новый пароль, пустая строка удаляет пароль, undefined оставляет прежний
 	 * @returns Обновлённый набор или undefined
 	 */
 	async update(
@@ -293,7 +293,7 @@ export class ClusterCredentialStore {
 		set.name = input.name.trim();
 		set.user = input.user.trim();
 		set.kind = input.kind;
-		if (password !== undefined && password !== '') {
+		if (password !== undefined) {
 			await this.setPassword(id, password);
 		}
 		await this.saveSets();
