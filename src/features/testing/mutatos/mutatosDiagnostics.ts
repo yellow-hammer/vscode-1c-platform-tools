@@ -6,8 +6,8 @@
  */
 
 import * as fs from 'node:fs';
-import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { reportWatchPattern } from '../../diagnostics/reportWatchPattern';
 import type { SurvivedMutant } from './mutatosReport';
 
 /** Источник замечаний в Problems. */
@@ -80,17 +80,7 @@ export function disposeMutatosDiagnostics(): void {
  */
 function watchReport(report: string, root: string): void {
 	reportWatcher?.dispose();
-	const relative = path.relative(root, report);
-	let pattern: vscode.RelativePattern;
-	if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
-		pattern = new vscode.RelativePattern(vscode.Uri.file(path.dirname(report)), path.basename(report));
-	} else {
-		// Удаление каталога приходит событием о каталоге, а не о файлах в нём
-		const segments = relative.split(path.sep);
-		const chain = segments.map((_, index) => segments.slice(0, index + 1).join('/'));
-		pattern = new vscode.RelativePattern(vscode.Uri.file(root), `{${chain.join(',')}}`);
-	}
-	const watcher = vscode.workspace.createFileSystemWatcher(pattern, true, true, false);
+	const watcher = vscode.workspace.createFileSystemWatcher(reportWatchPattern(root, report), true, true, false);
 	const onDelete = watcher.onDidDelete(() => {
 		if (!fs.existsSync(report)) {
 			clearSurvivors();

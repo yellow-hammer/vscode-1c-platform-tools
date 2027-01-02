@@ -2,6 +2,8 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { setTimeout as delay } from 'node:timers/promises';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { writeLocalRunner, writeFlakyRunner } from '../fixtures/helpers/vrunnerStub';
 
@@ -69,6 +71,32 @@ suite('версия vanessa-runner: переустановка в другом �
 	teardown(() => {
 		for (const dir of [root, other]) {
 			fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+		}
+	});
+
+	test('замена каталога oscript_modules обновляет версию именно этого проекта', async function () {
+		this.timeout(25_000);
+		// Глобальный наблюдатель VS Code получает события только из рабочей области.
+		const workspace = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(__filename))?.uri.fsPath;
+		assert.ok(workspace);
+		const project = fs.mkdtempSync(path.join(workspace, 'runner-replace-'));
+		writeLocalRunner(project, '2.6.0');
+		const watch = vrunner.watchVRunnerInstallation();
+		try {
+			await vrunner.runWithProjectRoot(project, async () => {
+				await vrunner.getVRunnerVersion();
+				assert.strictEqual(vrunner.getCachedVRunnerVersionLabel(), '2.6.0');
+				await delay(1000);
+				fs.renameSync(path.join(project, 'oscript_modules'), path.join(project, 'old'));
+				writeLocalRunner(project, '3.0.0');
+				for (let i = 0; i < 120 && vrunner.getCachedVRunnerVersionLabel() !== '3.0.0'; i++) {
+					await delay(100);
+				}
+				assert.strictEqual(vrunner.getCachedVRunnerVersionLabel(), '3.0.0');
+			});
+		} finally {
+			watch.dispose();
+			fs.rmSync(project, { recursive: true, force: true, maxRetries: 3 });
 		}
 	});
 

@@ -8,6 +8,7 @@ import {
 	syntaxCheckJUnitPathFromEnv,
 	syntaxCheckGroupByMetadataFromEnv,
 } from '../testing/projectTestConfig';
+import { reportWatchPattern } from './reportWatchPattern';
 import { parseSyntaxCheckFindings, SyntaxCheckFinding, SyntaxCheckSeverity } from './syntaxCheckJUnit';
 import { resolveProjectLayout, sourceEntry, type SourceRoot } from '../../shared/projectLayout';
 import { resolveMetadataInRoots } from '../tools/terminalLinks';
@@ -108,16 +109,12 @@ export class SyntaxCheckDiagnostics implements vscode.Disposable {
 				this.reconfigurableListeners.push(...listeners);
 				return;
 			}
-			const junitWatcher = vscode.workspace.createFileSystemWatcher(buildWatchPattern(root, junitAbs));
+			const junitWatcher = vscode.workspace.createFileSystemWatcher(reportWatchPattern(root, junitAbs));
 			listeners.push(
 				junitWatcher,
 				junitWatcher.onDidChange(() => void this.refreshRoot(root, generation)),
 				junitWatcher.onDidCreate(() => void this.refreshRoot(root, generation)),
-				junitWatcher.onDidDelete(() => {
-					if (generation === this.generation) {
-						this.clear();
-					}
-				})
+				junitWatcher.onDidDelete(() => void this.refreshRoot(root, generation))
 			);
 			this.reconfigurableListeners.push(...listeners);
 
@@ -389,21 +386,6 @@ async function resolveFallbackUri(configuration: SourceRoot | undefined, root: s
 		return vscode.Uri.file(descriptor);
 	}
 	return vscode.Uri.file(path.join(root, 'env.json'));
-}
-
-/**
- * Строит шаблон слежения за файлом отчёта
- *
- * Внутри workspace — относительно корня (рекурсивный watcher ловит создание во
- * вложенных каталогах, даже если каталог отчёта ещё не существует). Вне workspace
- * — по базовому каталогу файла.
- */
-function buildWatchPattern(root: string, junitAbs: string): vscode.RelativePattern {
-	const rel = path.relative(root, junitAbs);
-	if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-		return new vscode.RelativePattern(root, rel.split(path.sep).join('/'));
-	}
-	return new vscode.RelativePattern(vscode.Uri.file(path.dirname(junitAbs)), path.basename(junitAbs));
 }
 
 async function fileExists(absPath: string): Promise<boolean> {
