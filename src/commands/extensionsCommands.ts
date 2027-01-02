@@ -66,7 +66,7 @@ import { VRUNNER_FEATURES, isAtLeast } from '../shared/vrunnerVersion';
 import { resolveProjectLayout } from '../shared/projectLayout';
 import { showTextTask } from '../features/tasks/vrunnerTask';
 import { CONVERTED_CONFIGURATION_DIR, convertSourcesWithEdt, designerExtensionBase } from '../features/edt/edtConvert';
-import { EDT_NOT_FOUND_MESSAGE, readEdtSettings, resolveEdt } from '../features/edt/edtRunner';
+import { readEdtSettings, resolveEdtCli } from '../features/edt/edtRunner';
 import { readSourceProperty } from '../features/metadata/sourceProperties';
 import { downloadMatchesAsset, fetchJson, githubHeaders, resolveGithubToken, showStatus, streamDownload } from '../shared/githubReleaseLoader';
 import { installExtensionLicenses } from '../features/testing/extensionLicenses';
@@ -720,8 +720,9 @@ export class ExtensionsCommands extends BaseCommand {
 		if (!workspaceRoot) {
 			return;
 		}
-		if (!resolveEdt(readEdtSettings(workspaceRoot))) {
-			return this.reportUnavailable(EDT_NOT_FOUND_MESSAGE, opts);
+		const cli = resolveEdtCli(readEdtSettings(workspaceRoot));
+		if ('error' in cli) {
+			return this.reportUnavailable(cli.error, opts);
 		}
 
 		const extensions = (await this.activeExtensions()).map((extension) => ({

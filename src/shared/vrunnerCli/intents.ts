@@ -28,8 +28,8 @@ export type CommonArgs = readonly string[];
 
 /** Параметры 1cedtcli, когда проект EDT загружает vanessa-runner 3. Адаптер 2.x поле не передаёт. */
 export interface EdtRunnerArgs {
-	/** Путь к `1cedtcli`. */
-	cli: string;
+	/** Путь к `1cedtcli`. Без него vrunner сам ищет CLI. */
+	cli?: string;
 	/** Каталог рабочей области EDT. */
 	workspace: string;
 	/** Таймаут команды, секунды. */

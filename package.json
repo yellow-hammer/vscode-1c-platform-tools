@@ -5459,13 +5459,13 @@
             "type": "boolean",
             "default": false,
             "scope": "resource",
-            "description": "Использовать Docker для выполнения команд vrunner. Включает выполнение команд vrunner через Docker-контейнер вместо локального выполнения."
+            "description": "Выполнять команды vrunner и пакетные команды 1C:EDT в Docker."
           },
           "1c-platform-tools.docker.image": {
             "type": "string",
             "default": "",
             "scope": "resource",
-            "description": "Docker-образ для выполнения команд vrunner. Образ должен содержать установленную платформу 1С:Предприятие и vanessa-runner. Пример: 'myregistry/onec-image:8.3.25' или 'localhost/onec-image:latest'. Если не указан, будет показана ошибка с инструкцией."
+            "description": "Общий образ для vrunner и 1C:EDT. По умолчанию запускает vrunner. Для команд 1C:EDT нужны 1cedtcli в PATH и совместимая Java."
           },
           "1c-platform-tools.docker.runArgs": {
             "type": "array",

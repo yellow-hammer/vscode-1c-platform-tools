@@ -214,6 +214,14 @@ suite('commandUtils', () => {
 		assert.strictEqual(result, `${shPrefix}docker run --rm -v /home/ws:/workspace -w /workspace vrunner:8.3.27 vanessa`);
 	});
 
+	test('1cedtcli запускается вместо vrunner в том же образе с параметрами проекта', () => {
+		const result = buildDockerCommand('vrunner:8.3.27-edt', ['-command', 'validate'], '/home/ws', 'sh', {
+			entrypoint: '1cedtcli', runArgs: ['--network', 'none'],
+		});
+		assert.ok(result.includes('--network none --init'));
+		assert.ok(result.endsWith('--entrypoint 1cedtcli vrunner:8.3.27-edt -command validate'));
+	});
+
 	test('dockerRunArgs отдаёт путь проекта одним аргументом без кавычек', () => {
 		assert.deepStrictEqual(
 			dockerRunArgs('vrunner:8.3.27', ['vanessa', '--settings', 'env one.json'], String.raw`C:\ws & dir`, { containerName: '1cpt-run-test' }),

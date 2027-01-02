@@ -33,13 +33,12 @@ import {
 import { runEdtExports, runEdtImports, type EdtBridgeContext } from '../features/edt/edtBridgeRunner';
 import { TaskOutputChain } from '../features/tasks/vrunnerTask';
 import {
-	EDT_NOT_FOUND_MESSAGE,
 	edtExitMessage,
 	edtFailureMessage,
 	edtProjectName,
 	edtStagingRoot,
 	readEdtSettings,
-	resolveEdt,
+	resolveEdtCli,
 	type EdtRunResult,
 } from '../features/edt/edtRunner';
 import { notifyQuiet } from '../shared/notify';
@@ -766,9 +765,9 @@ export abstract class BaseCommand {
 		if (workspaceRoot === undefined || !plans.some(({ exports, imports }) => exports.length > 0 || imports.length > 0)) {
 			return { intents: rewritten };
 		}
-		const installed = resolveEdt(readEdtSettings(workspaceRoot)) !== undefined;
-		if (!installed && !grouped) {
-			return (await this.reportUnavailable(EDT_NOT_FOUND_MESSAGE, opts)) ?? 'blocked';
+		const cli = resolveEdtCli(readEdtSettings(workspaceRoot));
+		if ('error' in cli && !grouped) {
+			return (await this.reportUnavailable(cli.error, opts)) ?? 'blocked';
 		}
 		const baseOf = await this.edtBaseProjectResolver(workspaceRoot);
 		const exportWithBase = (step: EdtExportStep): EdtExportStep =>
@@ -780,8 +779,8 @@ export abstract class BaseCommand {
 			const context = (io: CommandGroupIO): EdtBridgeContext =>
 				({ workspaceRoot, buildDir, output: new TaskOutputChain(true, io) });
 			const stages = plans.map(({ exports, imports }): Pick<CommandGroup, 'prepare' | 'finish'> => {
-				if (!installed && (exports.length > 0 || imports.length > 0)) {
-					return { prepare: async () => ({ exitCode: 1, error: EDT_NOT_FOUND_MESSAGE }) };
+				if ('error' in cli && (exports.length > 0 || imports.length > 0)) {
+					return { prepare: async () => ({ exitCode: 1, error: cli.error }) };
 				}
 				return {
 					prepare: exports.length === 0 ? undefined :

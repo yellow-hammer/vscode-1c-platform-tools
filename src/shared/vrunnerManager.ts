@@ -31,8 +31,7 @@ import {
 	textTokens,
 	type DockerMount,
 } from './dockerPaths';
-import { edtTemporaryDir } from './edtStaging';
-import { isEdtProject } from './projectLayout';
+import { edtDockerMounts } from './edtStaging';
 import { logger } from './logger';
 import { setTerminalOscriptBinDir } from './terminalEnv';
 import { dockerCommandRun, dockerContainerName } from './dockerRun';
@@ -128,8 +127,7 @@ const onThisMachine = new AsyncLocalStorage<boolean>();
 /** Запуск клиента 1С с окном: см. VRunnerManager.runWithWindow. */
 const withWindow = new AsyncLocalStorage<boolean>();
 
-/** Временный каталог проекта EDT в контейнере. */
-const EDT_STAGING_IN_CONTAINER = '/edt-staging';
+export const DOCKER_IMAGE_REQUIRED = 'Укажите образ в настройке 1c-platform-tools.docker.image.';
 
 /** Команды, которым база не нужна. */
 const NO_INFOBASE_COMMANDS = new Set(['version', '--version', 'help', '--help']);
@@ -440,12 +438,9 @@ export class VRunnerManager {
 		if (root === undefined) {
 			return '';
 		}
-		if (!this.dockerEnabled()) {
-			return projectRootKey(root);
-		}
-		// У каждого образа и у этой машины vrunner свой
-		const image = projectConfiguration(root).get<string>('docker.image', '').trim();
-		return `${projectRootKey(root)}|docker|${image}`;
+		const image = this.getDockerImage(root);
+		// У каждого образа и у этой машины vrunner свой.
+		return image === undefined ? projectRootKey(root) : `${projectRootKey(root)}|docker|${image}`;
 	}
 
 	/**
@@ -942,7 +937,7 @@ export class VRunnerManager {
 	 * @returns Разобранная версия или undefined
 	 */
 	private async detectVRunnerVersion(cacheKey: string): Promise<VRunnerVersion | undefined> {
-		const inDocker = this.dockerEnabled();
+		const inDocker = this.getDockerImage() !== undefined;
 		let version = await this.detectVRunnerVersionFromCli();
 
 		// Установка в проекте описывает vrunner этой машины, а не образа
@@ -1563,12 +1558,14 @@ export class VRunnerManager {
 	 * @returns true, если команды идут в контейнер
 	 */
 	public async shouldUseDocker(): Promise<boolean> {
-		return this.dockerEnabled();
+		return this.getDockerImage() !== undefined;
 	}
 
-	private dockerEnabled(): boolean {
-		return onThisMachine.getStore() !== true
-			&& projectConfiguration(this.getEffectiveRoot()).get<boolean>('docker.enabled', false);
+	/** undefined при локальном запуске, пустая строка при включённом Docker без образа. */
+	public getDockerImage(root = this.getEffectiveRoot()): string | undefined {
+		const config = projectConfiguration(root);
+		return onThisMachine.getStore() !== true && config.get<boolean>('docker.enabled', false)
+			? config.get<string>('docker.image', '').trim() : undefined;
 	}
 
 	/**
@@ -1591,24 +1588,6 @@ export class VRunnerManager {
 	 */
 	public runWithWindow<T>(action: () => T): T {
 		return withWindow.run(true, action);
-	}
-
-	/**
-	 * Docker-образ проекта из настройки `docker.image`.
-	 *
-	 * @returns Docker-образ для выполнения команд
-	 * @throws {Error} Если образ не указан
-	 */
-	public getDockerImage(): string {
-		const image = projectConfiguration(this.getEffectiveRoot()).get<string>('docker.image', '').trim();
-		if (!image) {
-			throw new Error(
-				'Docker-образ не указан в настройках. Укажите образ в настройках расширения ' +
-				'(1c-platform-tools.docker.image). Пример: "myregistry/onec-image:8.3.25" или ' +
-				'"localhost/onec-image:latest". Образ должен содержать установленную платформу 1С:Предприятие и vanessa-runner.'
-			);
-		}
-		return image;
 	}
 
 	/**
@@ -1662,8 +1641,7 @@ export class VRunnerManager {
 	/**
 	 * Готовит запуск команд vrunner в контейнере.
 	 *
-	 * Контейнеру видны каталог проекта и временный каталог проекта EDT: путь или
-	 * файловая база вне них отклоняют запуск до старта контейнера.
+	 * Вне проекта подключаем только нужные команде каталоги 1C:EDT.
 	 *
 	 * @param argsArray - Наборы аргументов команд vrunner
 	 * @returns Подготовленный запуск либо причина отказа
@@ -1673,15 +1651,13 @@ export class VRunnerManager {
 		if (!root) {
 			return { error: 'Для использования Docker необходимо открыть рабочую область' };
 		}
-		let image: string;
-		try {
-			image = this.getDockerImage();
-		} catch (error) {
-			return { error: (error as Error).message };
+		const image = this.getDockerImage(root);
+		if (!image) {
+			return { error: DOCKER_IMAGE_REQUIRED };
 		}
-		const extra: DockerMount[] = isEdtProject(root)
-			? [{ host: edtTemporaryDir(root), container: EDT_STAGING_IN_CONTAINER }]
-			: [];
+		const workspace = argsArray.some(args => args.includes('--edt-workspace'))
+			? projectConfiguration(root).get<string>('edt.workspace', '').trim() : '';
+		const extra = edtDockerMounts(root, workspace ? path.resolve(root, workspace) : undefined);
 		const visible: DockerMount[] = [{ host: root, container: CONTAINER_WORKSPACE }, ...extra];
 		const processed = argsArray.map((args) => this.processCommandArgsForDocker([...args], extra));
 		for (const args of processed) {
@@ -1696,19 +1672,23 @@ export class VRunnerManager {
 				return { error: `В Docker раннеру виден только каталог проекта, а база ${infobase} лежит вне его` };
 			}
 		}
-		const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root))?.uri.fsPath;
 		const used = (mount: DockerMount): boolean =>
 			processed.some((args) =>
 				argumentValues(args).some((value) => value === mount.container || value.startsWith(`${mount.container}/`))
 			);
+		return { image, argsArray: processed, ...this.dockerProject(root, extra.filter(used), withWindow.getStore() === true) };
+	}
+
+	/** Общие тома, окружение и параметры docker run для vrunner и 1cedtcli. */
+	public dockerProject(root: string, mounts: DockerMount[], publishPorts = false): Pick<DockerPlan, 'root' | 'options'> {
+		const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root))?.uri.fsPath;
+		const source = (dir: string) => dockerMountSource(dir, folder, process.env.LOCAL_WORKSPACE_FOLDER);
 		const runArgs = this.dockerRunArgsSetting(root);
 		return {
-			image,
-			argsArray: processed,
-			root: dockerMountSource(root, folder, process.env.LOCAL_WORKSPACE_FOLDER),
+			root: source(root),
 			options: {
-				mounts: extra.filter(used),
-				runArgs: withWindow.getStore() === true ? runArgs : withoutPublishedPorts(runArgs),
+				mounts: mounts.map(mount => ({ ...mount, host: source(mount.host) })),
+				runArgs: publishPorts ? runArgs : withoutPublishedPorts(runArgs),
 				envNames: Object.keys(this.activeEnvironment().variables),
 			},
 		};

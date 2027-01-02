@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { edtDockerArgs, readEdtSettings } from '../../features/edt/edtRunner';
 import type { CommandRun } from '../../shared/cancellableProcess';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { runWithProject } from '../../shared/workspaceProjects';
@@ -25,6 +26,36 @@ suite('Docker: режим проекта', () => {
 			assert.strictEqual(await vrunner.shouldUseDocker(), true);
 			assert.strictEqual(await vrunner.runOnThisMachine(() => vrunner.shouldUseDocker()), false);
 		});
+	});
+
+	test('1cedtcli и vrunner используют общий образ и рабочую область, GUI остаётся на хосте', async () => {
+		const image = 'registry.example/vrunner:8.3.27-edt';
+		const workspaceDir = path.resolve(PROJECT, '..', 'Область EDT');
+		const vrunner = VRunnerManager.getInstance();
+		try {
+			await config().update('edt.workspace', workspaceDir, vscode.ConfigurationTarget.Workspace);
+			await config().update('docker.image', image, vscode.ConfigurationTarget.Workspace);
+			await config().update('docker.enabled', true, vscode.ConfigurationTarget.Workspace);
+			await runWithProject(PROJECT, async () => {
+				const settings = readEdtSettings(PROJECT);
+				assert.strictEqual(settings.dockerImage, image);
+				assert.strictEqual(vrunner.runOnThisMachine(() => readEdtSettings(PROJECT).dockerImage), undefined);
+				const direct = edtDockerArgs({
+					cwd: PROJECT, workspaceDir, title: 'Проверка', command: 'validate', args: [],
+				}, settings);
+				assert.ok('args' in direct);
+				const runner = vrunner['dockerPlan']([['cf', 'load', '--increment', '--src-format', 'edt', '--edt-workspace', workspaceDir]]);
+				assert.ok(!('error' in runner), 'error' in runner ? runner.error : '');
+				assert.strictEqual(runner.image, image);
+				assert.deepStrictEqual(runner.options.mounts, direct.mounts);
+				assert.strictEqual(runner.argsArray[0].at(-1), direct.args[1]);
+			});
+			await config().update('docker.enabled', false, vscode.ConfigurationTarget.Workspace);
+			assert.strictEqual(readEdtSettings(PROJECT).dockerImage, undefined);
+		} finally {
+			await config().update('edt.workspace', undefined, vscode.ConfigurationTarget.Workspace);
+			await config().update('docker.image', undefined, vscode.ConfigurationTarget.Workspace);
+		}
 	});
 
 	test('порты из docker.runArgs публикуются только клиенту с окном', async () => {

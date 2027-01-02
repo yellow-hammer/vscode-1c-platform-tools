@@ -18,18 +18,20 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as vscode from 'vscode';
-import { buildProcessCommand } from '../../utils/commandUtils';
+import { buildDockerCommand, buildProcessCommand, PROCESS_HOST_SHELL } from '../../utils/commandUtils';
 import { createVRunnerTask, type TaskOutputChain } from '../tasks/vrunnerTask';
-import { runCancellableCommand } from '../../shared/cancellableProcess';
+import { CONTAINER_WORKSPACE, containerPath, type DockerMount } from '../../shared/dockerPaths';
+import { dockerCommandRun } from '../../shared/dockerRun';
+import { runCancellableCommand, type CommandRun } from '../../shared/cancellableProcess';
 import { logger } from '../../shared/logger';
 import { edtStartDataDirectory, findEdtInstallations, pickEdtInstallation, type EdtInstallation } from '../../shared/edtLocator';
 import { iniSetVm, javaExecutable, launcherJava, recordedJavaFeatures, requiredJavaFeature, vmFromIni } from '../ibases/edtStart';
 import { directoryKey, isEdtProject } from '../../shared/projectLayout';
-import { edtTemporaryDir } from '../../shared/edtStaging';
+import { edtDockerMounts, edtTemporaryDir } from '../../shared/edtStaging';
 import { projectConfiguration } from '../../shared/projectConfiguration';
 import { currentRoot } from '../../shared/workspaceProjects';
 import { ensureWorkspaceTrusted, WORKSPACE_TRUST_REQUIRED } from '../../shared/workspaceTrust';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { DOCKER_IMAGE_REQUIRED, VRunnerManager } from '../../shared/vrunnerManager';
 
 const log = logger.scope('edt');
 
@@ -76,8 +78,12 @@ const EDT_NOISE = [
 /** Строки стека Java. */
 const JAVA_STACK_LINE = /^(?:at \S|\.\.\. \d+ more|Caused by: |Suppressed: )/;
 
-/** Известные ответы 1cedtcli: русский и английский текст одного и того же отказа. */
+/** Известные ошибки запуска и выполнения команд 1cedtcli. */
 const EDT_FAILURES: { pattern: RegExp; explain: (match: RegExpMatchArray) => string }[] = [
+	{
+		pattern: /exec 1cedtcli failed: No such file or directory/,
+		explain: () => 'Не удалось запустить 1cedtcli в Docker. Проверьте, что он доступен в PATH образа.',
+	},
 	{
 		pattern: /рабочая область '[^']*' уже используется другим приложением|workspace .* is currently in use by another application/i,
 		explain: () => EDT_WORKSPACE_BUSY_MESSAGE,
@@ -228,6 +234,8 @@ function editorHoldsWorkspace(workspaceDir: string): boolean {
 
 /** Настройки раздела «1С:EDT». */
 export interface EdtSettings {
+	/** undefined при локальном запуске, пустая строка при включённом Docker без образа. */
+	dockerImage?: string;
 	/** Каталог установки или каталог со списком версий. */
 	path: string;
 	/** Версия при нескольких установленных. */
@@ -250,6 +258,7 @@ export interface EdtSettings {
 export function readEdtSettings(root: string | undefined = currentRoot()): EdtSettings {
 	const config = projectConfiguration(root);
 	return {
+		dockerImage: VRunnerManager.getInstance().getDockerImage(root),
 		path: config.get<string>('edt.path', ''),
 		version: config.get<string>('edt.version', ''),
 		workspace: config.get<string>('edt.workspace', ''),
@@ -267,6 +276,16 @@ export function readEdtSettings(root: string | undefined = currentRoot()): EdtSe
 export function resolveEdt(settings: EdtSettings = readEdtSettings()): EdtInstallation | undefined {
 	const { installations } = findEdtInstallations(settings.path);
 	return pickEdtInstallation(installations, settings.version);
+}
+
+/** Для пакетных команд в Docker локальная установка и Java не нужны. */
+export function resolveEdtCli(settings: EdtSettings): EdtInstallation | { image: string } | { error: string } {
+	if (settings.dockerImage !== undefined) {
+		return settings.dockerImage
+			? { image: settings.dockerImage }
+			: { error: DOCKER_IMAGE_REQUIRED };
+	}
+	return resolveEdt(settings) ?? { error: EDT_NOT_FOUND_MESSAGE };
 }
 
 /**
@@ -295,10 +314,9 @@ export function edtWorkspaceDir(
 	if (configured) {
 		return path.isAbsolute(configured) ? configured : path.join(workspaceRoot, configured);
 	}
-	if (isEdtProject(workspaceRoot)) {
-		return path.join(edtTemporaryDir(workspaceRoot), DEFAULT_WORKSPACE_DIR);
-	}
-	return path.resolve(workspaceRoot, buildPath, DEFAULT_WORKSPACE_DIR);
+	// Eclipse запоминает абсолютные пути проектов. На хосте и в контейнере они разные.
+	const dir = settings.dockerImage === undefined ? DEFAULT_WORKSPACE_DIR : 'edt-workspace-docker';
+	return path.resolve(workspaceRoot, edtStagingRoot(workspaceRoot, buildPath), dir);
 }
 
 /** Что запускаем. */
@@ -474,7 +492,7 @@ function declaredProjectName(projectDir: string): string | undefined {
  * Eclipse хранит внешний каталог в .location как URI с длиной в байтах (DataOutput.writeUTF).
  * Без .location проект находится в самой рабочей области под своим именем.
  */
-function registeredDirectory(record: string, local: string): string | undefined {
+function registeredDirectory(record: string, local: string, dockerRoot?: string): string | undefined {
 	const file = path.join(record, '.location');
 	if (!fs.existsSync(file)) {
 		return local;
@@ -491,7 +509,15 @@ function registeredDirectory(record: string, local: string): string | undefined 
 		if (end > data.length) {
 			return undefined;
 		}
-		return fileURLToPath(data.toString('utf8', start + prefix.length, end));
+		const url = data.toString('utf8', start + prefix.length, end);
+		if (dockerRoot) {
+			const directory = fileURLToPath(url, { windows: false });
+			if (directory !== CONTAINER_WORKSPACE && !directory.startsWith(CONTAINER_WORKSPACE + '/')) {
+				return undefined;
+			}
+			return path.join(dockerRoot, path.posix.relative(CONTAINER_WORKSPACE, directory));
+		}
+		return fileURLToPath(url);
 	} catch {
 		return undefined;
 	}
@@ -503,12 +529,13 @@ export function edtProjectsDir(workspaceDir: string): string {
 }
 
 /** В разных каталогах могут лежать одноимённые проекты. */
-function projectRegistration(projectDir: string, workspaceDir: string, name: string): EdtRunResult | undefined {
+function projectRegistration(projectDir: string, workspaceDir: string, name: string, root: string | undefined): EdtRunResult | undefined {
 	const record = path.join(edtProjectsDir(workspaceDir), name);
 	if (!fs.existsSync(record)) {
 		return undefined;
 	}
-	const directory = registeredDirectory(record, path.join(workspaceDir, name));
+	const dockerRoot = root && VRunnerManager.getInstance().getDockerImage(root) ? root : undefined;
+	const directory = registeredDirectory(record, path.join(workspaceDir, name), dockerRoot);
 	if (!directory || directoryKey(directory) !== directoryKey(projectDir)) {
 		const error = directory
 			? `Проект «${name}» подключён к 1С:EDT из другого каталога.`
@@ -519,8 +546,8 @@ function projectRegistration(projectDir: string, workspaceDir: string, name: str
 }
 
 /** Проверка для меню не запускает EDT и не показывает ошибок регистрации. */
-export function isEdtProjectRegistered(projectDir: string, workspaceDir: string): boolean {
-	return projectRegistration(projectDir, workspaceDir, edtProjectName(projectDir))?.exitCode === 0;
+export function isEdtProjectRegistered(projectDir: string, workspaceDir: string, root = currentRoot()): boolean {
+	return projectRegistration(projectDir, workspaceDir, edtProjectName(projectDir), root)?.exitCode === 0;
 }
 
 /**
@@ -547,7 +574,7 @@ export async function detachProject(
 		}
 		return notStarted('Не удалось определить имя проекта 1С:EDT.', output?.background === true);
 	}
-	const registration = projectRegistration(projectDir, workspaceDir, projectName);
+	const registration = projectRegistration(projectDir, workspaceDir, projectName, cwd);
 	if (!registration) {
 		return { exitCode: 0 };
 	}
@@ -583,7 +610,7 @@ export async function ensureProjectRegistered(
 	output?: TaskOutputChain
 ): Promise<EdtRunResult> {
 	const projectName = edtProjectName(projectDir);
-	const registration = projectRegistration(projectDir, workspaceDir, projectName);
+	const registration = projectRegistration(projectDir, workspaceDir, projectName, cwd);
 	if (registration) {
 		return registration.error ? notStarted(registration.error, output?.background === true) : registration;
 	}
@@ -596,6 +623,26 @@ export async function ensureProjectRegistered(
 		cwd,
 		output,
 	});
+}
+
+/** Пути команд EDT, в отличие от имён проектов, должны быть видны внутри контейнера. */
+export function edtDockerArgs(request: EdtCommand, settings: EdtSettings): { args: string[]; mounts: DockerMount[] } | { error: string } {
+	const root = request.cwd;
+	const mounts = edtDockerMounts(root, request.workspaceDir);
+	const visible = [{ host: root, container: CONTAINER_WORKSPACE }, ...mounts];
+	const workspaceDir = containerPath(request.workspaceDir, visible)!;
+	// Обрабатываем только пары ключ-значение команды. Имена проектов и vmargs передаём как есть.
+	const args = [...request.args];
+	for (let i = 0; i + 1 < args.length; i += 2) {
+		if (!['--project', '--configuration-files', '--file'].includes(args[i])) { continue; }
+		const host = path.resolve(root, args[i + 1]);
+		const mapped = containerPath(host, visible);
+		if (!mapped) {
+			return { error: `Путь недоступен 1C:EDT в Docker: ${host}. Выберите каталог внутри проекта.` };
+		}
+		args[i + 1] = mapped;
+	}
+	return { args: buildEdtArgs({ ...request, workspaceDir, args }, settings), mounts };
 }
 
 /**
@@ -629,10 +676,10 @@ export async function runEdtCommand(request: EdtCommand): Promise<EdtRunResult> 
 		return { exitCode: 1, error: environmentProblem };
 	}
 
-	const settings = readEdtSettings();
-	const installation = request.installation ?? resolveEdt(settings);
-	if (!installation) {
-		return notStarted(EDT_NOT_FOUND_MESSAGE, background);
+	const settings = readEdtSettings(request.cwd);
+	const tool = request.installation ?? resolveEdtCli(settings);
+	if ('error' in tool) {
+		return notStarted(tool.error, background);
 	}
 
 	// Рабочую область 1cedtcli не делит: следующая команда ждёт, пока закончится текущая
@@ -647,21 +694,34 @@ export async function runEdtCommand(request: EdtCommand): Promise<EdtRunResult> 
 		return notStarted(EDT_WORKSPACE_BUSY_MESSAGE, background);
 	}
 
-	const java = javaForEdtCli(installation, settings.java);
-	if (java.error) {
-		return notStarted(java.error, background);
+	let buildRun: () => CommandRun;
+	if ('image' in tool) {
+		const plan = edtDockerArgs(request, settings);
+		if ('error' in plan) {
+			return notStarted(plan.error, background);
+		}
+		const { root, options } = vrunner.dockerProject(request.cwd, plan.mounts);
+		buildRun = () => dockerCommandRun(containerName =>
+			buildDockerCommand(tool.image, plan.args, root, PROCESS_HOST_SHELL, { ...options, containerName, entrypoint: '1cedtcli' })
+		);
+		log.info(`EDT в Docker (${tool.image}): ${request.command}`);
+	} else {
+		const java = javaForEdtCli(tool, settings.java);
+		if (java.error) {
+			return notStarted(java.error, background);
+		}
+		const args = buildEdtArgs(request, settings, java.iniFile);
+		buildRun = () => ({ command: buildProcessCommand(tool.cli, args) });
+		log.info(`EDT ${tool.version}: ${request.command}`);
 	}
-	const args = buildEdtArgs(request, settings, java.iniFile);
-	// Задача исполняет команду процессом, а не терминалом пользователя: экранирование по оболочке процесса
-	const command = buildProcessCommand(installation.cli, args);
-	log.info(`EDT ${installation.version}: ${request.command}`);
 
 	let output = '';
 	let cancelled = false;
 	const onOutput = io?.onOutput ?? ((chunk: string) => { output = outputTail(output + chunk); });
 	const env = vrunner.launchEnv();
 	if (background) {
-		running = runCancellableCommand(command, { cwd: request.cwd, env, token: io?.token, onOutput })
+		const { command, onCancel, onCancelled } = buildRun();
+		running = runCancellableCommand(command, { cwd: request.cwd, env, token: io?.token, onOutput, onCancel, onCancelled })
 			.then((result) => {
 				cancelled = result.cancelled;
 				return result.exitCode >= 0 ? result.exitCode : 1;
@@ -670,12 +730,16 @@ export async function runEdtCommand(request: EdtCommand): Promise<EdtRunResult> 
 		running = new Promise<number>((resolve) => {
 			const task = createVRunnerTask({
 				name: request.title,
-				command: () => ({
-					command,
-					onCancel: () => {
-						cancelled = true;
-					},
-				}),
+				command: () => {
+					const run = buildRun();
+					return {
+						...run,
+						onCancel: () => {
+							cancelled = true;
+							return run.onCancel?.();
+						},
+					};
+				},
 				cwd: request.cwd,
 				env,
 				definition: { type: EDT_TASK_TYPE, command: request.command },

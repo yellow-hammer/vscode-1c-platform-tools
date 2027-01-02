@@ -3113,6 +3113,7 @@ export function registerMetadataFeature(
 			if (!componentsChanged && ![
 				'1c-platform-tools.metadata',
 				'1c-platform-tools.edt.workspace',
+				'1c-platform-tools.docker.enabled',
 				'1c-platform-tools.path.out',
 				'1c-platform-tools.path.onescriptTasks',
 				'1c-platform-tools.test.path.onescriptTests',

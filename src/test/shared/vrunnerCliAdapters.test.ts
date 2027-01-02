@@ -70,6 +70,15 @@ suite('vrunnerCli: адаптеры v2/v3', () => {
 		);
 	});
 
+	test('инкремент в Docker оставляет поиск 1cedtcli самому vrunner', () => {
+		const edt = { workspace: '/workspace/build/edt-workspace-docker', timeoutSeconds: 3600, vmargs: [] };
+		check(
+			{ kind: 'cf.loadFromSrc', src: 'ssl31', increment: true, updateDb: true, edt, common: conn },
+			[['update-dev', '--src', 'ssl31', '--git-increment', ...conn]],
+			[['cf', 'load', '--increment', '--src-format', 'edt', '--edt-workspace', edt.workspace, '--edt-timeout', '3600', ...conn, 'ssl31']]
+		);
+	});
+
 	test('cf.loadFromSrc без обновления БД', () => {
 		check(
 			{ kind: 'cf.loadFromSrc', src: 'src/cf', updateDb: false, common: conn },
