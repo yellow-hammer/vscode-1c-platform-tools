@@ -90,7 +90,7 @@ function valued(name: string, value: string): string[] {
 function edtSourceOptions(edt: EdtRunnerArgs): string[] {
 	const args = [
 		'--src-format', 'edt',
-		...valued('--edt-path', edt.cli),
+		...(edt.cli ? valued('--edt-path', edt.cli) : []),
 		...valued('--edt-workspace', edt.workspace),
 		...valued('--edt-timeout', String(edt.timeoutSeconds)),
 	];

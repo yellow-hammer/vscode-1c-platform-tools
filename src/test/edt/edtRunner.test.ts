@@ -14,6 +14,8 @@ import { buildProcessCommand } from '../../utils/commandUtils';
 import { runEdtImports } from '../../features/edt/edtBridgeRunner';
 import {
 	buildEdtArgs,
+	edtDockerArgs,
+	resolveEdtCli,
 	describeEdtFailure,
 	detachProject,
 	EDT_NOT_FOUND_MESSAGE,
@@ -24,6 +26,7 @@ import {
 	edtStagingRoot,
 	edtWorkspaceDir,
 	ensureProjectRegistered,
+	isEdtProjectRegistered,
 	explainEdtFailure,
 	outputTail,
 	runEdtCommand,
@@ -43,6 +46,67 @@ type ShowErrorMessage = typeof vscode.window.showErrorMessage;
 function settings(overrides: Partial<EdtSettings> = {}): EdtSettings {
 	return { path: '', version: '', workspace: '', timeoutSeconds: 3600, vmargs: [], java: '', ...overrides };
 }
+
+suite('команды 1C:EDT в Docker', () => {
+	const cwd = fixturePath('projectLayout', 'edt-workspace');
+	const docker = settings({ dockerImage: 'registry.example/vrunner:8.3.27-edt', vmargs: ['-Xmx4g'] });
+	const workspaceDir = edtWorkspaceDir(cwd, 'build', docker);
+
+	test('образ выбирается без локальной установки, пустая настройка не включает локальный запуск', () => {
+		assert.deepStrictEqual(resolveEdtCli(docker), { image: docker.dockerImage });
+		const missing = resolveEdtCli(settings({ dockerImage: '' }));
+		assert.ok('error' in missing && missing.error.includes('docker.image'));
+		assert.notStrictEqual(workspaceDir, edtWorkspaceDir(cwd, 'build', settings()));
+	});
+
+	test('если в образе есть только vrunner, ошибка указывает на недостающий CLI', () => {
+		const output = '[FATAL tini (7)] exec 1cedtcli failed: No such file or directory';
+		assert.ok(explainEdtFailure(output)?.includes('1cedtcli'));
+	});
+
+	test('проверка пишет отчёт в проект, сохраняя имя проекта и параметры JVM', () => {
+		const report = path.join(cwd, 'build', 'Мой отчёт.tsv');
+		const request = {
+			cwd, workspaceDir, command: 'validate', title: 'Проверка',
+			args: ['--file', report, '--project-name-list', 'УчётДемо'],
+		};
+		assert.deepStrictEqual(edtDockerArgs(request, docker), {
+			mounts: [],
+			args: ['-data', '/workspace/build/edt-workspace-docker', '-timeout', '3600', '-vmargs', '-Xmx4g',
+				'-command', 'validate', '--file', '/workspace/build/Мой отчёт.tsv', '--project-name-list', 'УчётДемо'],
+		});
+		assert.strictEqual(request.args[1], report);
+	});
+
+	test('импорт и выгрузка используют тот же временный том, что и vrunner', () => {
+		const project = path.join(cwd, 'ssl31');
+		const staging = edtStagingRoot(project, 'build');
+		const request = {
+			cwd: project, workspaceDir: edtWorkspaceDir(project, 'build', docker), title: 'Импорт', command: 'import',
+			args: ['--configuration-files', path.join(staging, 'cf'), '--project', project],
+		};
+		const plan = edtDockerArgs(request, docker);
+		assert.ok('args' in plan);
+		assert.deepStrictEqual(plan.mounts, [{ host: staging, container: '/edt-staging' }]);
+		assert.strictEqual(plan.args[1], '/edt-staging/edt-workspace-docker');
+		assert.deepStrictEqual(plan.args.slice(-4), ['--configuration-files', '/edt-staging/cf', '--project', '/workspace']);
+	});
+
+	test('отдельная рабочая область монтируется, произвольный путь за пределами проекта отклоняется', () => {
+		const area = path.resolve(cwd, '..', 'Область EDT');
+		const request = {
+			cwd, workspaceDir: area, command: 'export', title: 'Выгрузка',
+			args: ['--project-name', 'УчётДемо', '--configuration-files', 'build/cf'],
+		};
+		const plan = edtDockerArgs(request, docker);
+		assert.ok('args' in plan);
+		assert.deepStrictEqual(plan.mounts, [{ host: area, container: '/edt-workspace' }]);
+		assert.strictEqual(plan.args[1], '/edt-workspace');
+		assert.strictEqual(plan.args.at(-1), '/workspace/build/cf');
+		request.args[3] = '../рядом';
+		assert.ok('error' in edtDockerArgs(request, docker));
+	});
+});
 
 suite('запуск команд EDT', () => {
 	test('рабочая область и общие параметры идут до -command', () => {
@@ -504,6 +568,19 @@ suite('команда EDT, которую ждёт вызывающий', () => 
 		fs.mkdirSync(dir, { recursive: true });
 		return dir;
 	}
+
+	test('регистрация 1C:EDT в Docker относится только к каталогу проекта в /workspace', () => {
+		const dir = registration(installDir, 'Учёт');
+		fs.copyFileSync(fixturePath('edt', 'registration', 'docker.location'), path.join(dir, '.location'));
+		const image = mock.method(VRunnerManager.getInstance(), 'getDockerImage', () => 'vrunner:8.3.27-edt');
+		try {
+			const registered = (dir: string) => isEdtProjectRegistered(dir, installDir, installDir);
+			assert.ok(registered(path.join(installDir, 'Учёт')));
+			assert.ok(!registered(path.join(installDir, 'другой', 'Учёт')));
+		} finally {
+			image.mock.restore();
+		}
+	});
 
 	test('утрата .project не разрешает удаление подключённого расширения', async () => {
 		configuredWorkspace = installDir;

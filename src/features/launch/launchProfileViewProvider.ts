@@ -15,7 +15,7 @@ import { environmentLabel } from '../../shared/environments';
 import { configurationScope } from '../../shared/activeConfiguration';
 import { onDidChangeCurrentProject, onDidChangeProjects } from '../../shared/workspaceProjects';
 import { watchGitHead } from '../../shared/gitHeadWatch';
-import { edtProjectName, readEdtSettings, resolveEdt } from '../edt/edtRunner';
+import { edtProjectName, readEdtSettings, resolveEdtCli } from '../edt/edtRunner';
 
 /** Элемент плашки профиля. */
 function item(
@@ -135,13 +135,13 @@ export class LaunchProfileViewProvider implements vscode.TreeDataProvider<vscode
 
 	/** Проект EDT: его исходники раннер получает через 1cedtcli. */
 	private edtItem(project: string): vscode.TreeItem {
-		const installation = resolveEdt(readEdtSettings());
+		const cli = resolveEdtCli(readEdtSettings());
+		const version = 'error' in cli ? 'не найдена' : 'image' in cli ? 'Docker' : cli.version;
 		return item(
-			`1С:EDT: ${installation?.version ?? 'не найдена'}`,
-			installation ? 'verified' : 'warning',
-			installation
-				? `Проект ${project} идёт через 1cedtcli: выгрузка перед загрузкой, сборкой и тестами, импорт после выгрузки из базы.`
-				: `Проект ${project} в формате 1С:EDT, а 1cedtcli не найдена: команды над исходниками не выполнятся.`,
+			`1C:EDT: ${version}`,
+			'error' in cli ? 'warning' : 'verified',
+			'error' in cli ? cli.error
+				: `Проект ${project} идёт через 1cedtcli: выгрузка перед загрузкой, сборкой и тестами, импорт после выгрузки из базы.`,
 			{ command: '1c-platform-tools.edt.projectInfo', title: 'Сведения о проекте' }
 		);
 	}

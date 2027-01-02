@@ -305,6 +305,8 @@ export function joinCommands(commands: string[], shellType?: ShellType): string 
 
 /** Параметры запуска контейнера сверх образа и аргументов vrunner. */
 export interface DockerRunOptions {
+	/** Программа вместо стандартной точки входа vrunner. */
+	entrypoint?: string;
 	/** Имя контейнера, чтобы остановить его при отмене */
 	containerName?: string;
 	/** Каталоги хоста сверх каталога проекта */
@@ -353,6 +355,8 @@ function dockerRunPrefix(workspaceRoot: string, options: DockerRunOptions, hostP
 		'-w',
 		CONTAINER_WORKSPACE,
 		...(options.runArgs ?? []),
+		// При замене точки входа tini передаёт сигнал остановки всей группе процессов.
+		...(options.entrypoint ? ['--init', '-e', 'TINI_KILL_PROCESS_GROUP=1', '--entrypoint', options.entrypoint] : []),
 	];
 }
 
@@ -375,18 +379,10 @@ export function dockerRunArgs(
 }
 
 /**
- * Формирует команду Docker для выполнения vrunner в контейнере
+ * Формирует команду Docker с монтированием проекта. По умолчанию образ запускает vrunner.
  *
- * Создает команду `docker run` с монтированием workspace и выполнением vrunner внутри контейнера.
- * Автоматически нормализует пути для указанной оболочки. В контейнере всегда используется bash (Linux),
- * поэтому аргументы экранируются для bash, а не для оболочки хоста.
- * 
- * **Важно:** Предполагается, что Docker-образ имеет `ENTRYPOINT ["vrunner"]`, поэтому команда `vrunner`
- * не добавляется в аргументы. Если образ не имеет ENTRYPOINT, можно использовать `--entrypoint vrunner`
- * или указать `vrunner` явно в аргументах.
- * 
- * @param dockerImage - Docker-образ для выполнения команд (например, 'yellow-hammer/vrunner:8.3.27.1786')
- * @param vrunnerArgs - Аргументы команды vrunner (без префикса 'vrunner')
+ * @param dockerImage - Образ проекта
+ * @param vrunnerArgs - Аргументы программы без имени исполняемого файла
  * @param workspaceRoot - Корневая директория workspace (будет смонтирована в /workspace)
  * @param shellType - Тип оболочки терминала хоста (опционально, определяется автоматически)
  * @param options - Имя контейнера, дополнительные тома и параметры docker run
@@ -437,13 +433,7 @@ export function buildDockerCommandSequence(
 		.map((args) => `vrunner ${escapeCommandArgs(args, 'sh')}`)
 		.join(' && ')}`;
 	const dockerArgs = [
-		...dockerRunPrefix(workspaceRoot, options, (value) => normalizePathForShell(value, shell)),
-		// sh не передаёт сигнал остановки vrunner: его всей группе процессов раздаёт tini
-		'--init',
-		'-e',
-		'TINI_KILL_PROCESS_GROUP=1',
-		'--entrypoint',
-		'/bin/sh',
+		...dockerRunPrefix(workspaceRoot, { ...options, entrypoint: '/bin/sh' }, (value) => normalizePathForShell(value, shell)),
 		dockerImage,
 		'-c',
 	];

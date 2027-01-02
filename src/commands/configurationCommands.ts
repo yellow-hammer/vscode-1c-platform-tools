@@ -18,10 +18,9 @@ import {
 import { configurationScope } from '../shared/activeConfiguration';
 import { CONVERTED_CONFIGURATION_DIR, convertSourcesWithEdt } from '../features/edt/edtConvert';
 import {
-	EDT_NOT_FOUND_MESSAGE,
 	edtWorkspaceDir,
 	readEdtSettings,
-	resolveEdt,
+	resolveEdtCli,
 } from '../features/edt/edtRunner';
 import { logger } from '../shared/logger';
 import { decideUpdateDb } from '../features/configuration/updateDbDecision';
@@ -113,12 +112,13 @@ export class ConfigurationCommands extends BaseCommand {
 				return this.reportUnavailable(EDT_INCREMENT_NEEDS_V3, opts);
 			}
 			const settings = readEdtSettings(workspaceRoot);
-			const installation = resolveEdt(settings);
-			if (!installation) {
-				return this.reportUnavailable(EDT_NOT_FOUND_MESSAGE, opts);
+			// Инкремент считает сам vrunner. В контейнере он ищет 1cedtcli в своём PATH.
+			const tool = resolveEdtCli(settings);
+			if ('error' in tool) {
+				return this.reportUnavailable(tool.error, opts);
 			}
 			edt = {
-				cli: installation.cli,
+				cli: 'cli' in tool ? tool.cli : undefined,
 				workspace: edtWorkspaceDir(workspaceRoot, this.vrunner.getOutPath(), settings),
 				timeoutSeconds: settings.timeoutSeconds,
 				vmargs: settings.vmargs,
@@ -283,8 +283,9 @@ export class ConfigurationCommands extends BaseCommand {
 		if (!workspaceRoot) {
 			return;
 		}
-		if (!resolveEdt(readEdtSettings(workspaceRoot))) {
-			return this.reportUnavailable(EDT_NOT_FOUND_MESSAGE, opts);
+		const cli = resolveEdtCli(readEdtSettings(workspaceRoot));
+		if ('error' in cli) {
+			return this.reportUnavailable(cli.error, opts);
 		}
 
 		const source = (await configurationScope(workspaceRoot)).configuration;

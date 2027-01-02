@@ -296,13 +296,13 @@ export class MetadataSourceTreeItem extends vscode.TreeItem {
 	}
 
 	/** Изменился ли набор команд расширения после подключения или отключения в EDT. */
-	syncEdtRegistration(workspaceDir: string): boolean {
+	syncEdtRegistration(workspaceDir: string, root: string): boolean {
 		if (!this.edtExtensionDir) {
 			return false;
 		}
 		const token = ' mdEdtConnect';
 		const context = this.contextValue ?? '';
-		const connected = isEdtProjectRegistered(this.edtExtensionDir, workspaceDir);
+		const connected = isEdtProjectRegistered(this.edtExtensionDir, workspaceDir, root);
 		this.contextValue = context.replace(token, '') + (connected ? '' : token);
 		return this.contextValue !== context;
 	}
@@ -1740,7 +1740,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			}
 		}
 		for (const item of this._sourceItems) {
-			if (item.syncEdtRegistration(workspace) && notify) {
+			if (item.syncEdtRegistration(workspace, root) && notify) {
 				this._onDidChange.fire(item);
 			}
 		}
