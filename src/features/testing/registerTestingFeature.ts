@@ -1,4 +1,4 @@
-import { onDidChangeProjectLayout } from '../../shared/projectLayoutWatch';
+import { onDidChangeProjectLayout, watchTreeDirectories } from '../../shared/projectLayoutWatch';
 import { onDidChangeCurrentProject, onDidChangeProjects, runWithProject } from '../../shared/workspaceProjects';
 import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
 import * as vscode from 'vscode';
@@ -128,6 +128,7 @@ export function registerTestExplorer(params: {
 	// КАТАЛОГА — пересобираем дерево, чтобы не оставались элементы со старыми URI
 	const onRename = vscode.workspace.onDidRenameFiles(() => controller.scheduleRebuild());
 	const onDelete = vscode.workspace.onDidDeleteFiles(() => controller.scheduleRebuild());
+	const directories = watchTreeDirectories(() => controller.testFiles(), () => controller.scheduleRebuild());
 
 	return {
 		controller,
@@ -138,7 +139,8 @@ export function registerTestExplorer(params: {
 			onProjectsChange,
 			onCurrentProjectChange,
 			onRename,
-			onDelete
+			onDelete,
+			directories
 		],
 		rebuild: () => controller.scheduleRebuild()
 	};

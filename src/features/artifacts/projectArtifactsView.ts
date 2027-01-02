@@ -148,6 +148,19 @@ export class ProjectArtifactsTreeDataProvider
 		void this.refresh();
 	}
 
+	/** Пути собранных файлов всех проектов в последнем результате поиска. */
+	*binaryFiles(): Iterable<string> {
+		for (const result of this._scanResult ?? []) {
+			for (const group of [result.configurations, result.extensions, result.processors, result.reports, result.packages]) {
+				for (const item of group) {
+					if (item.kind === 'binary') {
+						yield item.uri.fsPath;
+					}
+				}
+			}
+		}
+	}
+
 	getViewMode(): ArtifactsViewMode {
 		return (
 			this._context.globalState.get<ArtifactsViewMode>(VIEW_MODE_KEY) ??

@@ -617,6 +617,15 @@ export class TestingController implements vscode.Disposable {
 		return { root, file: parent.item.uri.fsPath, method: this.caseMethodNames.get(item.id) ?? item.label };
 	}
 
+	/** Пути файлов текущего дерева, включая ещё не раскрытые узлы. */
+	*testFiles(): Iterable<string> {
+		for (const { item } of this.files.values()) {
+			if (item.uri) {
+				yield item.uri.fsPath;
+			}
+		}
+	}
+
 	/**
 	 * Переключает дерево на другой проект
 	 *

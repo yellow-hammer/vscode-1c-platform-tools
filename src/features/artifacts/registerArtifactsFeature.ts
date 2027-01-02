@@ -6,7 +6,7 @@ import {
 } from './projectArtifactsView';
 import { notifyQuiet } from '../../shared/notify';
 import { PACKAGE_EXTENSION } from '../../shared/packagedef';
-import { onDidChangeProjectLayout } from '../../shared/projectLayoutWatch';
+import { onDidChangeProjectLayout, watchTreeDirectories } from '../../shared/projectLayoutWatch';
 import { onDidChangeCurrentProject, onDidChangeProjects } from '../../shared/workspaceProjects';
 
 const log = logger.scope('artifacts');
@@ -55,6 +55,7 @@ export function registerArtifactsFeature(
 			watcher,
 		];
 	});
+	const directories = watchTreeDirectories(() => artifactsProvider.binaryFiles(), scheduleArtifactsRefresh);
 	const layoutSubscription = onDidChangeProjectLayout(scheduleArtifactsRefresh);
 	const projectsSubscription = onDidChangeProjects(scheduleArtifactsRefresh);
 	const currentProjectSubscription = onDidChangeCurrentProject(() => {
@@ -112,6 +113,7 @@ export function registerArtifactsFeature(
 		disposables: [
 			...artifactWatchers,
 			layoutSubscription,
+			directories,
 			projectsSubscription,
 			currentProjectSubscription,
 			debounceDispose,
