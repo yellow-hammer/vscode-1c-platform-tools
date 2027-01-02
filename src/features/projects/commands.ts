@@ -186,6 +186,7 @@ export function registerProjectsCommands(
 			input.buttons = [tagsButton];
 
 			let selectedTags: string[] | undefined;
+			let choosingTags = false;
 
 			input.onDidChangeValue(() => {
 				input.validationMessage = undefined;
@@ -227,18 +228,29 @@ export function registerProjectsCommands(
 
 			input.onDidTriggerButton(async (btn) => {
 				if (btn !== tagsButton) {return;}
-				const tags = await pickTags(projectStorage, selectedTags ?? [], {
-					useDefaultTags: true,
-					useNoTagsDefined: false,
-					allowAddingNewTags: true,
-				});
-				if (tags) {
-					selectedTags = tags;
-					input.prompt = tags.length > 0 ? `Теги: ${tags.join(', ')}` : 'Имя проекта';
+				// VS Code скрывает поле имени при открытии списка тегов.
+				choosingTags = true;
+				try {
+					const tags = await pickTags(projectStorage, selectedTags ?? [], {
+						useDefaultTags: true,
+						useNoTagsDefined: false,
+						allowAddingNewTags: true,
+					});
+					if (tags) {
+						selectedTags = tags;
+						input.prompt = tags.length > 0 ? `Теги: ${tags.join(', ')}` : 'Имя проекта';
+					}
+				} finally {
+					choosingTags = false;
+					input.show();
 				}
 			});
 
-			input.onDidHide(() => input.dispose());
+			input.onDidHide(() => {
+				if (!choosingTags) {
+					input.dispose();
+				}
+			});
 			input.show();
 		})
 	);
@@ -252,15 +264,16 @@ export function registerProjectsCommands(
 				});
 			} else {
 				void vscode.window
-					.showErrorMessage(
-						'Нет сохранённых проектов. Откройте папку и нажмите «Сохранить проект». Редактировать вручную?',
-						'Да'
+					.showInformationMessage(
+						'В избранном пока нет проектов.',
+						'Настроить избранное',
+						'Редактировать вручную'
 					)
 					.then((choice) => {
-						if (choice === 'Да' && reloadBeforeEdit(projectStorage)) {
-							projectStorage.push('Новый проект', 'C:\\путь\\к\\проекту');
+						if (choice === 'Настроить избранное') {
+							void vscode.commands.executeCommand('1c-platform-tools.projects.configureFavorites');
+						} else if (choice === 'Редактировать вручную' && reloadBeforeEdit(projectStorage)) {
 							projectStorage.save();
-							providers.refreshStorage();
 							void vscode.commands.executeCommand('1c-platform-tools.projects.editProjects');
 						}
 					});

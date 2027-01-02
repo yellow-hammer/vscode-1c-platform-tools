@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import { registerProjectsCommands } from '../../features/projects/commands';
 import type { OneCLocator } from '../../features/projects/oneCLocator';
 import type { Project } from '../../features/projects/project';
-import type { ProjectListItem } from '../../features/projects/projectsPicker';
+import { pickedFromItem, projectListItems, type ProjectListItem } from '../../features/projects/projectsPicker';
 import type { ProjectsProviders } from '../../features/projects/providers';
 import { ProjectsStack } from '../../features/projects/stack';
 import { ProjectStorage } from '../../features/projects/storage';
@@ -60,6 +60,72 @@ suite('избранные проекты: запись projects.json', () => {
 	}
 
 	const names = (): string[] => (JSON.parse(fs.readFileSync(file, 'utf8')) as { name: string }[]).map((item) => item.name);
+
+	test('для исчезнувшей папки из поиска обновляется список, а не одноимённое избранное', async () => {
+		const store = new ProjectStorage(file);
+		store.add('Демо', dir);
+		store.save();
+		const missing = path.join(dir, 'missing');
+		const items = projectListItems([], store.entries(), [{ label: 'Демо', description: missing }]);
+		const commands: string[] = [];
+		mock.method(vscode.commands, 'executeCommand', async (id: string) => commands.push(id));
+		mock.method(vscode.window, 'showErrorMessage', async (_title: string, action: unknown) => action);
+		const item = items.find((entry) => entry.path === missing);
+		assert.ok(item);
+		assert.strictEqual(pickedFromItem(item, false, store), undefined);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.deepStrictEqual(commands, ['1c-platform-tools.projects.refresh']);
+		assert.deepStrictEqual(names(), ['Демо']);
+	});
+
+	for (const accept of [true, false]) {
+		test(`возврат к имени проекта после ${accept ? 'выбора' : 'отмены выбора'} тегов`, async () => {
+			let trigger: (button: vscode.QuickInputButton) => Promise<void>;
+			let hide: () => void;
+			let save: () => Promise<void>;
+			let visible = false;
+			let disposed = false;
+			const input = {
+				buttons: [] as vscode.QuickInputButton[],
+				value: '',
+				show() { visible = !disposed; },
+				hide() { visible = false; hide(); },
+				dispose() { disposed = true; },
+				onDidChangeValue() {},
+				onDidAccept(handler: typeof save) { save = handler; },
+				onDidHide(handler: typeof hide) { hide = handler; },
+				onDidTriggerButton(handler: typeof trigger) { trigger = handler; },
+			};
+			mock.method(vscode.window, 'createInputBox', () => input);
+			mock.method(vscode.window, 'createQuickPick', () => {
+				let onAccept: () => void;
+				let onHide: () => void;
+				return {
+					selectedItems: [] as vscode.QuickPickItem[],
+					onDidAccept(handler: () => void) { onAccept = handler; },
+					onDidHide(handler: () => void) { onHide = handler; },
+					onDidTriggerButton() {},
+					hide() {},
+					dispose() {},
+					show() {
+						input.hide();
+						this.selectedItems = [{ label: 'Работа' }];
+						if (accept) { onAccept(); } else { onHide(); }
+					},
+				};
+			});
+			await run('saveProject', '', dir, 'Демо');
+			input.value = 'Мой проект';
+			await trigger!(input.buttons[0]);
+			assert.ok(visible);
+			assert.strictEqual(input.value, 'Мой проект');
+			await save!();
+			assert.ok(disposed);
+			const restored = new ProjectStorage(file);
+			restored.load();
+			assert.deepStrictEqual(restored.getByName(input.value)?.tags, accept ? ['Работа'] : []);
+		});
+	}
 
 	function projectsWithDuplicate(): Project[] {
 		const text = fs.readFileSync(fixturePath('projects', 'projects.json'), 'utf8');
