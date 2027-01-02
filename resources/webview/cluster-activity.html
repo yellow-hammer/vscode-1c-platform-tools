@@ -304,6 +304,10 @@ function rowDetails(row, actions) {
 	actions.append(toggle, details);
 }
 
+function connectionRef(row) {
+	return { id: row.id, processId: row.processId, infobaseId: row.infobaseId };
+}
+
 function rowActions(row) {
 	const actions = document.createElement('td');
 	actions.className = 'actions';
@@ -314,7 +318,7 @@ function rowActions(row) {
 			() => post({ type: 'terminate', id: row.id, label: row.label })));
 	} else if (kind === 'connections') {
 		actions.appendChild(actionButton('disconnectIcon', 'Разорвать', 'Разорвать соединение',
-			() => post({ type: 'disconnect', id: row.id, processId: row.processId, label: row.label })));
+			() => post({ type: 'disconnect', ...connectionRef(row), label: row.label })));
 	} else if (kind === 'infobases') {
 		actions.appendChild(actionButton('propertiesIcon', '', 'Открыть свойства базы',
 			() => post({ type: 'infobaseProperties', id: row.id })));
@@ -405,7 +409,7 @@ document.getElementById('bulk').addEventListener('click', () => {
 	if (kind === 'sessions') {
 		post({ type: 'terminateMany', ids: rowsToUse.map((row) => row.id) });
 	} else {
-		post({ type: 'disconnectMany', items: rowsToUse.map((row) => ({ id: row.id, processId: row.processId })) });
+		post({ type: 'disconnectMany', items: rowsToUse.map(connectionRef) });
 	}
 });
 document.getElementById('filter').addEventListener('input', (event) => {
