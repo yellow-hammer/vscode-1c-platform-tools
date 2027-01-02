@@ -58,6 +58,7 @@ interface PostedMessage {
 	type: string;
 	data?: {
 		connections: Array<{ id: string; name: string; agentSetId: string }>;
+		sets: Array<{ id: string; password?: string; clearPassword?: boolean }>;
 	};
 }
 
@@ -194,6 +195,36 @@ suite('повторное открытие карточки кластера', (
 		page.send(failed);
 		page.send({ type: 'reloadIfClean' });
 		assert.deepStrictEqual(page.posted.map(message => message.type), ['reload']);
+	});
+});
+
+suite('форма подключений: пароль набора', () => {
+	test('стирание ввода не удаляет пароль, явное удаление можно отменить и повторить', () => {
+		const page = loadPage('cluster-connections');
+		const set = { id: 'set-a', name: 'Админ', user: 'admin', kind: 'agent', hasPassword: true };
+		page.send({ type: 'model', model: { connections: [], sets: [set], selected: { kind: 'set', id: set.id } } });
+		const password = page.created.find((item) => item.type === 'password');
+		assert.ok(password);
+		for (const value of ['x', '']) {
+			password.value = value;
+			password.listeners.get('input')?.[0]?.();
+		}
+		const clear = () => {
+			const toggle = page.created.filter((item) => item.type === 'checkbox').at(-1);
+			assert.ok(toggle);
+			toggle.checked = true;
+			toggle.listeners.get('change')?.[0]?.();
+		};
+		assert.strictEqual(page.byId.get('saveButton')?.disabled, true);
+		clear();
+		assert.strictEqual(page.byId.get('saveButton')?.disabled, false);
+		page.byId.get('cancelButton')?.listeners.get('click')?.[0]?.();
+		assert.strictEqual(page.byId.get('saveButton')?.disabled, true);
+		clear();
+		page.byId.get('saveButton')?.listeners.get('click')?.[0]?.();
+		const saved = page.posted.find((message) => message.type === 'save')?.data?.sets[0];
+		assert.strictEqual(saved?.id, set.id);
+		assert.strictEqual(saved?.clearPassword, true);
 	});
 });
 

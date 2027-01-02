@@ -21,7 +21,7 @@
 		.main .row.address { grid-template-columns: minmax(0, 1fr) 128px; }
 		.main .address .field:last-child { grid-template-columns: auto minmax(0, 1fr); }
 		.main .field label { margin: 0; }
-		.main .field .validation { grid-column: 2; }
+		.main .field .validation, .main .field .check { grid-column: 2; }
 		.main .actions { margin-left: calc(var(--label-width) + var(--ui-space-5)); }
 	}
 	.side h2:not(:first-child) { border-top: 1px solid var(--line); padding-top: var(--ui-space-5); margin-top: var(--ui-space-4); }
@@ -237,12 +237,23 @@ function caption(text) {
 	return element;
 }
 
+// После правки или отмены проверка относится к прежним данным.
+function resetCheckResult() {
+	if (checkResult) {
+		checkResult = null;
+		document.querySelector('.check-result')?.remove();
+	}
+}
+
+document.getElementById('cancelButton').addEventListener('click', resetCheckResult);
+
 /**
  * Обновляет форму по ходу набора: списки и панель сохранения, но не поля.
  * Перерисовка полей на blur крала фокус — Tab не доходил до следующего поля,
  * а клик из отредактированного поля приходил по уже уничтоженному элементу.
  */
 function fieldEdited() {
+	resetCheckResult();
 	updateGroupSwitch();
 	renderConnectionList();
 	renderSetGroups();
@@ -322,15 +333,26 @@ function passwordField(item) {
 	label.textContent = 'Пароль';
 	const input = document.createElement('input');
 	input.type = 'password';
-	input.value = item.password === undefined ? '' : item.password;
-	input.placeholder = item.hasPassword ? 'сохранён, оставьте пустым' : 'не задан';
+	function updateInput() {
+		input.disabled = item.clearPassword === true;
+		input.value = input.disabled ? '' : item.password || '';
+		input.placeholder = input.disabled ? 'будет удалён' : item.hasPassword ? 'сохранён, оставьте пустым' : 'не задан';
+	}
+	updateInput();
 	input.addEventListener('input', () => {
-		item.password = input.value;
+		item.password = input.value || undefined;
 		fieldEdited();
 	});
 	webviewUi.labelFor(label, input);
 	wrap.appendChild(label);
 	wrap.appendChild(input);
+	if (item.hasPassword) {
+		wrap.appendChild(checkbox('Убрать пароль', item.clearPassword === true, (checked) => {
+			item.clearPassword = checked || undefined;
+			updateInput();
+			fieldEdited();
+		}));
+	}
 	return wrap;
 }
 
@@ -614,7 +636,7 @@ window.addEventListener('message', (event) => {
 	if (data.type === 'checkResult') {
 		if (data.kind === 'connection') { checkResults[data.id] = data.ok ? 'ok' : 'fail'; }
 		// Пока шла проверка, могли выбрать другую запись: её поля не трогаем
-		if (draft.selected.kind === data.kind && draft.selected.id === data.id) {
+		if (checkResult?.pending && draft.selected.kind === data.kind && draft.selected.id === data.id) {
 			checkResult = { ok: data.ok, message: data.message };
 			renderAll();
 		} else {

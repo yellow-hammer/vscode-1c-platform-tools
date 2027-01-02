@@ -10,7 +10,7 @@ import {
 	type CredentialSet,
 } from '../../features/clusters/credentials';
 import { missingCredentialsMessage } from '../../features/clusters/credentialsNotify';
-import { toCredentialSetDraft } from '../../features/clusters/connectionsEditor';
+import { passwordChange, toCredentialSetDraft } from '../../features/clusters/connectionsEditor';
 
 /** Набор для проверок с заполненными полями. */
 function set(overrides: Partial<CredentialSet> = {}): CredentialSet {
@@ -24,6 +24,15 @@ function set(overrides: Partial<CredentialSet> = {}): CredentialSet {
 }
 
 suite('наборы учётных данных: разбор', () => {
+	test('пустое поле оставляет пароль, убрать его можно только явным выбором', () => {
+		const draft = toCredentialSetDraft(set(), true);
+		assert.strictEqual(passwordChange(draft), undefined);
+		assert.strictEqual(passwordChange({ ...draft, password: '' }), undefined);
+		assert.strictEqual(passwordChange({ ...draft, password: ' new ' }), ' new ');
+		assert.strictEqual(passwordChange({ ...draft, clearPassword: true }), '');
+		assert.strictEqual(passwordChange({ ...draft, password: 'new', clearPassword: true }), '');
+	});
+
 	test('без названия или пользователя запись бесполезна', () => {
 		assert.strictEqual(normalizeStoredSet({ user: 'admin' }, 0), undefined);
 		assert.strictEqual(normalizeStoredSet({ name: 'Боевой' }, 0), undefined);
@@ -158,6 +167,25 @@ function storeOn(state = new FakeMemento(), secrets = new FakeSecrets()): Cluste
 }
 
 suite('наборы учётных данных: хранилище', () => {
+	test('обновление сохраняет, заменяет и явно убирает пароль без потери привязки', async () => {
+		const state = new FakeMemento();
+		const secrets = new FakeSecrets();
+		const store = storeOn(state, secrets);
+		const input = set();
+		const { id } = await store.add(input, 'old');
+		await store.bindConnectionRole('c1', 'cluster', id);
+
+		await store.update(id, input);
+		assert.strictEqual(await store.password(id), 'old');
+		await store.update(id, input, 'new');
+		assert.strictEqual(await store.password(id), 'new');
+		await store.update(id, input, '');
+
+		const restored = storeOn(state, secrets);
+		assert.strictEqual(await restored.password(id), undefined);
+		assert.deepStrictEqual(await restored.resolveRole('cluster', 'c1'), { user: input.user, password: '' });
+	});
+
 	test('пароли не попадают в глобальное состояние', async () => {
 		const state = new FakeMemento();
 		const store = storeOn(state);
