@@ -41,10 +41,11 @@ import { confirmAction, confirmSessionAction } from './prompts';
 import type { RacRecord } from './racOutput';
 import { readClustersSettings } from './settings';
 
-/** Соединение, выбранное в таблице: разрыв требует рабочего процесса. */
-interface ConnectionRef {
-	id: string;
-	processId: string;
+/** Для разрыва нужны рабочий процесс и набор администратора конкретной базы. */
+type ConnectionRef = Pick<ActivityRow, 'id' | 'processId' | 'infobaseId'>;
+
+function disconnectTarget(item: ConnectionRef) {
+	return { connectionId: item.id, processId: item.processId, infobaseId: item.infobaseId };
 }
 
 /** Сообщение из панели. */
@@ -52,7 +53,7 @@ type PanelMessage =
 	| { type: 'load'; kind: ActivityKind }
 	| { type: 'terminate'; id: string; label: string }
 	| { type: 'interrupt'; id: string; label: string }
-	| { type: 'disconnect'; id: string; processId: string; label: string }
+	| ({ type: 'disconnect'; label: string } & ConnectionRef)
 	| { type: 'terminateMany'; ids: string[] }
 	| { type: 'disconnectMany'; items: ConnectionRef[] }
 	| { type: 'infobaseProperties'; id: string }
@@ -288,10 +289,7 @@ export class ClusterActivityPanel {
 	 * @param message - Сообщение панели с объектом действия
 	 */
 	private async runSingleAction(
-		message:
-			| { type: 'terminate'; id: string; label: string }
-			| { type: 'interrupt'; id: string; label: string }
-			| { type: 'disconnect'; id: string; processId: string; label: string }
+		message: Extract<PanelMessage, { type: 'terminate' | 'interrupt' | 'disconnect' }>
 	): Promise<void> {
 		const target = this.target;
 		if (!target) {
@@ -309,11 +307,19 @@ export class ClusterActivityPanel {
 		};
 		let errorMessage: string | undefined;
 		if (readClustersSettings().confirmDestructiveActions) {
-			const choice = await confirmSessionAction(titles[message.type], details[message.type]);
-			if (!choice.confirmed) {
-				return;
+			const title = titles[message.type];
+			const detail = details[message.type];
+			if (message.type === 'disconnect') {
+				if (!(await confirmAction(title, detail, 'Разорвать'))) {
+					return;
+				}
+			} else {
+				const choice = await confirmSessionAction(title, detail);
+				if (!choice.confirmed) {
+					return;
+				}
+				errorMessage = choice.errorMessage;
 			}
-			errorMessage = choice.errorMessage;
 		}
 
 		const { connection, clusterId } = target;
@@ -327,10 +333,7 @@ export class ClusterActivityPanel {
 							message.id,
 							errorMessage
 						)
-					: await this.service.disconnectConnection(connection, clusterId, {
-							processId: message.processId,
-							connectionId: message.id,
-						});
+					: await this.service.disconnectConnection(connection, clusterId, disconnectTarget(message));
 
 		if (!result.ok) {
 			void vscode.window.showErrorMessage(result.failure.message);
@@ -389,13 +392,9 @@ export class ClusterActivityPanel {
 		if (!confirmed) {
 			return;
 		}
-		const failures = await this.runBatch('Разрываю соединения', items.length, (index) => {
-			const item = items[index] as ConnectionRef;
-			return this.service.disconnectConnection(target.connection, target.clusterId, {
-				processId: item.processId,
-				connectionId: item.id,
-			});
-		});
+		const failures = await this.runBatch('Разрываю соединения', items.length, (index) =>
+			this.service.disconnectConnection(target.connection, target.clusterId, disconnectTarget(items[index]))
+		);
 		this.report('Разорвано соединений', items.length - failures, failures);
 		await this.afterAction('connections');
 	}

@@ -108,11 +108,13 @@ suite('таблица активности: строки', () => {
 
 	test('строка соединения строится по своим столбцам', () => {
 		const [row] = buildActivityRows(
-			[{ connection: 'conn-uuid', 'conn-id': '7', process: 'proc-uuid', application: '1CV8C' }],
-			'connections'
+			[{ connection: 'conn-uuid', 'conn-id': '7', process: 'proc-uuid', application: '1CV8C', infobase: SESSION.infobase }],
+			'connections',
+			NAMES
 		);
 
 		assert.strictEqual(row.id, 'conn-uuid');
+		assert.strictEqual(row.infobaseId, SESSION.infobase);
 		// Номер служебных соединений равен нулю, поэтому в подписи есть приложение
 		assert.strictEqual(row.label, 'соединение № 7 (Тонкий клиент)');
 		assert.strictEqual(row.cells.length, CONNECTION_COLUMNS.length);

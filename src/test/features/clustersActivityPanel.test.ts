@@ -21,13 +21,16 @@ function target(infobaseId: string): ActivityTarget {
 	};
 }
 
-suite('списки кластера: поздний ответ', () => {
+suite('списки кластера', () => {
 	let posted: { type: string; rows?: ActivityRow[] }[];
 	let answers: Map<string, (sessions: Sessions) => void>;
 	let panel: ClusterActivityPanel;
+	let send: (message: unknown) => Promise<void>;
+	let disconnected: Parameters<ClusterService['disconnectConnection']>[2][];
 
 	setup(() => {
 		posted = [];
+		disconnected = [];
 		answers = new Map();
 		const onDispose: (() => void)[] = [];
 		mock.method(vscode.window, 'createWebviewPanel', () => ({
@@ -37,7 +40,10 @@ suite('списки кластера: поздний ответ', () => {
 					posted.push(message);
 					return true;
 				},
-				onDidReceiveMessage: () => new vscode.Disposable(() => undefined),
+				onDidReceiveMessage: (handler: typeof send) => {
+					send = handler;
+					return new vscode.Disposable(() => undefined);
+				},
 			},
 			reveal: () => undefined,
 			onDidDispose: (handler: () => void) => {
@@ -48,10 +54,15 @@ suite('списки кластера: поздний ответ', () => {
 		}));
 		const service = {
 			listInfobases: async () => ({ ok: true, value: [] }),
+			listConnections: async () => ({ ok: true, value: [] }),
+			disconnectConnection: async (...args: Parameters<ClusterService['disconnectConnection']>) => {
+				disconnected.push(args[2]);
+				return { ok: true };
+			},
 			listSessions: (_connection: unknown, _cluster: string, infobaseId: string) =>
 				new Promise<Sessions>((resolve) => answers.set(infobaseId, resolve)),
 		} as unknown as ClusterService;
-		panel = new ClusterActivityPanel(service, {} as ClustersProvider, EXTENSION_ROOT);
+		panel = new ClusterActivityPanel(service, { refresh() {} } as ClustersProvider, EXTENSION_ROOT);
 	});
 
 	teardown(() => {
@@ -60,6 +71,34 @@ suite('списки кластера: поздний ответ', () => {
 	});
 
 	const open = (infobaseId: string): Promise<void> => panel.open(target(infobaseId), 'sessions');
+
+	test('одиночный и групповой разрыв передают базу каждого соединения', async () => {
+		const first = { id: 'one', processId: 'proc', infobaseId: 'a' };
+		const second = { id: 'two', processId: 'proc', infobaseId: 'b' };
+		const confirmations: number[] = [];
+		mock.method(vscode.window, 'showWarningMessage', (_title: string, _options: unknown, ...actions: unknown[]) => {
+			confirmations.push(actions.length);
+			return Promise.resolve(actions[0]);
+		});
+		await panel.open({ ...target(''), infobaseId: undefined }, 'connections');
+		await send({ type: 'disconnect', ...first, label: '1' });
+		await send({ type: 'disconnectMany', items: [second, first] });
+		assert.deepStrictEqual(disconnected, [
+			{ connectionId: 'one', processId: 'proc', infobaseId: 'a' },
+			{ connectionId: 'two', processId: 'proc', infobaseId: 'b' },
+			{ connectionId: 'one', processId: 'proc', infobaseId: 'a' },
+		]);
+		assert.deepStrictEqual(confirmations, [1, 1]);
+	});
+
+	test('отмена разрыва не затрагивает соединения', async () => {
+		mock.method(vscode.window, 'showWarningMessage', async () => undefined);
+		await panel.open(target('a'), 'connections');
+		const item = { id: 'one', processId: 'proc', infobaseId: 'a' };
+		await send({ type: 'disconnect', ...item, label: '1' });
+		await send({ type: 'disconnectMany', items: [item] });
+		assert.deepStrictEqual(disconnected, []);
+	});
 
 	const sessionsOf = (infobaseId: string): Sessions => ({
 		ok: true,

@@ -51,6 +51,8 @@ export interface ActivityRow {
 	id: string;
 	/** Рабочий процесс — нужен для разрыва соединения. */
 	processId: string;
+	/** База соединения для выбора администратора при разрыве. */
+	infobaseId?: string;
 	/** Короткая подпись для подтверждений и сообщений. */
 	label: string;
 	/** Значения по столбцам. */
@@ -256,6 +258,7 @@ export function buildActivityRows(
 		id: rowId(record, kind, index),
 		details: kind === 'locks' ? lockDetails(record) : undefined,
 		processId: record.process ?? '',
+		infobaseId: kind === 'connections' && !isEmptyRef(record.infobase ?? '') ? record.infobase : undefined,
 		label: rowLabel(record, kind),
 		cells: columns.map((column) => buildCell(column, record, infobaseNames)),
 	}));
