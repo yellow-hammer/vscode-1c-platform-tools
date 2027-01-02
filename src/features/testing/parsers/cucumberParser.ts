@@ -39,11 +39,12 @@ interface CucumberFeature {
 /**
  * Определяет статус сценария по статусам шагов
  *
- * failed/undefined у любого шага → failed; иначе passed, если есть хоть один
- * passed; сценарий целиком из skipped/pending → skipped.
+ * При отсутствии ошибок pending означает пропуск всего сценария, как в jUnit
+ * Vanessa, даже если предыдущие шаги прошли.
  */
 function elementStatus(steps: CucumberStep[]): JUnitCase['status'] {
 	let hasPassed = false;
+	let hasPending = false;
 	for (const step of steps) {
 		const status = step.result?.status?.toLowerCase();
 		if (status === 'failed' || status === 'undefined') {
@@ -51,9 +52,11 @@ function elementStatus(steps: CucumberStep[]): JUnitCase['status'] {
 		}
 		if (status === 'passed') {
 			hasPassed = true;
+		} else if (status === 'pending') {
+			hasPending = true;
 		}
 	}
-	return hasPassed ? 'passed' : 'skipped';
+	return hasPassed && !hasPending ? 'passed' : 'skipped';
 }
 
 /**

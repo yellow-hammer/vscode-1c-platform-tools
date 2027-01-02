@@ -1,0 +1,29 @@
+[
+	{
+		"name": "Статусы шагов",
+		"elements": [
+			{
+				"type": "scenario",
+				"name": "Шаг без реализации",
+				"steps": [
+					{
+						"keyword": "И",
+						"name": "Пауза 1",
+						"result": {
+							"status": "passed",
+							"duration": 1211000000
+						}
+					},
+					{
+						"keyword": "И",
+						"name": "Я выполняю шаг без реализации для проверки статуса",
+						"result": {
+							"status": "pending",
+							"duration": 1000000
+						}
+					}
+				]
+			}
+		]
+	}
+]

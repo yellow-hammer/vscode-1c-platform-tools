@@ -59,7 +59,7 @@
 
 Для дымовых тестов и полной проверки можно завести отдельные [профили запуска](launch-profiles.md).
 
-- **VA**. В `vanessa` укажите файл параметров `vanessasettings`. Для результатов по каждому сценарию включите в нём отчёт Cucumber JSON или jUnit.
+- **VA**. В `vanessa` укажите файл параметров `vanessasettings`. Для результатов по каждому сценарию включите в нём отчёт Cucumber JSON или jUnit. Если включены оба, панель читает jUnit. В Cucumber JSON шаг `pending` означает, что сценарий пропущен, даже если до него были успешные шаги. Ошибка шага имеет приоритет.
 - **xUnit**. В `xunit` укажите путь к отчёту jUnit в `reportsxunit`.
 - **YAxUnit**. Укажите файл настроек в `vrunner.test.yaxunit.yaxunit-config` для vanessa-runner 3 или в `RunUnitTests` секции `yaxunit` для версии 2.
 
