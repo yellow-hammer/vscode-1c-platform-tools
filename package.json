@@ -2112,6 +2112,18 @@
         "category": "1С: Навыки и AI"
       },
       {
+        "command": "1c-platform-tools.tools.updateChanged",
+        "title": "Обновить изменённое",
+        "category": "1С: Запуск",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "1c-platform-tools.tools.toggleAutoUpdate",
+        "title": "Переключить автообновление",
+        "category": "1С: Запуск",
+        "icon": "$(sync)"
+      },
+      {
         "command": "1c-platform-tools.run.enterprise",
         "title": "Запустить Предприятие",
         "category": "1С: Запуск",

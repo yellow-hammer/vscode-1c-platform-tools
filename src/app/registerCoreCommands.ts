@@ -1,4 +1,6 @@
 import * as vscode from 'vscode';
+import * as path from 'node:path';
+import { SourceUpdates } from '../features/tools/sourceUpdates';
 import { registerCommands } from '../commands/commandRegistry';
 import { InfobaseCommands } from '../commands/infobaseCommands';
 import { ConfigurationCommands } from '../commands/configurationCommands';
@@ -40,15 +42,20 @@ export function registerCoreCommands(
 	context: vscode.ExtensionContext,
 	testing: TestingController
 ): CoreCommandsRegistration {
+	const updates: SourceUpdates = new SourceUpdates(
+		path.join((context.storageUri ?? context.globalStorageUri).fsPath, 'source-changes'),
+		sources => commandObjects.configuration.loadChanged(sources)
+	);
 	const commandObjects = {
+		updates,
 		infobase: new InfobaseCommands(),
-		configuration: new ConfigurationCommands(context),
-		extensions: new ExtensionsCommands(context),
+		configuration: new ConfigurationCommands(context, updates),
+		extensions: new ExtensionsCommands(context, updates),
 		artifact: new ArtifactCommands(),
 		externalFiles: new ExternalFilesCommands(context),
 		support: new SupportCommands(),
 		dependencies: new DependenciesCommands(context),
-		run: new RunCommands(),
+		run: new RunCommands(updates),
 		test: new TestCommands(context, testing),
 		session: new SessionCommands(),
 		pipelines: new PipelineCommands(),
@@ -70,6 +77,6 @@ export function registerCoreCommands(
 			oscriptTasks: commandObjects.oscriptTasks,
 			workspaceTasks: commandObjects.workspaceTasks,
 		},
-		commandDisposables,
+		commandDisposables: [...commandDisposables, updates],
 	};
 }

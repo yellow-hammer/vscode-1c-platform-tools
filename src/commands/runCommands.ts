@@ -46,6 +46,9 @@ export class RunCommands extends BaseCommand {
 	 * @returns Промис, который разрешается после запуска команды
 	 */
 	async runEnterprise(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
+		if (!opts && this.sourceUpdates && !await this.sourceUpdates.beforeEnterprise()) {
+			return;
+		}
 		return this.runClient(() => this.startEnterprise(opts));
 	}
 

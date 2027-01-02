@@ -54,6 +54,26 @@ suite('Загрузка и выгрузка конфигурации и расш
 		return path.join(src, 'cf', 'lastUploadedCommit.txt');
 	}
 
+	test('обновление изменённого загружает только выбранные компоненты и не зависит от Git', async () => {
+		await copySources();
+		const cf = { dir: path.join(root, 'src', 'cf'), kind: 'cf', increment: true, format: 'designer', name: 'Конфигурация' } as const;
+		const cfe = { dir: path.join(root, 'src', 'cfe', 'МоёРасширение'), kind: 'cfe', increment: true, format: 'designer', name: 'МоёРасширение' } as const;
+		await runWithProject(root, async () => {
+			await commands.loadChanged([{ ...cfe, increment: false }]);
+			await commands.loadChanged([cfe]);
+			await commands.loadChanged([cf]);
+			version = '2.5.0';
+			await commands.loadChanged([cf, cfe]);
+		});
+		assert.deepEqual(calls, [
+			['cfe', 'load', '--extension-name', 'МоёРасширение', 'src/cfe/МоёРасширение'],
+			['cfe', 'load', '--extension-name', 'МоёРасширение', '--increment', 'src/cfe/МоёРасширение'],
+			['cf', 'load', '--increment', 'src/cf'],
+			['update-dev', '--src', 'src/cf'],
+			['compileext', 'src/cfe/МоёРасширение', 'МоёРасширение', '--updatedb'],
+		]);
+	});
+
 	test('в 3.x загрузка изменений использует индекс раннера и не трогает файл SHA', async () => {
 		version = '3.0.2';
 		const file = await copySources();

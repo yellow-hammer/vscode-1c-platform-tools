@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import type { SourceUpdates } from '../features/tools/sourceUpdates';
 import * as fs from 'node:fs/promises';
 import { VRunnerManager, type VRunnerExecutionResult } from '../shared/vrunnerManager';
 import type { VRunnerIntent } from '../shared/vrunnerCli';
@@ -209,7 +210,7 @@ export async function pickProjectDirectory(
 export abstract class BaseCommand {
 	protected readonly vrunner: VRunnerManager;
 
-	constructor() {
+	constructor(protected readonly sourceUpdates?: SourceUpdates) {
 		this.vrunner = VRunnerManager.getInstance();
 	}
 
@@ -612,6 +613,7 @@ export abstract class BaseCommand {
 		if (gate) {
 			return gate === 'blocked' ? undefined : gate;
 		}
+		const [saved] = await this.sourceUpdates?.capture([intent], opts) ?? [];
 		const bridged = await this.bridgeEdt([intent], opts);
 		if (bridged === 'blocked') {
 			return undefined;
@@ -624,7 +626,10 @@ export abstract class BaseCommand {
 		if (window === 'blocked') {
 			return opts?.wait === true ? this.executionError(INFOBASE_BUSY) : undefined;
 		}
-		const finish = withEdtImport(bridged.importProjects, extras?.finish);
+		const finish = withEdtImport(bridged.importProjects, saved ? async succeeded => {
+			if (succeeded) { await saved(); }
+			return await extras?.finish?.(succeeded) ?? {};
+		} : extras?.finish);
 		const steps = await this.vrunner.planIntent(effective, opts?.settingsFile, opts?.ibConnection);
 		const notices = this.vrunner.consumePlanNotices();
 		const result = steps.length === 1
@@ -1112,6 +1117,7 @@ export abstract class BaseCommand {
 		if (gate) {
 			return gate === 'blocked' ? undefined : gate;
 		}
+		const saves = await this.sourceUpdates?.capture(intents, opts) ?? [];
 		const succeeded = new Set<number>();
 		const bridged = await this.bridgeEdt(intents, opts, true);
 		if (bridged === 'blocked') {
@@ -1132,7 +1138,11 @@ export abstract class BaseCommand {
 			const edt = bridged.stages?.[index];
 			return {
 				end,
-				...edt,
+				finish: !saves[index] ? edt?.finish : async io => {
+					const result = await edt?.finish?.(io) ?? { exitCode: 0 };
+					if (result.exitCode === 0) { await saves[index]?.(); }
+					return result;
+				},
 				prepare: prepare === undefined ? edt?.prepare : async (io) => {
 					await prepare(index);
 					return await edt?.prepare?.(io) ?? { exitCode: 0 };

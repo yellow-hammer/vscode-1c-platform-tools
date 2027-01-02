@@ -10,6 +10,8 @@ description: Запуск Конфигуратора, Предприятия и 
 | Запрос | Command ID | MCP | wait: true |
 |---|---|---|---|
 | Конфигуратор | `1c-platform-tools.run.designer` | `run_designer` | результат |
+| Обновить изменённое | `1c-platform-tools.tools.updateChanged` | нет | только в VS Code |
+| Переключить автообновление | `1c-platform-tools.tools.toggleAutoUpdate` | нет | только в VS Code |
 | Предприятие | `1c-platform-tools.run.enterprise` | `run_enterprise` | результат |
 | EDT | `1c-platform-tools.run.edt` | `run_edt` | без исхода |
 
