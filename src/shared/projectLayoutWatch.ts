@@ -48,6 +48,44 @@ const changed = new vscode.EventEmitter<ProjectLayoutChange>();
 /** Раскладка какого-то корня забыта; изменения в паузе сливаются в одно событие. */
 export const onDidChangeProjectLayout: vscode.Event<ProjectLayoutChange> = changed.event;
 
+const pathsRemoved = new vscode.EventEmitter<ReadonlySet<string>>();
+const pathCreated = new vscode.EventEmitter<vscode.Uri>();
+
+/**
+ * VS Code может сообщить только о самом каталоге как при его удалении, так и при возврате.
+ * Проверяем пути из дерева один раз на пачку удалений, без сканирования диска.
+ *
+ * @param files - Файлы, найденные панелью
+ * @param refresh - Запланировать обновление панели
+ * @returns Подписки панели
+ */
+export function watchTreeDirectories(files: () => Iterable<string>, refresh: () => void): vscode.Disposable {
+	const missing = new Set<string>();
+	const removed = pathsRemoved.event(batch => {
+		let affected = false;
+		// Удалить могут и родителя каталога, которого уже нет в дереве.
+		for (const file of [...missing, ...files()]) {
+			let dir = path.dirname(directoryKey(file));
+			while (dir !== path.dirname(dir)) {
+				if (batch.has(dir)) {
+					missing.add(dir);
+					affected = true;
+				}
+				dir = path.dirname(dir);
+			}
+		}
+		if (affected) {
+			refresh();
+		}
+	});
+	const returned = pathCreated.event(uri => {
+		if (missing.size && missing.delete(directoryKey(uri.fsPath))) {
+			refresh();
+		}
+	});
+	return vscode.Disposable.from(removed, returned);
+}
+
 let timer: NodeJS.Timeout | undefined;
 let pending: ProjectLayoutChange | undefined;
 
@@ -119,7 +157,16 @@ export function registerProjectLayoutWatch(context: vscode.ExtensionContext, cur
 			notifyProjectLayoutChanged({ projects: changesConfigurations(uri.fsPath) });
 		}
 	};
+	let removed = new Set<string>();
+	let removalTimer: NodeJS.Timeout | undefined;
 	const onDeleted = (uri: vscode.Uri) => {
+		removed.add(directoryKey(uri.fsPath));
+		clearTimeout(removalTimer);
+		removalTimer = setTimeout(() => {
+			const batch = removed;
+			removed = new Set<string>();
+			pathsRemoved.fire(batch);
+		}, DEBOUNCE_MS);
 		const { forgotten, projects } = invalidateProjectLayoutsForRemoval(uri.fsPath);
 		if (forgotten) {
 			notifyProjectLayoutChanged({ projects });
@@ -131,14 +178,15 @@ export function registerProjectLayoutWatch(context: vscode.ExtensionContext, cur
 		notifyProjectLayoutChanged({ projects });
 	};
 	const markers = vscode.workspace.createFileSystemWatcher(MARKERS, false, true, false);
-	const deletions = vscode.workspace.createFileSystemWatcher('**/*', true, true, false);
+	const paths = vscode.workspace.createFileSystemWatcher('**/*', false, true, false);
 
 	context.subscriptions.push(
 		markers,
-		deletions,
+		paths,
 		markers.onDidCreate(onMarker),
 		markers.onDidDelete(onMarker),
-		deletions.onDidDelete(onDeleted),
+		paths.onDidDelete(onDeleted),
+		paths.onDidCreate(uri => pathCreated.fire(uri)),
 		// Состав проектов при смене папок пересчитывает модуль проектов
 		vscode.workspace.onDidChangeWorkspaceFolders(() => forgetAll(false)),
 		vscode.workspace.onDidChangeConfiguration((event) => {
@@ -147,6 +195,7 @@ export function registerProjectLayoutWatch(context: vscode.ExtensionContext, cur
 			}
 		}),
 		new vscode.Disposable(() => {
+			clearTimeout(removalTimer);
 			if (timer) {
 				clearTimeout(timer);
 				timer = undefined;
