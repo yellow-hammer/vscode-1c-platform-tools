@@ -45,7 +45,13 @@ if (owner && owner !== process.pid) {
 	process.exit(254);
 }
 fs.writeFileSync(lockFile, String(process.pid));
-const server = http.createServer((request, response) => response.end('ok')).listen(port);
+if (process.env.${MODE_ENV} === 'crash') {
+	process.exit(1);
+}
+const server = http.createServer((request, response) => response.end('ok'));
+if (process.env.${MODE_ENV} !== 'starting') {
+	server.listen(port);
+}
 if (process.env.${MODE_ENV} === 'macos') {
 	process.on('SIGTERM', () => {
 		process.removeAllListeners('SIGTERM');
@@ -158,6 +164,50 @@ suite('остановка автономного сервера', () => {
 			await config().update('platform.path', platformPathBefore, vscode.ConfigurationTarget.Workspace);
 			fs.rmSync(root, { recursive: true, force: true });
 		}
+	});
+
+	test('остановка до запуска процесса отменяет подготовку', async () => {
+		const subscription = manager.onDidChangeState((state) => {
+			if (state === 'starting') {
+				void manager.stop();
+			}
+		});
+		try {
+			await manager.start(root);
+			assert.strictEqual(manager.state, 'stopped');
+			assert.strictEqual(manager.getUrls(), undefined);
+		} finally {
+			subscription.dispose();
+		}
+	});
+
+	test('перезапуск до готовности сохраняет состояние и адрес нового процесса', async function () {
+		this.timeout(30_000);
+		process.env[MODE_ENV] = 'starting';
+		const states: string[] = [];
+		const subscription = manager.onDidChangeState((state) => states.push(state));
+		try {
+			const start = manager.start(root);
+			const deadline = Date.now() + 10_000;
+			while (!manager.getUrls()) {
+				assert.ok(Date.now() < deadline, 'не началось ожидание готовности');
+				await new Promise((resolve) => setTimeout(resolve, 20));
+			}
+			delete process.env[MODE_ENV];
+			await Promise.all([start, manager.restart()]);
+			assert.ok(!states.includes('error'));
+			assert.strictEqual(manager.state, 'running');
+			assert.ok(manager.getUrls()?.root.includes(`:${port}/`));
+		} finally {
+			subscription.dispose();
+		}
+	});
+
+	test('самостоятельный выход до готовности остаётся ошибкой', async () => {
+		process.env[MODE_ENV] = 'crash';
+		await manager.start(root);
+		assert.strictEqual(manager.state, 'error');
+		assert.strictEqual(manager.getUrls(), undefined);
 	});
 
 	test('ответ другого сервера на порту публикации не подтверждает запуск', async () => {
