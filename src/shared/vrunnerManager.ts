@@ -110,6 +110,7 @@ import { projectTerminal, rememberTerminalProject } from '../features/tasks/term
 import { untrustedWorkspaceBlocks, WORKSPACE_TRUST_REQUIRED } from './workspaceTrust';
 
 const log = logger.scope('vrunner');
+const VRUNNER_BINARY = process.platform === 'win32' ? 'vrunner.bat' : 'vrunner';
 
 interface VRunnerTaskSequenceOptions {
 	cwd?: string;
@@ -458,13 +459,11 @@ export class VRunnerManager {
 	 *          или 'vrunner' для поиска в PATH
 	 */
 	public getVRunnerPath(): string {
-		// Имя локального бинаря зависит от ОС: на Windows — vrunner.bat, иначе vrunner.
-		const binaryName = process.platform === 'win32' ? 'vrunner.bat' : 'vrunner';
 		const root = this.getEffectiveRoot();
 		if (root) {
-			const vrunnerPath = path.join(root, 'oscript_modules', 'bin', binaryName);
+			const vrunnerPath = path.join(root, 'oscript_modules', 'bin', VRUNNER_BINARY);
 			if (fsSync.existsSync(vrunnerPath)) {
-				return path.join('oscript_modules', 'bin', binaryName);
+				return path.join('oscript_modules', 'bin', VRUNNER_BINARY);
 			}
 		}
 
@@ -985,7 +984,8 @@ export class VRunnerManager {
 		// При удалении или возврате каталога событий по файлам внутри может не быть.
 		const modules = 'oscript_modules';
 		const runner = modules + '/vanessa-runner';
-		const watcher = vscode.workspace.createFileSystemWatcher(`**/{${modules},${runner},${runner}/opm-metadata.xml}`);
+		const binary = modules + '/bin/' + VRUNNER_BINARY;
+		const watcher = vscode.workspace.createFileSystemWatcher(`**/{${modules},${runner},${runner}/opm-metadata.xml,${binary}}`);
 		const timers = new Map<string, NodeJS.Timeout>();
 		const redetect = (uri: vscode.Uri): void => {
 			const name = path.basename(uri.fsPath).toLowerCase();
@@ -1004,11 +1004,8 @@ export class VRunnerManager {
 		return vscode.Disposable.from(
 			watcher,
 			watcher.onDidCreate(redetect),
-			watcher.onDidChange(uri => {
-				if (path.basename(uri.fsPath).toLowerCase() === 'opm-metadata.xml') {
-					redetect(uri);
-				}
-			}),
+			// Быстрая замена по тому же пути может дать одно событие изменения.
+			watcher.onDidChange(redetect),
 			watcher.onDidDelete(redetect),
 			vscode.workspace.onDidChangeConfiguration((event) => {
 				if (event.affectsConfiguration('1c-platform-tools.docker')) {
