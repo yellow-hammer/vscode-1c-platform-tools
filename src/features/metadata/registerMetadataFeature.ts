@@ -2544,29 +2544,30 @@ export function registerMetadataFeature(
 		registerMetadataCommand(
 			'1c-platform-tools.metadata.supportRemove',
 			async (item?: MetadataSourceTreeItem) => {
+				if (!(item instanceof MetadataSourceTreeItem) || !item.configurationXmlAbs) {
+					void vscode.window.showInformationMessage('Выберите конфигурацию в дереве.');
+					return;
+				}
+				const { configurationXmlAbs, metadataRootAbs, supportGeneration } = item;
+				// Пока пользователь решает, другие редакторы могут сохранять изменения.
+				const answer = await vscode.window.showWarningMessage(
+					'Снять с поддержки все объекты конфигурации?',
+					{ modal: true, detail: 'Правила и файл поставки будут удалены. Обновления поставщика станут недоступны.' },
+					'Снять с поддержки'
+				);
+				if (answer !== 'Снять с поддержки') {
+					return;
+				}
 				await runMdSparrowMutation(async () => {
-					const source = item instanceof MetadataSourceTreeItem ? item : undefined;
-					if (!source?.configurationXmlAbs) {
-						void vscode.window.showInformationMessage('Выберите конфигурацию в дереве.');
-						return;
-					}
-					const answer = await vscode.window.showWarningMessage(
-						'Снять с поддержки все объекты конфигурации? Правила и файл поставки будут удалены,'
-							+ ' обновление от поставщика станет недоступно.',
-						'Снять с поддержки'
-					);
-					if (answer !== 'Снять с поддержки') {
-						return;
-					}
 					const runtime = await ensureMdSparrowRuntime(context);
 					const res = await runMdSparrowParamsMutation(
 						runtime,
 						{
 							op: 'cf-support-remove',
-							configurationXml: source.configurationXmlAbs,
-							expectedGeneration: source.supportGeneration,
+							configurationXml: configurationXmlAbs,
+							expectedGeneration: supportGeneration,
 						},
-						{ cwd: source.metadataRootAbs ?? path.dirname(source.configurationXmlAbs) }
+						{ cwd: metadataRootAbs ?? path.dirname(configurationXmlAbs) }
 					);
 					if (res.exitCode !== 0) {
 						void vscode.window.showErrorMessage(
