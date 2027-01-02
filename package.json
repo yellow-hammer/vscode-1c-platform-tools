@@ -80,6 +80,7 @@
   "activationEvents": [
     "workspaceContains:packagedef",
     "workspaceContains:**/packagedef",
+    "onCommand:1c-platform-tools.env.getPlatformVersion",
     "onCommand:1c-platform-tools.dependencies.initializePackagedef",
     "onCommand:1c-platform-tools.projects.create",
     "onView:1c-platform-tools-admin-clusters",
@@ -1985,6 +1986,11 @@
       {
         "command": "1c-platform-tools.dependencies.initializePackagedef",
         "title": "Инициализировать проект",
+        "category": "1С: Зависимости"
+      },
+      {
+        "command": "1c-platform-tools.dependencies.buildDockerImage",
+        "title": "Собрать образ Docker",
         "category": "1С: Зависимости"
       },
       {
@@ -5465,7 +5471,7 @@
             "type": "string",
             "default": "",
             "scope": "resource",
-            "description": "Общий образ для vrunner и 1C:EDT. По умолчанию запускает vrunner. Для команд 1C:EDT нужны 1cedtcli в PATH и совместимая Java."
+            "description": "Образ для vrunner и 1C:EDT. Если оставить поле пустым, используется локальный образ проекта из команды «Собрать образ Docker»."
           },
           "1c-platform-tools.docker.runArgs": {
             "type": "array",

@@ -42,7 +42,9 @@ const HIDDEN_PREFIXES = [
 	`${COMMAND_PREFIX}env.createEnvironment`,
 	`${COMMAND_PREFIX}env.openEnvironment`,
 	`${COMMAND_PREFIX}env.setOverrides`,
+	`${COMMAND_PREFIX}env.getPlatformVersion`,
 	`${COMMAND_PREFIX}env.statusBarRefresh`,
+	`${COMMAND_PREFIX}dependencies.buildDockerImage`,
 	`${COMMAND_PREFIX}dependencies.setupGit`,
 	// Секрет вводит человек в поле с маскировкой, агенту его передавать незачем
 	`${COMMAND_PREFIX}components.setGithubToken`,

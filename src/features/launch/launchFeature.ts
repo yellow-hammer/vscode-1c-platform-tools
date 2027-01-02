@@ -624,6 +624,14 @@ export function registerLaunchFeature(
 			}
 			await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(fullPath), '1c-platform-tools.profileEditor');
 		})),
+		// Подстановка в tasks.json должна работать и до сборки образа с vrunner.
+		vscode.commands.registerCommand('1c-platform-tools.env.getPlatformVersion', inCurrentProject(async () => {
+			const version = await vrunner.getActiveV8Version();
+			if (!version) {
+				void vscode.window.showErrorMessage('Укажите версию платформы (v8version) в активном профиле запуска.');
+			}
+			return version;
+		})),
 		vscode.commands.registerCommand('1c-platform-tools.env.status', inCurrentProject(async () => {
 			// read-only состояние окружения запуска: без окон, доступно агенту
 			await vrunner.getVRunnerVersion();

@@ -1,9 +1,26 @@
 import * as assert from 'node:assert';
 import { mock } from 'node:test';
 import * as vscode from 'vscode';
+import { fixturePath } from '../fixtures/helpers/fixturePath';
 import type { StructuredCommandResult } from '../../shared/commandExecutionTypes';
 
 suite('Временные параметры запуска', () => {
+	test('задача получает линейку платформы из профиля без подбора установленной сборки', async () => {
+		const folders = Object.getOwnPropertyDescriptor(vscode.workspace, 'workspaceFolders');
+		assert.ok(folders);
+		const uri = vscode.Uri.file(fixturePath('settingsLayers'));
+		try {
+			Object.defineProperty(vscode.workspace, 'workspaceFolders', {
+				value: [{ uri, name: 'settingsLayers', index: 0 }], configurable: true,
+			});
+			await vscode.commands.executeCommand('1c-platform-tools.project.refresh');
+			assert.strictEqual(await vscode.commands.executeCommand('1c-platform-tools.env.getPlatformVersion'), '8.3.23');
+		} finally {
+			Object.defineProperty(vscode.workspace, 'workspaceFolders', folders);
+			await vscode.commands.executeCommand('1c-platform-tools.project.refresh');
+		}
+	});
+
 	test('в пустом окне команды просят открыть папку, агенту возвращают ошибку без диалога', async () => {
 		const folders = Object.getOwnPropertyDescriptor(vscode.workspace, 'workspaceFolders');
 		assert.ok(folders);
@@ -22,6 +39,7 @@ suite('Временные параметры запуска', () => {
 			assert.strictEqual(result.success, false);
 			assert.match(result.stderr, /рабочую область/);
 			assert.strictEqual(error.mock.callCount(), 2);
+			assert.strictEqual(await vscode.commands.executeCommand('1c-platform-tools.env.getPlatformVersion'), undefined);
 		} finally {
 			picker.mock.restore();
 			error.mock.restore();

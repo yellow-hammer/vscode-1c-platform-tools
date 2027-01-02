@@ -99,7 +99,9 @@ export const BUILD_SUBDIRS = {
 	/** Шаблоны поставки: build/out/dist */
 	dist: 'dist',
 	/** Данные автономного сервера: build/out/ibsrv */
-	ibsrv: 'ibsrv'
+	ibsrv: 'ibsrv',
+	/** Контекст сборки образа: build/out/docker */
+	docker: 'docker'
 } as const;
 
 /** Дефолты путей группы 1c-platform-tools.test.* */

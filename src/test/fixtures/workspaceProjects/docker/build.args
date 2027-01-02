@@ -1,0 +1,1 @@
+build --load --tag 1cpt-local:project --build-arg PLATFORM_VERSION=8.3.27.1786 --build-arg ONESCRIPT_VERSION=2.2.1 --build-arg VRUNNER_VERSION=3.0.2 --build-arg EDT_VERSION=2026.1 .

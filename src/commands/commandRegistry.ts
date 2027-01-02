@@ -464,6 +464,10 @@ export function registerCommands(
 		vscode.commands.registerCommand('1c-platform-tools.projects.create', () => {
 			commands.dependencies.createProjectFromWelcome(context);
 		}),
+		registerRunningCommand('1c-platform-tools.dependencies.buildDockerImage', uiOnlyHandler(
+			'Образ Docker собирает пользователь из Dockerfile проекта.',
+			() => commands.dependencies.buildDockerImage()
+		)),
 		registerProjectCommand('1c-platform-tools.dependencies.setupGit', uiOnlyHandler('Мастер настройки git выполняется пользователем; для агента настройте git командами git config.', () => {
 			commands.dependencies.setupGit();
 		})),

@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { edtDockerArgs, readEdtSettings } from '../../features/edt/edtRunner';
 import type { CommandRun } from '../../shared/cancellableProcess';
+import { localDockerImage } from '../../shared/dockerBuild';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { runWithProject } from '../../shared/workspaceProjects';
 import { writeLocalRunner } from '../fixtures/helpers/vrunnerStub';
@@ -16,6 +17,17 @@ suite('Docker: режим проекта', () => {
 
 	teardown(async () => {
 		await config().update('docker.enabled', undefined, vscode.ConfigurationTarget.Workspace);
+	});
+
+	test('без явного образа vrunner и 1cedtcli используют локальную сборку без загрузки из реестра', async () => {
+		const vrunner = VRunnerManager.getInstance();
+		await config().update('docker.enabled', true, vscode.ConfigurationTarget.Workspace);
+		await runWithProject(PROJECT, async () => {
+			assert.strictEqual(vrunner.getDockerImage(), localDockerImage(PROJECT));
+			assert.strictEqual(readEdtSettings(PROJECT).dockerImage, localDockerImage(PROJECT));
+			assert.ok(vrunner.dockerProject(PROJECT, []).options.runArgs?.includes('--pull=never'));
+			assert.strictEqual(vrunner.runOnThisMachine(() => vrunner.getDockerImage()), undefined);
+		});
 	});
 
 	test('клиент с окном выполняется на этой машине', async () => {
@@ -39,6 +51,7 @@ suite('Docker: режим проекта', () => {
 			await runWithProject(PROJECT, async () => {
 				const settings = readEdtSettings(PROJECT);
 				assert.strictEqual(settings.dockerImage, image);
+				assert.ok(!vrunner.dockerProject(PROJECT, []).options.runArgs?.includes('--pull=never'));
 				assert.strictEqual(vrunner.runOnThisMachine(() => readEdtSettings(PROJECT).dockerImage), undefined);
 				const direct = edtDockerArgs({
 					cwd: PROJECT, workspaceDir, title: 'Проверка', command: 'validate', args: [],

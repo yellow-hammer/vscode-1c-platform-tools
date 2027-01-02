@@ -1,0 +1,6 @@
+ARG PLATFORM_VERSION
+ARG EDT_VERSION
+FROM registry.example/dev/edt:${EDT_VERSION} AS edt
+FROM registry.example/dev/vrunner:${PLATFORM_VERSION}
+COPY --from=edt /opt/1C/ /opt/1C/
+COPY --from=edt /usr/local/bin/1cedtcli /usr/local/bin/1cedtcli

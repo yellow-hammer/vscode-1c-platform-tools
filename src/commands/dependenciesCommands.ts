@@ -5,6 +5,10 @@ import * as fs from 'node:fs/promises';
 import * as fsSync from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { BaseCommand } from './baseCommand';
+import { dockerVersions, ensureDockerfile, localDockerImage } from '../shared/dockerBuild';
+import { readTemplate } from '../features/serviceFiles/templates';
+import { BUILD_SUBDIRS } from '../shared/pathDefaults';
+import { projectConfiguration } from '../shared/projectConfiguration';
 import {
 	getInstallDependenciesCommandName,
 	getInstallOneScriptCommandName,
@@ -28,7 +32,7 @@ import { MODULES_DIRECTORY } from '../shared/oneScriptModules';
 import { adoptExistingOneScriptMembers } from '../shared/oneScriptMembers';
 import { oscriptConfigDirectories } from '../shared/packagedef';
 import { notifyBusy, notifyQuiet, notifyQuietFailure } from '../shared/notify';
-import { buildProcessCommand, joinCommands, PROCESS_HOST_SHELL } from '../utils/commandUtils';
+import { buildProcessCommand, dockerBuildArgs, joinCommands, PROCESS_HOST_SHELL } from '../utils/commandUtils';
 import { checkDepos, diagnoseDepos, upgradeDepos } from '../features/dependencies/deposRun';
 import { createVRunnerTask } from '../features/tasks/vrunnerTask';
 import { showComponentError } from '../shared/githubToken';
@@ -315,6 +319,50 @@ export class DependenciesCommands extends BaseCommand {
 				log.error(`Не удалось удалить каталог oscript_modules: ${errMsg}. Путь: ${oscriptModulesPath}`);
 				vscode.window.showErrorMessage(`Не удалось удалить каталог oscript_modules: ${errMsg}`);
 			}
+		}
+	}
+
+	/** Собирает локальный образ с версиями инструментов текущего проекта. */
+	async buildDockerImage(): Promise<void> {
+		const root = this.ensureWorkspace();
+		if (!root) { return; }
+		const cwd = path.resolve(root, this.vrunner.getOutPath(), BUILD_SUBDIRS.docker);
+		const image = localDockerImage(root);
+		try {
+			const platform = await vscode.commands.executeCommand<string>('1c-platform-tools.env.getPlatformVersion');
+			if (!platform) { return; }
+			const edt = projectConfiguration(root).get<string>('edt.version', '').trim();
+			const versions = await dockerVersions(root, platform, edt);
+			const template = await readTemplate(this.context.extensionPath, 'Dockerfile.template');
+			await ensureDockerfile(cwd, template, versions);
+			await vscode.tasks.executeTask(createVRunnerTask({
+				name: 'Собрать образ Docker',
+				command: { file: 'docker', args: dockerBuildArgs(image, versions) },
+				root, cwd,
+				exitCallback: code => {
+					if (code === 0) {
+						void this.showBuiltImage(root, image);
+					} else {
+						notifyQuietFailure('Образ Docker не собран. Подробности в терминале.');
+					}
+				},
+			}));
+		} catch (error) {
+			log.error(`Не удалось запустить сборку образа в ${cwd}: ${error}`);
+			void vscode.window.showErrorMessage(`Не удалось начать сборку образа Docker. ${(error as Error).message}`);
+		}
+	}
+
+	/** После пересборки под прежним тегом могла измениться версия vrunner. */
+	private async showBuiltImage(root: string, image: string): Promise<void> {
+		const active = this.vrunner.getDockerImage(root) === image;
+		if (active) {
+			void this.vrunner.runWithProjectRoot(root, () => this.vrunner.getVRunnerVersion(true));
+		}
+		const message = `Локально собран образ ${image}.`;
+		const hint = active ? 'Проект использует этот образ.' : 'Чтобы использовать его, включите Docker и оставьте docker.image пустым.';
+		if (await vscode.window.showInformationMessage(`${message} ${hint}`, 'Скопировать тег')) {
+			await vscode.env.clipboard.writeText(image);
 		}
 	}
 
